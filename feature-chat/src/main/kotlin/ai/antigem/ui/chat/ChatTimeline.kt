@@ -295,36 +295,15 @@ internal fun ChatTimeline(
                         val bottomIndex = feedItems.size + (if (showTailWorkingSpinner) 1 else 0) +
                             (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
-                        var deferredTailScrollTarget by remember(listState) { mutableStateOf<Int?>(null) }
-                        val latestShouldAutoScroll by rememberUpdatedState(state.shouldAutoScroll)
-                        val latestIsUserDragging by rememberUpdatedState(state.isUserDragging)
-                        LaunchedEffect(deferredTailScrollTarget) {
-                            val target = deferredTailScrollTarget ?: return@LaunchedEffect
-                            kotlinx.coroutines.withTimeoutOrNull(ai.antigem.theme.AppMotion.MessageEnter.STATUS_RELAY_MAX_WAIT_MS) {
-                                userEnterTracker.awaitActiveBubbleEntrances()
-                            }
-                            if (latestShouldAutoScroll && !latestIsUserDragging) {
-                                listState.animateScrollToItem(target)
-                            }
-                            deferredTailScrollTarget = null
-                        }
                         // One layout-time owner for initial open, send, streaming, footer replacement
-                        // and composer/IME insets. When the working row appears while a user bubble is
-                        // still flying in, defer the tail scroll until beat 1 settles to avoid a 0ms jump.
+                        // and composer/IME insets. Animations run purely visually without blocking scroll.
                         SideEffect {
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, topOverlayPadding, bottomOverlayPadding,
                                     chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
                                     isAtBottom = state.isAtBottom
                                 )) {
-                                if (!reducedMotion && userEnterTracker.hasActiveBubbleEntrance() &&
-                                    (deferredTailScrollTarget != null || (showTailWorkingSpinner && state.isAtBottom))
-                                ) {
-                                    deferredTailScrollTarget = bottomIndex
-                                } else {
-                                    deferredTailScrollTarget = null
-                                    listState.requestScrollToItem(bottomIndex)
-                                }
+                                listState.requestScrollToItem(bottomIndex)
                             }
                         }
                         val currentDensity = androidx.compose.ui.platform.LocalDensity.current
@@ -386,7 +365,6 @@ internal fun ChatTimeline(
                                             val animateUserEnter = userEnterTracker.shouldAnimate(feedItem.key)
                                             if (animateUserEnter) {
                                                 DisposableEffect(feedItem.key) {
-                                                    userEnterTracker.markBubbleMounted(feedItem.key)
                                                     onDispose { userEnterTracker.markFinished(feedItem.key) }
                                                 }
                                             }
@@ -424,12 +402,11 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
-                                            val thinkingEnter = userEnterTracker.thinkingEnterSpec(feedItem.key).takeIf { feedItem.isStreaming }
-                                            val thinkingMotion = if (thinkingEnter != null) {
+                                            val animateThinkingEnter = feedItem.isStreaming && userEnterTracker.shouldAnimateThinking(feedItem.key)
+                                            val thinkingMotion = if (animateThinkingEnter) {
                                                 Modifier.dsAgentStatusEnter(
                                                     animate = true,
-                                                    enterKey = thinkingEnter.enterKey,
-                                                    awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(thinkingEnter.bubbleKey) },
+                                                    enterKey = feedItem.key,
                                                     onFinished = { userEnterTracker.markThinkingFinished(feedItem.key) }
                                                 )
                                             } else {
@@ -720,20 +697,9 @@ internal fun ChatTimeline(
 
                                     if (showWorkingRow && workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
-                                            val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
-                                            val workingModifier = if (workingEnter != null) {
-                                                Modifier.dsAgentStatusEnter(
-                                                    animate = true,
-                                                    enterKey = workingEnter.enterKey,
-                                                    awaitPreviousBubble = { userEnterTracker.awaitBubbleEntrance(workingEnter.bubbleKey) },
-                                                    onFinished = { userEnterTracker.markWorkingRowFinished(workingEnter.enterKey) }
-                                                )
-                                            } else {
-                                                dsObjectItemMotion(appearanceOnly = true)
-                                            }
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 snapshot = workingSnapshot,
-                                                modifier = workingModifier
+                                                modifier = dsObjectItemMotion(appearanceOnly = true)
                                             )
                                         }
                                     }

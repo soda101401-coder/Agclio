@@ -59,7 +59,16 @@ internal fun ChatInputBarAttachmentChip(
     val context = LocalContext.current
     val isImg = isImageAttachment(att)
     val removeLabel = stringResource(R.string.browser_screen_remove)
-    val imgSource = remember(att) {
+    val imgSource = remember(
+        att.id,
+        att.localUri,
+        att.url,
+        att.path,
+        att.mimeType,
+        isImg,
+        att.base64 != null,
+        att.base64?.length,
+    ) {
         when {
             !att.localUri.isNullOrBlank() -> att.localUri
             !att.url.isNullOrBlank() -> att.url
@@ -70,6 +79,9 @@ internal fun ChatInputBarAttachmentChip(
     }
 
     if (isImg && imgSource != null) {
+        val imageRequest = remember(context, imgSource) {
+            buildAgclioImageRequest(context, imgSource, crossfade = false)
+        }
         val thumbCorner = 14.dp
         Box(
             modifier = Modifier
@@ -79,7 +91,7 @@ internal fun ChatInputBarAttachmentChip(
                 .clickable { onPreviewImage(imgSource) },
         ) {
             AsyncImage(
-                model = imgSource,
+                model = imageRequest ?: imgSource,
                 contentDescription = att.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

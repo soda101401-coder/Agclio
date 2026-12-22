@@ -90,9 +90,21 @@ internal fun ChatViewModel.addAttachmentsFromUrisImpl(
     val focus = attachmentFocus()
     viewModelScope.launch {
         prepareAttachments(focus) {
+            val pendingBatch = if (uris.size > 1) mutableListOf<ChatAttachment>() else null
             for (uri in uris) {
                 if (attachmentFocus() != focus || !sameDestination()) break
-                addFromUri(uri, appContext, focus, sameDestination)
+                addFromUri(uri, appContext, focus, sameDestination, pendingBatch)
+            }
+            if (pendingBatch != null && pendingBatch.isNotEmpty()) {
+                if (attachmentFocus() == focus && sameDestination()) {
+                    _attachments.update { it + pendingBatch }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        for (att in pendingBatch) {
+                            ai.antigem.data.files.AttachedFiles.discardLocal(appContext, att)
+                        }
+                    }
+                }
             }
             if (attachmentFocus() != focus || !sameDestination()) notifyAttachmentFocusChanged()
         }
@@ -105,12 +117,13 @@ internal fun ChatViewModel.newAttachmentId() = "att_${UUID.randomUUID()}"
 
 internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>,
     sameDestination: () -> Boolean = { true },
+    pendingBatch: MutableList<ChatAttachment>? = null,
 ) {
     var fileName = "attachment_${System.currentTimeMillis()}"
     try {
         val contentResolver = context.contentResolver
         var fileSize = 0L
-        withContext(Dispatchers.IO) {
+        val mimeType = withContext(Dispatchers.IO) {
             contentResolver.query(uri, null, null, null, null)?.use {
                 if (it.moveToFirst()) {
                     val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -119,13 +132,13 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     if (sizeIndex >= 0 && !it.isNull(sizeIndex)) fileSize = it.getLong(sizeIndex)
                 }
             }
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            contentResolver.getType(uri)
+                ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                ?: "application/octet-stream"
         }
 
         if (attachmentFocus() != focus || !sameDestination()) return
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        val mimeType = contentResolver.getType(uri)
-            ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            ?: "application/octet-stream"
 
         if (mimeType.startsWith("image/")) {
             val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
@@ -134,25 +147,32 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 // Use negotiated native image input; stage only when capability is unavailable.
                 if (isAcpActive && !acpBackend.supportsDirectAttachment(
                         store.currentConversation.value?.id, shrunk.mimeType)) {
-                    startCopy(uri, context, fileName, fileSize, mimeType, shrunk)
+                    val imageBase64 = withContext(Dispatchers.IO) {
+                        android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                    }
+                    if (attachmentFocus() != focus || !sameDestination()) return
+                    startCopy(uri, context, fileName, fileSize, mimeType, shrunk, imageBase64)
                     return
                 }
-                val attachment = ChatAttachment(
-                    id = newAttachmentId(),
-                    name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
-                    path = "",
-                    isImage = true,
-                    localUri = uri.toString(),
-                    size = shrunk.bytes.size.toLong(),
-                    mimeType = shrunk.mimeType,
-                    base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
-                )
                 val saved = withContext(Dispatchers.IO) {
+                    val attachment = ChatAttachment(
+                        id = newAttachmentId(),
+                        name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
+                        path = "",
+                        isImage = true,
+                        localUri = uri.toString(),
+                        size = shrunk.bytes.size.toLong(),
+                        mimeType = shrunk.mimeType,
+                        base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                    )
                     ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
                         contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
                 }
-                if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
-                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                if (attachmentFocus() == focus && sameDestination()) {
+                    if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+                } else {
+                    withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                }
                 return
             }
             // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
@@ -169,8 +189,11 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
                     contentResolver.openInputStream(uri) ?: error("无法读取附件。"), maxBytes = limit)
             }
-            if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
-            else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+            if (attachmentFocus() == focus && sameDestination()) {
+                if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+            } else {
+                withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+            }
             return
         }
         val origin = currentSendOrigin()
@@ -183,19 +206,24 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 contentResolver.openInputStream(uri)?.use { ai.antigem.data.files.AttachedFiles.readInlineText(it) }
             }
             if (attachmentFocus() != focus || !sameDestination()) return
+            val existingInlineBytes = (_attachments.value + pendingBatch.orEmpty())
+                .filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
+                .sumOf { it.size }
             if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
-                _attachments.value.filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
-                    .sumOf { it.size } + bytes.size <= 1024 * 1024) {
-                val attachment = ChatAttachment(
-                    id = newAttachmentId(), name = fileName, path = "",
-                    size = bytes.size.toLong(), mimeType = mimeType,
-                    base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                )
+                existingInlineBytes + bytes.size <= 1024 * 1024) {
                 val saved = withContext(Dispatchers.IO) {
+                    val attachment = ChatAttachment(
+                        id = newAttachmentId(), name = fileName, path = "",
+                        size = bytes.size.toLong(), mimeType = mimeType,
+                        base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    )
                     ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
                 }
-                if (attachmentFocus() == focus && sameDestination()) _attachments.update { it + saved }
-                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                if (attachmentFocus() == focus && sameDestination()) {
+                    if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+                } else {
+                    withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                }
                 return
             }
             if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
@@ -214,7 +242,8 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
 /** Streams a picked file to [AttachedFiles.UPLOADS_DIR] on the bridge machine; its chip shows the progress. */
 
 internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
-    image: ai.antigem.data.files.ImageShrinker.Shrunk? = null) {
+    image: ai.antigem.data.files.ImageShrinker.Shrunk? = null,
+    imageBase64: String? = null) {
     val id = newAttachmentId()
     val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
     val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(
@@ -224,7 +253,7 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
     val sharedUpload = !folder.startsWith(ai.antigem.data.files.AttachedFiles.UPLOADS_DIR + "/")
     val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
         .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
-    _attachments.value = _attachments.value + ChatAttachment(
+    val copyAtt = ChatAttachment(
         id = id,
         name = fileName,
         path = "",
@@ -232,9 +261,10 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
         size = fileSize,
         mimeType = image?.mimeType ?: mimeType,
         isImage = image != null,
-        base64 = image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
+        base64 = imageBase64 ?: image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
         reference = true
     )
+    _attachments.update { it + copyAtt }
     uploadFolders[id] = folder to connection
     _attachmentProgress.update { it + (id to if (fileSize > 0L) 0f else -1f) }
     val job = viewModelScope.launch {
@@ -300,9 +330,11 @@ internal fun ChatViewModel.addExplorerFilesImpl(entries: List<ai.antigem.data.fi
     val focus = attachmentFocus()
     viewModelScope.launch {
         prepareAttachments(focus) {
+            val batch = mutableListOf<ChatAttachment>()
+            val existingPaths = _attachments.value.filter { it.reference }.mapTo(hashSetOf()) { it.path }
             for (e in files) {
                 if (attachmentFocus() != focus) break
-                if (_attachments.value.any { it.reference && it.path == e.path }) continue
+                if (!existingPaths.add(e.path)) continue
                 val mime = ai.antigem.data.files.AttachedFiles.mimeOf(e.name)
                 var att = ChatAttachment(
                     id = newAttachmentId(),
@@ -322,11 +354,17 @@ internal fun ChatViewModel.addExplorerFilesImpl(entries: List<ai.antigem.data.fi
                         null
                     }
                     if (shrunk != null) {
-                        att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP))
+                        val encoded = withContext(Dispatchers.IO) {
+                            android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                        }
+                        att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = encoded)
                     }
                 }
                 if (attachmentFocus() != focus) break
-                _attachments.value = _attachments.value + att
+                batch.add(att)
+            }
+            if (batch.isNotEmpty() && attachmentFocus() == focus) {
+                _attachments.update { it + batch }
             }
             if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
         }

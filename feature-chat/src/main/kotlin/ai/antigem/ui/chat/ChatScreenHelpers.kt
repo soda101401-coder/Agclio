@@ -42,6 +42,9 @@ import ai.antigem.ui.components.CodeBlockExpansionCache
 import android.app.Activity
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onSubscription
@@ -152,14 +155,22 @@ internal fun rememberChatAttachmentActions(viewModel: ChatViewModel): ChatAttach
             tempCameraUri?.let { uri -> viewModel.addAttachmentsFromUris(listOf(uri), context) }
         }
     }
+    val scope = rememberCoroutineScope()
     val launchCamera: () -> Unit = {
-        try {
-            val photoFile = File.createTempFile("camera_", ".jpg", context.cacheDir)
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-            tempCameraUri = uri
-            cameraPhotoLauncher.launch(uri)
-        } catch (e: Exception) {
-            Log.e("ChatScreen", "Failed to launch camera", e)
+        val appContext = context.applicationContext
+        scope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    val photoFile = File.createTempFile("camera_", ".jpg", appContext.cacheDir)
+                    FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", photoFile)
+                }
+                tempCameraUri = uri
+                cameraPhotoLauncher.launch(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ChatScreen", "Failed to launch camera", e)
+            }
         }
     }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(

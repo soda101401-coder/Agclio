@@ -22,7 +22,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -350,9 +349,7 @@ fun ChatInputBar(
             ) {
                     Box(Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion))
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                     Column(
                         modifier = Modifier
@@ -447,14 +444,16 @@ fun ChatInputBar(
                             }
 
                             for (att in attachments) {
-                                ChatInputBarAttachmentChip(
-                                    att = att,
-                                    copyProgress = attachmentProgress[att.id],
-                                    onPreviewImage = { previewImageUrl = it },
-                                    onOpenPath = { fileLinkHandler.openAttachmentPath(it) },
-                                    onOpenLocal = { attachmentScope.launch { openChatLocalAttachment(context, att) } },
-                                    onRemove = { onRemoveAttachment(att.id) },
-                                )
+                                key(att.id) {
+                                    ChatInputBarAttachmentChip(
+                                        att = att,
+                                        copyProgress = attachmentProgress[att.id],
+                                        onPreviewImage = { previewImageUrl = it },
+                                        onOpenPath = { fileLinkHandler.openAttachmentPath(it) },
+                                        onOpenLocal = { attachmentScope.launch { openChatLocalAttachment(context, att) } },
+                                        onRemove = { onRemoveAttachment(att.id) },
+                                    )
+                                }
                             }
                         }
                     }

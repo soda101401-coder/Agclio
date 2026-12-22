@@ -1,22 +1,12 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.AgentRunPhase
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-
 /**
- * Tracks which [ChatFeedItem.User] rows, live [ChatFeedItem.AssistantThinking] blocks, and
- * tail working-status rows in the active conversation belong to a live send so enter animations
- * only play once for live sends—never on history load, conversation switch, Paseo
- * pending->canonical ID swaps, or LazyColumn item recycling.
+ * Tracks which [ChatFeedItem.User] rows and live [ChatFeedItem.AssistantThinking] blocks in the
+ * active conversation belong to a live send so enter animations play once purely visually—never
+ * blocking scrolling or status rows, and never replaying on history load, conversation switch,
+ * Paseo pending->canonical ID swaps, or LazyColumn item recycling.
  */
 internal class ChatUserEnterTracker {
-    data class StatusEnterSpec(
-        val enterKey: String,
-        val bubbleKey: String?
-    )
-
     private var lastConversationKey: String? = null
     private var lastFeedRef: List<ChatFeedItem>? = null
     private var lastFeedWasEmpty = false
@@ -24,16 +14,11 @@ internal class ChatUserEnterTracker {
     private var waitingForInitialHistory = false
     private val seenKeys = HashSet<String>()
     private val animatingKeys = HashSet<String>()
-    private val mountedBubbleKeys = MutableStateFlow<Set<String>>(emptySet())
     private var lastUsers = emptyList<ChatFeedItem.User>()
     private var lastUserByKey: Map<String, ChatFeedItem.User> = emptyMap()
 
-    private var workingRowRelayKey: String? = null
-    private var workingRowRelayAtMs: Long = 0L
-    private var workingRowStartedKey: String? = null
-    private var workingRowFinishedKey: String? = null
     private val seenThinkingKeys = HashSet<String>()
-    private val animatingThinkingBubbles = HashMap<String, String?>()
+    private val animatingThinkingKeys = HashSet<String>()
 
     private data class Fingerprint(
         val isSupplement: Boolean,
@@ -102,26 +87,20 @@ internal class ChatUserEnterTracker {
                     item.key.takeIf { it in animatingKeys && item.message.conversationId == conversationKey }
                 }
             }
-            val preserveRelay = workingRowRelayKey != null && workingRowRelayKey in preservedAnimating
             lastConversationKey = conversationKey
             seenKeys.clear()
             animatingKeys.clear()
             animatingKeys.addAll(preservedAnimating)
-            mountedBubbleKeys.update { it.intersect(preservedAnimating) }
             lastUsers = emptyList()
             lastUserByKey = emptyMap()
             waitingForInitialHistory = false
-            if (preserveRelay) {
+            if (preservedAnimating.isNotEmpty()) {
                 val liveThinkingKeys = currentThinking.mapTo(HashSet()) { it.key }
                 seenThinkingKeys.retainAll(liveThinkingKeys)
-                animatingThinkingBubbles.keys.retainAll(liveThinkingKeys)
+                animatingThinkingKeys.retainAll(liveThinkingKeys)
             } else {
-                workingRowRelayKey = null
-                workingRowRelayAtMs = 0L
-                workingRowStartedKey = null
-                workingRowFinishedKey = null
                 seenThinkingKeys.clear()
-                animatingThinkingBubbles.clear()
+                animatingThinkingKeys.clear()
             }
             // When sending the first message in a brand-new chat, the draft key ("new" / "paseo-draft:*")
             // can flip to the newly created conversation ID in the same frame the first user message arrives.
@@ -165,7 +144,7 @@ internal class ChatUserEnterTracker {
 
         // Reuse the ordered, equal user rows without allocating another list on each assistant delta.
         // Thinking rows still need to be processed below on every new feed.
-        if (currentUsers !== lastUsers) updateUserRows(currentUsers, nowMs)
+        if (currentUsers !== lastUsers) updateUserRows(currentUsers)
 
         val addedThinking = if (trackAllThinking) currentThinking.filter { it.key !in seenThinkingKeys } else currentThinking
         if (addedThinking.isNotEmpty()) {
@@ -175,14 +154,14 @@ internal class ChatUserEnterTracker {
                 for (item in addedThinking) {
                     seenThinkingKeys.add(item.key)
                     if (item.isStreaming) {
-                        animatingThinkingBubbles[item.key] = workingRowRelayKey?.takeIf { it in animatingKeys }
+                        animatingThinkingKeys.add(item.key)
                     }
                 }
             }
         }
     }
 
-    private fun updateUserRows(currentUsers: List<ChatFeedItem.User>, nowMs: Long) {
+    private fun updateUserRows(currentUsers: List<ChatFeedItem.User>) {
         lastUsers = currentUsers
         val currentByKey = currentUsers.associateBy { it.key }
 
@@ -210,14 +189,6 @@ internal class ChatUserEnterTracker {
                         fingerprintOf(currentByKey.getValue(item.key)) in removedFingerprints
                     if (isTailAppend && !isIdSwapReplacement) {
                         animatingKeys.add(item.key)
-                        if (!item.message.isSupplement) {
-                            workingRowRelayKey = item.key
-                            workingRowRelayAtMs = nowMs
-                            if (workingRowStartedKey == item.key) workingRowStartedKey = null
-                            if (workingRowFinishedKey == item.key) {
-                                workingRowFinishedKey = null
-                            }
-                        }
                     }
                 }
                 lastUserByKey = currentByKey
@@ -229,58 +200,14 @@ internal class ChatUserEnterTracker {
 
     fun shouldAnimate(key: String): Boolean = key in animatingKeys
 
-    fun markBubbleMounted(key: String) {
-        if (key in animatingKeys && key !in mountedBubbleKeys.value) {
-            mountedBubbleKeys.update { it + key }
-        }
-    }
-
-    fun hasActiveBubbleEntrance(): Boolean =
-        animatingKeys.isNotEmpty() || mountedBubbleKeys.value.isNotEmpty()
-
-    suspend fun awaitBubbleEntrance(key: String?) {
-        if (key != null) mountedBubbleKeys.first { key !in it }
-    }
-
-    suspend fun awaitActiveBubbleEntrances() {
-        if (mountedBubbleKeys.value.isNotEmpty()) {
-            mountedBubbleKeys.first { it.isEmpty() }
-        }
-    }
-
     fun markFinished(key: String) {
-        if (animatingKeys.remove(key)) mountedBubbleKeys.update { it - key }
+        animatingKeys.remove(key)
     }
 
-    fun workingRowEnterSpec(
-        phase: AgentRunPhase = AgentRunPhase.WAITING_MODEL,
-        nowMs: Long = System.currentTimeMillis(),
-    ): StatusEnterSpec? {
-        val key = workingRowRelayKey ?: return null
-        if (key == workingRowFinishedKey) return null
-        val alreadyStarted = workingRowStartedKey == key
-        if (alreadyStarted) {
-            if (phase.isTerminal || phase.needsAttention) return null
-            return StatusEnterSpec(key, key.takeIf { it in animatingKeys })
-        }
-        if (phase != AgentRunPhase.WAITING_MODEL && phase != AgentRunPhase.THINKING && phase != AgentRunPhase.QUEUED) return null
-        val elapsed = (nowMs - workingRowRelayAtMs).coerceAtLeast(0L)
-        if (elapsed > STATUS_RELAY_WINDOW_MS) return null
-        workingRowStartedKey = key
-        return StatusEnterSpec(key, key.takeIf { it in animatingKeys })
-    }
-
-    fun markWorkingRowFinished(enterKey: String) {
-        if (workingRowRelayKey == enterKey) {
-            workingRowFinishedKey = enterKey
-        }
-    }
-
-    fun thinkingEnterSpec(key: String): StatusEnterSpec? =
-        if (key in animatingThinkingBubbles) StatusEnterSpec(key, animatingThinkingBubbles[key]) else null
+    fun shouldAnimateThinking(key: String): Boolean = key in animatingThinkingKeys
 
     fun markThinkingFinished(key: String) {
-        animatingThinkingBubbles.remove(key)
+        animatingThinkingKeys.remove(key)
     }
 
     private fun recordAllAsSeen(users: List<ChatFeedItem.User>) {
@@ -311,6 +238,5 @@ internal class ChatUserEnterTracker {
     private companion object {
         const val MAX_LIVE_SEND_BATCH = 2
         const val FRESH_SEND_WINDOW_MS = 5_000L
-        const val STATUS_RELAY_WINDOW_MS = 2_000L
     }
 }

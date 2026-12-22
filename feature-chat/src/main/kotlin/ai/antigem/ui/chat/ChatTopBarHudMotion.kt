@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -39,6 +40,7 @@ import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 /**
@@ -61,6 +63,8 @@ internal class HudPull {
     private var settled by mutableFloatStateOf(0f)
     private var fallbackTravel = 1f
     private var settleJob: Job? = null
+    private var cachedBlurKey: Long = Long.MIN_VALUE
+    private var cachedBlurEffect: RenderEffect? = null
 
     private val travel: Float
         get() = (panel.bottom - anchor.bottom).takeIf { it > 0 }?.toFloat()
@@ -142,6 +146,8 @@ internal class HudPull {
         interactive = false
         mounted = false
         settled = 0f
+        cachedBlurKey = Long.MIN_VALUE
+        cachedBlurEffect = null
     }
 
     /**
@@ -208,10 +214,22 @@ internal class HudPull {
         translationY = if (reduced) 0f else lerp(-10.dp.toPx(), 0f, bodyAlpha)
 
         if (!reduced && closing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t in 0.02f..0.92f) {
-            val blurPx = ((1f - t) * 6.dp.toPx()).coerceAtLeast(0.5f)
-            renderEffect = AndroidRenderEffect
-                .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                .asComposeRenderEffect()
+            val blurBucket = ((1f - t) * 60f).roundToInt().coerceIn(0, 60).toLong()
+            val dBucket = ((density * 10f).roundToInt() and 0xFF).toLong()
+            val cacheKey = (blurBucket shl 9) or (dBucket shl 1)
+            val effect = if (cacheKey == cachedBlurKey && cachedBlurEffect != null) {
+                cachedBlurEffect
+            } else {
+                val blurPx = ((blurBucket / 60f) * 6.dp.toPx()).coerceAtLeast(0.5f)
+                AndroidRenderEffect
+                    .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                    .asComposeRenderEffect()
+                    .also {
+                        cachedBlurKey = cacheKey
+                        cachedBlurEffect = it
+                    }
+            }
+            renderEffect = effect
         } else {
             renderEffect = null
         }

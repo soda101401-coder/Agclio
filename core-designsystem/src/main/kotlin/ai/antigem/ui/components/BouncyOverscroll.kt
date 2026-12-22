@@ -17,15 +17,20 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.Measurable
@@ -78,26 +83,47 @@ fun rememberBouncyOverscrollEffect(): BouncyOverscrollEffect {
  * back or, after a flick, bounces. Taps, long presses and sideways swipes are left alone (it only takes a drag once
  * the finger has moved up or down past the touch slop).
  */
-fun Modifier.bounceWhenNotScrollable(active: Boolean, effect: BouncyOverscrollEffect): Modifier =
-    pointerInput(active, effect) {
-        if (!active) return@pointerInput
-        try {
-            val tracker = VelocityTracker()
-            detectVerticalDragGestures(
-                onDragStart = { tracker.resetTracking() },
-                onDragEnd = { effect.release(tracker.calculateVelocity()) },
-                onDragCancel = { effect.settle() },
-                onVerticalDrag = { change, dy ->
+@Composable
+fun Modifier.bounceWhenNotScrollable(active: Boolean, effect: BouncyOverscrollEffect): Modifier {
+    val activeState by rememberUpdatedState(active)
+    return pointerInput(effect) {
+        val tracker = VelocityTracker()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!activeState) return@awaitEachGesture
+            var started = false
+            try {
+                val slopChange = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                    if (!activeState) return@awaitVerticalTouchSlopOrCancellation
+                    tracker.resetTracking()
                     tracker.addPointerInputChange(change)
                     change.consume()
-                    effect.applyToScroll(Offset(0f, dy), NestedScrollSource.UserInput) { Offset.Zero }
+                    started = true
+                    effect.applyToScroll(Offset(0f, over), NestedScrollSource.UserInput) { Offset.Zero }
                 }
-            )
-        } finally {
-            // taken off in the middle of a drag (the list became scrollable): never leave the content moved
-            effect.settle()
+                if (slopChange != null && started) {
+                    val completed = verticalDrag(slopChange.id) { change ->
+                        if (!activeState) return@verticalDrag
+                        val dy = change.positionChange().y
+                        tracker.addPointerInputChange(change)
+                        change.consume()
+                        effect.applyToScroll(Offset(0f, dy), NestedScrollSource.UserInput) { Offset.Zero }
+                    }
+                    if (completed && activeState) {
+                        effect.release(tracker.calculateVelocity())
+                    } else {
+                        effect.settle()
+                    }
+                }
+            } finally {
+                // taken off in the middle of a drag (the list became scrollable): never leave the content moved
+                if (started && effect.isUserPulling) {
+                    effect.settle()
+                }
+            }
         }
     }
+}
 
 /**
  * `verticalScroll` with the iOS bounce at both ends, also when the content fits and nothing can scroll (a short page):
@@ -127,7 +153,7 @@ fun rememberBouncyLazyScroll(state: LazyListState): BouncyLazyScroll {
     // bottom flips canScrollForward with every new chunk of text)
     val canScroll by remember(state) { derivedStateOf { state.canScrollForward || state.canScrollBackward } }
     LaunchedEffect(canScroll, bounce) {
-        if (!canScroll) bounce.settle()
+        if (!canScroll && !bounce.isUserPulling) bounce.settle()
     }
     return BouncyLazyScroll(Modifier.bounceWhenNotScrollable(!canScroll, bounce), canScroll, bounce)
 }

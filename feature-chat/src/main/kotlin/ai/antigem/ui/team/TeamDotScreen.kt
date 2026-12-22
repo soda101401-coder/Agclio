@@ -73,6 +73,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -354,46 +355,63 @@ internal fun TeamDotConversation(
     val visibleItemCount = state.timeline.size
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val isNearBottom by remember {
-        derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            if (total == 0) true
-            else {
-                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= (total - 2).coerceAtLeast(0)
+    var isUserDragging by remember { mutableStateOf(false) }
+    var shouldAutoScroll by remember(state.activeThreadId) { mutableStateOf(true) }
+    val isAtBottom by remember {
+        derivedStateOf { !listState.canScrollForward }
+    }
+
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    shouldAutoScroll = false
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    isUserDragging = false
+                    shouldAutoScroll = !listState.canScrollForward
+                }
             }
+        }
+    }
+
+    LaunchedEffect(isAtBottom, isUserDragging) {
+        if (!isUserDragging && isAtBottom) {
+            shouldAutoScroll = true
         }
     }
 
     // Always jump to bottom when switching threads.
     LaunchedEffect(state.activeThreadId) {
+        shouldAutoScroll = true
         if (visibleItemCount > 0) {
             listState.scrollToItem(visibleItemCount - 1)
         }
     }
 
-    // Follow newly arriving bubbles or typing indicator only when user is already near bottom.
+    // Follow newly arriving bubbles or typing indicator only when anchored and user is not scrolling.
     LaunchedEffect(visibleItemCount) {
-        if (visibleItemCount > 0 && isNearBottom) {
+        if (visibleItemCount > 0 && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
             listState.animateScrollToItem(visibleItemCount - 1)
         }
     }
 
-    // Follow IME opening when user is already near bottom.
+    // Follow IME opening when anchored and user is not dragging.
     LaunchedEffect(imeBottomPx) {
-        if (imeBottomPx > 0 && visibleItemCount > 0 && isNearBottom) {
+        if (imeBottomPx > 0 && visibleItemCount > 0 && shouldAutoScroll && !isUserDragging) {
             listState.scrollToItem(visibleItemCount - 1, scrollOffset = Int.MAX_VALUE / 2)
         }
     }
 
-    // Follow growing streaming replies while the user is already near the bottom.
+    // Follow growing streaming replies while anchored and user is not scrolling.
     val lastStreamingLength = (state.timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
         ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
         ?.text
         ?.length
         ?: 0
     LaunchedEffect(state.activeThreadId, state.timeline.size, lastStreamingLength) {
-        if (lastStreamingLength > 0 && state.timeline.isNotEmpty() && isNearBottom) {
+        if (lastStreamingLength > 0 && state.timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
             listState.scrollToItem(state.timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
         }
     }

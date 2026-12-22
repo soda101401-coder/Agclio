@@ -54,10 +54,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -292,8 +295,9 @@ private fun ArtifactMediaTile(
     } else {
         rawFileName
     }
-    val fileSizeText = remember(artifact.absoluteUri, artifact.name) {
-        resolveLocalArtifactSize(context, artifact)
+    val appContext = context.applicationContext
+    val fileSizeText by produceState<String?>(initialValue = null, artifact.absoluteUri, artifact.name) {
+        value = withContext(Dispatchers.IO) { resolveLocalArtifactSize(appContext, artifact) }
     }
 
     val tileShape = RoundedCornerShape(16.dp)
@@ -515,8 +519,9 @@ private fun ArtifactObjectRow(
     val extension = remember(rawFileName) {
         rawFileName.substringAfterLast(".", "").uppercase().takeIf { it.length in 1..6 }
     }
-    val fileSizeText = remember(artifact.absoluteUri, artifact.name) {
-        resolveLocalArtifactSize(context, artifact)
+    val appContext = context.applicationContext
+    val fileSizeText by produceState<String?>(initialValue = null, artifact.absoluteUri, artifact.name) {
+        value = withContext(Dispatchers.IO) { resolveLocalArtifactSize(appContext, artifact) }
     }
 
     val baseNameNoExt = rawFileName.substringBeforeLast(".")
@@ -624,9 +629,8 @@ private fun resolveLocalArtifactSize(context: android.content.Context, artifact:
         rawUri.startsWith("/") -> File(rawUri)
         else -> null
     }
-    return localFile?.takeIf { it.isFile && it.length() > 0L }?.let {
-        Formatter.formatShortFileSize(context, it.length())
-    }
+    val size = localFile?.takeIf { it.isFile }?.length() ?: 0L
+    return if (size > 0L) Formatter.formatShortFileSize(context, size) else null
 }
 
 private fun isImageArtifact(artifact: ArtifactSnapshot): Boolean {

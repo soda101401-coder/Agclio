@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * JELLY-only single-capsule Container Transform search bar host.
@@ -85,6 +87,7 @@ fun DsJellySearchBarHost(
     val fieldAlpha = (clamped / 0.18f).coerceIn(0f, 1f)
     val inputPhase = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
     val hasGlassBackdrop = dsMaterialHasBackdrop()
+    val blurEffectCache = remember { mutableMapOf<Int, RenderEffect>() }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -130,8 +133,12 @@ fun DsJellySearchBarHost(
                                     .fillMaxWidth()
                                     .graphicsLayer {
                                         val blurPx = if (!hasGlassBackdrop && clamped in 0.05f..0.85f) (1f - inputPhase) * 4.dp.toPx() else 0f
-                                        renderEffect = if (blurPx >= 0.5f) {
-                                            AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                                        val blurBucket = if (blurPx >= 0.5f) ((blurPx * 0.5f).roundToInt().coerceAtLeast(1) * 2) else 0
+                                        renderEffect = if (blurBucket > 0) {
+                                            blurEffectCache.getOrPut(blurBucket) {
+                                                val r = blurBucket.toFloat()
+                                                AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                                            }
                                         } else null
                                     }
                             )

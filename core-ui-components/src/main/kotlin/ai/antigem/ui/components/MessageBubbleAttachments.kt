@@ -34,7 +34,7 @@ private fun UserMessageImageItem(
     onImageClick: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val rawUri: String = remember(attachment) {
+    val rawUri: String = remember(attachment.id, attachment.localUri, attachment.url, attachment.path) {
         val path = attachment.path
         val localUri = attachment.localUri
         val attUrl = attachment.url
@@ -48,8 +48,8 @@ private fun UserMessageImageItem(
         }
     }
     // Reopened chats can carry both a stale path and an embedded preview.
-    var useEmbedded by remember(attachment, rawUri) { mutableStateOf(rawUri.isBlank()) }
-    val canonicalSource = remember(rawUri, attachment, useEmbedded) {
+    var useEmbedded by remember(attachment.id, rawUri) { mutableStateOf(rawUri.isBlank()) }
+    val canonicalSource = remember(rawUri, attachment.id, attachment.mimeType, attachment.base64 != null, attachment.base64?.length, useEmbedded) {
         val payload = attachment.base64
         if (useEmbedded && !payload.isNullOrBlank()) {
             val mime = attachment.mimeType?.takeIf { it.startsWith("image/", true) } ?: "image/jpeg"
@@ -149,7 +149,7 @@ private fun UserMessageDocumentRow(
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
-    val isText = remember(attachment) { isTextDocumentAttachment(attachment) }
+    val isText = remember(attachment.id, attachment.mimeType, attachment.name, attachment.path) { isTextDocumentAttachment(attachment) }
     val displayName = attachment.name.ifBlank {
         attachment.path.substringAfterLast('/').ifBlank { "Attachment" }
     }

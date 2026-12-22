@@ -94,19 +94,23 @@ fun UserMessageBubble(
             }
         }
 
-        val audioAtts = remember(message.attachments) { message.attachments.filter { it.isAudio } }
-        val imageAtts = remember(message.attachments) {
-            message.attachments.filter {
-                // an image sent only by path (too big to shrink, TIFF, …) is a file card that opens it
-                !(it.reference && it.base64.isNullOrBlank()) && (
-                    it.isImage || it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) ||
-                        it.name.endsWith(".jpeg", true) || it.name.endsWith(".webp", true) ||
-                        it.name.endsWith(".gif", true) || it.mimeType?.startsWith("image/") == true
-                )
+        val (audioAtts, imageAtts, docAtts) = remember(message.attachments) {
+            val audio = mutableListOf<ai.antigem.domain.model.ChatAttachment>()
+            val images = mutableListOf<ai.antigem.domain.model.ChatAttachment>()
+            val docs = mutableListOf<ai.antigem.domain.model.ChatAttachment>()
+            for (att in message.attachments) {
+                when {
+                    att.isAudio -> audio.add(att)
+                    // an image sent only by path (too big to shrink, TIFF, …) is a file card that opens it
+                    !(att.reference && att.base64.isNullOrBlank()) && (
+                        att.isImage || att.name.endsWith(".jpg", true) || att.name.endsWith(".png", true) ||
+                            att.name.endsWith(".jpeg", true) || att.name.endsWith(".webp", true) ||
+                            att.name.endsWith(".gif", true) || att.mimeType?.startsWith("image/") == true
+                    ) -> images.add(att)
+                    else -> docs.add(att)
+                }
             }
-        }
-        val docAtts = remember(message.attachments, imageAtts) {
-            message.attachments.filter { !it.isAudio && !imageAtts.contains(it) }
+            Triple(audio, images, docs)
         }
         val displayContent = remember(message.content) { formatUserDisplayContent(message.content) }
         val isPlaceholderOnly = isAttachmentPlaceholderText(
