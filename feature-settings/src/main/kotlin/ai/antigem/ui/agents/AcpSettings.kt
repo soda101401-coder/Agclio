@@ -344,7 +344,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
 
     val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
-    val refreshLabel = stringResource(if (checking) R.string.agclio_acp_overview_syncing else R.string.agclio_acp_overview_refresh)
     val nodeLabel = stringResource(
         if (nodeToolState?.running == true) R.string.agclio_acp_overview_cancel_node else R.string.agclio_acp_overview_install_node
     )
@@ -354,18 +353,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val nodeDetail = stringResource(R.string.agclio_acp_overview_node_detail)
     val uvDetail = stringResource(R.string.agclio_acp_overview_uv_detail)
     val topActions = buildList {
-        add(
-            AcpRowAction(
-                title = refreshLabel,
-                icon = DsRoundedIcons.Refresh,
-                enabled = !checking,
-                onClick = {
-                    if (!checking) {
-                        runAction { syncCatalogAndLocal(forceRefresh = true) }
-                    }
-                },
-            )
-        )
         add(
             AcpRowAction(
                 title = addProviderLabel,

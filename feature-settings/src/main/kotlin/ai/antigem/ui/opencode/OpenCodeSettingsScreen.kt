@@ -216,9 +216,8 @@ fun OpenCodeSettingsScreen(
             }
             SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
                 val showInstallOrUpdate = nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY
-                val showRestart = state == OpenCodeState.READY ||
-                    (nativeJobsAvailable && status?.installed == true &&
-                        state in setOf(OpenCodeState.INACTIVE, OpenCodeState.OFFLINE, OpenCodeState.ERROR))
+                val showRestart = nativeJobsAvailable && status?.installed == true &&
+                    state in setOf(OpenCodeState.OFFLINE, OpenCodeState.ERROR)
                 val hasJobFeedback = nativeJob != null || job != null
                 val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
                 val managedVersion = if (showInstallOrUpdate && nativeJobsAvailable) {

@@ -527,7 +527,7 @@ fun CodexSettingsScreen(
                                 applyHorizontalPadding = true,
                             )
                         }
-                        if (status?.installed == true) {
+                        if (status?.installed == true && state != CodexState.READY) {
                             ai.antigem.ui.designsystem.DsInsetDivider()
                             ai.antigem.ui.designsystem.DsSettingsRow(
                                 title = stringResource(R.string.codex_settings_screen_restart),

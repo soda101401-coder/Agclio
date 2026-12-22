@@ -287,6 +287,11 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     LaunchedEffect(backend, installed, remote) {
         if (installed || remote) backend.refreshAccountInfo()
     }
+    LaunchedEffect(backend, installed, remote, runtimeStatus.installed, runtimeStatus.phase) {
+        if (installed && !remote && runtimeStatus.installed && runtimeStatus.phase == DshLocalRuntime.Phase.STOPPED) {
+            backend.start(autoInstallIfMissing = false)
+        }
+    }
 
     OnAppResume {
         backend.refreshAccountInfo()
@@ -659,7 +664,6 @@ private fun DshServerPage(backend: DshChatBackend) {
     var remoteHostInput by remember(remoteHostHeader) { mutableStateOf(remoteHostHeader) }
     var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
     var disabledModules by remember { mutableStateOf(DshLocalRuntime.disabledOptionalModules(context)) }
-    var startupOptionsDirty by remember { mutableStateOf(false) }
     val consoleScope = rememberCoroutineScope()
     var webConsoleSession by remember(backend, remoteBaseUrl, remoteHostHeader) {
         mutableStateOf<DshWebConsoleSession?>(null)
@@ -672,6 +676,11 @@ private fun DshServerPage(backend: DshChatBackend) {
 
     LaunchedEffect(backend) {
         backend.probeLocalEngine()
+    }
+    LaunchedEffect(backend, remoteBaseUrl, runtimeStatus.installed, runtimeStatus.phase) {
+        if (remoteBaseUrl.isBlank() && runtimeStatus.installed && runtimeStatus.phase == DshLocalRuntime.Phase.STOPPED) {
+            backend.start(autoInstallIfMissing = false)
+        }
     }
 
     LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
@@ -764,9 +773,9 @@ private fun DshServerPage(backend: DshChatBackend) {
                         consoleScope.launch {
                             try {
                                 val fresh = backend.restartForConsole(previous)
-                                startupOptionsDirty = fresh == null || DshLocalRuntime.isHeadlessFastBootEnabled(context)
+                                val stillHeadless = fresh == null || DshLocalRuntime.isHeadlessFastBootEnabled(context)
                                 consoleUnavailable = fresh == null
-                                if (!startupOptionsDirty && fresh?.isCurrent() == true) webConsoleSession = fresh
+                                if (!stillHeadless && fresh?.isCurrent() == true) webConsoleSession = fresh
                             } finally {
                                 pendingOpenWebConsole = false
                             }
@@ -782,62 +791,28 @@ private fun DshServerPage(backend: DshChatBackend) {
             )
         }
 
-        var confirmStopEngine by remember { mutableStateOf(false) }
+        val showRecoveryRestart = runtimeStatus.installed && remoteBaseUrl.isBlank() && runtimeStatus.phase == DshLocalRuntime.Phase.ERROR
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
-            DsSettingsGroup(count = 3) { index ->
-                when (index) {
-                    0 -> AgentSettingAction(
+            DsSettingsGroup(count = if (showRecoveryRestart) 2 else 1) { index ->
+                if (index == 0) {
+                    AgentSettingAction(
                         title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
                         icon = DsRoundedIcons.Download,
                         enabled = !busy,
                         busy = installing,
                         onClick = { backend.installLocalEngine() }
                     )
-                    1 -> AgentSettingAction(
-                        title = if (runtimeStatus.isRunning && connected) stringResource(R.string.agclio_dsh_native_restart_engine) else stringResource(R.string.agclio_dsh_native_start_engine),
-                        icon = if (runtimeStatus.isRunning && connected)
-                            DsRoundedIcons.Refresh
-                        else
-                            DsRoundedIcons.Play,
-                        enabled = !busy && runtimeStatus.installed && remoteBaseUrl.isBlank(),
-                        busy = starting,
-                        onClick = {
-                            if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
-                            else backend.start(autoInstallIfMissing = false)
-                        }
-                    )
-                    else -> AgentSettingAction(
-                        title = stringResource(R.string.agclio_dsh_native_refresh_engine),
+                } else {
+                    AgentSettingAction(
+                        title = stringResource(R.string.agclio_dsh_native_restart_engine),
                         icon = DsRoundedIcons.Refresh,
                         enabled = !busy,
-                        onClick = {
-                            backend.probeLocalEngine()
-                            backend.refreshModels()
-                        }
+                        busy = starting,
+                        onClick = { backend.restartLocalEngine() }
                     )
                 }
             }
-        }
-        DsDangerRow(
-            label = stringResource(R.string.agclio_dsh_native_stop_engine),
-            icon = DsRoundedIcons.Stop,
-            enabled = !busy && (runtimeStatus.isRunning || connected),
-            onClick = { confirmStopEngine = true }
-        )
-        if (confirmStopEngine) {
-            DsConfirmDialog(
-                title = stringResource(R.string.agclio_dsh_native_stop_engine_title),
-                message = stringResource(R.string.agclio_dsh_native_stop_engine_warning),
-                confirmLabel = stringResource(R.string.chat_input_bar_stop),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                destructive = true,
-                onDismiss = { confirmStopEngine = false },
-                onConfirm = {
-                    confirmStopEngine = false
-                    backend.stop(stopLocalEngine = true)
-                }
-            )
         }
 
         val metaLines = buildList {
@@ -866,7 +841,9 @@ private fun DshServerPage(backend: DshChatBackend) {
                             onCheckedChange = { enabled ->
                                 headlessFastBoot = enabled
                                 DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
-                                if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                                if (remoteBaseUrl.isBlank() && (runtimeStatus.isRunning || connected)) {
+                                    backend.restartLocalEngine()
+                                }
                             }
                         )
                     }
@@ -891,28 +868,11 @@ private fun DshServerPage(backend: DshChatBackend) {
                             onCheckedChange = { enabled ->
                                 DshLocalRuntime.setOptionalModuleDisabled(context, module, disabled = !enabled)
                                 disabledModules = DshLocalRuntime.disabledOptionalModules(context)
-                                if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                                if (remoteBaseUrl.isBlank() && (runtimeStatus.isRunning || connected)) {
+                                    backend.restartLocalEngine()
+                                }
                             }
                         )
-                    }
-                )
-            }
-        }
-
-        if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
-            DsHintBanner(
-                text = stringResource(R.string.agclio_dsh_native_restart_required),
-                tone = DsStatusTone.WARNING
-            )
-            DsSettingsGroup(1) {
-                AgentSettingAction(
-                    title = stringResource(R.string.agclio_dsh_native_restart_now),
-                    icon = DsRoundedIcons.Refresh,
-                    enabled = !busy,
-                    busy = starting,
-                    onClick = {
-                        startupOptionsDirty = false
-                        backend.restartLocalEngine()
                     }
                 )
             }
