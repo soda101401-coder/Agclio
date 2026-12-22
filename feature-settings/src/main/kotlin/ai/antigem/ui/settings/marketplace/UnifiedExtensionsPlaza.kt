@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -371,7 +372,7 @@ internal fun UnifiedExtensionsPlaza(
         val opKey = "src:${preset.id}:${target.name}"
         if (busyKeys[opKey] == true) return
         busyKeys[opKey] = true
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 check(target in enabledAgents)
                 addClaudePlazaSource(context, skillsTarget, preset.repo, claude)
@@ -391,7 +392,7 @@ internal fun UnifiedExtensionsPlaza(
         val opKey = "plug:${item.id}"
         if (busyKeys[opKey] == true) return
         busyKeys[opKey] = true
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 check(item.canInstall && item.targetAgent in enabledAgents && !item.installed)
                 checkPlazaOrigin(context, skillsTarget)

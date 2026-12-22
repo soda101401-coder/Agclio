@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -193,8 +194,6 @@ private fun ChatAudioPlayerCore(
     var hasError by remember(playerKey) { mutableStateOf(false) }
     var triedFallback by remember(playerKey) { mutableStateOf(false) }
     var playbackSpeed by remember(playerKey) { mutableFloatStateOf(1f) }
-    var downloadState by remember(playerKey) { mutableStateOf(MediaDownloadState.IDLE) }
-    var savedDownload by remember(playerKey) { mutableStateOf<SavedArtifactDownload?>(null) }
 
     val isDisposed = remember(playerKey) { AtomicBoolean(false) }
     val fallbackFileRef = remember(playerKey) { arrayOfNulls<File>(1) }
@@ -212,6 +211,13 @@ private fun ChatAudioPlayerCore(
             else -> source
         }
     }
+
+    val downloadKey = remember(downloadSource, displayTitle) {
+        ArtifactDownloadHelper.downloadKey("audio", downloadSource, displayTitle)
+    }
+    val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
+    val downloadState = receipts[downloadKey]?.state ?: MediaDownloadState.IDLE
+    val savedDownload = receipts[downloadKey]?.saved
 
     val listener = remember(holder) {
         object : Player.Listener {
@@ -618,27 +624,8 @@ private fun ChatAudioPlayerCore(
                             }
                             MediaDownloadState.DOWNLOADING -> Unit
                             MediaDownloadState.IDLE -> {
-                                downloadState = MediaDownloadState.DOWNLOADING
-                                coroutineScope.launch {
-                                    val saved = ImageDownloadHelper.saveAudioToDownloads(
-                                        context = context,
-                                        audioSource = downloadSource,
-                                        title = displayTitle
-                                    )
-                                    if (saved != null) {
-                                        savedDownload = saved
-                                        downloadState = MediaDownloadState.DONE
-                                        AppToastHelper.showToast(
-                                            context.getString(R.string.artifact_download_saved, saved.displayName),
-                                            ChatToastType.SUCCESS
-                                        )
-                                    } else {
-                                        downloadState = MediaDownloadState.IDLE
-                                        AppToastHelper.showToast(
-                                            context.getString(R.string.artifact_download_failed, displayTitle),
-                                            ChatToastType.ERROR
-                                        )
-                                    }
+                                ArtifactDownloadHelper.request(context, "audio", downloadSource, displayTitle, downloadKey) { app, sourceKey ->
+                                    ImageDownloadHelper.saveAudioToDownloads(app, downloadSource, displayTitle, sourceKey)
                                 }
                             }
                         }

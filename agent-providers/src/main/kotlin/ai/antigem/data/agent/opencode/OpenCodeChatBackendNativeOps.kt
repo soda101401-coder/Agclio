@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.ComponentTasks
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.delay
@@ -473,49 +476,54 @@ internal suspend fun OpenCodeChatBackend.readNativePluginsImpl(previous: NativeP
 }
 
 internal suspend fun OpenCodeChatBackend.updateNativePluginImpl(snapshot: NativePluginInventory, reviewed: OpenCodeBridgeClient.NativePlugin):
-    Result<Unit> = withContext(worker) {
-    runCatching {
-        val target = reviewed.target ?: error("只能更新官方包插件。")
-        check(reviewed.sourceType == "package" && reviewed.outdated && !reviewed.updating &&
-            reviewed in snapshot.entries && snapshot.canUpdate)
-        check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新。" }
-        val fresh = client.listNativePlugins(snapshot.location).getOrThrow()
-        check(fresh.any { it == reviewed }) { "插件状态已变化，请重新检查更新。" }
-        val active = client.get("/session/active", snapshot.location).getOrThrow().obj().o("data")
-            ?: error("无法确认运行中的会话。")
-        check(active.isEmpty() && nativeTransferDirectory() == snapshot.directory) {
-            "存在运行中的原生会话或工作区已变化，请稍后更新。"
+    Result<Unit> = runCatching {
+        ComponentTasks.awaitOwned("opencode:plugin-write:${snapshot.directory}", application.getString(R.string.shared_tools_working)) {
+            withContext(worker) {
+                val target = reviewed.target ?: error("只能更新官方包插件。")
+                check(reviewed.sourceType == "package" && reviewed.outdated && !reviewed.updating &&
+                    reviewed in snapshot.entries && snapshot.canUpdate)
+                check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新。" }
+                val fresh = client.listNativePlugins(snapshot.location).getOrThrow()
+                check(fresh.any { it == reviewed }) { "插件状态已变化，请重新检查更新。" }
+                val active = client.get("/session/active", snapshot.location).getOrThrow().obj().o("data")
+                    ?: error("无法确认运行中的会话。")
+                check(active.isEmpty() && nativeTransferDirectory() == snapshot.directory) {
+                    "存在运行中的原生会话或工作区已变化，请稍后更新。"
+                }
+                client.updateNativePlugin(target, snapshot.location).getOrThrow()
+            }
         }
-        client.updateNativePlugin(target, snapshot.location).getOrThrow()
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-}
 
 internal suspend fun OpenCodeChatBackend.installNativePluginImpl(snapshot: NativePluginInventory, packageSpec: String): Result<Unit> =
-    withContext(worker) {
-        runCatching {
-            val spec = packageSpec.trim()
-            require(spec.length in 1..214 &&
-                spec.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))) {
-                "请输入有效的 npm 插件包名（例如 @tavily/opencode-plugin 或 opencode-mem）。"
+    runCatching {
+        val runtime = RuntimeEnvironments.current(application)
+        ComponentTasks.awaitOwned("opencode:plugin-write:${snapshot.directory}", application.getString(R.string.shared_tools_working)) {
+            withContext(worker) {
+                val spec = packageSpec.trim()
+                require(spec.length in 1..214 &&
+                    spec.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))) {
+                    "请输入有效的 npm 插件包名（例如 @tavily/opencode-plugin 或 opencode-mem）。"
+                }
+                check(!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                    "远程模式暂不支持直接安装 npm 插件，请在远程终端运行 opencode plugin add $spec。"
+                }
+                check(RuntimeEnvironments.current(application).identity == runtime.identity) { "运行环境已变化，请刷新后重试。" }
+                check(runtime.isInstalled && runtime.supportsStdio) { "本地 OpenCode 运行环境不可用。" }
+                check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新后重试。" }
+                val binary = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
+                    ?: runtime.resolveExecutable("opencode", runtime.homePath, emptyMap())
+                val result = runtime.executeArgv(
+                    listOf(binary, "plugin", "add", spec),
+                    timeoutSeconds = 180,
+                    workingDir = snapshot.directory
+                )
+                check(result.exitCode == 0) {
+                    val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }?.take(160)
+                    if (detail.isNullOrBlank()) "安装插件失败（退出码 ${result.exitCode}）。"
+                    else "安装插件失败：$detail"
+                }
+                _nativePluginRevision.value += 1
             }
-            check(!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                "远程模式暂不支持直接安装 npm 插件，请在远程终端运行 opencode plugin add $spec。"
-            }
-            val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
-            check(runtime.isInstalled && runtime.supportsStdio) { "本地 OpenCode 运行环境不可用。" }
-            check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新后重试。" }
-            val binary = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
-                ?: runtime.resolveExecutable("opencode", runtime.homePath, emptyMap())
-            val result = runtime.executeArgv(
-                listOf(binary, "plugin", "add", spec),
-                timeoutSeconds = 180,
-                workingDir = snapshot.directory
-            )
-            check(result.exitCode == 0) {
-                val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }?.take(160)
-                if (detail.isNullOrBlank()) "安装插件失败（退出码 ${result.exitCode}）。"
-                else "安装插件失败：$detail"
-            }
-            _nativePluginRevision.value += 1
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-    }
+        }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }

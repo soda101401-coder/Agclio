@@ -3,7 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.foundation.shape.CircleShape
@@ -85,7 +85,6 @@ fun MarkdownImageView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
     var showFullDialog by remember { mutableStateOf(false) }
@@ -109,8 +108,6 @@ fun MarkdownImageView(
     var isImageError by remember(source, retryNonce, imageRequest) {
         mutableStateOf(false)
     }
-    var downloadState by remember(source) { mutableStateOf(MediaDownloadState.IDLE) }
-    var savedDownload by remember(source) { mutableStateOf<SavedArtifactDownload?>(null) }
 
     val hasError = sourceResult != null && (imageRequest == null || isImageError)
     val cardShape = RoundedCornerShape(20.dp)
@@ -205,6 +202,10 @@ fun MarkdownImageView(
                 val displayTitle = image.alt.ifBlank {
                     source.substringAfterLast('/').substringBefore('?').ifBlank { "Image" }
                 }
+                val downloadKey = remember(source, displayTitle) { ArtifactDownloadHelper.downloadKey("image", source, displayTitle) }
+                val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
+                val downloadState = receipts[downloadKey]?.state ?: MediaDownloadState.IDLE
+                val savedDownload = receipts[downloadKey]?.saved
                 DsHairlineDivider()
                 Row(
                     modifier = Modifier
@@ -257,27 +258,8 @@ fun MarkdownImageView(
                                 }
                                 MediaDownloadState.DOWNLOADING -> Unit
                                 MediaDownloadState.IDLE -> {
-                                    downloadState = MediaDownloadState.DOWNLOADING
-                                    coroutineScope.launch {
-                                        val saved = ImageDownloadHelper.saveImageToDownloads(
-                                            context = context,
-                                            imageSource = source,
-                                            title = displayTitle
-                                        )
-                                        if (saved != null) {
-                                            savedDownload = saved
-                                            downloadState = MediaDownloadState.DONE
-                                            AppToastHelper.showToast(
-                                                context.getString(R.string.artifact_download_saved, saved.displayName),
-                                                ChatToastType.SUCCESS
-                                            )
-                                        } else {
-                                            downloadState = MediaDownloadState.IDLE
-                                            AppToastHelper.showToast(
-                                                context.getString(R.string.artifact_download_failed, displayTitle),
-                                                ChatToastType.ERROR
-                                            )
-                                        }
+                                    ArtifactDownloadHelper.request(context, "image", source, displayTitle, downloadKey) { app, sourceKey ->
+                                        ImageDownloadHelper.saveImageToDownloads(app, source, displayTitle, sourceKey)
                                     }
                                 }
                             }

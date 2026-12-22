@@ -6,7 +6,12 @@ import android.webkit.MimeTypeMap
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.HubMediaResolver
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import ai.antigem.domain.model.ArtifactSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,14 +29,76 @@ data class SavedArtifactDownload(
     val displayName: String,
 )
 
+internal data class DownloadReceipt(
+    val state: MediaDownloadState,
+    val saved: SavedArtifactDownload? = null,
+)
+
 object ArtifactDownloadHelper {
+    private val _receipts = MutableStateFlow<Map<String, DownloadReceipt>>(emptyMap())
+    internal val receipts = _receipts.asStateFlow()
+
+    internal fun downloadKey(kind: String, source: String, title: String): String =
+        "$kind:${HubMediaResolver.stableDiskCacheKey(source)}:$title"
+
+    private fun publishReceipt(key: String, receipt: DownloadReceipt?) {
+        val previous = _receipts.value - key
+        if (receipt == null) {
+            _receipts.value = previous
+            return
+        }
+        val oldest = previous.entries.firstOrNull { it.value.state == MediaDownloadState.DONE }?.key
+        val retained = if (receipt.state == MediaDownloadState.DONE && oldest != null &&
+            previous.count { it.value.state == MediaDownloadState.DONE } >= 64) previous - oldest else previous
+        _receipts.value = retained + (key to receipt)
+    }
+
+    /** The owner never receives a rendered row, Activity or snackbar callback. */
+    internal fun submit(
+        context: Context, kind: String, source: String, title: String,
+        key: String = downloadKey(kind, source, title),
+        showResult: Boolean = false,
+        save: suspend (Context, String) -> SavedArtifactDownload?,
+    ): CompletableDeferred<SavedArtifactDownload?>? {
+        val sourceKey = HubMediaResolver.stableDiskCacheKey(source)
+        if (sourceKey.isBlank() || key != "$kind:$sourceKey:$title") return null
+        val app = context.applicationContext
+        val result = CompletableDeferred<SavedArtifactDownload?>()
+        var saved: SavedArtifactDownload? = null
+        val started = ComponentTasks.start(
+            id = "public-download:$key",
+            onStart = { publishReceipt(key, DownloadReceipt(MediaDownloadState.DOWNLOADING)) },
+            onComplete = { failure ->
+                val completed = saved?.takeIf { failure == null }
+                publishReceipt(key, completed?.let { DownloadReceipt(MediaDownloadState.DONE, it) })
+                result.complete(completed)
+                if (showResult) {
+                    if (completed == null) {
+                        AppToastHelper.showToast(app.getString(R.string.artifact_download_failed, title), ChatToastType.ERROR)
+                    } else {
+                        AppToastHelper.showToast(app.getString(R.string.artifact_download_saved, completed.displayName), ChatToastType.SUCCESS)
+                    }
+                }
+            },
+        ) {
+            if (sourceKey == HubMediaResolver.stableDiskCacheKey(source)) saved = save(app, sourceKey)
+        }
+        return result.takeIf { started }
+    }
+
+    internal fun request(
+        context: Context, kind: String, source: String, title: String, key: String,
+        save: suspend (Context, String) -> SavedArtifactDownload?,
+    ) {
+        submit(context, kind, source, title, key, showResult = true, save = save)
+    }
 
     suspend fun downloadToPublicDownloads(
         context: Context,
         rawSource: String,
         artifactName: String,
+        sourceKey: String = HubMediaResolver.stableDiskCacheKey(rawSource),
     ): SavedArtifactDownload? {
-        val sourceKey = HubMediaResolver.stableDiskCacheKey(rawSource)
         val (savedUri, mimeType, fileName) = withContext(Dispatchers.IO) {
             saveArtifactToDownloads(context, rawSource, artifactName, sourceKey)
         }
@@ -58,11 +125,15 @@ object ArtifactDownloadHelper {
             return
         }
 
-        val sourceKey = HubMediaResolver.stableDiskCacheKey(targetUri)
+        val name = artifact.name
+        val transfer = submit(context, "artifact", targetUri, name) { app, sourceKey ->
+            downloadToPublicDownloads(app, targetUri, name, sourceKey)
+        } ?: return
         coroutineScope.launch {
-            val (savedUri, mimeType, fileName) = withContext(Dispatchers.IO) {
-                saveArtifactToDownloads(context, targetUri, artifact.name, sourceKey)
-            }
+            val saved = transfer.await()
+            val savedUri = saved?.uri
+            val mimeType = saved?.mimeType.orEmpty()
+            val fileName = saved?.displayName ?: name
 
             if (savedUri != null) {
                 if (snackbarHostState != null) {

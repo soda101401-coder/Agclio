@@ -32,9 +32,9 @@ object ImageDownloadHelper {
         context: Context,
         imageSource: String,
         title: String = "",
+        diskKey: String = HubMediaResolver.stableDiskCacheKey(imageSource),
     ): SavedArtifactDownload? {
         if (imageSource.isBlank()) return null
-        val diskKey = HubMediaResolver.stableDiskCacheKey(imageSource)
         return saveImageWithKey(context, imageSource, title, diskKey)
     }
 
@@ -76,9 +76,9 @@ object ImageDownloadHelper {
         context: Context,
         audioSource: String,
         title: String = "",
+        ownerKey: String = AgclioMedia3.cacheKeyFor(audioSource),
     ): SavedArtifactDownload? {
         if (audioSource.isBlank()) return null
-        val ownerKey = AgclioMedia3.cacheKeyFor(audioSource)
         return saveAudioWithKey(context, audioSource, title, ownerKey)
     }
 
@@ -94,9 +94,11 @@ object ImageDownloadHelper {
             return
         }
 
-        val sourceKey = HubMediaResolver.stableDiskCacheKey(imageSource)
+        val transfer = ArtifactDownloadHelper.submit(context, "image", imageSource, title) { app, sourceKey ->
+            saveImageWithKey(app, imageSource, title, sourceKey)
+        } ?: return
         coroutineScope.launch {
-            val saved = saveImageWithKey(context, imageSource, title, sourceKey)
+            val saved = transfer.await()
 
             if (saved != null) {
                 if (snackbarHostState != null) {
@@ -129,9 +131,12 @@ object ImageDownloadHelper {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_video), ChatToastType.ERROR)
             return
         }
+        val transfer = ArtifactDownloadHelper.submit(context, "video", videoSource, title) { app, sourceKey ->
+            if (sourceKey == ownerKey) saveVideoToDownloads(app, videoSource, title, ownerKey) else null
+        } ?: return
         coroutineScope.launch {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saving_video))
-            val saved = saveVideoToDownloads(context, videoSource, title, ownerKey)
+            val saved = transfer.await()
             if (saved != null) {
                 AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_video_saved), ChatToastType.SUCCESS)
             } else {
@@ -159,9 +164,11 @@ object ImageDownloadHelper {
             return
         }
 
-        val ownerKey = AgclioMedia3.cacheKeyFor(audioSource)
+        val transfer = ArtifactDownloadHelper.submit(context, "audio", audioSource, title) { app, sourceKey ->
+            saveAudioWithKey(app, audioSource, title, sourceKey)
+        } ?: return
         coroutineScope.launch {
-            val saved = saveAudioWithKey(context, audioSource, title, ownerKey)
+            val saved = transfer.await()
 
             if (saved != null) {
                 val savedMessage = context.getString(

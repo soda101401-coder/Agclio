@@ -2,6 +2,7 @@ package ai.antigem.data.agent.claude
 
 import ai.antigem.data.agent.extensions.marketplace.PlazaPicks
 import ai.antigem.data.agent.AgentCliJobObserver
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -560,24 +561,28 @@ class ClaudeConfigManager(
     suspend fun installFromPlaza(body: ClaudePluginAction) {
         val origin = client.settingsScope()
         val runtimeId = client.settingsRuntimeId()
-        pluginMutex.withLock {
-            check(origin == client.settingsScope()) { "Claude runtime changed" }
-            val before = client.plugins(runtimeId).getOrThrow()
-            check(origin == client.settingsScope()) { "Claude runtime changed" }
-            if (body.plugin.endsWith("@${PlazaPicks.CLAUDE_MARKET}")) {
-                check(before.plugins.available.any {
+        val install: suspend () -> Unit = {
+            pluginMutex.withLock {
+                check(origin == client.settingsScope()) { "Claude runtime changed" }
+                val before = client.plugins(runtimeId).getOrThrow()
+                check(origin == client.settingsScope()) { "Claude runtime changed" }
+                if (body.plugin.endsWith("@${PlazaPicks.CLAUDE_MARKET}")) {
+                    check(before.plugins.available.any {
+                        PlazaPicks.claudeKey(it.key, it.marketplace) == body.plugin
+                    }) { "Plugin unavailable in this Claude environment" }
+                }
+                pluginsOrigin = origin
+                _plugins.value = before
+                check(body.plugin.isBlank() || before.plugins.installed.none {
                     PlazaPicks.claudeKey(it.key, it.marketplace) == body.plugin
-                }) { "Plugin unavailable in this Claude environment" }
+                }) {
+                    "Plugin already installed"
+                }
             }
-            pluginsOrigin = origin
-            _plugins.value = before
-            check(body.plugin.isBlank() || before.plugins.installed.none {
-                PlazaPicks.claudeKey(it.key, it.marketplace) == body.plugin
-            }) {
-                "Plugin already installed"
-            }
+            performPluginAction(if (body.plugin.isBlank()) "marketplace-add" else "install", body, origin)
         }
-        performPluginAction(if (body.plugin.isBlank()) "marketplace-add" else "install", body, origin)
+        if (runtimeId == null) install()
+        else ComponentTasks.awaitOwned("claude:plaza-plugin:$runtimeId", "Plugin is busy", install)
     }
 
     private suspend fun performPluginAction(action: String, body: ClaudePluginAction, origin: String): Boolean {

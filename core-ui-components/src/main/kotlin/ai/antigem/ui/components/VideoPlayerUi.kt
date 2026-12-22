@@ -96,7 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.ui.designsystem.DsProgressRing
 
 private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -234,7 +234,6 @@ private fun FullscreenVideoDialog(c: VideoPlayerController, title: String, onClo
 @Composable
 fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
     val c = remember(source) { VideoPlayerController(context, source) }
@@ -250,8 +249,10 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
     val title = caption.ifBlank { c.name }
     val inFullscreen = FullscreenVideo.current?.controller === c
     val durationMs = if (c.durationMs > 0) c.durationMs else (preview?.durationMs ?: 0)
-    var downloadState by remember(source) { mutableStateOf(MediaDownloadState.IDLE) }
-    var savedDownload by remember(source) { mutableStateOf<SavedArtifactDownload?>(null) }
+    val downloadKey = remember(c.source, title) { ArtifactDownloadHelper.downloadKey("video", c.source, title) }
+    val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
+    val downloadState = receipts[downloadKey]?.state ?: MediaDownloadState.IDLE
+    val savedDownload = receipts[downloadKey]?.saved
 
     val cardShape = RoundedCornerShape(20.dp)
     val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.36f)
@@ -358,28 +359,10 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
                                 }
                                 MediaDownloadState.DOWNLOADING -> Unit
                                 MediaDownloadState.IDLE -> {
-                                    downloadState = MediaDownloadState.DOWNLOADING
-                                    scope.launch {
-                                        val saved = ImageDownloadHelper.saveVideoToDownloads(
-                                            context = context,
-                                            videoSource = c.source,
-                                            title = title,
-                                            ownerKey = c.ownerKey
-                                        )
-                                        if (saved != null) {
-                                            savedDownload = saved
-                                            downloadState = MediaDownloadState.DONE
-                                            AppToastHelper.showToast(
-                                                context.getString(R.string.artifact_download_saved, saved.displayName),
-                                                ChatToastType.SUCCESS
-                                            )
-                                        } else {
-                                            downloadState = MediaDownloadState.IDLE
-                                            AppToastHelper.showToast(
-                                                context.getString(R.string.artifact_download_failed, title),
-                                                ChatToastType.ERROR
-                                            )
-                                        }
+                                    val videoSource = c.source
+                                    val ownerKey = c.ownerKey
+                                    ArtifactDownloadHelper.request(context, "video", videoSource, title, downloadKey) { app, sourceKey ->
+                                        if (sourceKey == ownerKey) ImageDownloadHelper.saveVideoToDownloads(app, videoSource, title, ownerKey) else null
                                     }
                                 }
                             }

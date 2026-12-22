@@ -65,6 +65,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.ComponentTasks
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,6 +93,7 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -213,6 +215,20 @@ private fun CodexPluginsContent(
             backend.client.rpc(method, scopedParams, timeoutMs = timeoutMs, binding = binding).getOrThrow()
         }.onFailure { if (it is CancellationException) throw it }
 
+    suspend fun longPluginRpc(method: String, params: JsonObject): Result<JsonElement> {
+        // The remote bridge does not expose a frozen authenticated plugin binding.
+        val binding = targetBinding?.takeIf { targetReady && !remote } ?: return pluginRpc(method, params, 300_000)
+        val app = context.applicationContext
+        val busy = app.getString(R.string.shared_tools_working)
+        val changed = app.getString(R.string.agclio_codex_plugins_runtime_changed)
+        return runCatching {
+            ComponentTasks.awaitOwned("codex:plugin-download:${binding.bindingId}", busy) {
+                check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).identity == binding.runtime.identity) { changed }
+                backend.client.rpc(method, params, timeoutMs = 300_000, binding = binding).getOrThrow()
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
     suspend fun parseCatalog(response: Result<JsonElement>): Result<CxPluginData> = withContext(Dispatchers.Default) {
         response.mapCatching {
             parsePluginList(
@@ -282,10 +298,10 @@ private fun CodexPluginsContent(
         reload(index)
     }
 
-    fun run(key: String, action: String, method: String, params: JsonObject, notifyResult: (JsonElement) -> Unit) {
+    fun run(key: String, action: String, method: String, params: JsonObject, download: Boolean = false, notifyResult: (JsonElement) -> Unit) {
         ops[key] = action
-        scope.launch {
-            pluginRpc(method, params, 300_000)
+        scope.launch(start = if (download) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
+            (if (download) longPluginRpc(method, params) else pluginRpc(method, params, 300_000))
                 .onSuccess {
                     notifyResult(it)
                     refreshAfterMutation()
@@ -300,7 +316,7 @@ private fun CodexPluginsContent(
         }
     }
 
-    fun install(p: CxPlugin) = run(p.id, "install", "plugin/install", p.targetParams()) { res ->
+    fun install(p: CxPlugin) = run(p.id, "install", "plugin/install", p.targetParams(), download = true) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
         val title = catalogText.name(p.title)
         toast(if (apps.isNotEmpty()) context.getString(R.string.agclio_codex_plugins_installed_auth, title, apps.joinToString())
@@ -562,8 +578,9 @@ private fun CodexPluginsContent(
                                     loading = addingMarket,
                                     onClick = {
                                         addingMarket = true
-                                        scope.launch {
-                                            pluginRpc("marketplace/add", buildJsonObject { put("source", marketSource) }, 300_000)
+                                        val source = marketSource
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            longPluginRpc("marketplace/add", buildJsonObject { put("source", source) })
                                                 .onSuccess { res ->
                                                     val o = res as? JsonObject
                                                     val name = o.str("marketplaceName") ?: marketSource
@@ -660,7 +677,7 @@ private fun CodexPluginsContent(
                                                     leadingIcon = { Icon(DsRoundedIcons.Refresh, contentDescription = null) },
                                                     onClick = {
                                                         mktMenuOpen = false
-                                                        run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
+                                                        run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }, download = true) { res ->
                                                             val response = res as? JsonObject
                                                             val errors = response.a("errors")
                                                             val upgraded = response.a("upgradedRoots")

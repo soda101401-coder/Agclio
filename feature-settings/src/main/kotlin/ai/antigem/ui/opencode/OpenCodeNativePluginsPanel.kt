@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 internal enum class OpenCodePluginLoadStatus { LOADED, FAILED, UNCONFIRMED }
@@ -135,7 +136,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                         val before = inventory ?: return@DsActionPair
                         val spec = trimmed
                         showAddPlugin = false
-                        scope.launch {
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             pageOperation.run {
                                 backend.installNativePlugin(before, spec)
                                     .onSuccess {
@@ -240,7 +241,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                 val before = inventory
                 confirm = null
                 if (before != null) {
-                    scope.launch {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         pageOperation.run {
                             try {
                                 backend.updateNativePlugin(before, plugin).getOrThrow()
