@@ -55,42 +55,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.roundToInt
 
-/**
- * AntiGem CN 统一原生 Compose 动效规范：
- * 覆盖交互反馈、页面过渡、状态变化、手势物理阻尼与系统级“减少动态效果”降级。
- */
-enum class BackTransitionStyle(val label: String) {
-    IOS_PARALLAX("视差滑出"),
-    RECEDE_CARD("微缩退让"),
-    VERTICAL_SHEET("下拉收起")
-}
-
-object BackTransitionStylePrefs {
-    private const val PREFS_NAME = "back_transition_style_prefs"
-    private const val KEY_STYLE = "style"
-
-    @Volatile
-    private var prefs: android.content.SharedPreferences? = null
-
-    private val _style = kotlinx.coroutines.flow.MutableStateFlow(BackTransitionStyle.RECEDE_CARD)
-    val style: kotlinx.coroutines.flow.StateFlow<BackTransitionStyle> = _style
-
-    @Synchronized
-    fun ensureInit(context: android.content.Context) {
-        if (prefs != null) return
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-        prefs = sp
-        // Lock to RECEDE_CARD (微缩退让) as the single unified back transition style.
-        _style.value = BackTransitionStyle.RECEDE_CARD
-    }
-
-    fun setStyle(context: android.content.Context, style: BackTransitionStyle) {
-        ensureInit(context)
-        prefs?.edit()?.putString(KEY_STYLE, BackTransitionStyle.RECEDE_CARD.name)?.apply()
-        _style.value = BackTransitionStyle.RECEDE_CARD
-    }
-}
-
 @Immutable
 object AppMotionTransitions {
     fun notificationEnter(reducedMotion: Boolean): EnterTransition =
@@ -193,7 +157,7 @@ object AppMotionTransitions {
         else slideInHorizontally(
             spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Sheet.SPRING_STIFFNESS,
+                stiffness = AppMotion.Sheet.SPRING_STIFFNESS,
                 visibilityThreshold = IntOffset.VisibilityThreshold,
             )
         ) { it } +
@@ -204,7 +168,7 @@ object AppMotionTransitions {
         else slideOutHorizontally(
             spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Sheet.SPRING_STIFFNESS,
+                stiffness = AppMotion.Sheet.SPRING_STIFFNESS,
                 visibilityThreshold = IntOffset.VisibilityThreshold,
             )
         ) { it } +
@@ -285,7 +249,7 @@ object AppMotionTransitions {
     ): ContentTransform {
         if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
         // Navigation 3 owns the gesture; use the same planar scale and curve as retained pages.
-        val backCurve = PageBackCurve
+        val backCurve = AppMotion.PageBackCurve
         val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(AppMotion.Durations.FAST, easing = backCurve)
         val floatSpec = tween<Float>(AppMotion.Durations.FAST, easing = backCurve)
         return if (style == BackTransitionStyle.IOS_PARALLAX) {
@@ -296,9 +260,9 @@ object AppMotionTransitions {
             )
         } else {
             ContentTransform(
-                targetContentEnter = scaleIn(floatSpec, initialScale = PageBackMinScale),
+                targetContentEnter = scaleIn(floatSpec, initialScale = AppMotion.PageBackMinScale),
                 initialContentExit = slideOutHorizontally(offsetSpec) { it * direction } +
-                    scaleOut(floatSpec, targetScale = PageBackMinScale, transformOrigin = TransformOrigin.Center),
+                    scaleOut(floatSpec, targetScale = AppMotion.PageBackMinScale, transformOrigin = TransformOrigin.Center),
                 targetContentZIndex = -1f
             )
         }
@@ -336,7 +300,7 @@ object AppMotionTransitions {
             initialScale = topBarExpandCardJellyStartX(style),
             transformOrigin = transformOrigin,
             animationSpec = topBarExpandCardJellyScaleX(true, style, reducedMotion = false)
-        ) + fadeIn(AppMotion.Springs.popoverAlpha(open = true, style = style))
+        ) + fadeIn(popoverAlpha(open = true, style = style))
     }
 
     /** 顶栏右上角锚点大卡片收起转场（对标 FlClash UnfoldMotion 与 dropletReturn）。 */
@@ -505,7 +469,7 @@ object AppMotionTransitions {
     ): ContentTransform {
         if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
         val enterSpec = AppMotion.Springs.tickerSlideEnter()
-        val exitSpec = standardTween<androidx.compose.ui.unit.IntOffset>(AppMotion.Durations.FAST)
+        val exitSpec = AppMotion.standardTween<androidx.compose.ui.unit.IntOffset>(AppMotion.Durations.FAST)
         val enterFade = fadeIn(AppMotion.standardTween(AppMotion.Durations.NORMAL))
         val exitFade = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST))
         val sign = if (direction >= 0) 1 else -1

@@ -203,7 +203,7 @@ fun Modifier.dsElasticPress(
             .then(
                 if (highlightShape != null) {
                     Modifier.drawWithCache {
-                        val outline = Path().apply { addOutline(highlightShape.createOutline(size, layoutDirection, this@drawWithCache)) }
+                        val outline = Path().apply { addOutline(highlightShape.createOutline(this@drawWithCache.size, layoutDirection, this@drawWithCache)) }
                         // Fixed gradient geometry; draw-only translation follows the pointer without rebuilding the shader.
                         val stops = Array(8) { index ->
                             if (index == 0) 0f to Color.White

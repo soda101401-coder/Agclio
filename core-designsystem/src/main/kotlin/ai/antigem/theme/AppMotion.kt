@@ -167,6 +167,7 @@ object AppMotion {
     }
 
     object Easings {
+        internal val BannerExitEaseIn: Easing = CubicBezierEasing(0.42f, 0f, 1f, 1f)
         internal val PopupGather: Easing = CubicBezierEasing(0.34f, -0.28f, 0.68f, 1f)
         internal val PopupFold: Easing = CubicBezierEasing(0.36f, 0.10f, 0.66f, 0.96f)
         internal val PopupSettle: Easing = CubicBezierEasing(0.60f, 0f, 0.80f, 0.25f)
