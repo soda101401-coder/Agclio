@@ -112,10 +112,28 @@ object CodexCloudWorkspace {
 
     fun messagesFor(conversationId: String): List<ChatMessage>? = cloudMessages[conversationId]
 
-    fun cancel(conversationId: String): Boolean = activeJobs.remove(conversationId)?.let {
+    fun cancel(conversationId: String): Boolean = activeJobs[conversationId]?.let {
         it.cancel()
         true
     } ?: false
+
+    /** Explicit deletion ends local history retention, not the owning cloud execution. */
+    internal fun forgetDeletedConversation(conversationId: String) {
+        val deletedTurn = cloudMessages[conversationId]?.lastOrNull()?.id ?: return
+        fun releaseHistory() {
+            cloudMessages.computeIfPresent(conversationId) { _, messages ->
+                if (messages.lastOrNull()?.id != deletedTurn) messages else {
+                    remoteThreadIds.remove(conversationId)
+                    null
+                }
+            }
+        }
+        val job = activeJobs[conversationId]
+        if (job == null) releaseHistory() else job.invokeOnCompletion {
+            activeJobs.remove(conversationId, job)
+            releaseHistory()
+        }
+    }
 
     internal fun setThreadId(conversationId: String, threadId: String) {
         if (threadId.isNotBlank()) remoteThreadIds[conversationId] = threadId

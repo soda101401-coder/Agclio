@@ -777,6 +777,7 @@ internal fun CodexChatBackend.deleteConversationImpl(id: String) {
             }
             localTeam.onThreadDeleted(id)
         }
+        CodexCloudWorkspace.forgetDeletedConversation(id)
         backendScope.launch(worker) {
             conversationCatalog.localRows.remove(id)
             sessionPermissionChoices.remove(id)
