@@ -9,4 +9,9 @@
     <string name="agclio_gesture_quote">引用到输入框</string>
     <string name="agclio_gesture_quote_added">已引用到输入框</string>
     <string name="agclio_gesture_quote_truncated">［引用内容已截短］</string>
+    <string name="agclio_gesture_quote_card_title">引用内容</string>
+    <string name="agclio_gesture_quote_card_edited">引用内容 · 已精简</string>
+    <string name="agclio_gesture_quote_edit">编辑引用</string>
+    <string name="agclio_gesture_quote_done">完成编辑</string>
+    <string name="agclio_gesture_quote_restore">恢复原文</string>
 </resources>

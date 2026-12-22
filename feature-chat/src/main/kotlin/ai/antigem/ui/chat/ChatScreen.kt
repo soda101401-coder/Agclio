@@ -557,7 +557,8 @@ fun ChatScreen(
         onOpenTerminal = onNavigateToTerminal,
         onOpenCodexGoal = { dialogs.showCodexGoal = true },
         onToggleDictation = if (voice.voiceEnabled) voice.toggleDictation else null,
-        onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null
+        onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null,
+        onUpdateSwipeQuote = composerQuote.update,
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)

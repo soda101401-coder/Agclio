@@ -133,6 +133,7 @@ internal data class ChatComposerCallbacks(
     val onSetPaseoDelegateParent: (String?) -> Unit,
     val onSetPaseoFoldOverride: (Boolean?) -> Unit,
     val onSetPaseoTurnBehavior: (String) -> Unit,
+    val onUpdateSwipeQuote: ((ai.antigem.ui.components.ChatComposerSwipeQuote) -> Unit)? = null,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
@@ -410,6 +411,7 @@ internal fun ChatComposerArea(
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         swipeQuote = state.swipeQuote,
+        onUpdateSwipeQuote = callbacks.onUpdateSwipeQuote,
         onComposerWidthChanged = onComposerWidthChanged,
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,

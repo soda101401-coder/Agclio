@@ -172,6 +172,7 @@ fun ChatInputBar(
     onToggleDictation: (() -> Unit)? = null,
     onStartVoiceMode: (() -> Unit)? = null,
     swipeQuote: ChatComposerSwipeQuote? = null,
+    onUpdateSwipeQuote: ((ChatComposerSwipeQuote) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
@@ -273,7 +274,14 @@ fun ChatInputBar(
                 ) { workspaceStatus() }
             }
 
-            activeSwipeQuote?.let { SwipeQuoteComposerPreview(it, textFieldState, focusRequester) }
+            activeSwipeQuote?.let {
+                SwipeQuoteComposerPreview(
+                    quote = it,
+                    textFieldState = textFieldState,
+                    focusRequester = focusRequester,
+                    onUpdateQuote = onUpdateSwipeQuote,
+                )
+            }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
             remember(context) {

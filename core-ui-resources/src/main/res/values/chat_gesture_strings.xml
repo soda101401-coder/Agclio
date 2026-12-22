@@ -9,4 +9,9 @@
     <string name="agclio_gesture_quote">Quote in draft</string>
     <string name="agclio_gesture_quote_added">Quote added to draft</string>
     <string name="agclio_gesture_quote_truncated">[Quote shortened]</string>
+    <string name="agclio_gesture_quote_card_title">Quoted</string>
+    <string name="agclio_gesture_quote_card_edited">Quoted · Edited</string>
+    <string name="agclio_gesture_quote_edit">Edit quote</string>
+    <string name="agclio_gesture_quote_done">Done editing quote</string>
+    <string name="agclio_gesture_quote_restore">Restore original quote</string>
 </resources>

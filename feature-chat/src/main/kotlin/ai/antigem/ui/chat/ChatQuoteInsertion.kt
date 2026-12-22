@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 internal data class ChatQuoteInsertion(
     val preview: ChatComposerSwipeQuote?,
     val insert: (String, Boolean) -> Unit,
+    val update: (ChatComposerSwipeQuote) -> Unit = {},
 )
 
 @Composable
@@ -30,7 +31,9 @@ internal fun rememberChatQuoteInsertion(
     val latestDraft by rememberUpdatedState(draft)
     val latestKey by rememberUpdatedState(conversationKey)
     val latestReadOnly by rememberUpdatedState(readOnly)
-    return ChatQuoteInsertion(preview, insert@{ quoted, fromSwipe ->
+    return ChatQuoteInsertion(
+        preview = preview,
+        insert = insert@{ quoted, fromSwipe ->
         val target = latestDraft
         if (quoted.isBlank() || latestReadOnly || latestKey != conversationKey ||
             target.activeConversationKey != conversationKey) return@insert
@@ -46,5 +49,11 @@ internal fun rememberChatQuoteInsertion(
         if (!fromSwipe) AppToastHelper.showToast(
             context.getString(R.string.agclio_gesture_quote_added), ChatToastType.SUCCESS
         )
-    })
+        },
+        update = { updated ->
+            if (latestKey == conversationKey && latestDraft.activeConversationKey == conversationKey) {
+                preview = updated
+            }
+        },
+    )
 }

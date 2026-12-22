@@ -22,7 +22,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsPullTriggerPhysics
 import ai.antigem.ui.designsystem.DsPullTriggerAxis
-import ai.antigem.ui.designsystem.DsLiquidPullTriggerBadge
+import ai.antigem.ui.designsystem.DsLiquidPullCapsule
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.ui.designsystem.*
@@ -648,28 +648,33 @@ internal fun SwipeQuoteContent(
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
+        val maxContentNudgePx = with(density) { 38.dp.toPx() }
+        val maxOverpullNudgePx = with(density) { 6.dp.toPx() }
         if (showReplyBadge) {
             val currentOffset = offsetState.value
             val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
             val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
-            DsLiquidPullTriggerBadge(
+            val badgeAlpha = (progress * 1.85f).coerceIn(0f, 1f)
+            DsLiquidPullCapsule(
                 progress = progress,
                 overpull = overpull,
                 armed = armed || (held && currentOffset >= thresholdPx),
                 icon = DsRoundedIcons.Reply,
                 axis = DsPullTriggerAxis.Horizontal,
-                size = 36.dp,
-                iconSize = 18.dp,
-                showProgressRing = true,
-                accentWhenArmed = true,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .graphicsLayer {
-                        translationX = (currentOffset * 0.22f).coerceAtLeast(0f)
+                        alpha = badgeAlpha
+                        translationX = (currentOffset * 0.08f).coerceAtLeast(0f)
                     },
             )
         }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offsetState.value }
+        Box(Modifier.fillMaxWidth().graphicsLayer {
+            val currentOffset = offsetState.value
+            val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
+            val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
+            translationX = progress * maxContentNudgePx + overpull * maxOverpullNudgePx
+        }
             .pointerInput(thresholdPx, overpullLimitPx) {
                 val leftEdgeExclusion = 32.dp.toPx()
                 val maxRawDrag = thresholdPx + overpullLimitPx * 3.5f

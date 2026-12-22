@@ -3,22 +3,33 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -28,23 +39,24 @@ import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import kotlin.math.pow
 
-/** Pull axis along which [DsLiquidPullTriggerBadge] stretches like a liquid droplet. */
+/** Pull axis along which liquid pull/swipe trigger capsules stretch. */
 enum class DsPullTriggerAxis {
     Horizontal,
     Vertical,
 }
 
 /**
- * Shared iOS 27 Liquid Glass pull/swipe-to-trigger physics used across message swipe-to-quote,
+ * Shared pull/swipe-to-trigger physics used across message swipe-to-quote,
  * Team Dot swipe-to-reply, bottom pull-up new chat, and [DsOverscrollActionContainer].
  */
 object DsPullTriggerPhysics {
     /**
      * Maps raw user drag distance (`rawPx >= 0`) into visual displacement:
      * - `0..thresholdPx`: responsive 1:1 tracking with no dead zone.
-     * - `> thresholdPx`: UIKit rubber-band resistance (`coeff = 0.55`) approaching `thresholdPx + overpullLimitPx`
+     * - `> thresholdPx`: rubber-band resistance (`coeff = 0.55`) approaching `thresholdPx + overpullLimitPx`
      *   smoothly instead of slamming into a hard wall.
      */
     fun rubberBandDrag(
@@ -81,20 +93,19 @@ object DsPullTriggerPhysics {
     }
 
     /**
-     * Area-preserving droplet stretch along the pull axis (`first`) and cross-axis squash (`second`).
+     * Area-preserving elastic stretch along the pull axis (`first`) and cross-axis squash (`second`).
      */
     fun elasticStretch(progress: Float, overpull: Float): Pair<Float, Float> {
         val p = progress.coerceIn(0f, 1f)
         val o = overpull.coerceIn(0f, 1f)
-        // Subtle elongation as the droplet pulls away from the edge, plus tension past threshold.
-        val pullBell = 4f * p * (1f - p) // Peaks gently mid-pull (0..1)
+        val pullBell = 4f * p * (1f - p)
         val mainAxis = (1f + 0.08f * pullBell + 0.14f * o).coerceIn(1f, 1.24f)
         val crossAxis = (1f / mainAxis.pow(0.58f)).coerceIn(0.84f, 1f)
         return mainAxis to crossAxis
     }
 
     /**
-     * Droplet scale from emergence (`0.36`) to threshold (`0.96`) plus underdamped armed pop bounce.
+     * Circular badge scale from emergence (`0.36`) to threshold (`0.96`) plus underdamped armed pop bounce.
      * `armedPop` may overshoot `1.0f` during the spring pop; the result stays safely bounded.
      */
     fun badgeScale(progress: Float, armedPop: Float): Float {
@@ -106,13 +117,227 @@ object DsPullTriggerPhysics {
 }
 
 /**
- * Unified iOS 27 Liquid Glass circular pull/swipe-to-trigger droplet badge.
+ * Unified liquid pull-to-trigger capsule shared by both bottom pull-up new chat ([DsPullTriggerAxis.Vertical])
+ * and message swipe-to-quote ([DsPullTriggerAxis.Horizontal]).
  *
- * Mirrors iOS 26/27 Messages swipe-to-reply and pull-to-trigger controls:
- * - Emerges smoothly from the edge with area-preserving droplet stretch along [axis].
- * - Draws an optional perimeter progress arc (`0% -> 100%`) while pulling.
- * - On arming (`armed = true`), fires an underdamped spring pop (`k=480, ζ=0.58`), shifts into
- *   accent/luminous glass fill, and brightens the continuous 45° specular rim (`BlendMode.Screen`).
+ * - Outer frosted glass capsule stretches organically along [axis] with a subtle directional arrow.
+ * - Inner circular badge and its 0° -> 360° accent progress ring stay strictly 1:1 round (uniform scaling only).
+ * - Crossing the threshold retracts the outer shell into a tight circle with an underdamped spring pop,
+ *   solid accent bloom, continuous 45° specular rim, and a subtle one-shot expanding halo ring.
+ */
+@Composable
+fun DsLiquidPullCapsule(
+    progress: Float,
+    armed: Boolean,
+    icon: ImageVector,
+    axis: DsPullTriggerAxis,
+    modifier: Modifier = Modifier,
+    overpull: Float = 0f,
+    capsuleCrossSize: Dp = if (axis == DsPullTriggerAxis.Vertical) 44.dp else 38.dp,
+    capsuleMaxLength: Dp = if (axis == DsPullTriggerAxis.Vertical) 82.dp else 68.dp,
+    retractedSize: Dp = if (axis == DsPullTriggerAxis.Vertical) 46.dp else 40.dp,
+    unarmedCircleSize: Dp = if (axis == DsPullTriggerAxis.Vertical) 38.dp else 32.dp,
+    iconSize: Dp = if (axis == DsPullTriggerAxis.Vertical) 20.dp else 17.dp,
+    iconRotationUnarmedDeg: Float = if (axis == DsPullTriggerAxis.Vertical) 0f else -16f,
+    iconRotationArmedDeg: Float = if (axis == DsPullTriggerAxis.Vertical) 90f else 0f,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    val isDark = isAppInDarkTheme()
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val clampedOverpull = overpull.coerceIn(0f, 1f)
+    val isVertical = axis == DsPullTriggerAxis.Vertical
+
+    val armedPop by animateFloatAsState(
+        targetValue = if (armed) 1f else 0f,
+        animationSpec = Ios27Motion.pullTriggerArmPopSpring(reducedMotion),
+        label = "liquid_pull_capsule_armed",
+    )
+    val armedClamped = armedPop.coerceIn(0f, 1f)
+
+    // One-shot expanding halo ring when transitioning into armed state.
+    val haloProgress = remember { Animatable(0f) }
+    LaunchedEffect(armed) {
+        if (armed && !reducedMotion) {
+            haloProgress.snapTo(0f)
+            haloProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            )
+        } else {
+            haloProgress.snapTo(0f)
+        }
+    }
+
+    val overpullDp = (if (isVertical) 8.dp else 7.dp) * clampedOverpull
+    val stretchedLength = lerp(capsuleCrossSize, capsuleMaxLength, clampedProgress) + overpullDp
+    val capsuleWidth = if (isVertical) {
+        lerp(capsuleCrossSize, retractedSize, armedClamped).coerceAtLeast(1.dp)
+    } else {
+        lerp(stretchedLength, retractedSize, armedClamped).coerceAtLeast(1.dp)
+    }
+    val capsuleHeight = if (isVertical) {
+        lerp(stretchedLength, retractedSize, armedClamped).coerceAtLeast(1.dp)
+    } else {
+        lerp(capsuleCrossSize, retractedSize, armedClamped).coerceAtLeast(1.dp)
+    }
+
+    val capsuleShellAlpha = (1f - armedClamped).coerceIn(0f, 1f)
+    val arrowAlpha = (((clampedProgress - 0.18f) / 0.42f).coerceIn(0f, 0.85f)) * capsuleShellAlpha
+    val innerInset = lerp(3.dp, 0.dp, armedClamped)
+
+    val capsuleFill = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f * capsuleShellAlpha)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f * capsuleShellAlpha)
+    }
+
+    // Pure geometric circle sizing + uniform circular scale (never oval).
+    val circleSize = lerp(unarmedCircleSize, retractedSize, armedClamped).coerceAtLeast(1.dp)
+    val uniformScale = if (reducedMotion) {
+        1f
+    } else {
+        val idleGrow = 0.86f + 0.14f * clampedProgress
+        val popBoost = 0.08f * armedPop + 0.03f * clampedOverpull * armedClamped
+        (idleGrow + popBoost).coerceIn(0.82f, 1.18f)
+    }
+
+    val idleCircleFill = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
+    }
+    val accentColor = MaterialTheme.colorScheme.primary
+    val circleFill = lerpColor(idleCircleFill, accentColor, armedClamped)
+
+    val idleIconTint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.90f else 0.78f)
+    val iconTint = lerpColor(idleIconTint, MaterialTheme.colorScheme.onPrimary, armedClamped)
+
+    val ringTrackColor = accentColor.copy(alpha = if (isDark) 0.22f else 0.16f)
+    val pullPillShape = RoundedCornerShape(999.dp)
+
+    Box(
+        modifier = modifier
+            .width(capsuleWidth)
+            .height(capsuleHeight)
+            .dsFloatingControlElevation(shape = pullPillShape, isDark = isDark)
+            .clip(pullPillShape)
+            .background(capsuleFill)
+            .dsSurfaceInnerRim(
+                shape = pullPillShape,
+                tier = DsSurfaceRimTier.FLOATING,
+                enabled = capsuleShellAlpha > 0.05f,
+            ),
+        contentAlignment = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart,
+    ) {
+        if (arrowAlpha > 0.01f) {
+            Icon(
+                imageVector = DsRoundedIcons.ArrowUp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(if (isVertical) Alignment.TopCenter else Alignment.CenterEnd)
+                    .padding(
+                        top = if (isVertical) 9.dp else 0.dp,
+                        end = if (isVertical) 0.dp else 8.dp,
+                    )
+                    .size(if (isVertical) 14.dp else 13.dp)
+                    .graphicsLayer {
+                        alpha = arrowAlpha
+                        rotationZ = if (isVertical) 0f else 90f
+                    },
+            )
+        }
+
+        // Halo + strictly 1:1 circular inner badge
+        Box(
+            modifier = Modifier
+                .padding(
+                    bottom = if (isVertical) innerInset else 0.dp,
+                    start = if (isVertical) 0.dp else innerInset,
+                )
+                .size(circleSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            val haloT = haloProgress.value
+            if (haloT > 0.01f && haloT < 0.99f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val haloScale = 0.88f + 0.56f * haloT
+                    val haloAlpha = (1f - haloT) * 0.58f
+                    drawCircle(
+                        color = accentColor.copy(alpha = haloAlpha),
+                        radius = (size.minDimension * 0.5f) * haloScale,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = uniformScale
+                        scaleY = uniformScale
+                    }
+                    .clip(CircleShape)
+                    .background(circleFill)
+                    .dsLiquidPullSpecularRim(
+                        intensity = (0.48f + 0.62f * armedClamped + 0.16f * clampedOverpull).coerceIn(0f, 1.25f),
+                        isDark = isDark,
+                        capsule = false,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (clampedProgress > 0.04f && armedClamped < 0.96f) {
+                    val ringFade = (1f - armedClamped).coerceIn(0f, 1f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokeWidth = 2.2.dp.toPx()
+                        val inset = strokeWidth * 0.72f
+                        val arcSize = Size(
+                            (size.width - inset * 2f).coerceAtLeast(1f),
+                            (size.height - inset * 2f).coerceAtLeast(1f),
+                        )
+                        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        drawArc(
+                            color = ringTrackColor.copy(alpha = ringTrackColor.alpha * ringFade),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = stroke,
+                        )
+                        drawArc(
+                            color = accentColor.copy(alpha = ringFade),
+                            startAngle = -90f,
+                            sweepAngle = 360f * clampedProgress,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = stroke,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(iconSize)
+                        .graphicsLayer {
+                            if (!reducedMotion) {
+                                val t = if (isVertical) armedClamped else (clampedProgress * 0.55f + armedClamped * 0.45f).coerceIn(0f, 1f)
+                                rotationZ = iconRotationUnarmedDeg + (iconRotationArmedDeg - iconRotationUnarmedDeg) * t
+                            }
+                        },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Circular pull/swipe-to-trigger badge keeping a strictly 1:1 round silhouette with an accent
+ * 0° -> 360° progress arc and underdamped armed pop.
  */
 @Composable
 fun DsLiquidPullTriggerBadge(
@@ -141,24 +366,18 @@ fun DsLiquidPullTriggerBadge(
     )
     val armedClamped = armedPop.coerceIn(0f, 1f)
 
-    val (mainStretch, crossSquash) = if (reducedMotion) {
-        1f to 1f
-    } else {
-        DsPullTriggerPhysics.elasticStretch(clampedProgress, clampedOverpull)
-    }
-    val baseScale = if (reducedMotion) {
+    val uniformScale = if (reducedMotion) {
         if (clampedProgress > 0.01f) 1f else 0f
     } else {
-        DsPullTriggerPhysics.badgeScale(clampedProgress, armedPop)
+        (DsPullTriggerPhysics.badgeScale(clampedProgress, armedPop) + 0.04f * clampedOverpull)
+            .coerceIn(0.32f, 1.24f)
     }
-    val finalScaleX = baseScale * if (axis == DsPullTriggerAxis.Horizontal) mainStretch else crossSquash
-    val finalScaleY = baseScale * if (axis == DsPullTriggerAxis.Vertical) mainStretch else crossSquash
     val containerAlpha = (clampedProgress * 1.75f).coerceIn(0f, 1f)
 
     val idleFill = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f)
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.86f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
     }
     val armedFill = if (accentWhenArmed) {
         MaterialTheme.colorScheme.primary
@@ -169,7 +388,7 @@ fun DsLiquidPullTriggerBadge(
     }
     val fillColor = lerpColor(idleFill, armedFill, armedClamped)
 
-    val idleIconTint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.86f else 0.76f)
+    val idleIconTint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.88f else 0.78f)
     val armedIconTint = if (accentWhenArmed) {
         MaterialTheme.colorScheme.onPrimary
     } else {
@@ -177,60 +396,54 @@ fun DsLiquidPullTriggerBadge(
     }
     val iconTint = lerpColor(idleIconTint, armedIconTint, armedClamped)
 
-    val ringTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.10f)
-    val ringActiveColor = lerpColor(
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.45f else 0.35f),
-        Color.White.copy(alpha = 0.88f),
-        armedClamped,
-    )
+    val accentColor = MaterialTheme.colorScheme.primary
+    val ringTrackColor = accentColor.copy(alpha = if (isDark) 0.22f else 0.16f)
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 alpha = containerAlpha
-                scaleX = finalScaleX
-                scaleY = finalScaleY
+                scaleX = uniformScale
+                scaleY = uniformScale
             }
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
             .clip(CircleShape)
             .background(fillColor)
             .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
             .dsLiquidPullSpecularRim(
-                intensity = (0.55f + 0.55f * armedClamped + 0.20f * clampedOverpull).coerceIn(0f, 1.25f),
+                intensity = (0.55f + 0.55f * armedClamped + 0.18f * clampedOverpull).coerceIn(0f, 1.25f),
                 isDark = isDark,
                 capsule = false,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (showProgressRing && clampedProgress > 0.04f && armedClamped < 0.98f) {
-            val ringFade = (1f - armedClamped * 0.85f).coerceIn(0f, 1f)
+        if (showProgressRing && clampedProgress > 0.04f && armedClamped < 0.96f) {
+            val ringFade = (1f - armedClamped).coerceIn(0f, 1f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val strokeWidth = 2.dp.toPx()
                 val inset = strokeWidth * 0.75f
                 val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                val arcSize = Size(
+                    (this.size.width - inset * 2f).coerceAtLeast(1f),
+                    (this.size.height - inset * 2f).coerceAtLeast(1f),
+                )
                 drawArc(
                     color = ringTrackColor.copy(alpha = ringTrackColor.alpha * ringFade),
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(
-                        (this.size.width - inset * 2f).coerceAtLeast(1f),
-                        (this.size.height - inset * 2f).coerceAtLeast(1f),
-                    ),
+                    size = arcSize,
                     style = stroke,
                 )
                 drawArc(
-                    color = ringActiveColor.copy(alpha = ringActiveColor.alpha * ringFade),
+                    color = accentColor.copy(alpha = ringFade),
                     startAngle = -90f,
                     sweepAngle = 360f * clampedProgress,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(
-                        (this.size.width - inset * 2f).coerceAtLeast(1f),
-                        (this.size.height - inset * 2f).coerceAtLeast(1f),
-                    ),
+                    size = arcSize,
                     style = stroke,
                 )
             }
@@ -274,11 +487,11 @@ fun Modifier.dsLiquidPullSpecularRim(
         drawRoundRect(
             brush = rimBrush,
             topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-            size = androidx.compose.ui.geometry.Size(
+            size = Size(
                 (size.width - strokePx).coerceAtLeast(1f),
                 (size.height - strokePx).coerceAtLeast(1f),
             ),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+            cornerRadius = CornerRadius(
                 size.height * 0.5f,
                 size.height * 0.5f,
             ),
