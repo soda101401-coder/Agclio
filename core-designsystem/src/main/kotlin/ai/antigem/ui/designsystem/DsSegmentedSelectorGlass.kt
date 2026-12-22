@@ -265,19 +265,25 @@ internal object DsLiquidGlassPressSpec {
 }
 
 private fun prismaticBevelBrush(center: Offset, peak: Float): Brush = Brush.sweepGradient(
-    0.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
-    0.12f to Color(0xFF93A8FF).copy(alpha = peak * 0.70f),
+    0.00f to Color(0xFF38BDF8).copy(alpha = peak * 0.92f),
+    0.08f to Color(0xFF818CF8).copy(alpha = peak * 0.95f),
+    0.16f to Color(0xFFF472B6).copy(alpha = peak * 0.70f),
     0.25f to Color.Transparent,
-    0.42f to Color(0xFF78C8FF).copy(alpha = peak * 0.80f),
-    0.58f to Color(0xFFFFA582).copy(alpha = peak * 0.80f),
+    0.34f to Color(0xFF34D399).copy(alpha = peak * 0.72f),
+    0.42f to Color(0xFF38BDF8).copy(alpha = peak * 0.95f),
+    0.50f to Color(0xFFA78BFA).copy(alpha = peak * 0.90f),
+    0.58f to Color(0xFFFB923C).copy(alpha = peak * 0.94f),
+    0.66f to Color(0xFFFACC15).copy(alpha = peak * 0.68f),
     0.75f to Color.Transparent,
-    0.90f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
-    1.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
+    0.84f to Color(0xFF34D399).copy(alpha = peak * 0.74f),
+    0.92f to Color(0xFF60A5FA).copy(alpha = peak * 0.95f),
+    1.00f to Color(0xFF38BDF8).copy(alpha = peak * 0.92f),
     center = center,
 )
 
 /**
- * Edge-only prismatic rainbow bevel fringe shared across all Liquid Glass press interactions.
+ * Side-concentrated prismatic rainbow bevel fringe shared across Liquid Glass press interactions
+ * (strongest on left/right curved shoulders, fading cleanly along flat top/bottom edges).
  */
 internal fun DrawScope.drawPrismaticBevelDispersion(
     width: Float,
@@ -289,13 +295,13 @@ internal fun DrawScope.drawPrismaticBevelDispersion(
 ) {
     val clampedDisp = dispersionStrength.coerceIn(0f, 1f)
     if (clampedDisp <= 0.02f || liftProgress <= 0.01f) return
-    val insetPx = 1.2.dp.toPx()
-    val strokeW = 1.5.dp.toPx()
+    val insetPx = 1.3.dp.toPx()
+    val strokeW = 2.0.dp.toPx()
     val innerW = (width - insetPx * 2f).coerceAtLeast(1f)
     val innerH = (height - insetPx * 2f).coerceAtLeast(1f)
     val innerR = (radiusPx - insetPx).coerceAtLeast(0f)
-    val basePeak = if (isDark) 0.26f else 0.18f
-    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.32f)
+    val basePeak = if (isDark) 0.44f else 0.32f
+    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.46f)
     val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
     val dispersionBrush = prismaticBevelBrush(Offset(width * 0.5f, height * 0.5f), peak)
     drawRoundRect(
@@ -317,14 +323,14 @@ internal fun DrawScope.drawPrismaticBevelDispersionForShape(
 ) {
     val clampedDisp = dispersionStrength.coerceIn(0f, 1f)
     if (clampedDisp <= 0.02f || liftProgress <= 0.01f) return
-    val insetPx = 1.2.dp.toPx()
+    val insetPx = 1.3.dp.toPx()
     val innerW = size.width - insetPx * 2f
     val innerH = size.height - insetPx * 2f
     if (innerW <= 1f || innerH <= 1f) return
     val innerOutline = shape.createOutline(Size(innerW, innerH), layoutDirection, this)
-    val strokeW = 1.5.dp.toPx()
-    val basePeak = if (isDark) 0.26f else 0.18f
-    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.32f)
+    val strokeW = 2.0.dp.toPx()
+    val basePeak = if (isDark) 0.44f else 0.32f
+    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.46f)
     val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
     val dispersionBrush = prismaticBevelBrush(Offset(innerW * 0.5f, innerH * 0.5f), peak)
     inset(insetPx) {
@@ -426,15 +432,13 @@ internal fun DsSlidingPillGlassOverlay(
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.minDimension >= 4f) {
                         colorControls(
-                            brightness = if (isDark) 0.07f else 0.0f,
-                            contrast = 1.04f,
-                            saturation = 1.14f,
+                            brightness = if (isDark) 0.06f else 0.03f,
+                            contrast = if (isDark) 1.06f else 1.04f,
+                            saturation = if (isDark) 1.52f else 1.42f,
                         )
-                        val heightFrac = 0.12f + 0.08f * refract
-                        val amountFrac = 0.18f + 0.16f * refract
-                        val maxLens = (size.minDimension * 0.22f).coerceAtLeast(1f)
-                        val lensHeight = (size.minDimension * heightFrac * lift).coerceIn(1f, maxLens)
-                        val lensAmount = (size.minDimension * amountFrac * lift).coerceAtLeast(1f)
+                        val maxLens = (size.minDimension * 0.28f).coerceAtLeast(1f)
+                        val lensHeight = (size.minDimension * (0.16f + 0.08f * refract) * lift).coerceIn(1f, maxLens)
+                        val lensAmount = (size.minDimension * (0.34f + 0.24f * refract) * lift).coerceAtLeast(1f)
                         lens(
                             refractionHeight = lensHeight,
                             refractionAmount = lensAmount,

@@ -635,15 +635,14 @@ fun <T> DsSlidingSelector(
                     val rawLeft = rect.center.x - drawWidth / 2f + driftPx
                     val drawTop = rect.center.y - drawHeight / 2f
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
-                    val baseRadiusPx = indicatorCornerRadius.toPx().coerceAtMost(rect.height / 2f)
                     pillGeometry?.update(
-                        left = rect.left + driftPx,
-                        top = rect.top,
-                        width = rect.width,
-                        height = rect.height,
-                        scaleX = if (rect.width > 0f) drawWidth / rect.width else 1f,
-                        scaleY = if (rect.height > 0f) drawHeight / rect.height else 1f,
-                        cornerRadiusPx = baseRadiusPx,
+                        left = rawLeft,
+                        top = drawTop,
+                        width = drawWidth,
+                        height = drawHeight,
+                        scaleX = 1f,
+                        scaleY = 1f,
+                        cornerRadiusPx = radiusPx,
                         liftProgress = liftProgress,
                     )
                     drawSlidingPillSurface(

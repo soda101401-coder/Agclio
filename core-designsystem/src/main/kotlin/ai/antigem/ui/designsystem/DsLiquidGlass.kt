@@ -358,7 +358,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                         lens(
                             refractionHeight = resolvedLensHeight,
                             refractionAmount = resolvedLensAmount,
-                            depthEffect = activeOptics,
+                            depthEffect = isDark && activeOptics,
                             chromaticAberration = activeOptics,
                         )
                     }
@@ -381,7 +381,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             onDrawSurface = {
                 if (size.width > 0f && size.height > 0f) {
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                    val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
+                    val veilColor = if (isDark) Color.Black else Color.White
                     val restVeilAlpha = lerp(minScrim, maxScrim, lumNorm)
                     val press = activeInteraction?.pressProgress ?: 0f
                     val veilAlpha = if (press > 0f) {
