@@ -751,29 +751,27 @@ fun DsAnchoredPopup(
                     val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     val slideController = remember { DsPopupSlideController() }
-                    LaunchedEffect(expanded) {
-                        if (!expanded) slideController.clearHover()
-                    }
-                    DsFloatingPopover(
-                        modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
-                        else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
-                            .dsElasticPress(enabled = expanded, highlightShape = RoundedCornerShape(AgclioDesign.radii.popover)),
-                        contentPadding = PaddingValues(0.dp),
-                        backdrop = true
-                    ) {
-                        CompositionLocalProvider(
-                            LocalActionSurfaceInteractive provides expanded,
-                            LocalPopupSlideController provides slideController,
+                    val scrollState = if (scrollContent) rememberScrollState() else null
+                    LaunchedEffect(expanded) { if (!expanded) slideController.clearAll() }
+                    Box(Modifier.dsPopupSlideTracking(slideController, expanded, carryState, scrollState)) {
+                        DsFloatingPopover(
+                            modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+                            else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
+                                .dsPopupOvershootStretch(slideController, expanded, RoundedCornerShape(AgclioDesign.radii.popover)),
+                            contentPadding = PaddingValues(0.dp),
+                            backdrop = true
                         ) {
-                            Column(
-                                Modifier
-                                    .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier)
-                                    .heightIn(max = maxHeight)
-                                    .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                                    .dsPopupSlideContainer(controller = slideController, interactive = expanded, carryState = carryState)
-                                    .padding(vertical = AgclioDesign.spacing.xs),
-                                content = content
-                            )
+                            CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded, LocalPopupSlideController provides slideController) {
+                                Column(
+                                    Modifier
+                                        .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier)
+                                        .heightIn(max = maxHeight)
+                                        .then(if (scrollState != null) Modifier.verticalScroll(scrollState) else Modifier)
+                                        .dsPopupSlidePillBackground(slideController)
+                                        .padding(vertical = AgclioDesign.spacing.xs),
+                                    content = content
+                                )
+                            }
                         }
                     }
                 }

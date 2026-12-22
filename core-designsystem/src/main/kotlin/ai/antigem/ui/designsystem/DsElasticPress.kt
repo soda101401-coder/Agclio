@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 // Agclio: let a short tap on a mounted surface reach a visible gloss before fading.
 private const val TouchEffectTapGlow = 0.24f
@@ -174,31 +173,42 @@ fun Modifier.dsElasticPress(
                                     heightPx = size.height.toFloat(),
                                     maxPullPx = maxPullFallbackPx,
                                 )
-                                val tx = DsTactilePhysics.elasticRubberBandAxis(delta.x, limit)
-                                val ty = DsTactilePhysics.elasticRubberBandAxis(delta.y, limit)
+                                val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, limit)
                                 pullXJob?.cancel()
                                 pullYJob?.cancel()
                                 val trackSpec = Ios27Motion.elasticPressTrack()
-                                pullXJob = scope.launch { pullXAnim.animateTo(tx, trackSpec) }
-                                pullYJob = scope.launch { pullYAnim.animateTo(ty, trackSpec) }
+                                pullXJob = scope.launch { pullXAnim.animateTo(damped.x, trackSpec) }
+                                pullYJob = scope.launch { pullYAnim.animateTo(damped.y, trackSpec) }
                             }
                         }
                     }
                 }
             }
             .graphicsLayer {
-                val lift = pressAnim.value.coerceAtLeast(0f)
-                val pullX = pullXAnim.value
-                val pullY = pullYAnim.value
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
-                val longest = maxOf(w, h)
-                val swell = 1f + lift * DsTactilePhysics.elasticGrowthOf(longest, maxGrowthPx)
-                transformOrigin = TransformOrigin.Center
-                scaleX = if (w > 1e-4f) swell * (1f + abs(pullX) / w * AppMotion.ElasticPress.PULL_STRETCH) else swell
-                scaleY = if (h > 1e-4f) swell * (1f + abs(pullY) / h * AppMotion.ElasticPress.PULL_STRETCH) else swell
-                translationX = pullX
-                translationY = pullY
+                val limit = DsTactilePhysics.elasticPullLimit(
+                    widthPx = w,
+                    heightPx = h,
+                    maxPullPx = maxPullFallbackPx,
+                )
+                val t = DsTactilePhysics.computeContinuousStretch(
+                    lift = pressAnim.value,
+                    pullX = pullXAnim.value,
+                    pullY = pullYAnim.value,
+                    limitPx = limit,
+                    widthPx = w,
+                    heightPx = h,
+                    maxGrowthPx = maxGrowthPx,
+                    maxStretchFraction = 0.11f,
+                    poissonRatio = 0.30f,
+                    followFraction = 0.72f,
+                )
+                transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
+                scaleX = t.shellScaleX
+                scaleY = t.shellScaleY
+                translationX = t.shellTranslationX
+                translationY = t.shellTranslationY
             }
             .then(
                 if (highlightShape != null) {

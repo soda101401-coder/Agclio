@@ -1,8 +1,17 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
+import ai.antigem.theme.PopupMotionStyle
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,21 +26,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /** Registered row target inside a [DsAnchoredPopup] for Press-and-Slide selection. */
@@ -43,14 +66,33 @@ internal data class DsPopupSlideItem(
     val onDwell: (() -> Unit)? = null,
 )
 
+/** Computes the continuous 2D overshoot vector from a resting rectangle `(0..w, 0..h)` to [pos]. */
+internal fun popupOvershootVector(pos: Offset, width: Float, height: Float): Offset {
+    if (!pos.x.isFinite() || !pos.y.isFinite() || width <= 0f || height <= 0f) return Offset.Zero
+    val ox = when {
+        pos.x < 0f -> pos.x
+        pos.x > width -> pos.x - width
+        else -> 0f
+    }
+    val oy = when {
+        pos.y < 0f -> pos.y
+        pos.y > height -> pos.y - height
+        else -> 0f
+    }
+    return Offset(ox, oy)
+}
+
 /**
- * Coordinates Press-and-Slide row highlighting, light selection haptics, and 400ms submenu dwell
- * across all [DsActionItem]s hosted inside a [DsAnchoredPopup].
+ * Coordinates Press-and-Slide row highlighting, light selection haptics, 400ms submenu dwell,
+ * and continuous 360° overshoot finger-following stretch across a [DsAnchoredPopup].
  */
 @Stable
 internal class DsPopupSlideController {
     private val items = LinkedHashMap<Any, DsPopupSlideItem>()
-    internal var hostCoordinates: LayoutCoordinates? = null
+    /** Untransformed outer host coordinates so overshoot never feeds back through graphicsLayer. */
+    internal var outerCoordinates: LayoutCoordinates? = null
+    /** Inner list coordinates used to register row bounds invariant under popover stretch. */
+    internal var pillHostCoordinates: LayoutCoordinates? = null
 
     var hoveredId by mutableStateOf<Any?>(null)
         private set
@@ -59,6 +101,18 @@ internal class DsPopupSlideController {
         private set
 
     var isSliding by mutableStateOf(false)
+        private set
+
+    /** Live untransformed 2D overshoot outside the menu box while dragging. */
+    var overshoot by mutableStateOf(Offset.Zero)
+        private set
+
+    /** True while an active pointer is pressing/sliding inside or outside this popup. */
+    var isPointerActive by mutableStateOf(false)
+        private set
+
+    /** Last local touch coordinate (in untransformed box space) for radial touch gloss. */
+    var touchPoint by mutableStateOf(Offset.Unspecified)
         private set
 
     /** Prevents the underlying clickable row from double-firing right after a slide-release commit. */
@@ -104,6 +158,17 @@ internal class DsPopupSlideController {
         return changed
     }
 
+    fun updatePointerStretch(localPos: Offset, hostWidth: Float, hostHeight: Float, allowStretch: Boolean) {
+        isPointerActive = true
+        touchPoint = localPos
+        overshoot = if (allowStretch) popupOvershootVector(localPos, hostWidth, hostHeight) else Offset.Zero
+    }
+
+    fun clearPointerStretch() {
+        isPointerActive = false
+        overshoot = Offset.Zero
+    }
+
     fun activeDwellAction(): (() -> Unit)? {
         val id = hoveredId ?: return null
         return items[id]?.takeIf { it.enabled }?.onDwell
@@ -115,6 +180,7 @@ internal class DsPopupSlideController {
         lastCommittedId = id
         lastCommitTimestampNanos = System.nanoTime()
         clearHover()
+        clearPointerStretch()
         item.onClick()
         return true
     }
@@ -134,11 +200,20 @@ internal class DsPopupSlideController {
         isSliding = false
     }
 
-    /** Updates hover state from a screen-space pointer carried over from an anchor control. */
+    fun clearAll() {
+        clearHover()
+        clearPointerStretch()
+    }
+
+    /** Updates hover and continuous 2D overshoot from a screen-space pointer carried from an anchor. */
     fun updateHoverAtScreen(screenPosition: Offset, sliding: Boolean): Boolean {
-        val host = hostCoordinates?.takeIf { it.isAttached } ?: return false
+        val host = outerCoordinates?.takeIf { it.isAttached } ?: return false
         val local = host.screenToLocal(screenPosition)
-        return updateHover(findItemAt(local), sliding = sliding)
+        val hit = findItemAt(local)
+        val w = host.size.width.toFloat()
+        val h = host.size.height.toFloat()
+        updatePointerStretch(local, w, h, allowStretch = sliding && hit == null)
+        return updateHover(hit, sliding = sliding)
     }
 }
 
@@ -148,7 +223,8 @@ internal class DsPopupSlideController {
  *
  * Attach [Modifier.dsPopupAnchorCarry] to the anchor and pass this state to
  * `DsAnchoredPopup(carryState = state, ...)`. Tapping keeps the popup open for normal clicking;
- * pressing/holding and sliding smoothly highlights rows and commits on release.
+ * pressing/holding and sliding smoothly highlights rows, stretches the menu when dragged past its
+ * edges, and commits on release if resting on a row.
  */
 @Stable
 class DsPopupCarryState internal constructor() {
@@ -180,7 +256,7 @@ class DsPopupCarryState internal constructor() {
         if (commitHovered && ctrl.hoveredId != null) {
             ctrl.commitHovered()
         } else {
-            ctrl.clearHover()
+            ctrl.clearAll()
         }
     }
 }
@@ -191,10 +267,6 @@ fun rememberDsPopupCarryState(): DsPopupCarryState = remember { DsPopupCarryStat
 /**
  * Forwards pointer movement and release from an anchor control to its linked [DsAnchoredPopup]
  * via screen coordinates so a single continuous press-and-slide works across Android Popup windows.
- *
- * When [openImmediately] is true (e.g. a single-purpose picker row), pressing down opens the popup
- * immediately; when false (e.g. a button with a primary tap and a long-press menu), it passively
- * forwards the active finger once the popup becomes open without hijacking the primary tap.
  */
 @Composable
 fun Modifier.dsPopupAnchorCarry(
@@ -205,7 +277,7 @@ fun Modifier.dsPopupAnchorCarry(
 ): Modifier = composed {
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val latestOnOpen by rememberUpdatedState(onOpen)
-    var anchorCoords by remember { androidx.compose.runtime.mutableStateOf<LayoutCoordinates?>(null) }
+    var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     this
         .onGloballyPositioned { coords -> anchorCoords = coords }
@@ -229,7 +301,6 @@ fun Modifier.dsPopupAnchorCarry(
                                 slideEngaged = false
                                 holdOpenJob?.cancel()
                                 if (openImmediately) {
-                                    // Brief hold delay lets vertical scroll gestures claim the drag cleanly.
                                     holdOpenJob = launch {
                                         delay(140L)
                                         latestOnOpen?.invoke()
@@ -255,7 +326,6 @@ fun Modifier.dsPopupAnchorCarry(
                                     (tracked.position.y - downPos.y).toDouble(),
                                 ).toFloat()
                                 if (state.controller == null) {
-                                    // Cancel pending hold-open if the user starts scrolling before the popup opens.
                                     if (moved > touchSlop) {
                                         holdOpenJob?.cancel()
                                         holdOpenJob = null
@@ -284,18 +354,146 @@ fun Modifier.dsPopupAnchorCarry(
 internal val LocalPopupSlideController = compositionLocalOf<DsPopupSlideController?> { null }
 
 /**
- * Attaches Press-and-Slide pointer tracking, spring-animated sliding pill highlight, light
- * selection haptics, and 400ms submenu dwell to a [DsAnchoredPopup] content container.
+ * Untransformed outer host modifier for [DsAnchoredPopup]: captures raw pointer coordinates in the
+ * menu's stable resting coordinate space so row hit-testing and 360° overshoot stretching stay
+ * rock-solid with zero coordinate feedback oscillation.
  */
 @Composable
-internal fun Modifier.dsPopupSlideContainer(
+internal fun Modifier.dsPopupSlideTracking(
     controller: DsPopupSlideController,
     interactive: Boolean,
     carryState: DsPopupCarryState? = null,
+    scrollState: ScrollState? = null,
 ): Modifier = composed {
-    val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
+    val currentHoveredId = controller.hoveredId
+
+    DisposableEffect(carryState, controller, interactive) {
+        if (carryState != null && interactive) {
+            carryState.attach(controller) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+        onDispose {
+            carryState?.detach(controller)
+            controller.clearPointerStretch()
+        }
+    }
+
+    LaunchedEffect(currentHoveredId, interactive) {
+        if (!interactive || currentHoveredId == null) return@LaunchedEffect
+        val dwell = controller.activeDwellAction() ?: return@LaunchedEffect
+        delay(Ios27Motion.SubmenuDwellMillis)
+        if (controller.hoveredId == currentHoveredId) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            controller.clearHover()
+            dwell()
+        }
+    }
+
+    this
+        .onGloballyPositioned { coords ->
+            controller.outerCoordinates = coords
+        }
+        .pointerInput(controller, interactive, touchSlop, scrollState) {
+            if (!interactive) return@pointerInput
+            awaitPointerEventScope {
+                var activePointerId: Long? = null
+                var downPos = Offset.Zero
+                var downItemId: Any? = null
+                var slideEngaged = false
+                var pulledOutside = false
+
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val changes = event.changes
+                    if (activePointerId == null) {
+                        val down = changes.firstOrNull { it.pressed }
+                        if (down != null) {
+                            activePointerId = down.id.value
+                            downPos = down.position
+                            val hit = controller.findItemAt(down.position)
+                            downItemId = hit?.id
+                            slideEngaged = false
+                            pulledOutside = false
+                            controller.updatePointerStretch(
+                                localPos = down.position,
+                                hostWidth = size.width.toFloat(),
+                                hostHeight = size.height.toFloat(),
+                                allowStretch = false,
+                            )
+                            if (hit != null) {
+                                controller.updateHover(hit, sliding = true)
+                            }
+                        }
+                    } else {
+                        val tracked = changes.firstOrNull { it.id.value == activePointerId }
+                        if (tracked == null || !tracked.pressed) {
+                            if (slideEngaged) {
+                                val committed = controller.commitHovered()
+                                if (!committed) controller.clearAll()
+                                if (committed || pulledOutside) tracked?.consume()
+                            } else {
+                                controller.clearAll()
+                            }
+                            activePointerId = null
+                            downItemId = null
+                            slideEngaged = false
+                            pulledOutside = false
+                        } else {
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            val pos = tracked.position
+                            val overshoot = popupOvershootVector(pos, w, h)
+                            val isOutside = overshoot.x != 0f || overshoot.y != 0f
+                            val isScrollable = scrollState != null && scrollState.maxValue > 0
+                            val moved = hypot(
+                                (pos.x - downPos.x).toDouble(),
+                                (pos.y - downPos.y).toDouble(),
+                            ).toFloat()
+
+                            if (!slideEngaged && (isOutside || moved > touchSlop * 0.6f)) {
+                                slideEngaged = true
+                            }
+                            if (isOutside) {
+                                pulledOutside = true
+                            }
+
+                            val hit = if (isOutside) null else controller.findItemAt(pos)
+                            // When a long menu is actively scrolling inside its bounds, keep hover/stretch quiet.
+                            val scrollingInside = isScrollable && !isOutside && !pulledOutside &&
+                                abs(pos.y - downPos.y) > touchSlop && abs(pos.y - downPos.y) >= abs(pos.x - downPos.x)
+
+                            if (scrollingInside) {
+                                controller.clearHover()
+                                controller.updatePointerStretch(pos, w, h, allowStretch = false)
+                            } else {
+                                val changed = controller.updateHover(hit, sliding = true)
+                                if (changed && hit != null) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                controller.updatePointerStretch(pos, w, h, allowStretch = isOutside)
+                                // Consume pointer once stretched outside so verticalScroll never jumps on return.
+                                if (isOutside) {
+                                    tracked.consume()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+}
+
+/**
+ * Draws the spring-animated sliding row highlight pill behind menu items inside [DsFloatingPopover].
+ */
+@Composable
+internal fun Modifier.dsPopupSlidePillBackground(
+    controller: DsPopupSlideController,
+): Modifier = composed {
+    val reducedMotion = AgclioDesign.reducedMotion
     val pillFill = dsSoftSelectedFill()
     val pillRadius = AgclioDesign.radii.md
 
@@ -319,32 +517,9 @@ internal fun Modifier.dsPopupSlideContainer(
         label = "popup_slide_pill_alpha",
     )
 
-    DisposableEffect(carryState, controller, interactive) {
-        if (carryState != null && interactive) {
-            carryState.attach(controller) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-        }
-        onDispose {
-            carryState?.detach(controller)
-        }
-    }
-
-    // 400ms dwell timer for submenu parent rows while finger holds or slides over them.
-    LaunchedEffect(currentHoveredId, interactive) {
-        if (!interactive || currentHoveredId == null) return@LaunchedEffect
-        val dwell = controller.activeDwellAction() ?: return@LaunchedEffect
-        delay(Ios27Motion.SubmenuDwellMillis)
-        if (controller.hoveredId == currentHoveredId) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            controller.clearHover()
-            dwell()
-        }
-    }
-
     this
         .onGloballyPositioned { coords ->
-            controller.hostCoordinates = coords
+            controller.pillHostCoordinates = coords
         }
         .drawBehind {
             val alpha = pillAlpha
@@ -360,60 +535,154 @@ internal fun Modifier.dsPopupSlideContainer(
                 )
             }
         }
-        .pointerInput(controller, interactive, touchSlop) {
-            if (!interactive) return@pointerInput
-            awaitPointerEventScope {
-                var activePointerId: Long? = null
-                var downPos = Offset.Zero
-                var downItemId: Any? = null
-                var slideEngaged = false
+}
 
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val changes = event.changes
-                    if (activePointerId == null) {
-                        val down = changes.firstOrNull { it.pressed }
-                        if (down != null) {
-                            activePointerId = down.id.value
-                            downPos = down.position
-                            val hit = controller.findItemAt(down.position)
-                            downItemId = hit?.id
-                            slideEngaged = false
-                            if (hit != null) {
-                                controller.updateHover(hit, sliding = true)
-                            }
-                        }
-                    } else {
-                        val tracked = changes.firstOrNull { it.id.value == activePointerId }
-                        if (tracked == null || !tracked.pressed) {
-                            if (slideEngaged) {
-                                // User slid across rows: commit the row currently under the finger.
-                                controller.commitHovered()
-                                tracked?.consume()
-                            } else {
-                                controller.clearHover()
-                            }
-                            activePointerId = null
-                            downItemId = null
-                            slideEngaged = false
-                        } else {
-                            val hit = controller.findItemAt(tracked.position)
-                            val moved = hypot(
-                                (tracked.position.x - downPos.x).toDouble(),
-                                (tracked.position.y - downPos.y).toDouble(),
-                            ).toFloat()
-                            if (!slideEngaged && (hit?.id != downItemId || moved > touchSlop * 0.6f)) {
-                                slideEngaged = true
-                            }
-                            val changed = controller.updateHover(hit, sliding = true)
-                            if (changed && hit != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        }
-                    }
+/**
+ * Applies continuous 360° finger-following opposite-edge rubber-band stretch + volume-preserving
+ * cross-axis narrowing + subtle touch gloss to [DsFloatingPopover].
+ *
+ * Driven purely in the graphics/draw phases from [DsPopupSlideController.overshoot] so the popup
+ * surface, rim, content, and soft shadow deform and rebound together with zero recomposition.
+ */
+@Composable
+internal fun Modifier.dsPopupOvershootStretch(
+    controller: DsPopupSlideController,
+    enabled: Boolean,
+    highlightShape: Shape? = null,
+): Modifier {
+    val reducedMotion = AgclioDesign.reducedMotion
+    val motionStyle = ThemeManager.popupMotionStyle
+    if (!enabled || reducedMotion || motionStyle == PopupMotionStyle.CRISP) return this
+    return composed {
+        val density = LocalDensity.current
+        val isDark = isAppInDarkTheme()
+        val isJelly = motionStyle == PopupMotionStyle.JELLY
+        // Keep max pull comfortably inside DS_POPOVER_SHADOW_INSET (24dp) so card + shadow never clip.
+        val pullLimitPx = with(density) { (if (isJelly) 20.dp else 12.dp).toPx() }
+        val maxStretch = if (isJelly) 0.14f else 0.075f
+        val poissonRatio = if (isJelly) 0.34f else 0.24f
+        val maxGrowthPx = with(density) { (if (isJelly) 6.dp else 3.dp).toPx() }
+        val highlightRadiusPx = with(density) { (Ios27Motion.TouchEffectHighlightDiameter * 0.5f).toPx() }
+
+        val pullXAnim = remember { Animatable(0f, 0.05f) }
+        val pullYAnim = remember { Animatable(0f, 0.05f) }
+        val liftAnim = remember { Animatable(0f, 0.001f) }
+        val glowAnim = remember { Animatable(0f, 0.005f) }
+
+        val overshoot = controller.overshoot
+        val pointerActive = controller.isPointerActive
+        val hasOvershoot = overshoot.x != 0f || overshoot.y != 0f
+
+        LaunchedEffect(overshoot, pointerActive, pullLimitPx, isJelly) {
+            val target = if (pointerActive && hasOvershoot) {
+                DsTactilePhysics.rubberBand2D(overshoot.x, overshoot.y, pullLimitPx)
+            } else {
+                Offset.Zero
+            }
+            val spec = if (pointerActive && hasOvershoot) {
+                Ios27Motion.elasticPressTrack()
+            } else {
+                spring(
+                    stiffness = if (isJelly) 320f else 420f,
+                    dampingRatio = if (isJelly) 0.62f else 0.78f,
+                    visibilityThreshold = 0.05f,
+                )
+            }
+            launch { pullXAnim.animateTo(target.x, spec) }
+            launch { pullYAnim.animateTo(target.y, spec) }
+        }
+
+        LaunchedEffect(pointerActive, hasOvershoot, isJelly) {
+            val targetLift = when {
+                !pointerActive -> 0f
+                hasOvershoot -> 1f
+                else -> 0.25f
+            }
+            val liftSpec = if (pointerActive) {
+                Ios27Motion.touchEffectLiftSpring(tracking = true)
+            } else {
+                spring(
+                    stiffness = if (isJelly) 320f else 420f,
+                    dampingRatio = if (isJelly) 0.66f else 0.80f,
+                    visibilityThreshold = 0.001f,
+                )
+            }
+            launch { liftAnim.animateTo(targetLift, liftSpec) }
+            if (highlightShape != null) {
+                launch {
+                    glowAnim.animateTo(
+                        targetValue = if (pointerActive) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = if (pointerActive) Ios27Motion.TouchEffectFadeInMs else Ios27Motion.TouchEffectFadeOutMs,
+                            easing = if (pointerActive) Ios27Motion.TouchEffectEaseOut else Ios27Motion.TouchEffectEaseInOut,
+                        ),
+                    )
                 }
             }
         }
+
+        this
+            .graphicsLayer {
+                val t = DsTactilePhysics.computeContinuousStretch(
+                    lift = liftAnim.value,
+                    pullX = pullXAnim.value,
+                    pullY = pullYAnim.value,
+                    limitPx = pullLimitPx,
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    maxGrowthPx = maxGrowthPx,
+                    maxStretchFraction = maxStretch,
+                    poissonRatio = poissonRatio,
+                    followFraction = 0.68f,
+                )
+                transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
+                scaleX = t.shellScaleX
+                scaleY = t.shellScaleY
+                translationX = t.shellTranslationX
+                translationY = t.shellTranslationY
+            }
+            .then(
+                if (highlightShape != null) {
+                    Modifier.drawWithCache {
+                        val outline = Path().apply {
+                            addOutline(highlightShape.createOutline(this@drawWithCache.size, layoutDirection, this@drawWithCache))
+                        }
+                        val stops = Array(8) { index ->
+                            if (index == 0) 0f to Color.White
+                            else {
+                                val t = (index - 1) / 6f
+                                (0.5f + 0.5f * t) to Color.White.copy(
+                                    alpha = 0.5f * (1f - Ios27Motion.TouchEffectEaseInOut.transform(t)),
+                                )
+                            }
+                        }
+                        val radius = highlightRadiusPx.coerceAtLeast(1f)
+                        val brush = Brush.radialGradient(*stops, center = Offset.Zero, radius = radius)
+                        val peak = if (isDark) 0.10f else 0.07f
+                        onDrawWithContent {
+                            drawContent()
+                            val glow = glowAnim.value.coerceIn(0f, 1f)
+                            val center = controller.touchPoint
+                            if (glow > 0.005f && center != Offset.Unspecified && highlightRadiusPx > 1f) {
+                                clipPath(outline) {
+                                    translate(center.x, center.y) {
+                                        drawCircle(
+                                            brush = brush,
+                                            radius = radius,
+                                            center = Offset.Zero,
+                                            alpha = peak * glow,
+                                            blendMode = BlendMode.Screen,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    }
 }
 
 /**
@@ -445,7 +714,7 @@ internal fun Modifier.dsPopupSlideRow(
     }
 
     return onGloballyPositioned { coords ->
-        val host = controller.hostCoordinates
+        val host = controller.pillHostCoordinates ?: controller.outerCoordinates
         if (host != null && host.isAttached && coords.isAttached) {
             val bounds = host.localBoundingBoxOf(coords, clipBounds = false)
             controller.register(

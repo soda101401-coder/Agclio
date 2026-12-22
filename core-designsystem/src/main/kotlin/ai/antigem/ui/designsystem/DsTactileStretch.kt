@@ -137,6 +137,95 @@ internal object DsTactilePhysics {
         return minOf(AppMotion.ElasticPress.PRESS_GROWTH * 2f, maxGrowthPx / longestSidePx)
     }
 
+    /** Radial 2D hyperbolic rubber-band (`c = 0.55`): isotropic across all 360° angles with no diagonal corners. */
+    fun rubberBand2D(
+        rawX: Float,
+        rawY: Float,
+        limit: Float,
+        gain: Float = AppMotion.ElasticPress.RUBBER_BAND_GAIN,
+    ): Offset {
+        if (!rawX.isFinite() || !rawY.isFinite() || !limit.isFinite() || limit <= EPSILON || gain <= EPSILON) {
+            return Offset.Zero
+        }
+        val dist = hypot(rawX.toDouble(), rawY.toDouble()).toFloat()
+        if (dist <= EPSILON) return Offset.Zero
+        val damped = limit * (1f - 1f / (dist * gain / limit + 1f))
+        val ratio = damped / dist
+        return Offset(rawX * ratio, rawY * ratio)
+    }
+
+    /**
+     * Continuous 360° finger-following elastic deformation:
+     * - Opposite-point anchoring (`pivot = 0.5 - 0.5 * u`) so any pulled edge or corner stretches
+     *   toward the finger while the opposite side stays grounded, with C^∞ smoothness across axes.
+     * - Continuum 2D strain projection (`dx² - ν·dy²`, `dy² - ν·dx²`) delivering volume-preserving
+     *   elongation along the exact pull angle and subtle cross-axis narrowing.
+     * - Center-compensated isotropic content layer so typography and icons stay sharp and centered.
+     */
+    fun computeContinuousStretch(
+        lift: Float,
+        pullX: Float,
+        pullY: Float,
+        limitPx: Float,
+        widthPx: Float,
+        heightPx: Float,
+        maxGrowthPx: Float,
+        maxStretchFraction: Float = 0.14f,
+        poissonRatio: Float = 0.32f,
+        followFraction: Float = 0.72f,
+        contentParallax: Float = 1f,
+    ): DsTactileTransform {
+        val safeLift = if (lift.isFinite()) lift.coerceIn(0f, 1.35f) else 0f
+        val safePullX = if (pullX.isFinite()) pullX else 0f
+        val safePullY = if (pullY.isFinite()) pullY else 0f
+        val safeW = if (widthPx.isFinite() && widthPx > EPSILON) widthPx else 0f
+        val safeH = if (heightPx.isFinite() && heightPx > EPSILON) heightPx else 0f
+        val longestSide = maxOf(safeW, safeH)
+        val swell = 1f + safeLift * elasticGrowthOf(longestSide, maxGrowthPx)
+
+        val safeLimit = if (limitPx.isFinite() && limitPx > EPSILON) limitPx else 1f
+        val ux = (safePullX / safeLimit).coerceIn(-1f, 1f)
+        val uy = (safePullY / safeLimit).coerceIn(-1f, 1f)
+        val mag = hypot(ux.toDouble(), uy.toDouble()).toFloat().coerceIn(0f, 1f)
+
+        val pivotX = (0.5f - 0.5f * ux).coerceIn(0f, 1f)
+        val pivotY = (0.5f - 0.5f * uy).coerceIn(0f, 1f)
+
+        val scaleX: Float
+        val scaleY: Float
+        if (mag > EPSILON) {
+            val dx = ux / mag
+            val dy = uy / mag
+            val parallel = maxStretchFraction.coerceAtLeast(0f) * mag
+            val nu = poissonRatio.coerceIn(0f, 0.5f)
+            val strainX = parallel * (dx * dx - nu * dy * dy)
+            val strainY = parallel * (dy * dy - nu * dx * dx)
+            scaleX = swell * (1f + strainX)
+            scaleY = swell * (1f + strainY)
+        } else {
+            scaleX = swell
+            scaleY = swell
+        }
+
+        val shellTx = safePullX * followFraction
+        val shellTy = safePullY * followFraction
+        // Exact visual center shift of the stretched shell so isotropic inner content tracks centered.
+        val centerShiftX = shellTx + (0.5f - pivotX) * safeW * (scaleX - 1f)
+        val centerShiftY = shellTy + (0.5f - pivotY) * safeH * (scaleY - 1f)
+
+        return DsTactileTransform(
+            shellScaleX = scaleX,
+            shellScaleY = scaleY,
+            shellTranslationX = shellTx,
+            shellTranslationY = shellTy,
+            contentScale = swell,
+            contentTranslationX = centerShiftX * contentParallax,
+            contentTranslationY = centerShiftY * contentParallax,
+            pivotX = pivotX,
+            pivotY = pivotY,
+        )
+    }
+
     /**
      * FlClash `ElasticPress` transform (`_RenderPressTransform`):
      * isotropic lift swell capped at [maxGrowthPx] + per-axis pull stretch (`1 + |pull|/span * 0.5`).
@@ -274,12 +363,11 @@ class DsTactileState internal constructor(
                         heightPx = size.height.toFloat(),
                         maxPullPx = maxTravelPx,
                     )
-                    val rx = DsTactilePhysics.elasticRubberBandAxis(delta.x, pullLimit)
-                    val ry = DsTactilePhysics.elasticRubberBandAxis(delta.y, pullLimit)
+                    val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, pullLimit)
                     offsetXJob?.cancel()
                     offsetYJob?.cancel()
-                    offsetXJob = animationScope.launch { offsetXAnim.animateTo(rx, dragTrackSpec) }
-                    offsetYJob = animationScope.launch { offsetYAnim.animateTo(ry, dragTrackSpec) }
+                    offsetXJob = animationScope.launch { offsetXAnim.animateTo(damped.x, dragTrackSpec) }
+                    offsetYJob = animationScope.launch { offsetYAnim.animateTo(damped.y, dragTrackSpec) }
                 }
             }
         } finally {
@@ -369,14 +457,29 @@ fun Modifier.dsTactileShell(
     val preset = state.preset
 
     val transformed = this.graphicsLayer {
-        val t = DsTactilePhysics.computeElasticPress(
-            preset = preset,
+        val pullLimit = DsTactilePhysics.elasticPullLimit(
+            widthPx = size.width,
+            heightPx = size.height,
+            maxPullPx = preset.maxTranslationDp.dp.toPx(),
+        )
+        val stretchFraction = when (preset) {
+            DsTactilePreset.JELLY_CARD -> 0.11f
+            DsTactilePreset.CARD -> 0.06f
+            DsTactilePreset.CAPSULE -> 0.12f
+            DsTactilePreset.BUTTON -> 0.10f
+        }
+        val t = DsTactilePhysics.computeContinuousStretch(
             lift = state.pressProgress,
             pullX = state.offsetX,
             pullY = state.offsetY,
+            limitPx = pullLimit,
             widthPx = size.width,
             heightPx = size.height,
             maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
+            maxStretchFraction = stretchFraction,
+            poissonRatio = if (preset == DsTactilePreset.CARD) 0.24f else 0.32f,
+            followFraction = 0.78f,
+            contentParallax = preset.contentParallax,
         )
         transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
         translationX = t.shellTranslationX
@@ -446,16 +549,31 @@ fun Modifier.dsTactileContent(
     if (!enabled || reducedMotion) return this
     val preset = state.preset
     return this.graphicsLayer {
-        val t = DsTactilePhysics.computeElasticPress(
-            preset = preset,
+        val pullLimit = DsTactilePhysics.elasticPullLimit(
+            widthPx = size.width,
+            heightPx = size.height,
+            maxPullPx = preset.maxTranslationDp.dp.toPx(),
+        )
+        val stretchFraction = when (preset) {
+            DsTactilePreset.JELLY_CARD -> 0.11f
+            DsTactilePreset.CARD -> 0.06f
+            DsTactilePreset.CAPSULE -> 0.12f
+            DsTactilePreset.BUTTON -> 0.10f
+        }
+        val t = DsTactilePhysics.computeContinuousStretch(
             lift = state.pressProgress,
             pullX = state.offsetX,
             pullY = state.offsetY,
+            limitPx = pullLimit,
             widthPx = size.width,
             heightPx = size.height,
             maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
+            maxStretchFraction = stretchFraction,
+            poissonRatio = if (preset == DsTactilePreset.CARD) 0.24f else 0.32f,
+            followFraction = 0.78f,
+            contentParallax = preset.contentParallax,
         )
-        transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
+        transformOrigin = TransformOrigin.Center
         translationX = t.contentTranslationX
         translationY = t.contentTranslationY
         scaleX = t.contentScale
