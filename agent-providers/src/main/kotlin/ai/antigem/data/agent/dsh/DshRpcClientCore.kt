@@ -180,7 +180,7 @@ internal suspend fun DshRpcClient.promptImpl(
 }
 
 internal suspend fun DshRpcClient.cancelSessionImpl(sessionId: String) {
-    call("session/cancel", requestArgs { put("sessionId", JsonPrimitive(sessionId)) })
+    call("session/cancel", requestArgs { put("sessionId", JsonPrimitive(sessionId)) }, replaySafe = false)
 }
 
 internal suspend fun DshRpcClient.updateQueueImpl(

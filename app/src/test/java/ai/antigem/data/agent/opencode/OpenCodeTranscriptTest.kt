@@ -468,6 +468,27 @@ class OpenCodeTranscriptTest {
     }
 
     @Test
+    fun disabledNativeAutoCompactionDoesNotAdvertiseThreshold() {
+        val limits = OpenCodeModelLimits(context = 200_000, input = 180_000)
+        val transcript = OpenCodeTranscript("ses_buf")
+        for (raw in listOf(
+            """{"auto":false}""",
+            """{"auto":false,"buffer":"20%"}""",
+            """{"auto":false,"reserved":20000}""",
+        )) {
+            val state = transcript.buildContextWindowState(limits, OpenCodeTranscript.parseCompactionConfig(obj(raw)))
+            assertEquals(180_000, state.maxContextTokens.value)
+            assertEquals(null, state.autoCompactionThresholdTokens.value)
+            assertEquals(MetricSource.UNKNOWN, state.autoCompactionThresholdTokens.source)
+        }
+        for (raw in listOf("""{"auto":true}""", """{}""", """{"auto":"false"}""")) {
+            val state = transcript.buildContextWindowState(limits, OpenCodeTranscript.parseCompactionConfig(obj(raw)))
+            assertEquals(153_000, state.autoCompactionThresholdTokens.value)
+            assertEquals(MetricSource.ESTIMATED, state.autoCompactionThresholdTokens.source)
+        }
+    }
+
+    @Test
     fun sessionStatusEventsUpdateTurnAndRetryPhases() {
         val sid = "ses_status"
         val t = OpenCodeTranscript(sid)

@@ -704,7 +704,15 @@ class DshChatBackend(
         message.id.takeIf { it.startsWith("dsh-u-") }
 
     override fun stopStreaming() {
-        scope.launch { service.stopStreaming() }
+        currentConversation.value?.let(::stopStreaming)
+    }
+
+    override fun stopStreaming(conversation: Conversation) {
+        val current = currentConversation.value ?: return
+        if (current.id != conversation.id || current.agent != kind || current.acpProvider != null ||
+            current.paseo || current.cloudProjectId != conversation.cloudProjectId
+        ) return
+        service.stopStreaming(conversation.id)
     }
 
     override fun detach() {

@@ -164,7 +164,7 @@ internal suspend fun DshRpcClient.probeMcpServerImpl(name: String): DshMcpProbeR
     )
 
 internal suspend fun DshRpcClient.restartMcpServerImpl(name: String) {
-    call("mcpManager/restart", buildJsonObject { put("name", JsonPrimitive(name)) })
+    call("mcpManager/restart", buildJsonObject { put("name", JsonPrimitive(name)) }, replaySafe = false)
 }
 
 internal suspend fun DshRpcClient.describeSettingsImpl(): List<DshSettingsNamespace> =

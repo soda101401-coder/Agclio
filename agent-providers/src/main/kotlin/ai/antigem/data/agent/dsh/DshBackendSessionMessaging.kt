@@ -632,17 +632,22 @@ internal suspend fun DshBackendService.editMessageImpl(messageId: String): Resul
     _error.value = e.message
 }
 
-internal suspend fun DshBackendService.stopStreamingImpl() {
-    val client = rpc ?: return
-    val sessionId = _currentConversation.value?.id ?: return
-    runCatching { client.cancelSession(sessionId) }
-    pendingOptimisticMessage?.takeIf { it.sessionId.isBlank() || it.sessionId == sessionId }?.let { pending ->
-        pendingOptimisticMessage = null
-        _messages.value = _messages.value.filterNot { it.id == pending.id }
+internal fun DshBackendService.stopStreamingImpl(conversationId: String?) {
+    val target = dshSessionTarget(conversationId) ?: return
+    val transcript = activeTranscript?.takeIf { it.conversationId == target.id }
+    fun stillCurrent() = dshSessionTarget(target.id) == target && activeTranscript === transcript
+    scope.launch {
+        if (!stillCurrent()) return@launch
+        try {
+            // The native response acknowledges the request, not the turn outcome.
+            // Session follow also owns the inbox, which native cancellation can preserve.
+            target.client.cancelSession(target.nativeId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (stillCurrent()) reportError(failure.message ?: "DSH 停止请求未确认")
+        }
     }
-    activeTranscript?.markInterrupted()
-    _isStreaming.value = false
-    refreshRunState(sessionId)
 }
 
 private fun DshBackendService.removePendingInteraction(eventId: String) {

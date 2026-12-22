@@ -48,7 +48,8 @@ data class OpenCodeModelLimits(
  */
 data class OpenCodeCompactionConfig(
     val bufferSpec: String? = null,
-    val reservedTokens: Int? = null
+    val reservedTokens: Int? = null,
+    val autoDisabled: Boolean = false,
 )
 
 /**
@@ -404,8 +405,9 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
             if (obj == null) return null
             val bufferSpec = (obj["buffer"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             val reserved = obj.long("reserved")?.toInt()?.takeIf { it >= 0 }
-            if (bufferSpec == null && reserved == null) return null
-            return OpenCodeCompactionConfig(bufferSpec = bufferSpec, reservedTokens = reserved)
+            val autoDisabled = (obj["auto"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == false
+            if (bufferSpec == null && reserved == null && !autoDisabled) return null
+            return OpenCodeCompactionConfig(bufferSpec = bufferSpec, reservedTokens = reserved, autoDisabled = autoDisabled)
         }
 
         /**
@@ -418,6 +420,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
             limits: OpenCodeModelLimits?,
             config: OpenCodeCompactionConfig? = null
         ): MetricValue<Int> {
+            if (config?.autoDisabled == true) return MetricValue.unknown()
             val usable = limits?.effectiveContextTokens ?: return MetricValue.unknown()
             val explicitBuffer = parseExplicitBuffer(usable, config)
             if (explicitBuffer != null) {

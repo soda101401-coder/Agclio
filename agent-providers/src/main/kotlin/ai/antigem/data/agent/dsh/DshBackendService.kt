@@ -498,7 +498,7 @@ class DshBackendService(
         actOnActionCardImpl(cardId, verb, payload)
     suspend fun regenerateMessage(messageId: String): Result<Unit> = regenerateMessageImpl(messageId)
     suspend fun editMessage(messageId: String): Result<String> = editMessageImpl(messageId)
-    suspend fun stopStreaming() = stopStreamingImpl()
+    fun stopStreaming(conversationId: String? = currentConversation.value?.id) = stopStreamingImpl(conversationId)
     suspend fun selectModel(
         compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id,
         binding: AgentControlBinding? = null,

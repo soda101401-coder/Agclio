@@ -464,7 +464,7 @@ internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<
     client.probeMcpServer(name)
 }
 
-internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Result<Unit> = withRpc { client ->
+internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Result<Unit> = withRpc(replaySafe = false) { client ->
     if (name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
         !DshLocalRuntime.usesRemoteEndpoint(context)
