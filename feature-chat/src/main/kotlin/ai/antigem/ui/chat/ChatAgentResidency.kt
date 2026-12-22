@@ -190,7 +190,7 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
         LocalServerManager.rustHostStatus, RustCodexRuntime.bindingRevision, LinuxEnvironmentManager.executorChanges,
         runtimeSelection.map { it.id }.distinctUntilChanged(), endpointChanges,
         store.currentConversation.map { it?.id }.distinctUntilChanged(),
-        terminals, RuntimeBindingInventory.openCodePtyActive, RuntimeBindingInventory.activeAgentWork,
+        terminals, RuntimeBindingInventory.activeAgentWork,
         RuntimeBindingInventory.pendingApprovalsActive, LocalAutomationScheduler.runningTaskId,
         sessions.map { all -> all.map { it.status } }.distinctUntilChanged(),
         NativeTeamRuntime.get(app).dotGroup.activeTurnCount,

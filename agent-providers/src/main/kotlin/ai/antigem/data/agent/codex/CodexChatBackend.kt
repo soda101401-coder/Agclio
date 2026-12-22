@@ -140,13 +140,10 @@ class CodexChatBackend(
     /** The current next-turn choice after accounting for any native readback. */
     val effort: StateFlow<String> get() = focusedCodexEffort
 
-    data class PersistentModeSelection(val modelId: String, val enabled: Boolean)
-
     internal data class PersistentRestore(val conversationId: String, val modelId: String, val effort: String)
     @Volatile internal var persistentRestore: PersistentRestore? = null
 
     private val focusedCodexEffort = observeCodexEffort().stateIn(backendScope, SharingStarted.Eagerly, "")
-    val persistentMode: Flow<PersistentModeSelection?> = createPersistentMode()
     internal val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     @Volatile internal var validatingPermission: Pair<String, Long>? = null
     internal val requestedPermission = MutableStateFlow("inherit")

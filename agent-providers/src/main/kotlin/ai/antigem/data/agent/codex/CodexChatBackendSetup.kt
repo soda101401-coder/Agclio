@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.codex.CodexChatBackend.AppCommand
 import ai.antigem.data.agent.codex.CodexChatBackend.EventStream
-import ai.antigem.data.agent.codex.CodexChatBackend.PersistentModeSelection
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustCodexRuntime
@@ -18,7 +17,6 @@ import ai.antigem.domain.model.SessionUsageSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,13 +82,6 @@ internal fun CodexChatBackend.createChatRateLimits(): StateFlow<CodexRateLimits?
         if (owner == null || owner == defaultAccountScope()) defaults
         else focused?.takeIf { it.first == conv?.id }?.second?.limits
     }.stateIn(backendScope, SharingStarted.Eagerly, null)
-
-internal fun CodexChatBackend.createPersistentMode(): Flow<PersistentModeSelection?> =
-    combine(efforts, effort, selectedModelId) { _, current, modelId ->
-        CodexPersistentModeOptions(modelEfforts[modelId].orEmpty()).persistentEffort?.let {
-            PersistentModeSelection(modelId, isCodexPersistentEffort(current))
-        }
-    }.distinctUntilChanged()
 
 internal fun CodexChatBackend.isFocusedNativeChatImpl(conversation: Conversation?): Boolean =
     conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&

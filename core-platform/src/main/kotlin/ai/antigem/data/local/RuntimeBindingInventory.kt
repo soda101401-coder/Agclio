@@ -139,10 +139,6 @@ class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any> inter
         /** True while any agent backend has pending tool approvals, permissions, or interactive forms. */
         val pendingApprovalsActive: StateFlow<Boolean> = _pendingApprovalsActive.asStateFlow()
 
-        private val _openCodePtyActive = MutableStateFlow(false)
-        /** True while an OpenCode native PTY session is explicitly marked active. */
-        val openCodePtyActive: StateFlow<Boolean> = _openCodePtyActive.asStateFlow()
-
         private val activeWorkSources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         fun setActiveAgentWork(active: Boolean) {
@@ -158,13 +154,9 @@ class RuntimeBindingInventory<B : Any, I : RuntimeBindingSlot<B>, H : Any> inter
             _pendingApprovalsActive.value = active
         }
 
-        fun setOpenCodePtyActive(active: Boolean) {
-            _openCodePtyActive.value = active
-        }
-
         /** True when an attached OpenCode native PTY (external non-hosted terminal transport) is live. */
         fun hasActiveOpenCodePty(): Boolean =
-            _openCodePtyActive.value || LocalTerminalManager.sessions.value.any {
+            LocalTerminalManager.sessions.value.any {
                 !it.isExited.value && it.externalEmulator && !it.serviceOwned
             }
 
