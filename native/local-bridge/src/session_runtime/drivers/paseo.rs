@@ -206,16 +206,22 @@ impl ProviderDriver for PaseoDriver {
     }
 }
 
-/// Projects native Paseo timeline events into `SessionStore`.
+/// Projects native Paseo timeline events into `SessionStore`
+/// (user/assistant messages, reasoning, tool_call, compaction, permission_request, status).
 pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
-        Some("message") => {
+        Some("message") | Some("assistant_message") | Some("user_message") => {
+            let default_role = if ev["type"].as_str() == Some("user_message") {
+                "user"
+            } else {
+                "assistant"
+            };
             store.apply_delta(
                 key,
                 SessionDelta::MessageUpsert {
                     message: SessionMessage {
                         id: ev["id"].as_str().unwrap_or("paseo-msg").to_owned(),
-                        role: ev["role"].as_str().unwrap_or("assistant").to_owned(),
+                        role: ev["role"].as_str().unwrap_or(default_role).to_owned(),
                         text: ev["text"].as_str().unwrap_or("").to_owned(),
                         thought: None,
                         tool_calls: Vec::new(),
@@ -227,7 +233,73 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                 },
             );
         }
-        Some("status") => {
+        Some("reasoning") => {
+            if let Some(delta) = ev["text"].as_str().or_else(|| ev["delta"].as_str()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ThoughtAppend {
+                        message_id: ev["messageId"].as_str().unwrap_or("paseo-live").to_owned(),
+                        turn_id: None,
+                        delta: delta.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("tool_call") => {
+            if let Some(tool_id) = ev["callId"].as_str().or_else(|| ev["id"].as_str()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id: ev["messageId"].as_str().unwrap_or("paseo-live").to_owned(),
+                        turn_id: None,
+                        tool: crate::session_runtime::types::ToolRecord {
+                            id: tool_id.to_owned(),
+                            kind: ev["kind"].as_str().unwrap_or("mcp").to_owned(),
+                            name: ev["name"].as_str().unwrap_or("tool").to_owned(),
+                            status: ev["status"].as_str().unwrap_or("RUNNING").to_owned(),
+                            command: ev["command"].as_str().map(str::to_owned),
+                            output: ev["output"].as_str().unwrap_or("").to_owned(),
+                            exit_code: ev["exitCode"].as_i64().map(|v| v as i32),
+                            meta: ev["meta"].clone(),
+                        },
+                    },
+                );
+            }
+        }
+        Some("compaction") => {
+            store.apply_delta(
+                key,
+                SessionDelta::MessageUpsert {
+                    message: SessionMessage {
+                        id: ev["id"].as_str().unwrap_or("paseo-compact").to_owned(),
+                        role: "summary".to_owned(),
+                        text: ev["summary"].as_str().unwrap_or("Context compacted").to_owned(),
+                        thought: None,
+                        tool_calls: Vec::new(),
+                        turn_id: None,
+                        streaming: false,
+                        meta: ev.clone(),
+                        updated_at_ms: now_ms(),
+                    },
+                },
+            );
+        }
+        Some("permission_request") => {
+            if let Some(request_id) = ev["requestId"].as_str().or_else(|| ev["id"].as_str()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ApprovalAdded {
+                        approval: crate::session_runtime::types::ApprovalItem {
+                            request_id: request_id.to_owned(),
+                            kind: "paseo_permission".to_owned(),
+                            title: ev["title"].as_str().unwrap_or("Paseo Permission").to_owned(),
+                            payload: ev.clone(),
+                        },
+                    },
+                );
+            }
+        }
+        Some("status") | Some("agent_status") => {
             let phase = match ev["status"].as_str() {
                 Some("running") => RunPhase::Running,
                 Some("error") => RunPhase::Error,

@@ -753,3 +753,73 @@ fn projects_claude_tools_thinking_compaction_and_opencode_tools_patches() {
     assert_eq!(oc_msg.tool_calls[0].status, "SUCCESS");
     assert!(oc_snap.pending_approvals.is_empty());
 }
+
+#[test]
+fn projects_acp_agy_dsh_paseo_thoughts_tools_compaction_and_commands() {
+    let runtime = SessionRuntime::builder().build();
+
+    // ACP: thought + tool_call + available_commands_update + current_mode_update
+    let acp_key = SessionKey::validated("default", ProviderId::Acp, "acp-full").unwrap();
+    runtime.ingest_native_event(
+        &acp_key,
+        &json!({ "sessionUpdate": "agent_thought_chunk", "messageId": "m1", "content": { "text": "Thinking" } }),
+    );
+    runtime.ingest_native_event(
+        &acp_key,
+        &json!({
+            "sessionUpdate": "tool_call_update",
+            "messageId": "m1",
+            "toolCallId": "tc-1",
+            "kind": "execute",
+            "title": "cargo test",
+            "status": "completed",
+            "rawOutput": "passed"
+        }),
+    );
+    runtime.ingest_native_event(
+        &acp_key,
+        &json!({ "sessionUpdate": "current_mode_update", "currentModeId": "architect" }),
+    );
+    let acp_snap = runtime.store().snapshot(&acp_key).unwrap();
+    assert_eq!(acp_snap.messages[0].thought.as_deref(), Some("Thinking"));
+    assert_eq!(acp_snap.messages[0].tool_calls[0].status, "SUCCESS");
+    assert_eq!(acp_snap.native_ext["currentMode"], "architect");
+
+    // DSH: thinking_delta + tool_call + compaction
+    let dsh_key = SessionKey::validated("default", ProviderId::Dsh, "dsh-full").unwrap();
+    runtime.ingest_native_event(
+        &dsh_key,
+        &json!({ "type": "thinking_delta", "messageId": "dm1", "delta": "DeepSeek reasoning" }),
+    );
+    runtime.ingest_native_event(
+        &dsh_key,
+        &json!({ "type": "tool_call", "messageId": "dm1", "toolId": "dt1", "kind": "bash", "name": "shell", "status": "SUCCESS", "output": "ok" }),
+    );
+    runtime.ingest_native_event(
+        &dsh_key,
+        &json!({ "type": "compaction", "id": "dc1", "summary": "Compacted 50k -> 8k", "beforeTokens": 50000, "afterTokens": 8000 }),
+    );
+    let dsh_snap = runtime.store().snapshot(&dsh_key).unwrap();
+    assert_eq!(dsh_snap.messages[0].thought.as_deref(), Some("DeepSeek reasoning"));
+    assert_eq!(dsh_snap.messages[0].tool_calls[0].id, "dt1");
+    assert!(dsh_snap.messages.iter().any(|m| m.id == "dc1" && m.role == "summary"));
+
+    // Paseo: reasoning + tool_call + permission_request
+    let paseo_key = SessionKey::validated("default", ProviderId::Paseo, "ps-full").unwrap();
+    runtime.ingest_native_event(
+        &paseo_key,
+        &json!({ "type": "reasoning", "messageId": "pm1", "text": "Planning" }),
+    );
+    runtime.ingest_native_event(
+        &paseo_key,
+        &json!({ "type": "tool_call", "messageId": "pm1", "callId": "pc1", "name": "edit", "status": "SUCCESS" }),
+    );
+    runtime.ingest_native_event(
+        &paseo_key,
+        &json!({ "type": "permission_request", "requestId": "pr1", "title": "Allow write" }),
+    );
+    let ps_snap = runtime.store().snapshot(&paseo_key).unwrap();
+    assert_eq!(ps_snap.messages[0].thought.as_deref(), Some("Planning"));
+    assert_eq!(ps_snap.messages[0].tool_calls[0].id, "pc1");
+    assert_eq!(ps_snap.run_state.phase, RunPhase::WaitingApproval);
+}

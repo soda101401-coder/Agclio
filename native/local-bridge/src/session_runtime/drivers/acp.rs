@@ -155,23 +155,107 @@ impl ProviderDriver for AcpDriver {
 }
 
 /// Projects a standard ACP `session/update` notification directly into `SessionStore`.
+/// Covers message/thought chunks, tool_call/tool_call_update, plan, available_commands_update,
+/// current_mode_update, session_info_update, config_option_update, and permission_request.
 pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update: &Value) {
+    let msg_id = update["messageId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("acp-live")
+        .to_owned();
     match update["sessionUpdate"].as_str() {
         Some("agent_message_chunk") => {
             if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(
                     key,
                     SessionDelta::MessageAppend {
-                        message_id: update["messageId"]
-                            .as_str()
-                            .unwrap_or("acp-live")
-                            .to_owned(),
+                        message_id: msg_id,
                         role: "assistant".to_owned(),
                         turn_id: None,
                         delta: delta.to_owned(),
                     },
                 );
             }
+        }
+        Some("user_message_chunk") => {
+            if let Some(delta) = update["content"]["text"].as_str() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::MessageAppend {
+                        message_id: update["messageId"].as_str().unwrap_or("acp-user").to_owned(),
+                        role: "user".to_owned(),
+                        turn_id: None,
+                        delta: delta.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("agent_thought_chunk") => {
+            if let Some(delta) = update["content"]["text"].as_str() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ThoughtAppend {
+                        message_id: msg_id,
+                        turn_id: None,
+                        delta: delta.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("tool_call") | Some("tool_call_update") => {
+            let Some(tool_id) = update["toolCallId"]
+                .as_str()
+                .or_else(|| update["id"].as_str())
+                .filter(|s| !s.is_empty())
+            else {
+                return;
+            };
+            let status = match update["status"].as_str() {
+                Some("completed" | "success") => "SUCCESS",
+                Some("failed" | "error") => "FAILED",
+                Some("cancelled") => "TERMINATED",
+                _ => "RUNNING",
+            }
+            .to_owned();
+            let raw_kind = update["kind"].as_str().unwrap_or("mcp");
+            let kind = match raw_kind {
+                "execute" | "bash" => "bash",
+                "edit" | "write" => "edit_file",
+                "read" => "view_file",
+                "search" | "fetch" => "search_web",
+                _ => "mcp",
+            }
+            .to_owned();
+            let output = update["content"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|c| c["content"]["text"].as_str().or_else(|| c["text"].as_str()))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .or_else(|| update["rawOutput"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            store.apply_delta(
+                key,
+                SessionDelta::ToolRecordUpsert {
+                    message_id: msg_id,
+                    turn_id: None,
+                    tool: crate::session_runtime::types::ToolRecord {
+                        id: tool_id.to_owned(),
+                        kind,
+                        name: update["title"].as_str().unwrap_or(raw_kind).to_owned(),
+                        status,
+                        command: update["rawInput"]["command"]
+                            .as_str()
+                            .or_else(|| update["title"].as_str())
+                            .map(str::to_owned),
+                        output,
+                        exit_code: None,
+                        meta: update.clone(),
+                    },
+                },
+            );
         }
         Some("config_option_update") => {
             if let Some(options) = update["configOptions"].as_array() {
@@ -194,6 +278,38 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
                     },
                 );
             }
+        }
+        Some("plan") => {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "plan": update["entries"] }),
+                },
+            );
+        }
+        Some("available_commands_update") => {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "availableCommands": update["availableCommands"] }),
+                },
+            );
+        }
+        Some("current_mode_update") => {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "currentMode": update["currentModeId"] }),
+                },
+            );
+        }
+        Some("session_info_update") => {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "sessionInfo": update }),
+                },
+            );
         }
         Some("permission_request") => {
             if let Some(request_id) = update["requestId"].as_str().filter(|s| !s.is_empty()) {

@@ -226,6 +226,52 @@ impl ProviderDriver for AgyDriver {
 /// Projects an AGY trajectory/step event directly into `SessionStore`.
 pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
+        Some("message_delta") => {
+            if let Some(delta) = ev["delta"].as_str() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::MessageAppend {
+                        message_id: ev["id"].as_str().unwrap_or("agy-live").to_owned(),
+                        role: ev["role"].as_str().unwrap_or("assistant").to_owned(),
+                        turn_id: ev["turnId"].as_str().map(str::to_owned),
+                        delta: delta.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("thinking_delta") => {
+            if let Some(delta) = ev["delta"].as_str() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ThoughtAppend {
+                        message_id: ev["id"].as_str().unwrap_or("agy-live").to_owned(),
+                        turn_id: ev["turnId"].as_str().map(str::to_owned),
+                        delta: delta.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("tool_call") => {
+            if let Some(tool_id) = ev["toolId"].as_str().or_else(|| ev["id"].as_str()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id: ev["messageId"].as_str().unwrap_or("agy-live").to_owned(),
+                        turn_id: ev["turnId"].as_str().map(str::to_owned),
+                        tool: crate::session_runtime::types::ToolRecord {
+                            id: tool_id.to_owned(),
+                            kind: ev["kind"].as_str().unwrap_or("mcp").to_owned(),
+                            name: ev["name"].as_str().unwrap_or("tool").to_owned(),
+                            status: ev["status"].as_str().unwrap_or("RUNNING").to_owned(),
+                            command: ev["command"].as_str().map(str::to_owned),
+                            output: ev["output"].as_str().unwrap_or("").to_owned(),
+                            exit_code: ev["exitCode"].as_i64().map(|v| v as i32),
+                            meta: ev["meta"].clone(),
+                        },
+                    },
+                );
+            }
+        }
         Some("message") => {
             let id = ev["id"].as_str().unwrap_or("agy-msg").to_owned();
             let role = ev["role"].as_str().unwrap_or("assistant").to_owned();
@@ -237,7 +283,7 @@ pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Val
                         id,
                         role,
                         text,
-                        thought: None,
+                        thought: ev["thought"].as_str().map(str::to_owned),
                         tool_calls: Vec::new(),
                         turn_id: ev["turnId"].as_str().map(str::to_owned),
                         streaming: ev["streaming"].as_bool().unwrap_or(false),
@@ -258,6 +304,16 @@ pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Val
                             title: ev["title"].as_str().unwrap_or("Approval").to_owned(),
                             payload: ev["payload"].clone(),
                         },
+                    },
+                );
+            }
+        }
+        Some("approval_resolved") => {
+            if let Some(request_id) = ev["requestId"].as_str().filter(|s| !s.is_empty()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ApprovalResolved {
+                        request_id: request_id.to_owned(),
                     },
                 );
             }
