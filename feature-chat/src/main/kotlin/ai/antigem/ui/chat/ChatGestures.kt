@@ -635,8 +635,8 @@ internal fun SwipeQuoteContent(
     val density = LocalDensity.current
     val reduced = AgclioDesign.reducedMotion
     val label = stringResource(R.string.agclio_gesture_quote)
-    val thresholdPx = with(density) { 64.dp.toPx() }
-    val overpullLimitPx = with(density) { 28.dp.toPx() }
+    val thresholdPx = with(density) { 76.dp.toPx() }
+    val overpullLimitPx = with(density) { 34.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf(false) }
@@ -649,24 +649,31 @@ internal fun SwipeQuoteContent(
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
-        val maxContentNudgePx = with(density) { 38.dp.toPx() }
-        val maxOverpullNudgePx = with(density) { 6.dp.toPx() }
+        val maxContentNudgePx = with(density) { 72.dp.toPx() }
+        val maxOverpullNudgePx = with(density) { 14.dp.toPx() }
+        val badgeStartOffsetPx = with(density) { (-10).dp.toPx() }
+        val badgeEndOffsetPx = with(density) { 6.dp.toPx() }
         if (showReplyBadge) {
             val currentOffset = offsetState.value
             val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
             val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
-            val badgeAlpha = (progress * 1.85f).coerceIn(0f, 1f)
+            val badgeAlpha = ((progress - 0.08f) / 0.48f).coerceIn(0f, 1f)
             DsLiquidPullCapsule(
                 progress = progress,
                 overpull = overpull,
                 armed = armed || (held && currentOffset >= thresholdPx),
                 icon = DsRoundedIcons.Reply,
                 axis = DsPullTriggerAxis.Horizontal,
+                capsuleCrossSize = 34.dp,
+                capsuleMaxLength = 48.dp,
+                retractedSize = 36.dp,
+                unarmedCircleSize = 30.dp,
+                iconSize = 16.dp,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .graphicsLayer {
                         alpha = badgeAlpha
-                        translationX = (currentOffset * 0.08f).coerceAtLeast(0f)
+                        translationX = badgeStartOffsetPx + (badgeEndOffsetPx - badgeStartOffsetPx) * progress
                     },
             )
         }
