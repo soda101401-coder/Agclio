@@ -290,7 +290,14 @@ internal fun DsLiquidSwitchImpl(
             val top = cy - thumbH / 2f
             val thumbRadius = thumbH / 2f
 
-            thumbGeometry?.update(left, top, thumbW, thumbH, thumbRadius, lift)
+            thumbGeometry?.update(
+                left = left,
+                top = top,
+                width = thumbW,
+                height = thumbH,
+                cornerRadiusPx = thumbRadius,
+                liftProgress = lift,
+            )
 
             val baseThumb = lerp(uncheckedThumb, checkedThumb, on)
             val nonGlassThumb = lerp(baseThumb, Color.White, if (useFrostedLift) lift * 0.72f else lift)
@@ -555,7 +562,14 @@ internal fun DsLiquidSliderImpl(
             val top = cy - thumbH / 2f
             val thumbRadius = thumbH / 2f
 
-            thumbGeometry?.update(left, top, thumbW, thumbH, thumbRadius, lift)
+            thumbGeometry?.update(
+                left = left,
+                top = top,
+                width = thumbW,
+                height = thumbH,
+                cornerRadiusPx = thumbRadius,
+                liftProgress = lift,
+            )
 
             val solidAlpha = when {
                 useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
