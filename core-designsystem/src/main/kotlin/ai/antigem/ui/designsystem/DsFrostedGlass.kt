@@ -280,7 +280,8 @@ internal fun Modifier.dsFrostedSurface(
     fallback: Color = base.copy(alpha = 1f),
 ): Modifier {
     if (backdrop == null) return this
-    val tint = base.copy(alpha = dsFrostedTintAlpha(dsMaterialCardColor(base).alpha, isDark))
+    val tintAlpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f)
+    val tint = base.copy(alpha = dsFrostedTintAlpha(tintAlpha, isDark))
     val surface = dsDrawFrostedBackdrop(
         backdrop = backdrop,
         shape = shape,

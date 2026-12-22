@@ -165,12 +165,12 @@ fun dsMaterialHasBackdrop(): Boolean =
     LocalLiquidBackdrop.current != null
 
 /**
- * An inline card must stay outside its own source. Separate Popup/Dialog Compose views
- * can still read the host capture even if opened from within the captured subtree.
+ * Both backdrop styles use frosted card surfaces for readability. Inline cards stay
+ * outside their own capture source; separate Popup/Dialog windows can read that source.
  */
 @Composable
 internal fun dsFrostedCardBackdrop(): Backdrop? {
-    if (ThemeManager.glassMaterialStyle != GlassMaterialStyle.FROSTED) return null
+    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID) return null
     val window = LocalDsWindowBackdrop.current
     return if (window != null && window.owner.rootView !== LocalView.current.rootView) window.backdrop
     else LocalLiquidBackdrop.current

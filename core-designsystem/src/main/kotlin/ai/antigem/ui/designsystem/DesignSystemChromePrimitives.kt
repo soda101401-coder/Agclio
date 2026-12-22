@@ -621,7 +621,7 @@ fun DsSolidFloatingSurface(
 
 /**
  * 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。
- * 磨砂档共用胶囊的背板和主题薄纱。其他档位由 [opaque] 决定是否强制实底。
+ * 磨砂和玻璃档共用胶囊的磨砂背板与主题薄纱。[opaque] 控制缺少背板时的实底回退。
  */
 @Composable
 fun DsFloatingPopover(
