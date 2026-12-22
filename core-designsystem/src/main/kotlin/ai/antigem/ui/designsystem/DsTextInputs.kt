@@ -79,7 +79,7 @@ internal fun dsKeyboardFocusBorder(): Color =
 fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    val base = if (isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    val base = if (isDark) colors.surfaceContainerHigh else colors.surfaceContainer
     return dsOpaqueInputSurface(base)
 }
 
