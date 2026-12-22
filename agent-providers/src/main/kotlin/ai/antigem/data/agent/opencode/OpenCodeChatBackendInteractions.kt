@@ -130,7 +130,7 @@ internal fun OpenCodeChatBackend.observeChatOptionsImpl(modelId: String): Flow<L
             // OpenCode variants may contain arbitrary model parameters, not just reasoning.
             val reasoningLevels = levels.isNotEmpty() && levels.all { it.lowercase() in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max", "maximum", "ultra") }
             if (levels.isNotEmpty()) add(AgentControl("reasoning", if (reasoningLevels) "推理" else "模型变体",
-                activeVariant?.takeIf { it in levels } ?: "default-model-variant",
+                activeVariant ?: "default-model-variant",
                 listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
                     AgentControlChoice(level, level)
                 }, category = if (reasoningLevels) "thought_level" else "model_config",

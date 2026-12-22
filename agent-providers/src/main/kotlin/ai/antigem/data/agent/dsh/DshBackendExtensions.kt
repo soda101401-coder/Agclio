@@ -336,15 +336,24 @@ internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result
     }
 }
 
-internal suspend fun DshBackendService.setMcpServerEnabledImpl(name: String, enabled: Boolean): Result<Unit> = withRpc { client ->
-    val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
-        ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
-    client.mutateSettings(
-        ns = MCP_MANAGER_NAMESPACE,
-        ops = listOf(DshSettingsOp.Set(listOf("servers", name, "enabled"), JsonPrimitive(enabled))),
-        expectedRevision = ns.revision
-    )
-}
+internal suspend fun DshBackendService.setMcpServerEnabledImpl(name: String, enabled: Boolean): Result<Unit> =
+    withRpc(replaySafe = false) { client ->
+        val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
+        val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
+        val revision = before.revision ?: error(readFailed)
+        val servers = before.value["servers"] as? JsonObject ?: error(readFailed)
+        check(servers[name] is JsonObject) {
+            context.getString(R.string.agclio_dsh_mcp_rename_source_missing)
+        }
+        val expected = JsonPrimitive(enabled)
+        val after = mutateDshSettingsWithReceipt(
+            client, MCP_MANAGER_NAMESPACE, listOf(DshSettingsOp.Set(listOf("servers", name, "enabled"), expected)), revision,
+        )
+        val saved = (after.value["servers"] as? JsonObject)?.get(name) as? JsonObject
+        check(after.revision != null && saved?.get("enabled") == expected) {
+            context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)
+        }
+    }
 
 /**
  * Ensures the built-in local Agclio shared memory MCP (`agclio-memory`) is registered in DSH's
