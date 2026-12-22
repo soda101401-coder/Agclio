@@ -26,7 +26,7 @@
   - **分组内的短字段**（端口、超时、数量等）：用 `DsFormGroup` + `DsFormFieldRow`，左标签、右输入、可选单位；末行和单行仍保留短输入线，聚焦和校验沿用原有缩进强调线。
   - **服务器地址、完整 URL、API Key、独立表单字段和多行文本**：使用 `DsTextField` / `DsPasswordField` / `DsStateTextField` 的实底圆角凹槽；普通聚焦保留光标，不加下划线，报错仍保留语义线、底色和提示。搜索、聊天输入和终端继续用各自的公共控件。
   - **统一玻璃搜索栏（`DsSearchField` / `DsCollapsibleSearchBar` / `DsJellySearchBarHost`）**：所有常规搜索共用同一套 `46.dp` 起的圆角玻璃胶囊（`DsTactilePreset.CARD` 弹性外壳与局部柔光；文本、光标、选区和按钮热区不位移，键盘焦点保留焦点环）。
-    - 仅当 `floating = true` 且位于独立采样层时采样实时背景（`dsMaterialBackdrop`）；内嵌或无采样层时走 `dsMaterialCardColor` + `dsSubtleSpecularHighlight`，绝不递归采样自身。
+    - 仅当 `floating = true` 且位于独立采样层时采样实时背景（`dsMaterialBackdrop`）；内嵌或无采样层时走 `dsInsetMaterialSurface` / `dsSurfaceInnerRim`，绝不递归采样自身。
     - 顶栏横向空间紧张时使用 `DsCollapsibleSearchBar`；JELLY 动效开启时自动切换为 `DsJellySearchBarHost` 单胶囊 Container Transform（常规动效走 `AppMotion.Transitions.searchBarSwitch`）。
     - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集工具栏，不用于常规页面。
 - **分段选择（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：优先用 `DsAdaptiveSlidingSelector`（按实测文本宽度在等宽拖拽与自然宽横滑间自动切换），支持 `Compact` / `Standard` 尺寸与 `Surface` / `HighContrast` / `Soft` 三种样式；液态档按压或拖拽选中块时通过 `DsSlidingPillGlassOverlay`（绘制期零重组）平滑浮起为实时折射胶囊，静止态旁路着色器，默认使用轻透主题色填充；等待后端时不移动布局，失败回到已确认项。大字体增高，不裁字。
