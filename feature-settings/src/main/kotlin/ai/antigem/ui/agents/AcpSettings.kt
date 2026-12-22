@@ -344,12 +344,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
 
     val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
-    val nodeLabel = stringResource(
-        if (nodeToolState?.running == true) R.string.agclio_acp_overview_cancel_node else R.string.agclio_acp_overview_install_node
-    )
-    val uvLabel = stringResource(
-        if (uvToolState?.running == true) R.string.agclio_acp_overview_cancel_uv else R.string.agclio_acp_overview_install_uv
-    )
+    val nodeName = "Node.js"
+    val uvName = "uv"
+    val nodeLabel = if (nodeToolState?.running == true) nodeName
+        else stringResource(R.string.agclio_acp_overview_install_node)
+    val uvLabel = if (uvToolState?.running == true) uvName
+        else stringResource(R.string.agclio_acp_overview_install_uv)
     val nodeDetail = stringResource(R.string.agclio_acp_overview_node_detail)
     val uvDetail = stringResource(R.string.agclio_acp_overview_uv_detail)
     val topActions = buildList {
@@ -372,7 +372,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     progress = if (nodeBusy) {
                         {
                             ComponentTransferProgress(
-                                label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
+                                label = stringResource(R.string.component_transfer_installing_named, nodeName),
                                 downloaded = nodeToolState?.downloadedBytes,
                                 total = nodeToolState?.totalBytes,
                                 processingLabel = if (nodeToolState?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
@@ -395,7 +395,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     progress = if (uvBusy) {
                         {
                             ComponentTransferProgress(
-                                label = stringResource(R.string.component_transfer_installing_named, "uv"),
+                                label = stringResource(R.string.component_transfer_installing_named, uvName),
                                 downloaded = uvToolState?.downloadedBytes,
                                 total = uvToolState?.totalBytes,
                                 processingLabel = if (uvToolState?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
