@@ -257,9 +257,19 @@ fun rememberDsPopupTriggerState(): DsPopupTriggerState =
     remember { DsPopupTriggerState() }
 
 @Composable
-fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState): Modifier =
-    if (isJellyPopupMotionEnabled()) dsPairedPopupRebound(trigger.openForRebound, trigger)
-    else dsCollapseRebound(expanded)
+fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState): Modifier {
+    val fluidEnabled = isJellyPopupMotionEnabled()
+    val fluid = rememberDsFluidPopupTrigger()
+    DisposableEffect(trigger, fluid, fluidEnabled) {
+        trigger.fluidTrigger = if (fluidEnabled) fluid else null
+        onDispose { if (trigger.fluidTrigger === fluid) trigger.fluidTrigger = null }
+    }
+    return if (fluidEnabled) {
+        dsFluidPopupTrigger(fluid, enabled = true)
+    } else {
+        dsCollapseRebound(expanded)
+    }
+}
 
 /** Keep a paired button's glyph/tint on the same visual state without changing its business state. */
 @Composable

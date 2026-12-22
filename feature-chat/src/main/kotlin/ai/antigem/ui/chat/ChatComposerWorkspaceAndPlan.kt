@@ -262,11 +262,12 @@ internal fun ChatComposerWorkspaceControl(
             else MaterialTheme.colorScheme.surfaceVariant
         val wsShape = CircleShape
         val wsGlass = dsMaterialHasBackdrop()
+        val wsLiquidGlass = wsGlass && ai.antigem.theme.ThemeManager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS
         Surface(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
                 .dsFluidPopupTrigger(workspaceTrigger, enabled = fluidAnimation)
-                .dsElasticPress(enabled = !wsGlass, highlightShape = wsShape)
+                .dsElasticPress(enabled = !wsLiquidGlass, highlightShape = wsShape)
                 .dsFloatingSurfaceChrome(
                     shape = wsShape,
                     isDark = isDark,

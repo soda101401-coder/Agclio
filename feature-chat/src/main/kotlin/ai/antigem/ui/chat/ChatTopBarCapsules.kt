@@ -186,12 +186,12 @@ internal fun ChatTopBarGestureSwipeCapsule(
         label = "swipe_capsule_offset"
     )
     val leftPeekProgress = animateFloatAsState(
-        targetValue = if (hasLeftPeek) 1f else 0f,
+        targetValue = if (hasLeftPeek && !showAgentDropdown) 1f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_left_peek"
     )
     val rightPeekProgress = animateFloatAsState(
-        targetValue = if (hasRightPeek) 1f else 0f,
+        targetValue = if (hasRightPeek && !showAgentDropdown) 1f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_right_peek"
     )

@@ -266,13 +266,13 @@ fun DsButtonAnchoredPopup(
     val inset = maxShadowInset.coerceIn(0.dp, DS_POPOVER_SHADOW_INSET)
     val edge = with(density) { inset.roundToPx() }
     val topSafe = WindowInsets.statusBars.getTop(density)
-    val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     val jelly = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
     val fluid = (fluidTrigger ?: popupTrigger?.fluidTrigger)?.takeIf { jelly && it.recorded && it.bounds != null }
+    val available = with(density) { ((if (fluid != null) anchor.bottom else anchor.top) - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
     val spread = with(density) { 23.dp.roundToPx() }
-    val space = fluid?.bounds?.let { PopupFluidSpace(0, maxOf(it.height, motionAnchor.height) + spread) } ?: PopupFluidSpace.None
+    val space = fluid?.bounds?.let { PopupFluidSpace(spread, spread) } ?: PopupFluidSpace.None
     val currentSpace by rememberUpdatedState(space)
     val currentFluid by rememberUpdatedState(fluid)
     val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
@@ -301,9 +301,10 @@ fun DsButtonAnchoredPopup(
                 val height = bodySize.height
                 val cardWidth = (width - 2 * activeEdge).coerceAtLeast(0)
                 val x = activeAnchor.left + currentHorizontalAlignment.align(cardWidth, activeAnchor.width, layoutDirection) - activeEdge
+                val targetBottom = if (currentFluid != null) activeAnchor.bottom else activeAnchor.top
                 val offset = IntOffset(
                     x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
-                    (activeAnchor.top - height + activeEdge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
+                    (targetBottom - height + activeEdge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
                 origin.value = popupAnchorOrigin(currentMotionAnchor, offset, bodySize)
                 if (morphTarget != null) {
@@ -659,12 +660,11 @@ fun DsAnchoredPopup(
     fluidTrigger: DsFluidPopupTrigger? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val realTrigger = fluidTrigger ?: LocalTopBarFluidPopupTrigger.current
+    val realTrigger = fluidTrigger ?: LocalTopBarFluidPopupTrigger.current ?: trigger?.fluidTrigger
     val enableFluid = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
     val fluid = realTrigger?.takeIf { enableFluid && it.recorded && it.bounds != null }
     val motionState = rememberDsPopupMotionState(
-        expanded = expanded && fluid == null,
-        trackMorphTarget = true,
+        expanded = expanded && fluid == null, trackMorphTarget = true,
         onClosed = if (fluid == null) onClosed else null,
         trigger = if (fluid == null) trigger ?: LocalTopBarPopupTrigger.current else null,
     )
@@ -672,8 +672,7 @@ fun DsAnchoredPopup(
     val density = LocalDensity.current
     val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
     val reserve = with(density) { 23.dp.roundToPx() }
-    val space = fluid?.bounds?.let { PopupFluidSpace(if (belowAnchor) it.height + reserve else reserve, it.height + reserve) }
-        ?: PopupFluidSpace.None
+    val space = fluid?.bounds?.let { PopupFluidSpace(reserve, reserve) } ?: PopupFluidSpace.None
     val currentSpace by rememberUpdatedState(space)
     val currentFluid by rememberUpdatedState(fluid)
     val padding = DS_POPOVER_SHADOW_INSET
@@ -713,12 +712,14 @@ fun DsAnchoredPopup(
                     .coerceAtLeast(minY)
                 val below = anchorBounds.top - activeEdge
                 val above = anchorBounds.bottom - height + activeEdge
-                val y = (if (currentBelowAnchor) anchorBounds.bottom - activeEdge
-                else if (currentPreferAbove) {
-                    val aboveAnchor = anchorBounds.top - height + activeEdge
-                    if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - activeEdge
-                } else if (below + height - activeEdge <= windowSize.height - bottomInset) below else above)
-                    .coerceIn(minY, maxY)
+                val y = when {
+                    currentFluid != null && currentBelowAnchor -> below
+                    currentFluid != null && currentPreferAbove -> if (above >= minY) above else below
+                    currentFluid != null -> if (below + height - activeEdge <= windowSize.height - bottomInset) below else above
+                    currentBelowAnchor -> anchorBounds.bottom - activeEdge
+                    currentPreferAbove -> (anchorBounds.top - height + activeEdge).let { if (it >= minY) it else anchorBounds.bottom - activeEdge }
+                    else -> if (below + height - activeEdge <= windowSize.height - bottomInset) below else above
+                }.coerceIn(minY, maxY)
                 val offset = IntOffset(x, y)
                 val pivot = popupAnchorOrigin(anchorBounds, offset, bodySize)
                 val morph = if (motionState.morphTarget != null) {
