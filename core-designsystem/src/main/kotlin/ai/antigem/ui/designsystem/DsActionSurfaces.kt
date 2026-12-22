@@ -83,6 +83,7 @@ private val LocalButtonMorphTarget = compositionLocalOf<State<PopupMorphTarget?>
 private val LocalButtonContainerBounds = compositionLocalOf<State<PopupContainerBounds?>?> { null }
 internal val LocalJellyPopupBodyMotion = compositionLocalOf<Modifier> { Modifier }
 internal val LocalJellyOwnsPopoverShadow = compositionLocalOf { false }
+internal val LocalTopBarFluidPopupTrigger = compositionLocalOf<DsFluidPopupTrigger?> { null }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -253,6 +254,10 @@ fun DsButtonAnchoredPopup(
     // For surfaces aligned to a measured host, never spend content width on shadow padding.
     maxShadowInset: Dp = DS_POPOVER_SHADOW_INSET,
     waitForFirstPlacement: Boolean = false,
+    fluidTrigger: DsFluidPopupTrigger? = null,
+    fluidExpanded: Boolean = false,
+    onFluidTriggerTap: ((IntOffset) -> Boolean)? = null,
+    fluidRadius: Dp = AgclioDesign.radii.popover,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -262,6 +267,12 @@ fun DsButtonAnchoredPopup(
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     val jelly = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
+    val fluid = fluidTrigger?.takeIf { jelly && it.recorded && it.bounds != null }
+    val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
+    val spread = with(density) { 23.dp.roundToPx() }
+    val space = fluid?.bounds?.let { PopupFluidSpace(0, it.height + spread) } ?: PopupFluidSpace.None
+    val currentSpace by rememberUpdatedState(space)
+    val currentFluid by rememberUpdatedState(fluid)
     val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
     val containerBounds = if (jelly) remember { mutableStateOf<PopupContainerBounds?>(null) } else null
     // One latch per popup, not per moving IME anchor. Measure even while transparent.
@@ -282,33 +293,41 @@ fun DsButtonAnchoredPopup(
             ): IntOffset {
                 val activeAnchor = currentAnchor
                 val activeEdge = currentEdge
-                val width = popupContentSize.width
-                val height = popupContentSize.height
+                val localSpace = currentSpace
+                val bodySize = localSpace.bodySize(popupContentSize)
+                val width = bodySize.width
+                val height = bodySize.height
                 val cardWidth = (width - 2 * activeEdge).coerceAtLeast(0)
                 val x = activeAnchor.left + currentHorizontalAlignment.align(cardWidth, activeAnchor.width, layoutDirection) - activeEdge
                 val offset = IntOffset(
                     x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
                     (activeAnchor.top - height + activeEdge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 )
-                origin.value = popupAnchorOrigin(currentMotionAnchor, offset, popupContentSize)
+                origin.value = popupAnchorOrigin(currentMotionAnchor, offset, bodySize)
                 if (morphTarget != null) {
-                    morphTarget.value = popupMorphTarget(currentMotionAnchor, offset, popupContentSize, activeEdge)
+                    morphTarget.value = popupMorphTarget(currentMotionAnchor, offset, bodySize, activeEdge)
                 }
                 if (containerBounds != null) {
-                    containerBounds.value = popupContainerBounds(currentMotionAnchor, offset, popupContentSize, activeEdge)
+                    containerBounds.value = popupContainerBounds(currentMotionAnchor, offset, bodySize, activeEdge)
                 }
                 if (width > 0 && height > 0) placed?.value = true
-                return offset
+                val result = localSpace.windowOffset(offset)
+                fluidPlacement.value = currentFluid?.let {
+                    it.activePart = currentMotionAnchor
+                    popupFluidPlacement(currentMotionAnchor, result, bodySize, localSpace, activeEdge)
+                }
+                return result
             }
         }
     }
     Popup(
         popupPositionProvider = provider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = focusable)
+        properties = PopupProperties(focusable = focusable, clippingEnabled = fluid == null)
     ) {
         DsClearMaterialBackdrop {
-            Box(Modifier.heightIn(max = available)) {
+            val body: @Composable () -> Unit = {
+              Box(Modifier.heightIn(max = available)) {
                 CompositionLocalProvider(
                     LocalPopoverShadowInset provides inset,
                     LocalButtonPopupOrigin provides origin,
@@ -319,7 +338,14 @@ fun DsButtonAnchoredPopup(
                 ) {
                     content()
                 }
+              }
             }
+            if (fluid != null) {
+                DsFluidPopupWindowBody(
+                    fluid, fluidExpanded, fluidPlacement.value, space, fluidRadius, onDismissRequest,
+                    onSourceTap = onFluidTriggerTap, content = body,
+                )
+            } else body()
         }
     }
 }
@@ -500,6 +526,12 @@ fun DsAnchoredPopupMotion(
     content: @Composable () -> Unit
 ) {
     val shadowInset = LocalPopoverShadowInset.current
+    if (LocalFluidPopupBody.current != null) {
+        Box(Modifier.padding(shadowInset)) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp, content = content)
+        }
+        return
+    }
     val containerBounds = LocalButtonContainerBounds.current
     val reduced = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
@@ -620,16 +652,26 @@ fun DsAnchoredPopup(
     belowAnchor: Boolean = false,
     carryState: DsPopupCarryState? = null,
     trigger: DsPopupTriggerState? = null,
+    fluidTrigger: DsFluidPopupTrigger? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val realTrigger = fluidTrigger ?: LocalTopBarFluidPopupTrigger.current
+    val enableFluid = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
+    val fluid = realTrigger?.takeIf { enableFluid && it.recorded && it.bounds != null }
     val motionState = rememberDsPopupMotionState(
-        expanded = expanded,
+        expanded = expanded && fluid == null,
         trackMorphTarget = true,
-        onClosed = onClosed,
-        trigger = trigger ?: LocalTopBarPopupTrigger.current,
+        onClosed = if (fluid == null) onClosed else null,
+        trigger = if (fluid == null) trigger ?: LocalTopBarPopupTrigger.current else null,
     )
 
     val density = LocalDensity.current
+    val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
+    val reserve = with(density) { 23.dp.roundToPx() }
+    val space = fluid?.bounds?.let { PopupFluidSpace(if (belowAnchor) it.height + reserve else reserve, it.height + reserve) }
+        ?: PopupFluidSpace.None
+    val currentSpace by rememberUpdatedState(space)
+    val currentFluid by rememberUpdatedState(fluid)
     val padding = DS_POPOVER_SHADOW_INSET
     val edge = with(density) { padding.roundToPx() }
     val statusBarsInsets = WindowInsets.statusBars
@@ -652,8 +694,10 @@ fun DsAnchoredPopup(
                 val activeEdge = currentEdge
                 val topInset = currentStatusBars.getTop(activeDensity)
                 val bottomInset = currentBottomSafe.getBottom(activeDensity)
-                val width = popupContentSize.width
-                val height = popupContentSize.height
+                val localSpace = currentSpace
+                val bodySize = localSpace.bodySize(popupContentSize)
+                val width = bodySize.width
+                val height = bodySize.height
                 val x = (when {
                     currentBelowAnchor -> anchorBounds.center.x - width / 2
                     anchorBounds.center.x < windowSize.width / 2 -> anchorBounds.left - activeEdge
@@ -672,29 +716,32 @@ fun DsAnchoredPopup(
                 } else if (below + height - activeEdge <= windowSize.height - bottomInset) below else above)
                     .coerceIn(minY, maxY)
                 val offset = IntOffset(x, y)
-                val pivot = popupAnchorOrigin(anchorBounds, offset, popupContentSize)
+                val pivot = popupAnchorOrigin(anchorBounds, offset, bodySize)
                 val morph = if (motionState.morphTarget != null) {
-                    popupMorphTarget(anchorBounds, offset, popupContentSize, activeEdge)
+                    popupMorphTarget(anchorBounds, offset, bodySize, activeEdge)
                 } else null
                 val bounds = if (motionState.containerBounds != null) {
-                    popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
+                    popupContainerBounds(anchorBounds, offset, bodySize, activeEdge)
                 } else null
                 motionState.reportPosition(pivot = pivot, bounds = bounds, morph = morph)
-                return offset
+                val result = localSpace.windowOffset(offset)
+                fluidPlacement.value = currentFluid?.let { source ->
+                    source.bounds?.let {
+                        source.activePart = it
+                        popupFluidPlacement(it, result, bodySize, localSpace, activeEdge)
+                    }
+                }
+                return result
             }
         }
     }
-    if (motionState.mounted) {
+    val mounted = if (fluid == null) motionState.mounted else expanded || fluid.retainsPopup
+    if (mounted) {
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
-            properties = PopupProperties(focusable = focusable)) {
+            properties = PopupProperties(focusable = focusable, clippingEnabled = fluid == null)) {
             DsClearMaterialBackdrop {
-            DsPopupMotionBox(
-                state = motionState,
-                expanded = expanded,
-                shadowInset = padding,
-                openRadius = AgclioDesign.radii.popover,
-            ) {
+            val menu: @Composable () -> Unit = {
                 CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -720,7 +767,7 @@ fun DsAnchoredPopup(
                         ) {
                             Column(
                                 Modifier
-                                    .then(motionState.contentFadeModifier(expanded))
+                                    .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier)
                                     .heightIn(max = maxHeight)
                                     .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                                     .dsPopupSlideContainer(controller = slideController, interactive = expanded, carryState = carryState)
@@ -731,8 +778,20 @@ fun DsAnchoredPopup(
                     }
                 }
             }
+            if (fluid != null) {
+                DsFluidPopupWindowBody(
+                    trigger = fluid,
+                    expanded = expanded,
+                    placement = fluidPlacement.value,
+                    space = space,
+                    radius = AgclioDesign.radii.popover,
+                    onDismissRequest = { if (expanded) onDismissRequest() },
+                    onClosed = onClosed,
+                ) { Box(Modifier.padding(padding)) { menu() } }
+            } else {
+                DsPopupMotionBox(motionState, expanded, shadowInset = padding, openRadius = AgclioDesign.radii.popover, content = menu)
+            }
             }
         }
     }
 }
-

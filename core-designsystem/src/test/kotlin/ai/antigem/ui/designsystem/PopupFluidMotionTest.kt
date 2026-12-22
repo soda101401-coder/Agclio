@@ -1,0 +1,84 @@
+package ai.antigem.ui.designsystem
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PopupFluidMotionTest {
+    private val workspace = Rect(54f, 2126f, 495f, 2234f)
+    private val workspaceCard = Rect(54f, 780f, 1070f, 2126f)
+    private val history = Rect(54f, 190f, 150f, 286f)
+    private val historyCard = Rect(54f, 190f, 1090f, 1550f)
+
+    @Test fun returnsToExactRealTriggerAboveAndBelowTheCard() {
+        for ((source, pane) in listOf(workspace to workspaceCard, history to historyCard)) {
+            val start = popupFluidOpen(source, pane, 66f, 3f, .45f)
+            assertEquals(pane, start.platter)
+            val end = popupFluidReturn(source, start, 3f, .5f)
+            assertEquals(source, end.drop)
+            assertEquals(1f, end.sourceAlpha, 0f)
+            assertEquals(0f, end.bodyAlpha, 0f)
+            assertEquals(0f, end.blend, 0f)
+        }
+    }
+
+    @Test fun extendedWindowKeepsCardInPlaceAndIncludesEntireActualButton() {
+        val pad = PopupFluidSpace(0, 180)
+        val measured = IntSize(1030, 1346 + pad.vertical)
+        val bodyOffset = IntOffset(54, 780)
+        val physical = pad.windowOffset(bodyOffset)
+        val end = popupFluidPlacement(IntRect(54, 2126, 495, 2234), physical, pad.bodySize(measured), pad, 0)!!
+        assertEquals(1346f, end.body.bottom, 0f)
+        assertEquals(1346f, end.control.top, 0f)
+        assertEquals(1454f, end.control.bottom, 0f)
+        assertTrue(end.control.bottom < measured.height)
+        assertEquals(2180f, physical.y + popupFluidClosed(end.control).drop.center.y, 0f)
+    }
+
+    @Test fun movingAnchorDoesNotMakeAnInterruptedFrameJumpAndCarryUsesItsVisibleRect() {
+        val pose = popupFluidClosed(Rect(20f, 30f, 60f, 64f))
+        val screen = PopupFluidSample(pose, IntOffset(140, 800))
+        val rebased = screen.at(IntOffset(141, 758))
+        assertEquals(pose.drop.center.y + 800f, rebased.drop.center.y + 758f, 0f)
+        assertEquals(pose.drop.center.x + 140f, rebased.drop.center.x + 141f, 0f)
+        val hit = PopupFluidHitMap(Rect(0f, 160f, 100f, 220f), Rect(0f, 26f, 200f, 146f), Offset(20f, 50f))
+        assertEquals(null, hit.map(Offset(55f, 140f)))
+        assertEquals(Offset(80f, 116f), hit.map(Offset(50f, 230f)))
+    }
+
+    @Test fun returningPlatterDipsAndTheButtonMovesInOppositeDirection() {
+        val button = Rect(0f, 0f, 48f, 48f)
+        val card = Rect(0f, 0f, 280f, 360f)
+        val from = popupFluidOpen(button, card, 22f, 1f, .45f)
+        val noDirection = from.copy(platter = Rect(0f, -156f, 280f, 204f))
+        val closing = popupFluidReturn(button, from, 1f, .072f)
+        val unshifted = popupFluidReturn(button, noDirection, 1f, .072f)
+        assertTrue(closing.platter.center.y > unshifted.platter.center.y)
+        assertTrue(closing.drop.center.y < unshifted.drop.center.y)
+        assertTrue(closing.bodyAlpha < from.bodyAlpha)
+    }
+
+    @Test fun closeAndReopenFromInFlightPoseWithoutJumpingToAnchor() {
+        val open = popupFluidOpen(workspace, workspaceCard, 66f, 3f, .08f)
+        assertEquals(open, popupFluidReturn(workspace, open, 3f, 0f))
+        val closing = popupFluidReturn(workspace, open, 3f, .05f)
+        assertEquals(closing, popupFluidOpen(workspace, workspaceCard, 66f, 3f, 0f, closing))
+        val reopened = popupFluidOpen(workspace, workspaceCard, 66f, 3f, .45f, closing)
+        assertEquals(workspaceCard, reopened.platter)
+        assertEquals(0f, reopened.sourceAlpha, 0f)
+    }
+
+    @Test fun gooConnectsTwoNearbyBodiesRatherThanUnionOfRectangles() {
+        val a = Rect(0f, 0f, 90f, 50f)
+        val b = Rect(20f, 56f, 70f, 92f)
+        val gap = Offset(45f, 53f)
+        val pose = PopupFluidPose(a, 12f, b, 28f, 0f, 0f, 0f)
+        assertTrue(popupFluidDistance(pose.copy(blend = 0f), gap) > 0f)
+        assertTrue(popupFluidDistance(pose, gap) < 0f)
+    }
+}

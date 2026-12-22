@@ -21,10 +21,10 @@
     <string name="agclio_popup_motion_title">Popup &amp; card motion</string>
     <string name="agclio_popup_motion_crisp">Crisp</string>
     <string name="agclio_popup_motion_bouncy">Bouncy</string>
-    <string name="agclio_popup_motion_jelly">Soft jelly</string>
+    <string name="agclio_popup_motion_jelly">iOS · Soft Jelly</string>
     <string name="agclio_popup_motion_crisp_detail">Original crisp spring without jelly stretch or button collapse rebound.</string>
     <string name="agclio_popup_motion_bouncy_detail">Original expand structure with dual-axis Q-bounce and trigger collapse rebound.</string>
-    <string name="agclio_popup_motion_jelly_detail">FlClash elastic press swell and rubber-band drag on buttons and cards, snapping back with a playful bounce.</string>
+    <string name="agclio_popup_motion_jelly_detail">iOS-style menus grow out of their button and flow back into it. Buttons and cards keep their soft press and drag feedback.</string>
     <string name="agclio_popup_motion_preview_button">Try bounce</string>
     <string name="agclio_popup_motion_preview_item_1">Dual-axis jelly bloom</string>
     <string name="agclio_popup_motion_preview_item_2">Tap to watch button rebound</string>

@@ -104,12 +104,14 @@ fun DsObjectCard(
                 }
                 if (menu != null) {
                     Box {
+                        val source = rememberDsFluidPopupTrigger()
                         DsIconButton(
+                            modifier = Modifier.dsFluidPopupTrigger(source, ai.antigem.theme.isJellyPopupMotionEnabled()),
                             icon = DsRoundedIcons.More,
                             label = menuLabel,
                             onClick = { menuOpen = true },
                         )
-                        DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }, fluidTrigger = source) {
                             CompositionLocalProvider(LocalActionSurfaceDismiss provides { menuOpen = false }) {
                                 menu()
                             }

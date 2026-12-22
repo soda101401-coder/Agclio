@@ -82,7 +82,7 @@ internal fun RecentConversationPopup(
     currentId: String?,
     visitedIds: List<String>,
     onSelect: (String) -> Unit,
-    trigger: @Composable (open: () -> Unit) -> Unit
+    trigger: @Composable (open: () -> Unit, modifier: Modifier) -> Unit
 ) {
     val latestConversations by rememberUpdatedState(conversations)
     val latestVisitedIds by rememberUpdatedState(visitedIds)
@@ -96,6 +96,8 @@ internal fun RecentConversationPopup(
         }
     }
     val latestSelect by rememberUpdatedState(onSelect)
+    val fluidTrigger = rememberDsFluidPopupTrigger()
+    val capture = Modifier.dsFluidPopupTrigger(fluidTrigger, enabled = ai.antigem.theme.isJellyPopupMotionEnabled())
     var displayed by remember { mutableStateOf(emptyList<Conversation>()) }
     var expanded by remember { mutableStateOf(false) }
     var pointerHeld by remember { mutableStateOf(false) }
@@ -113,7 +115,7 @@ internal fun RecentConversationPopup(
 
     fun indexAt(point: Offset?): Int? {
         val bounds = viewportCoordinates?.gestureScreenBounds() ?: return null
-        return recentRowAt(point, bounds, scroll.value, latestRowPx, displayed.size)
+        return recentRowAt(fluidTrigger.mapCarriedTouch(point), bounds, scroll.value, latestRowPx, displayed.size)
     }
 
     fun dismiss() {
@@ -137,7 +139,7 @@ internal fun RecentConversationPopup(
     GestureMenuAutoScroll(
         active = sliding,
         scroll = scroll,
-        finger = { finger },
+        finger = { fluidTrigger.mapCarriedTouch(finger) },
         viewport = { viewportCoordinates?.gestureScreenBounds() }
     )
 
@@ -179,17 +181,18 @@ internal fun RecentConversationPopup(
             }
         }
     ) {
-        trigger {
+        trigger({
             displayed = latestRecent
             viewportCoordinates = null
             expanded = true
-        }
+        }, capture)
         DsAnchoredPopup(
             expanded = expanded,
             onDismissRequest = { if (!pointerHeld) dismiss() },
             maxMenuWidth = configuration.screenWidthDp.dp * 0.86f,
             focusable = !pointerHeld,
-            scrollContent = false
+            scrollContent = false,
+            fluidTrigger = fluidTrigger,
         ) {
             Text(
                 stringResource(R.string.agclio_gesture_recent),

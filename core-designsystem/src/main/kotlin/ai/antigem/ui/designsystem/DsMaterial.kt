@@ -350,6 +350,9 @@ internal fun dsPrismHairlineBrush(
     )
 }
 
+internal fun dsFloatingBevelTopAlpha(isDark: Boolean, tier: DsSurfaceRimTier): Float =
+    (if (isDark) 0.18f else 0.44f) * dsSurfaceRimAlphaScale(tier)
+
 /**
  * Sculpted 3D inner bevel for filled capsule buttons (calibrated to FlClash `prism_ui`):
  * combines a continuous 0.67dp horizontal outer hairline on light fills with a two-band inner
@@ -474,7 +477,6 @@ fun Modifier.dsSurfaceInnerRim(
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    val scale = dsSurfaceRimAlphaScale(tier)
     val hairlineAlphas = dsPrismHairlineAlphas(isDark = isDark, tier = tier)
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
@@ -501,7 +503,7 @@ fun Modifier.dsSurfaceInnerRim(
             val innerH = innerSize.height.coerceAtLeast(1f)
             val useFloatingBevel = tier == DsSurfaceRimTier.FLOATING
             val chamferStroke = Stroke(width = (0.55.dp * 2f).toPx())
-            val topAlpha = (if (isDark) 0.18f else 0.44f) * scale
+            val topAlpha = dsFloatingBevelTopAlpha(isDark, tier)
             val innerBrush = if (useFloatingBevel) {
                 Brush.verticalGradient(
                     0.00f to Color.White.copy(alpha = topAlpha),

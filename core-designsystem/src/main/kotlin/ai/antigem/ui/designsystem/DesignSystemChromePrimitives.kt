@@ -272,6 +272,7 @@ fun DsTopBarActionCapsule(
     val slotSize = (height - 4.dp).coerceAtLeast(32.dp)
     val defaultTint = MaterialTheme.colorScheme.onSurface
     val trigger = rememberDsPopupTriggerState()
+    val fluid = ai.antigem.theme.isJellyPopupMotionEnabled()
     val capsuleModifier = if (actions.any { it.menuContent != null }) {
         modifier.dsCollapseRebound(expanded = actions.any { it.menuExpanded }, trigger = trigger)
     } else {
@@ -299,9 +300,11 @@ fun DsTopBarActionCapsule(
                     baseTint.copy(alpha = minOf(baseTint.alpha, AgclioDesign.alpha.disabled))
                 }
                 val slotInteraction = remember { MutableInteractionSource() }
+                val source = if (action.menuContent != null && fluid) rememberDsFluidPopupTrigger() else null
                 Box(
                     modifier = Modifier
                         .size(slotSize)
+                        .then(if (source == null) Modifier else Modifier.dsFluidPopupTrigger(source))
                         .clip(CircleShape)
                         .dsOpacityPressFeedback(enabled = action.enabled)
                         .clickable(
@@ -320,7 +323,11 @@ fun DsTopBarActionCapsule(
                         modifier = Modifier.size(AgclioDesign.iconSizes.md),
                     )
                     action.menuContent?.let { menu ->
-                        CompositionLocalProvider(LocalTopBarPopupTrigger provides trigger) { menu() }
+                        CompositionLocalProvider(
+                            LocalTopBarPopupTrigger provides trigger,
+                            LocalTopBarFluidPopupTrigger provides source,
+                            content = menu,
+                        )
                     }
                 }
             }
@@ -643,7 +650,8 @@ fun DsFloatingPopover(
     }
     val resolvedShadow = shadowElevation ?: DsMaterialPreset.popoverShadowElevation.resolve(isDark)
     val jellyOwnsShadow = LocalJellyOwnsPopoverShadow.current
-    val surfaceModifier = modifier.dsFloatingSurfaceChrome(
+    val bodyOnly = LocalFluidPopupBody.current == true
+    val surfaceModifier = if (bodyOnly) modifier else modifier.dsFloatingSurfaceChrome(
         shape = shape,
         isDark = isDark,
         usePopoverShadow = true,
@@ -656,7 +664,7 @@ fun DsFloatingPopover(
     Surface(
         modifier = surfaceModifier,
         shape = shape,
-        color = materialColor,
+        color = if (bodyOnly) Color.Transparent else materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = null,
         shadowElevation = 0.dp,

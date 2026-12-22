@@ -5,14 +5,12 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
-import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.agentLabelShimmer
@@ -20,6 +18,9 @@ import ai.antigem.ui.components.displayExecutionPlanTitle
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.dsFluidPopupTrigger
+import ai.antigem.ui.designsystem.rememberDsFluidPopupTrigger
+import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -74,6 +75,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +96,8 @@ internal fun ChatComposerExecutionPlanSlot(
     var processAnchor by remember { mutableStateOf<IntRect?>(null) }
     var processExpanded by remember(convId, autoExpandOnAttention) { mutableStateOf(false) }
     val processTransition = remember(convId, autoExpandOnAttention) { MutableTransitionState(false) }
-    val processTrigger = rememberDsPopupTriggerState()
+    val processTrigger = rememberDsFluidPopupTrigger()
+    val fluid = isJellyPopupMotionEnabled()
     val waitingCount = if (autoExpandOnAttention) subagents.count { it.isWaiting() } else 0
     LaunchedEffect(convId, waitingCount) {
         if (waitingCount > 0) processExpanded = true
@@ -108,7 +111,7 @@ internal fun ChatComposerExecutionPlanSlot(
             expanded = processExpanded,
             modifier = Modifier
                 .dsReportButtonAnchor { processAnchor = it }
-                .dsJellyPopupRebound(trigger = processTrigger),
+                .dsFluidPopupTrigger(processTrigger, fluid),
             onClick = {
                 if (imeInsets.getBottom(density) > 0) {
                     focusManager.clearFocus(force = true)
@@ -118,13 +121,16 @@ internal fun ChatComposerExecutionPlanSlot(
             }
         )
         val anchor = processAnchor
-        if (anchor != null && (processExpanded || processTransition.currentState || !processTransition.isIdle)) {
+        if (anchor != null && (processExpanded || processTransition.currentState || !processTransition.isIdle || processTrigger.retainsPopup)) {
             DsButtonAnchoredPopup(
                 anchor = anchor,
                 onDismissRequest = { processExpanded = false },
-                horizontalAlignment = Alignment.End
+                horizontalAlignment = Alignment.End,
+                fluidTrigger = processTrigger,
+                fluidExpanded = processExpanded,
+                fluidRadius = AgclioDesign.radii.cardGroup,
             ) {
-                DsAnchoredPopupMotion(visibleState = processTransition, trigger = processTrigger) {
+                DsAnchoredPopupMotion(visibleState = processTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 356.dp)
@@ -181,7 +187,8 @@ internal fun ChatComposerWorkspaceControl(
     var dotBounds by remember { mutableStateOf<IntRect?>(null) }
     var nameBounds by remember { mutableStateOf<IntRect?>(null) }
     var openedFromDot by remember { mutableStateOf(false) }
-    val workspaceTrigger = rememberDsPopupTriggerState()
+    val workspaceTrigger = rememberDsFluidPopupTrigger()
+    val fluidAnimation = isJellyPopupMotionEnabled()
     val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
     val activeTab = if (workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) {
         WorkspacePopoverTab.PROJECTS
@@ -215,6 +222,26 @@ internal fun ChatComposerWorkspaceControl(
         label = "workspace_capsule_highlight"
     )
     val capsuleOverlayTint = MaterialTheme.colorScheme.onSurface
+    fun dismissIme() {
+        if (imeInsets.getBottom(density) > 0) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
+    fun openRuntime() {
+        openedFromDot = true
+        dismissIme()
+        onExpandedChange(!workspaceExpanded || activeTab != WorkspacePopoverTab.RUNTIME)
+        onTabChange(WorkspacePopoverTab.RUNTIME)
+    }
+    fun openProjects() {
+        dismissIme()
+        openedFromDot = false
+        onExpandedChange(!workspaceExpanded || activeTab == WorkspacePopoverTab.RUNTIME)
+        if (activeTab == WorkspacePopoverTab.RUNTIME) onTabChange(WorkspacePopoverTab.PROJECTS)
+    }
+    fun IntRect?.hits(position: IntOffset): Boolean =
+        this != null && position.x in left until right && position.y in top until bottom
     Box {
         val wsBase = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
             else MaterialTheme.colorScheme.surfaceVariant
@@ -223,6 +250,7 @@ internal fun ChatComposerWorkspaceControl(
         Surface(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
+                .dsFluidPopupTrigger(workspaceTrigger, enabled = fluidAnimation)
                 .dsFloatingControlElevation(shape = wsShape, isDark = isDark)
                 .then(
                     if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
@@ -250,35 +278,17 @@ internal fun ChatComposerWorkspaceControl(
                         interactionSource = workspaceDotInteraction,
                         modifier = Modifier
                             .dsReportButtonAnchor { dotBounds = it }
-                            .dsJellyPopupRebound(trigger = workspaceTrigger, activeAnchor = openedFromDot)
-                    ) {
-                        openedFromDot = true
-                        if (imeInsets.getBottom(density) > 0) {
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
-                        }
-                        onExpandedChange(!workspaceExpanded || activeTab != WorkspacePopoverTab.RUNTIME)
-                        onTabChange(WorkspacePopoverTab.RUNTIME)
-                    }
+                    ) { openRuntime() }
                 }
                 Row(
                     Modifier
                         .weight(1f, fill = false)
                         .dsReportButtonAnchor { nameBounds = it }
-                        .dsJellyPopupRebound(trigger = workspaceTrigger, activeAnchor = !showLocalRuntime || !openedFromDot)
                         .heightIn(min = 32.dp)
                         .clickable(
                             interactionSource = workspaceNameInteraction,
                             indication = null
-                        ) {
-                            if (imeInsets.getBottom(density) > 0) {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                            }
-                            openedFromDot = false
-                            onExpandedChange(!workspaceExpanded || activeTab == WorkspacePopoverTab.RUNTIME)
-                            if (activeTab == WorkspacePopoverTab.RUNTIME) onTabChange(WorkspacePopoverTab.PROJECTS)
-                        }
+                        ) { openProjects() }
                         .padding(start = if (showLocalRuntime) 0.dp else 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -308,15 +318,25 @@ internal fun ChatComposerWorkspaceControl(
             }
         }
         val anchor = workspaceAnchor
-        if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle)) {
+        if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle || workspaceTrigger.retainsPopup)) {
             DsButtonAnchoredPopup(
                 anchor = anchor,
                 waitForFirstPlacement = true,
                 onDismissRequest = { onExpandedChange(false) },
                 horizontalAlignment = Alignment.Start,
-                motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor
+                motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor,
+                fluidTrigger = workspaceTrigger,
+                fluidExpanded = workspaceExpanded,
+                onFluidTriggerTap = { pointer ->
+                    when {
+                        showLocalRuntime && dotBounds.hits(pointer) -> { openRuntime(); true }
+                        nameBounds.hits(pointer) -> { openProjects(); true }
+                        else -> false
+                    }
+                },
+                fluidRadius = AgclioDesign.radii.composer,
             ) {
-                DsAnchoredPopupMotion(visibleState = workspaceTransition, trigger = workspaceTrigger) {
+                DsAnchoredPopupMotion(visibleState = workspaceTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
                         modifier = Modifier
                             .width(panelWidth)

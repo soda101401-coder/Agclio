@@ -392,7 +392,7 @@ internal fun ChatTopBar(
                         viewModel.selectConversation(id)
                     }
                 }
-            ) { openRecent ->
+            ) { openRecent, fluidButton ->
                 Box(
                     modifier = Modifier
                         .padding(start = 12.dp, end = 6.dp)
@@ -413,6 +413,7 @@ internal fun ChatTopBar(
                         border = topControlBorder,
                         shadowElevation = topControlShadow,
                         separatedSurface = true,
+                        modifier = fluidButton,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
                     )
