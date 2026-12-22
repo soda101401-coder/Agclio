@@ -494,4 +494,17 @@ class A2UiParserTest {
         assertTrue(widths[0] in 84f..160f)
         assertTrue(widths[1] > widths[0])
     }
+
+    @Test
+    fun fitsFourColumnCompactTableInsidePhoneWidthWithoutCrushingFirstColumn() {
+        val widths = computeResponsiveColumnWidths(
+            naturalWidths = listOf(112f, 146f, 146f, 140f),
+            minWidths = listOf(72f, 76f, 76f, 72f),
+            availableWidthDp = 312f,
+            fitToViewport = true
+        )
+        assertEquals(4, widths.size)
+        assertEquals(312f, widths.sum(), 0.5f)
+        assertTrue(widths.all { it >= 72f })
+    }
 }

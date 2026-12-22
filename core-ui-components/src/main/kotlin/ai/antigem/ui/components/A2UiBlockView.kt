@@ -156,17 +156,29 @@ fun A2UiBlockView(
         val standaloneTable = if (!(devDebugEnabled && showRaw)) {
             groupBlocks.singleOrNull() as? A2UiNode.Table
         } else null
+        val tableHeaderTitle = if (standaloneTable != null && firstRegularIdx == -1 && groupIdx == 0) document.title else null
+        val tableHeaderSubtitle = if (standaloneTable != null && firstRegularIdx == -1 && groupIdx == 0) document.subtitle else null
         if (standaloneTable != null && chatStyle?.bareTable == true) {
             Box(modifier = cardMod.padding(vertical = AgclioDesign.spacing.sm)) {
                 A2UiCardEnter {
-                    A2UiTableView(node = standaloneTable, fullBleedCard = false)
+                    A2UiTableView(
+                        node = standaloneTable,
+                        fullBleedCard = false,
+                        title = tableHeaderTitle,
+                        subtitle = tableHeaderSubtitle
+                    )
                 }
             }
         } else {
             A2UiAppCard(cardMod) {
                 A2UiCardEnter {
                     if (standaloneTable != null) {
-                        A2UiTableView(node = standaloneTable, fullBleedCard = true)
+                        A2UiTableView(
+                            node = standaloneTable,
+                            fullBleedCard = true,
+                            title = tableHeaderTitle,
+                            subtitle = tableHeaderSubtitle
+                        )
                     } else {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),

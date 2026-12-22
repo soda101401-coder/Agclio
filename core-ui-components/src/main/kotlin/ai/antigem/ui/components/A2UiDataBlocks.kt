@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -350,77 +349,6 @@ internal fun A2UiKeyValueView(items: List<Pair<String, String>>) {
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun A2UiCompareView(node: A2UiNode.Compare) {
-    val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-        node.items.forEach { item ->
-            val accent = toneForegroundColor(item.tone)
-            val badgeBg = toneContainerColor(item.tone)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                ) {
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = AgclioDesign.spacing.sm),
-                    )
-                    item.delta?.takeIf { it.isNotBlank() }?.let { delta ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(badgeBg)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = delta,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent,
-                            )
-                        }
-                    }
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    maxItemsInEachRow = 2,
-                ) {
-                    Text(
-                        text = item.before,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFeatureSettings = "tnum",
-                            textDecoration = TextDecoration.LineThrough
-                        ),
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        Text(
-                            text = "→",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.alignByBaseline(),
-                        )
-                        Text(
-                            text = item.after,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                        )
-                    }
-                }
             }
         }
     }
