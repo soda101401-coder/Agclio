@@ -5,6 +5,7 @@ import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.TeamControlClient
@@ -44,6 +45,17 @@ class RustSessionHub(
                 req,
                 RustPublicServices.sharedBridgeScope(),
                 "team-control-v1",
+            )
+        },
+    )
+
+    val v2Services: AgclioV2ServicesClient = AgclioV2ServicesClient(
+        baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+        requestAuthorizer = { req ->
+            RustPublicServices.routeSharedBridge(
+                req,
+                RustPublicServices.sharedBridgeScope(),
+                AgclioSessionClient.CAPABILITY,
             )
         },
     )

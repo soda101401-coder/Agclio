@@ -66,10 +66,9 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
     val conversation = store.currentConversation.value ?: return false
     val desired = projectPath.removePrefix("file://").trimEnd('/')
     val owner = backendRegistry.ownerOf(conversation)
-    if (owner == AgentBackendRegistry.Owner.NATIVE) {
-        val backend = backendRegistry.backendOf(conversation.agent)
-        if (backend is ai.antigem.data.session.RustAgentChatBackend && backend.isDraft(conversation.id)) {
-            return backend.selectDraftWorkspace(conversation.id, projectPath)
+    backendRegistry.rustBackendFor(conversation)?.let { rust ->
+        if (rust.isDraft(conversation.id)) {
+            return rust.selectDraftWorkspace(conversation.id, projectPath)
         }
     }
     val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
@@ -102,6 +101,9 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
 
 internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation?): Boolean {
     if (conversation == null) return true
+    backendRegistry.rustBackendFor(conversation)?.let { rust ->
+        if (rust.isDraft(conversation.id)) return true
+    }
     return when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
         AgentBackendRegistry.Owner.PASEO -> conversation.id.startsWith("paseo-draft:")

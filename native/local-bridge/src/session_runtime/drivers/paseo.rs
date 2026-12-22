@@ -26,15 +26,23 @@ use tokio::sync::Mutex;
 type Connections = HashMap<(String, String, Option<SessionKey>), Arc<Connection>>;
 
 pub struct PaseoDriver {
-    host: paseo_host::Host,
+    host: Option<paseo_host::Host>,
     store: SessionStore,
     connections: Mutex<Connections>,
 }
 
 impl PaseoDriver {
+    pub(crate) fn new(store: SessionStore) -> Self {
+        Self {
+            host: None,
+            store,
+            connections: Mutex::default(),
+        }
+    }
+
     pub(crate) fn with_host(host: paseo_host::Host, store: SessionStore) -> Self {
         Self {
-            host,
+            host: Some(host),
             store,
             connections: Mutex::default(),
         }
@@ -45,8 +53,10 @@ impl PaseoDriver {
         ctx: &DriverContext,
         key: Option<&SessionKey>,
     ) -> Result<Arc<Connection>, DriverError> {
-        let endpoint = self
-            .host
+        let host = self.host.as_ref().ok_or_else(|| {
+            DriverError::unavailable("Paseo host is unavailable in this bridge mode")
+        })?;
+        let endpoint = host
             .endpoint(ctx.instance_id.as_deref())
             .await
             .map_err(|err| DriverError::unavailable(err.to_string()))?;

@@ -562,9 +562,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if host_core.is_none() {
             let acp_driver = session_runtime::drivers::acp::AcpDriver::new(session_builder.store());
             let dsh_driver = session_runtime::drivers::dsh::DshDriver::new(session_builder.store());
+            let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::new(session_builder.store());
             session_builder = session_builder
                 .register_driver(Arc::new(acp_driver))
-                .register_driver(Arc::new(dsh_driver));
+                .register_driver(Arc::new(dsh_driver))
+                .register_driver(Arc::new(paseo_driver));
         }
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);

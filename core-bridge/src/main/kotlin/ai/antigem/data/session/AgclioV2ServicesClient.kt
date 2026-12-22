@@ -1,0 +1,399 @@
+package ai.antigem.data.session
+
+import ai.antigem.data.local.SharedHttpClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+
+/**
+ * Thin HTTP client for the three Rust v2 cross-provider services:
+ * - Auth Catalog (`/api/v2/auth/status`, `/api/v2/auth/login`, `/api/v2/auth/logout`)
+ * - ACP Discovery & Registry (`/api/v2/acp/discover`, `/api/v2/acp/registry`)
+ * - Prompt Pipeline (`/api/v2/prompts/slash`, `/api/v2/prompts/context`, `/api/v2/prompts/expand`)
+ */
+class AgclioV2ServicesClient(
+    private val baseUrlProvider: () -> String,
+    private val headersProvider: () -> Map<String, String> = { emptyMap() },
+    private val requestAuthorizer: (suspend (Request) -> Request)? = null,
+    httpClient: OkHttpClient? = null,
+) {
+    companion object {
+        const val PROFILE_HEADER = "x-agclio-persistence-environment"
+        private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+    }
+
+    private val client: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()
+        .proxy(Proxy.NO_PROXY)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
+    private fun baseUrl(): String = baseUrlProvider().trimEnd('/')
+
+    private fun Request.Builder.applyHeaders(
+        profile: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Request.Builder {
+        headersProvider().forEach { (k, v) -> header(k, v) }
+        extraHeaders.forEach { (k, v) -> header(k, v) }
+        if (!profile.isNullOrBlank()) {
+            header(PROFILE_HEADER, profile)
+        }
+        return this
+    }
+
+    // ---- Auth Catalog (/api/v2/auth) ----
+
+    suspend fun getAuthStatuses(
+        profile: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AuthStatusListResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlBuilder = "${baseUrl()}/api/v2/auth/status".toHttpUrl().newBuilder()
+            if (!profile.isNullOrBlank()) urlBuilder.addQueryParameter("profile", profile)
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AuthStatusListResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun getAuthStatus(
+        provider: ProviderId,
+        profile: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlBuilder = "${baseUrl()}/api/v2/auth/status".toHttpUrl().newBuilder()
+                .addQueryParameter("provider", provider.wire)
+            if (!profile.isNullOrBlank()) urlBuilder.addQueryParameter("profile", profile)
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            val parsed = SessionRuntimeJson.decodeFromString(AuthStatusListResponse.serializer(), raw)
+            parsed.status ?: parsed.statuses.firstOrNull { it.provider == provider }
+                ?: throw IOException("Missing auth status for ${provider.wire}")
+        }
+    }
+
+    suspend fun updateAuthStatus(
+        request: AuthStatusUpdateRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/auth/status")
+                .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
+                .post(body)
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
+        }
+    }
+
+    suspend fun startAuthLogin(
+        request: AuthLoginRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/auth/login")
+                .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
+                .post(body)
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
+        }
+    }
+
+    suspend fun logoutAuth(
+        request: AuthLogoutRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/auth/logout")
+                .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
+                .post(body)
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
+        }
+    }
+
+    // ---- ACP Discovery & Registry (/api/v2/acp) ----
+
+    suspend fun discoverAcpProviders(
+        runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AcpDiscoverResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlBuilder = "${baseUrl()}/api/v2/acp/discover".toHttpUrl().newBuilder()
+            if (!runtimeId.isNullOrBlank()) urlBuilder.addQueryParameter("runtimeId", runtimeId)
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AcpDiscoverResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun getAcpRegistry(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AcpRegistryResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/acp/registry")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AcpRegistryResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun upsertAcpProvider(
+        provider: AcpProviderConfigDto,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AcpRegistryResponse> = mutateAcpRegistry(
+        AcpRegistryMutationRequest(action = "upsert", provider = provider),
+        extraHeaders = extraHeaders,
+    )
+
+    suspend fun deleteAcpProvider(
+        id: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AcpRegistryResponse> = mutateAcpRegistry(
+        AcpRegistryMutationRequest(action = "delete", id = id),
+        extraHeaders = extraHeaders,
+    )
+
+    private suspend fun mutateAcpRegistry(
+        mutation: AcpRegistryMutationRequest,
+        extraHeaders: Map<String, String>,
+    ): Result<AcpRegistryResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(mutation).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/acp/registry")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body)
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AcpRegistryResponse.serializer(), raw)
+        }
+    }
+
+    // ---- Prompt Pipeline (/api/v2/prompts) ----
+
+    suspend fun getSlashCommands(
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SlashCommandsResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/prompts/slash")
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(SlashCommandsResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun upsertSlashCommand(
+        command: SlashCommandEntryDto,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SlashCommandsResponse> = postSlashMutation(
+        payload = buildJsonObject {
+            put("command", SessionRuntimeJson.encodeToJsonElement(command))
+        },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    suspend fun replaceSlashCommands(
+        commands: List<SlashCommandEntryDto>,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SlashCommandsResponse> = postSlashMutation(
+        payload = buildJsonObject {
+            put("commands", SessionRuntimeJson.encodeToJsonElement(commands))
+        },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    suspend fun deleteSlashCommand(
+        name: String,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SlashCommandsResponse> = postSlashMutation(
+        payload = buildJsonObject { put("delete", name) },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    private suspend fun postSlashMutation(
+        payload: JsonObject,
+        profile: String,
+        extraHeaders: Map<String, String>,
+    ): Result<SlashCommandsResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/prompts/slash")
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(SlashCommandsResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun getGlobalContexts(
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<GlobalContextsResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/prompts/context")
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(GlobalContextsResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun upsertGlobalContext(
+        entry: GlobalContextEntryDto,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<GlobalContextsResponse> = postContextMutation(
+        payload = buildJsonObject {
+            put("entry", SessionRuntimeJson.encodeToJsonElement(entry))
+        },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    suspend fun replaceGlobalContexts(
+        entries: List<GlobalContextEntryDto>,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<GlobalContextsResponse> = postContextMutation(
+        payload = buildJsonObject {
+            put("entries", SessionRuntimeJson.encodeToJsonElement(entries))
+        },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    suspend fun deleteGlobalContext(
+        id: String,
+        profile: String = "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<GlobalContextsResponse> = postContextMutation(
+        payload = buildJsonObject { put("delete_id", id) },
+        profile = profile,
+        extraHeaders = extraHeaders,
+    )
+
+    private suspend fun postContextMutation(
+        payload: JsonObject,
+        profile: String,
+        extraHeaders: Map<String, String>,
+    ): Result<GlobalContextsResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/prompts/context")
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(GlobalContextsResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun expandPrompt(
+        request: ExpandPromptRequest,
+        profile: String = request.profile ?: "default",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ExpandPromptResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/prompts/expand")
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .post(body)
+                .build()
+            val raw = executeRawSuccess(req)
+            SessionRuntimeJson.decodeFromString(ExpandPromptResponse.serializer(), raw)
+        }
+    }
+
+    // ---- Shared HTTP Execution ----
+
+    private suspend fun executeCheckedEnvelope(request: Request): String {
+        val raw = executeRawSuccess(request)
+        val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+            ?: throw IOException("Invalid JSON response from bridge")
+        if (obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
+            val err = obj["error"]?.jsonPrimitive?.contentOrNull
+                ?: obj["message"]?.jsonPrimitive?.contentOrNull
+                ?: "Bridge request failed"
+            throw IOException(err)
+        }
+        return raw
+    }
+
+    private suspend fun executeRawSuccess(request: Request): String {
+        val authorized = try {
+            requestAuthorizer?.invoke(request) ?: request
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        }
+        client.newCall(authorized).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+                val err = obj?.get("error")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("message")?.jsonPrimitive?.contentOrNull
+                    ?: "HTTP ${response.code}"
+                throw IOException(err)
+            }
+            return raw
+        }
+    }
+}

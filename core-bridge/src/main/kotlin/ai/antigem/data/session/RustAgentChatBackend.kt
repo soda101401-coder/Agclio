@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import java.util.UUID
 
@@ -138,17 +139,31 @@ class RustAgentChatBackend(
     }
 
     override fun startNewChat() {
+        startNewDraft()
+    }
+
+    fun startNewDraft(
+        workspace: String = "",
+        acpProvider: String? = null,
+        paseoProvider: String? = null,
+        modelId: String? = null,
+    ) {
         detach()
+        if (!modelId.isNullOrBlank()) _selectedModelId.value = modelId
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
+        val cleanWorkspace = workspace.trim()
         val draft = Conversation(
             id = id,
             title = "New Chat",
             modelId = _selectedModelId.value,
             sessionId = id,
             agent = kind,
+            workspaceUri = cleanWorkspace,
+            workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
             paseo = provider == ProviderId.PASEO,
-            acpProvider = if (provider == ProviderId.ACP) "acp" else null,
+            paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
+            acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
         )
         activeKey = null
         store.currentConversation.value = draft
@@ -231,14 +246,29 @@ class RustAgentChatBackend(
             val explicitKey = conversationId?.takeIf { it.isNotBlank() }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
+            val sessionAttachments = attachments.map { it.toSessionAttachment() }
+            var initialTurnDispatched = false
             val key = explicitKey ?: currentKey ?: run {
+                val resolvedCwd = (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
+                    ?.takeIf { it.isNotBlank() }
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
                     params = buildJsonObject {
                         if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
-                        (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
-                            ?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
+                        resolvedCwd?.let { put("cwd", it) }
+                        if (provider == ProviderId.ACP) {
+                            focused?.acpProvider?.takeIf { it.isNotBlank() }?.let { put("providerId", it) }
+                        }
+                        if (provider == ProviderId.PASEO) {
+                            focused?.paseoProvider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
+                            put("workspaceId", resolvedCwd ?: "default")
+                            if (text.isNotEmpty()) put("initialPrompt", text)
+                            if (sessionAttachments.isNotEmpty()) {
+                                put("attachments", SessionRuntimeJson.encodeToJsonElement(sessionAttachments))
+                            }
+                            initialTurnDispatched = true
+                        }
                     },
                     extraHeaders = headers,
                 ).getOrElse { err ->
@@ -260,17 +290,23 @@ class RustAgentChatBackend(
                     workspaceUri = focused?.workspaceUri.orEmpty(),
                     workingDirectory = focused?.workingDirectory,
                     paseo = provider == ProviderId.PASEO,
-                    acpProvider = if (provider == ProviderId.ACP) "acp" else null,
+                    paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
+                    acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
                 )
                 attachStream(created.key)
                 applySnapshot(created)
                 created.key
             }
 
+            if (initialTurnDispatched) {
+                onAccepted(key.conversationId)
+                return@launch
+            }
+
             client.sendTurn(
                 key = key,
                 input = JsonPrimitive(text),
-                attachments = attachments.map { it.toSessionAttachment() },
+                attachments = sessionAttachments,
                 params = buildJsonObject {
                     if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
                 },

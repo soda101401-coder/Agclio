@@ -46,6 +46,9 @@ class AgentBackendRegistry(
     private fun rustBackend(provider: ProviderId): RustAgentChatBackend? =
         rustHub?.takeIf { provider in rustProviders }?.backend(provider)
 
+    fun rustBackendFor(conversation: Conversation?): RustAgentChatBackend? =
+        conversation?.let { rustBackend(it.toProviderId()) }
+
     /** Combines run states across every active backend without hardcoding agent kinds. */
     fun nativeRunStates(): Flow<List<AgentRunSnapshot>> {
         val flows = buildList {
