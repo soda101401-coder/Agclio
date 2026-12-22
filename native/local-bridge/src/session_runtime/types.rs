@@ -1,0 +1,372 @@
+//! Unified cross-platform session contract for Rust SessionRuntime.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fmt;
+
+pub(crate) const CAPABILITY: &str = "session-runtime-v2";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderId {
+    Codex,
+    Claude,
+    Opencode,
+    Acp,
+    Agy,
+    Dsh,
+    Paseo,
+}
+
+impl ProviderId {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "codex" => Some(Self::Codex),
+            "claude" => Some(Self::Claude),
+            "opencode" => Some(Self::Opencode),
+            "acp" => Some(Self::Acp),
+            "agy" => Some(Self::Agy),
+            "dsh" => Some(Self::Dsh),
+            "paseo" => Some(Self::Paseo),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Opencode => "opencode",
+            Self::Acp => "acp",
+            Self::Agy => "agy",
+            Self::Dsh => "dsh",
+            Self::Paseo => "paseo",
+        }
+    }
+}
+
+impl fmt::Display for ProviderId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Strict isolation boundary for state, queries, and WebSocket delivery.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionKey {
+    pub profile: String,
+    pub provider: ProviderId,
+    pub conversation_id: String,
+}
+
+impl SessionKey {
+    pub fn validated(
+        profile: impl Into<String>,
+        provider: ProviderId,
+        conversation_id: impl Into<String>,
+    ) -> Result<Self, String> {
+        let profile = profile.into().trim().to_owned();
+        let conversation_id = conversation_id.into().trim().to_owned();
+        if !valid_profile(&profile) {
+            return Err("Invalid profile".to_owned());
+        }
+        if !valid_conversation_id(&conversation_id) {
+            return Err("Invalid conversationId".to_owned());
+        }
+        Ok(Self {
+            profile,
+            provider,
+            conversation_id,
+        })
+    }
+}
+
+pub fn valid_profile(profile: &str) -> bool {
+    !profile.is_empty()
+        && profile.len() <= 64
+        && profile
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+pub fn valid_conversation_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum RunPhase {
+    #[default]
+    Idle,
+    Starting,
+    Running,
+    WaitingApproval,
+    Cancelling,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RunState {
+    pub phase: RunPhase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_turn_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMessage {
+    pub id: String,
+    pub role: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    #[serde(default)]
+    pub streaming: bool,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub meta: Value,
+    #[serde(default)]
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextWindowState {
+    pub used_tokens: u64,
+    pub max_tokens: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageSummary {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub total_tokens: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalItem {
+    pub request_id: String,
+    pub kind: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigOption {
+    pub id: String,
+    pub category: String,
+    pub label: String,
+    pub value: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub key: SessionKey,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub phase: RunPhase,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub native_ext: Value,
+}
+
+/// Complete renderable state for a single conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSnapshot {
+    pub key: SessionKey,
+    pub revision: u64,
+    pub messages: Vec<SessionMessage>,
+    pub run_state: RunState,
+    pub context_state: ContextWindowState,
+    pub usage: UsageSummary,
+    pub pending_approvals: Vec<ApprovalItem>,
+    pub config_options: Vec<ConfigOption>,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub native_ext: Value,
+    pub updated_at_ms: i64,
+}
+
+impl SessionSnapshot {
+    pub fn empty(key: SessionKey) -> Self {
+        Self {
+            key,
+            revision: 0,
+            messages: Vec::new(),
+            run_state: RunState::default(),
+            context_state: ContextWindowState::default(),
+            usage: UsageSummary::default(),
+            pending_approvals: Vec::new(),
+            config_options: Vec::new(),
+            native_ext: Value::Null,
+            updated_at_ms: now_ms(),
+        }
+    }
+}
+
+/// Incremental mutations applied to a SessionSnapshot and broadcast to subscribers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SessionDelta {
+    MessageUpsert {
+        message: SessionMessage,
+    },
+    MessageAppend {
+        message_id: String,
+        role: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+        delta: String,
+    },
+    MessageFinish {
+        message_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        final_text: Option<String>,
+    },
+    RunStateChanged {
+        run_state: RunState,
+    },
+    ApprovalAdded {
+        approval: ApprovalItem,
+    },
+    ApprovalResolved {
+        request_id: String,
+    },
+    ContextUpdated {
+        context_state: ContextWindowState,
+    },
+    UsageUpdated {
+        usage: UsageSummary,
+    },
+    ConfigUpdated {
+        config_options: Vec<ConfigOption>,
+    },
+    NativeExtPatched {
+        patch: Value,
+    },
+    SnapshotReplaced {
+        snapshot: Box<SessionSnapshot>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionEventEnvelope {
+    pub key: SessionKey,
+    pub revision: u64,
+    pub ts_ms: i64,
+    pub delta: SessionDelta,
+}
+
+/// Unified command contract for POST /api/v2/sessions/command.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "command", rename_all = "camelCase")]
+pub enum SessionCommand {
+    Create {
+        provider: ProviderId,
+        #[serde(default)]
+        params: Value,
+    },
+    Resume {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        params: Value,
+    },
+    Send {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        input: Value,
+        #[serde(default)]
+        params: Value,
+        #[serde(rename = "timeoutMs", default)]
+        timeout_ms: Option<u64>,
+    },
+    Cancel {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+    },
+    Approve {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(rename = "requestId")]
+        request_id: String,
+        #[serde(default)]
+        result: Option<Value>,
+        #[serde(default)]
+        error: Option<Value>,
+    },
+    SetConfig {
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(default)]
+        patch: Value,
+    },
+}
+
+/// Server-to-client WebSocket frames for GET /api/v2/sessions/ws.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum WsServerFrame {
+    Snapshot {
+        snapshot: SessionSnapshot,
+    },
+    Delta {
+        event: SessionEventEnvelope,
+    },
+    Resync {
+        key: SessionKey,
+        reason: String,
+        snapshot: SessionSnapshot,
+    },
+    Error {
+        message: String,
+    },
+    Pong {
+        ts_ms: i64,
+    },
+}
+
+/// Client-to-server WebSocket control frames for GET /api/v2/sessions/ws.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum WsClientFrame {
+    Switch {
+        #[serde(default)]
+        profile: Option<String>,
+        provider: ProviderId,
+        #[serde(rename = "conversationId")]
+        conversation_id: String,
+        #[serde(rename = "sinceRevision", default)]
+        since_revision: Option<u64>,
+    },
+    Ping,
+}
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}

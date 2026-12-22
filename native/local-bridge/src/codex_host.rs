@@ -245,6 +245,39 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
 }
 
 impl Host {
+    pub(crate) fn resolve(&self, generation: Option<u64>, instance_id: Option<&str>) -> io::Result<Codex> {
+        if let Some(generation) = generation {
+            return self
+                .by_generation(generation)
+                .map(|(_, child)| child)
+                .ok_or_else(stale_binding);
+        }
+        let key = instance_id.unwrap_or(LEGACY_INSTANCE);
+        if let Some(child) = self
+            .instances
+            .read()
+            .unwrap()
+            .get(key)
+            .and_then(|instance| instance.current())
+        {
+            return Ok(child);
+        }
+        // Fallback: if a single active instance exists when no explicit instance_id was passed, use it.
+        if instance_id.is_none() {
+            let guard = self.instances.read().unwrap();
+            let mut active = guard.values().filter_map(|inst| inst.current());
+            if let Some(first) = active.next() {
+                if active.next().is_none() {
+                    return Ok(first);
+                }
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Codex has no active runtime binding",
+        ))
+    }
+
     pub(crate) async fn snapshot(&self) -> Value {
         let slots: Vec<_> = self.instances.read().unwrap().iter()
             .map(|(id, instance)| (id.clone(), instance.clone())).collect();

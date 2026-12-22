@@ -515,7 +515,7 @@ impl Codex {
     }
 
     // HTTP callers share one detached operation, even for history reads.
-    async fn dispatch(&self, method: String, params: Value, limit: Duration) -> Value {
+    pub(crate) async fn dispatch(&self, method: String, params: Value, limit: Duration) -> Value {
         let deadline = Instant::now() + limit;
         let server = self.clone();
         tokio::spawn(async move {
@@ -823,38 +823,61 @@ async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
     )
 }
 
+impl Codex {
+    pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<Utf8Bytes> {
+        self.events.subscribe()
+    }
+
+    pub(crate) async fn pending_requests(&self) -> Vec<Value> {
+        let session = self.inner.lock().await;
+        session.pending_snapshot().into_iter().cloned().collect()
+    }
+
+    pub(crate) async fn reply_request(&self, key: String, result: Option<Value>, error: Option<Value>) -> Value {
+        let (field, value) = match (result, error) {
+            (Some(value), None) => ("result", value),
+            (None, Some(value)) if value.is_object() => ("error", value),
+            _ => return json!({"success": false, "error": "Expected result or error"}),
+        };
+        let codex = self.clone();
+        // Admission and transport form one owned operation. Dropping the HTTP
+        // connection cannot strand an approval between removal and write.
+        let sent = tokio::spawn(async move {
+            let id = {
+                let mut session = codex.inner.lock().await;
+                let Some(id) = session.take_reply(&key) else {
+                    return failed("Unknown Codex request");
+                };
+                session.reply_writes += 1;
+                id
+            };
+            let mut frame = json!({"id": id});
+            frame[field] = value;
+            let write_result = codex.write(&frame).await;
+            codex.inner.lock().await.reply_writes -= 1;
+            match write_result {
+                Ok(()) => json!({"success": true}),
+                Err(_) => failed("Could not reply to Codex app-server"),
+            }
+        }).await;
+        sent.unwrap_or_else(|_| failed("Codex reply operation stopped"))
+    }
+}
+
 async fn reply(
     Extension(codex): Extension<Codex>,
     Path(key): Path<String>,
     Json(body): Json<Value>,
 ) -> Json<Value> {
-    let (field, value) = match (body.get("result"), body.get("error")) {
-        (Some(value), None) => ("result", value),
-        (None, Some(value)) if value.is_object() => ("error", value),
-        _ => return Json(json!({"success": false, "error": "Expected result or error"})),
-    };
-    let value = value.clone();
-    // Admission and transport form one owned operation. Dropping the HTTP
-    // connection cannot strand an approval between removal and write.
-    let sent = tokio::spawn(async move {
-        let id = {
-            let mut session = codex.inner.lock().await;
-            let Some(id) = session.take_reply(&key) else {
-                return failed("Unknown Codex request");
-            };
-            session.reply_writes += 1;
-            id
-        };
-        let mut frame = json!({"id": id});
-        frame[field] = value;
-        let result = codex.write(&frame).await;
-        codex.inner.lock().await.reply_writes -= 1;
-        match result {
-            Ok(()) => json!({"success": true}),
-            Err(_) => failed("Could not reply to Codex app-server"),
-        }
-    }).await;
-    Json(sent.unwrap_or_else(|_| failed("Codex reply operation stopped")))
+    Json(
+        codex
+            .reply_request(
+                key,
+                body.get("result").cloned(),
+                body.get("error").cloned(),
+            )
+            .await,
+    )
 }
 
 async fn websocket(

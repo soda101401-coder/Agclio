@@ -1,0 +1,317 @@
+//! Unified Rust SessionRuntime: single source of truth for sessions, projections,
+//! and provider command execution across all clients.
+
+pub mod driver;
+pub mod drivers;
+pub mod store;
+pub mod stream;
+pub mod types;
+
+#[cfg(test)]
+mod tests;
+
+use crate::services::storage::resolve_profile;
+use axum::{
+    extract::{DefaultBodyLimit, Query, State},
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use driver::{DriverContext, DriverError, ProviderDriver};
+use serde::Deserialize;
+use serde_json::json;
+use std::{collections::HashMap, sync::Arc};
+use store::SessionStore;
+use types::{ProviderId, SessionCommand, SessionKey};
+
+pub(crate) use types::CAPABILITY;
+
+const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Default)]
+pub struct SessionRuntime {
+    store: SessionStore,
+    drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
+}
+
+impl SessionRuntime {
+    pub fn builder() -> SessionRuntimeBuilder {
+        SessionRuntimeBuilder {
+            store: SessionStore::new(),
+            drivers: HashMap::new(),
+        }
+    }
+
+    pub fn store(&self) -> &SessionStore {
+        &self.store
+    }
+
+    pub fn driver(&self, provider: ProviderId) -> Result<Arc<dyn ProviderDriver>, DriverError> {
+        self.drivers.get(&provider).cloned().ok_or_else(|| {
+            DriverError::unavailable(format!("Provider '{provider}' is not registered"))
+        })
+    }
+
+    pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
+        let runtime = self.clone();
+        let store = self.store.clone();
+        Router::new()
+            .route("/api/v2/sessions", get(list_sessions))
+            .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route(
+                "/api/v2/sessions/command",
+                post(dispatch_command).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
+            )
+            .with_state(runtime)
+            .merge(
+                Router::new()
+                    .route("/api/v2/sessions/ws", get(stream::serve_ws))
+                    .with_state(store),
+            )
+    }
+}
+
+pub struct SessionRuntimeBuilder {
+    store: SessionStore,
+    drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
+}
+
+impl SessionRuntimeBuilder {
+    pub fn store(&self) -> SessionStore {
+        self.store.clone()
+    }
+
+    pub fn register_driver(mut self, driver: Arc<dyn ProviderDriver>) -> Self {
+        self.drivers.insert(driver.id(), driver);
+        self
+    }
+
+    pub fn build(self) -> SessionRuntime {
+        SessionRuntime {
+            store: self.store,
+            drivers: Arc::new(self.drivers),
+        }
+    }
+}
+
+fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Result<DriverContext, DriverError> {
+    let profile = match profile_override {
+        Some(p) if types::valid_profile(p.trim()) => p.trim().to_owned(),
+        Some(_) => return Err(DriverError::bad_request("Invalid profile")),
+        None => resolve_profile(headers).map_err(|e| DriverError::bad_request(e.to_string()))?,
+    };
+    let codex_generation = headers
+        .get("x-agclio-codex-generation")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok());
+    let instance_id = headers
+        .get("x-agclio-instance-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    Ok(DriverContext {
+        profile,
+        codex_generation,
+        instance_id,
+    })
+}
+
+fn err_response(err: DriverError) -> Response {
+    let mut body = json!({ "success": false, "error": err.message });
+    if let Some(outcome) = err.outcome {
+        body["outcome"] = json!(outcome);
+    }
+    (err.status, Json(body)).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListQuery {
+    profile: Option<String>,
+    provider: Option<String>,
+}
+
+async fn list_sessions(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    let ctx = match extract_context(&headers, query.profile) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    let providers: Vec<ProviderId> = match query.provider {
+        Some(raw) => match ProviderId::parse(&raw) {
+            Some(p) => vec![p],
+            None => return err_response(DriverError::bad_request("Unsupported provider")),
+        },
+        None => runtime.drivers.keys().copied().collect(),
+    };
+
+    let mut sessions = Vec::new();
+    for provider in providers {
+        if let Ok(driver) = runtime.driver(provider) {
+            if let Ok(mut rows) = driver.list_sessions(&ctx).await {
+                sessions.append(&mut rows);
+            }
+        }
+    }
+    sessions.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+    Json(json!({
+        "success": true,
+        "profile": ctx.profile,
+        "sessions": sessions,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotQuery {
+    profile: Option<String>,
+    provider: String,
+    conversation_id: String,
+}
+
+async fn get_snapshot(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<SnapshotQuery>,
+) -> Response {
+    let ctx = match extract_context(&headers, query.profile) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    let Some(provider) = ProviderId::parse(&query.provider) else {
+        return err_response(DriverError::bad_request("Unsupported provider"));
+    };
+    let key = match SessionKey::validated(&ctx.profile, provider, query.conversation_id) {
+        Ok(k) => k,
+        Err(e) => return err_response(DriverError::bad_request(e)),
+    };
+    let snapshot = runtime.store.snapshot_or_empty(&key);
+    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+}
+
+async fn dispatch_command(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Json(command): Json<SessionCommand>,
+) -> Response {
+    let ctx = match extract_context(&headers, None) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    match command {
+        SessionCommand::Create { provider, params } => {
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.create_session(&ctx, params).await {
+                Ok(snapshot) => {
+                    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Resume {
+            provider,
+            conversation_id,
+            params,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.resume_session(&ctx, &key, params).await {
+                Ok(snapshot) => {
+                    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+                }
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Send {
+            provider,
+            conversation_id,
+            input,
+            params,
+            timeout_ms,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.send_turn(&ctx, &key, input, params, timeout_ms).await {
+                Ok(result) => Json(json!({ "success": true, "result": result })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Cancel {
+            provider,
+            conversation_id,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.cancel_turn(&ctx, &key).await {
+                Ok(result) => Json(json!({ "success": true, "result": result })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::Approve {
+            provider,
+            conversation_id,
+            request_id,
+            result,
+            error,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver
+                .respond_approval(&ctx, &key, &request_id, result, error)
+                .await
+            {
+                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+        SessionCommand::SetConfig {
+            provider,
+            conversation_id,
+            patch,
+        } => {
+            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
+                Ok(k) => k,
+                Err(e) => return err_response(DriverError::bad_request(e)),
+            };
+            let driver = match runtime.driver(provider) {
+                Ok(d) => d,
+                Err(e) => return err_response(e),
+            };
+            match driver.set_config(&ctx, &key, patch).await {
+                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Err(e) => err_response(e),
+            }
+        }
+    }
+}

@@ -119,7 +119,7 @@ impl<T: DeserializeOwned> JsonCache<T> {
                 }
             }
         }
-        let value = Arc::new(serde_json::from_reader(io::BufReader::new(file)).map_err(io::Error::other)?);
+        let value: Arc<T> = Arc::new(serde_json::from_reader(io::BufReader::new(file)).map_err(io::Error::other)?);
         if version.size <= MAX_CACHED_BYTES {
             let mut cache = self.inner.lock().unwrap_or_else(|err| err.into_inner());
             if let Some((previous, _)) = cache.entries.remove(path) {

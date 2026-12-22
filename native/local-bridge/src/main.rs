@@ -29,6 +29,7 @@ mod permissions;
 mod server_info;
 pub(crate) mod protocols;
 pub(crate) mod trajectory;
+mod session_runtime;
 mod services;
 #[cfg(test)]
 mod tests;
@@ -543,6 +544,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             remote_claude_cleanup = Some(cleanup);
             capabilities.push("claude-remote-v1");
         }
+        let mut session_builder = session_runtime::SessionRuntime::builder();
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -553,6 +555,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 Ok(codex) => {
                     capabilities.extend(["codex-stdio", codex_stdio::session_routes::CAPABILITY]);
                     direct_codex_cleanup = Some(codex.clone());
+                    let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
+                        session_runtime::drivers::codex::CodexSource::Direct(codex.clone()),
+                        session_builder.store(),
+                    ));
+                    session_builder = session_builder.register_driver(codex_driver);
                     protected = protected.merge(codex.routes());
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
@@ -583,6 +590,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
             capabilities.push(codex_stdio::session_routes::CAPABILITY);
+            let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
+                session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
+                session_builder.store(),
+            ));
+            session_builder = session_builder.register_driver(codex_driver);
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());
             let claude_host = if claude_enabled {
@@ -617,6 +629,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     .with_state(services_inventory),
             );
         }
+        let session_rt = session_builder.build();
+        protected = protected.merge(session_rt.routes());
+        capabilities.push(session_runtime::CAPABILITY);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }

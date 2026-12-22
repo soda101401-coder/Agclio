@@ -1,0 +1,203 @@
+//! Single multiplexed WebSocket stream for SessionRuntime with hot session switching
+//! and deterministic revision-based replay/resync.
+
+use super::{
+    store::{ReplayResult, SessionStore},
+    types::{now_ms, ProviderId, SessionKey, WsClientFrame, WsServerFrame},
+};
+use crate::services::storage::resolve_profile;
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Query, State,
+    },
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::time::Duration;
+use tokio::{sync::broadcast, time::timeout};
+
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WsQuery {
+    pub profile: Option<String>,
+    pub provider: String,
+    pub conversation_id: String,
+    pub since_revision: Option<u64>,
+}
+
+pub(super) async fn serve_ws(
+    State(store): State<SessionStore>,
+    headers: HeaderMap,
+    Query(query): Query<WsQuery>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let default_profile = match resolve_profile(&headers) {
+        Ok(p) => p,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"success": false, "error": err.to_string()})),
+            )
+                .into_response();
+        }
+    };
+    let profile = query.profile.unwrap_or(default_profile);
+    let Some(provider) = ProviderId::parse(&query.provider) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "Unsupported provider"})),
+        )
+            .into_response();
+    };
+    let initial_key = match SessionKey::validated(profile, provider, query.conversation_id) {
+        Ok(k) => k,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"success": false, "error": err})),
+            )
+                .into_response();
+        }
+    };
+    let since_revision = query.since_revision;
+    ws.max_message_size(WS_MAX_MESSAGE)
+        .max_frame_size(WS_MAX_MESSAGE)
+        .on_upgrade(move |socket| handle_socket(store, socket, initial_key, since_revision))
+}
+
+async fn send_frame(socket: &mut WebSocket, frame: &WsServerFrame) -> bool {
+    let Ok(text) = serde_json::to_string(frame) else {
+        return false;
+    };
+    matches!(
+        timeout(WS_SEND_TIMEOUT, socket.send(Message::Text(text.into()))).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn deliver_initial(
+    socket: &mut WebSocket,
+    initial: ReplayResult,
+    last_sent_revision: &mut u64,
+) -> bool {
+    match initial {
+        ReplayResult::FullSnapshot(snapshot) => {
+            *last_sent_revision = snapshot.revision;
+            send_frame(socket, &WsServerFrame::Snapshot { snapshot }).await
+        }
+        ReplayResult::Events(events) => {
+            for ev in events {
+                if ev.revision <= *last_sent_revision {
+                    continue;
+                }
+                *last_sent_revision = ev.revision;
+                if !send_frame(socket, &WsServerFrame::Delta { event: (*ev).clone() }).await {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
+async fn handle_socket(
+    store: SessionStore,
+    mut socket: WebSocket,
+    mut active_key: SessionKey,
+    since_revision: Option<u64>,
+) {
+    let (mut rx, initial) = store.subscribe(&active_key, since_revision);
+    let mut last_sent_revision = since_revision.unwrap_or(0);
+    if !deliver_initial(&mut socket, initial, &mut last_sent_revision).await {
+        return;
+    }
+
+    let mut ping = tokio::time::interval(WS_PING_INTERVAL);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => match incoming {
+                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
+                Some(Ok(Message::Text(text))) => {
+                    let Ok(ctrl) = serde_json::from_str::<WsClientFrame>(text.as_str()) else {
+                        if !send_frame(&mut socket, &WsServerFrame::Error {
+                            message: "Invalid WebSocket control frame".to_owned(),
+                        }).await {
+                            return;
+                        }
+                        continue;
+                    };
+                    match ctrl {
+                        WsClientFrame::Ping => {
+                            if !send_frame(&mut socket, &WsServerFrame::Pong { ts_ms: now_ms() }).await {
+                                return;
+                            }
+                        }
+                        WsClientFrame::Switch { profile, provider, conversation_id, since_revision } => {
+                            let target_profile = profile.unwrap_or_else(|| active_key.profile.clone());
+                            let next_key = match SessionKey::validated(target_profile, provider, conversation_id) {
+                                Ok(k) => k,
+                                Err(message) => {
+                                    if !send_frame(&mut socket, &WsServerFrame::Error { message }).await {
+                                        return;
+                                    }
+                                    continue;
+                                }
+                            };
+                            active_key = next_key;
+                            let (next_rx, next_initial) = store.subscribe(&active_key, since_revision);
+                            rx = next_rx;
+                            last_sent_revision = since_revision.unwrap_or(0);
+                            if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision).await {
+                                return;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            event = rx.recv() => match event {
+                Ok(ev) => {
+                    // Strict isolation: drop any late or foreign-key envelope.
+                    if ev.key != active_key || ev.revision <= last_sent_revision {
+                        continue;
+                    }
+                    last_sent_revision = ev.revision;
+                    if !send_frame(&mut socket, &WsServerFrame::Delta { event: (*ev).clone() }).await {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                    let snapshot = store.snapshot_or_empty(&active_key);
+                    last_sent_revision = snapshot.revision;
+                    if !send_frame(&mut socket, &WsServerFrame::Resync {
+                        key: active_key.clone(),
+                        reason: format!("lagged:{dropped}"),
+                        snapshot,
+                    }).await {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            _ = ping.tick() => {
+                if !matches!(
+                    timeout(WS_SEND_TIMEOUT, socket.send(Message::Ping(axum::body::Bytes::new()))).await,
+                    Ok(Ok(()))
+                ) {
+                    return;
+                }
+            }
+        }
+    }
+}

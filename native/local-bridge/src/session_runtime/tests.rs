@@ -1,0 +1,366 @@
+//! Deterministic unit tests for SessionRuntime isolation, replay, streaming, and Codex projection.
+
+use super::{
+    driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
+    drivers::codex::project_codex_bridge_frame,
+    store::{ReplayResult, SessionStore},
+    types::{
+        ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
+        SessionSummary,
+    },
+    SessionRuntime,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+struct MockDriver {
+    provider: ProviderId,
+    store: SessionStore,
+}
+
+impl ProviderDriver for MockDriver {
+    fn id(&self) -> ProviderId {
+        self.provider
+    }
+
+    fn list_sessions<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
+        Box::pin(async move {
+            let keys = self.store.list_keys_for(&ctx.profile, Some(self.provider));
+            Ok(keys
+                .into_iter()
+                .map(|key| SessionSummary {
+                    title: key.conversation_id.clone(),
+                    key,
+                    cwd: None,
+                    updated_at_ms: 1,
+                    phase: RunPhase::Idle,
+                    native_ext: Value::Null,
+                })
+                .collect())
+        })
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let id = params["id"].as_str().unwrap_or("conv-new");
+            let key = SessionKey::validated(&ctx.profile, self.provider, id)
+                .map_err(DriverError::bad_request)?;
+            Ok(self.store.replace_snapshot(SessionSnapshot::empty(key)))
+        })
+    }
+
+    fn resume_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move { Ok(self.store.snapshot_or_empty(key)) })
+    }
+
+    fn send_turn<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        input: Value,
+        _params: Value,
+        _timeout_ms: Option<u64>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let text = input.as_str().unwrap_or("hello");
+            self.store.apply_delta(
+                key,
+                SessionDelta::MessageAppend {
+                    message_id: "m1".to_owned(),
+                    role: "assistant".to_owned(),
+                    turn_id: Some("t1".to_owned()),
+                    delta: format!("echo:{text}"),
+                },
+            );
+            Ok(json!({ "turnId": "t1" }))
+        })
+    }
+
+    fn cancel_turn<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            self.store.apply_delta(
+                key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState::default(),
+                },
+            );
+            Ok(json!({ "status": "interrupted" }))
+        })
+    }
+
+    fn respond_approval<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        request_id: &'a str,
+        _result: Option<Value>,
+        _error: Option<Value>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            self.store.apply_delta(
+                key,
+                SessionDelta::ApprovalResolved {
+                    request_id: request_id.to_owned(),
+                },
+            );
+            Ok(json!({ "resolved": request_id }))
+        })
+    }
+
+    fn set_config<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: &'a SessionKey,
+        patch: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move { Ok(patch) })
+    }
+}
+
+#[test]
+fn isolates_same_conversation_id_across_profiles_and_providers() {
+    let store = SessionStore::new();
+    let k1 = SessionKey::validated("work", ProviderId::Codex, "same-id").unwrap();
+    let k2 = SessionKey::validated("personal", ProviderId::Codex, "same-id").unwrap();
+    let k3 = SessionKey::validated("work", ProviderId::Claude, "same-id").unwrap();
+
+    let (mut rx1, _) = store.subscribe(&k1, None);
+    let (mut rx2, _) = store.subscribe(&k2, None);
+
+    store.apply_delta(
+        &k1,
+        SessionDelta::MessageAppend {
+            message_id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            turn_id: None,
+            delta: "work-only".to_owned(),
+        },
+    );
+    store.apply_delta(
+        &k2,
+        SessionDelta::MessageAppend {
+            message_id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            turn_id: None,
+            delta: "personal-only".to_owned(),
+        },
+    );
+    store.apply_delta(
+        &k3,
+        SessionDelta::MessageAppend {
+            message_id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            turn_id: None,
+            delta: "claude-only".to_owned(),
+        },
+    );
+
+    let ev1 = rx1.try_recv().unwrap();
+    assert_eq!(ev1.key, k1);
+    assert!(rx1.try_recv().is_err(), "k1 must not receive k2 or k3 events");
+
+    let ev2 = rx2.try_recv().unwrap();
+    assert_eq!(ev2.key, k2);
+    assert!(rx2.try_recv().is_err(), "k2 must not receive k1 or k3 events");
+
+    assert_eq!(store.snapshot(&k1).unwrap().messages[0].text, "work-only");
+    assert_eq!(store.snapshot(&k2).unwrap().messages[0].text, "personal-only");
+    assert_eq!(store.snapshot(&k3).unwrap().messages[0].text, "claude-only");
+}
+
+#[test]
+fn replays_incremental_events_on_reconnect_and_falls_back_on_gap() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "c-replay").unwrap();
+
+    for i in 1..=5 {
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m1".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                delta: format!("{i}"),
+            },
+        );
+    }
+
+    // Reconnecting from revision 2 should replay exactly revisions 3, 4, 5.
+    let (_rx, replay) = store.subscribe(&key, Some(2));
+    match replay {
+        ReplayResult::Events(events) => {
+            let revs: Vec<u64> = events.iter().map(|e| e.revision).collect();
+            assert_eq!(revs, vec![3, 4, 5]);
+        }
+        ReplayResult::FullSnapshot(_) => panic!("expected incremental replay"),
+    }
+
+    // Future revision (late/stale client cursor) falls back to full snapshot.
+    let (_rx, future_replay) = store.subscribe(&key, Some(999));
+    match future_replay {
+        ReplayResult::FullSnapshot(snap) => {
+            assert_eq!(snap.revision, 5);
+            assert_eq!(snap.messages[0].text, "12345");
+        }
+        ReplayResult::Events(_) => panic!("expected full snapshot on future cursor"),
+    }
+}
+
+#[test]
+fn approval_lifecycle_transitions_run_phase_deterministically() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "c-approve").unwrap();
+
+    store.apply_delta(
+        &key,
+        SessionDelta::RunStateChanged {
+            run_state: RunState {
+                phase: RunPhase::Running,
+                active_turn_id: Some("t1".to_owned()),
+                status_text: None,
+                error: None,
+            },
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: "req-1".to_owned(),
+                kind: "item/commandExecution/requestApproval".to_owned(),
+                title: "Run shell".to_owned(),
+                payload: json!({"cmd": "ls"}),
+            },
+        },
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.run_state.phase, RunPhase::WaitingApproval);
+    assert_eq!(snap.pending_approvals.len(), 1);
+
+    store.apply_delta(
+        &key,
+        SessionDelta::ApprovalResolved {
+            request_id: "req-1".to_owned(),
+        },
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.run_state.phase, RunPhase::Running);
+    assert!(snap.pending_approvals.is_empty());
+}
+
+#[test]
+fn projects_codex_bridge_frames_into_session_store() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-1").unwrap();
+
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "turn/started",
+                "params": { "threadId": "thr-1", "turn": { "id": "turn-1" } }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/agentMessage/delta",
+                "params": { "threadId": "thr-1", "turnId": "turn-1", "itemId": "msg-1", "delta": "Hello " }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/agentMessage/delta",
+                "params": { "threadId": "thr-1", "turnId": "turn-1", "itemId": "msg-1", "delta": "Rust" }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "thread/tokenUsage/updated",
+                "params": {
+                    "threadId": "thr-1",
+                    "tokenUsage": {
+                        "modelContextWindow": 200000,
+                        "last": { "inputTokens": 100, "outputTokens": 50, "cachedInputTokens": 20, "totalTokens": 150 },
+                        "total": { "totalTokens": 150 }
+                    }
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "turn/completed",
+                "params": { "threadId": "thr-1", "turn": { "id": "turn-1", "status": "completed" } }
+            }
+        }),
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.run_state.phase, RunPhase::Idle);
+    assert_eq!(snap.messages.len(), 1);
+    assert_eq!(snap.messages[0].text, "Hello Rust");
+    assert_eq!(snap.usage.total_tokens, 150);
+    assert_eq!(snap.context_state.max_tokens, 200000);
+}
+
+#[tokio::test]
+async fn runtime_dispatches_driver_commands_with_profile_isolation() {
+    let builder = SessionRuntime::builder();
+    let driver = Arc::new(MockDriver {
+        provider: ProviderId::Codex,
+        store: builder.store(),
+    });
+    let runtime = builder.register_driver(driver).build();
+
+    let ctx = DriverContext {
+        profile: "dev".to_owned(),
+        ..Default::default()
+    };
+    let drv = runtime.driver(ProviderId::Codex).unwrap();
+    let created = drv.create_session(&ctx, json!({"id": "s1"})).await.unwrap();
+    assert_eq!(created.key.profile, "dev");
+    assert_eq!(created.key.conversation_id, "s1");
+
+    drv.send_turn(&ctx, &created.key, json!("ping"), json!({}), None)
+        .await
+        .unwrap();
+    let snap = runtime.store().snapshot(&created.key).unwrap();
+    assert_eq!(snap.messages[0].text, "echo:ping");
+}

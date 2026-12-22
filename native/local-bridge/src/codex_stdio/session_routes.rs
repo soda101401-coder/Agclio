@@ -60,7 +60,7 @@ async fn cancel(Extension(codex): Extension<Codex>, Json(request): Json<CancelRe
     Json(cancelled.unwrap_or_else(|_| unknown_outcome("Codex cancellation stopped")))
 }
 
-async fn cancel_turn(codex: &Codex, thread_id: &str, deadline: Instant) -> Value {
+pub(crate) async fn cancel_turn(codex: &Codex, thread_id: &str, deadline: Instant) -> Value {
     let turn = codex.inner.lock().await.turns.interrupt_candidate(thread_id);
     let turn_id = match turn {
         Ok(Some(turn_id)) => turn_id,
