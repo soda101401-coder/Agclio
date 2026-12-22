@@ -212,7 +212,7 @@ private fun AppearanceSubScreen(
                             accentColor = lightPreviewScheme.primary,
                             glassStyle = isGlass,
                             splitDarkSurface = activeDarkPreviewScheme.background,
-                            splitDarkCard = activeDarkPreviewScheme.surfaceContainerLow,
+                            splitDarkCard = activeDarkPreviewScheme.surfaceContainer,
                             splitDarkAccent = activeDarkPreviewScheme.primary
                         )
                     }
@@ -235,7 +235,7 @@ private fun AppearanceSubScreen(
                     preview = {
                         DsMiniScreenThumb(
                             surfaceColor = activeDarkPreviewScheme.background,
-                            cardColor = activeDarkPreviewScheme.surfaceContainerLow,
+                            cardColor = activeDarkPreviewScheme.surfaceContainer,
                             accentColor = activeDarkPreviewScheme.primary,
                             glassStyle = isGlass,
                             deepChroma = manager.deepChromaEnabled
@@ -269,7 +269,7 @@ private fun AppearanceSubScreen(
                     preview = {
                         DsMiniScreenThumb(
                             surfaceColor = standardDarkScheme.background,
-                            cardColor = standardDarkScheme.surfaceContainerLow,
+                            cardColor = standardDarkScheme.surfaceContainer,
                             accentColor = standardDarkScheme.primary,
                             glassStyle = isGlass
                         )
@@ -282,7 +282,7 @@ private fun AppearanceSubScreen(
                     preview = {
                         DsMiniScreenThumb(
                             surfaceColor = oledDarkScheme.background,
-                            cardColor = oledDarkScheme.surfaceContainerLow,
+                            cardColor = oledDarkScheme.surfaceContainer,
                             accentColor = oledDarkScheme.primary,
                             glassStyle = isGlass
                         )
@@ -295,7 +295,7 @@ private fun AppearanceSubScreen(
                     preview = {
                         DsMiniScreenThumb(
                             surfaceColor = DS_DEEP_CHROMA_BASE_COLOR,
-                            cardColor = standardDarkScheme.surfaceContainerLow.copy(alpha = 0.78f),
+                            cardColor = standardDarkScheme.surfaceContainer.copy(alpha = 0.78f),
                             accentColor = standardDarkScheme.primary,
                             glassStyle = true,
                             deepChroma = true

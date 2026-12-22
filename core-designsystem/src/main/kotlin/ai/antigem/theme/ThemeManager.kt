@@ -79,9 +79,13 @@ object ThemeManager {
     var optimisticThemeMode by mutableStateOf<String?>(null)
         private set
 
-    var glassBlurRadius by mutableStateOf(12)
+    /** Calibrated system-owned Frosted glass optical defaults (matches single-layer chromatic rim spec). */
+    const val DEFAULT_FROSTED_BLUR_RADIUS = 18
+    const val DEFAULT_FROSTED_CARD_TRANSPARENCY = 28
+
+    var glassBlurRadius by mutableStateOf(DEFAULT_FROSTED_BLUR_RADIUS)
         private set
-    var cardTransparency by mutableStateOf(12)
+    var cardTransparency by mutableStateOf(DEFAULT_FROSTED_CARD_TRANSPARENCY)
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.SOLID)
         private set
@@ -278,7 +282,7 @@ object ThemeManager {
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
         ChatPaletteSettings.init(p)
-        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 28)
+        glassBlurRadius = DEFAULT_FROSTED_BLUR_RADIUS
         glassMaterialStyle = readGlassMaterialStyle(p)
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
@@ -305,7 +309,7 @@ object ThemeManager {
         customAccentPresets = (DefaultAccentSeedPresets + savedPresets + listOfNotNull(customAccentArgb)).distinct()
         filledPrefixIcons = p.getBoolean("filled_prefix_icons", false)
         themeCrossFadeEnabled = p.getBoolean("theme_cross_fade_enabled", true)
-        cardTransparency = p.getInt("card_transparency", 12).coerceIn(0, 60)
+        cardTransparency = DEFAULT_FROSTED_CARD_TRANSPARENCY
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
         lightId = p.getString("light_id", null) ?: BuiltInThemes.LIGHT_DEFAULT
         darkId = p.getString("dark_id", null) ?: BuiltInThemes.DARK_DEFAULT

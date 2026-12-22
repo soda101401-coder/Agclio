@@ -9,7 +9,7 @@
     <string name="agclio_material_liquid">液态玻璃</string>
     <string name="agclio_material_liquid_detail">统一清透光学透镜与彩虹色散按压反馈，自适应背景亮度。</string>
     <string name="agclio_material_solid_detail">关闭所有玻璃与模糊，保持纯色实底与实体抬升手感，GPU 开销最低。</string>
-    <string name="agclio_material_frosted_detail">克制的分层柔雾玻璃，模糊度与卡片透明度可分别调节。</string>
+    <string name="agclio_material_frosted_detail">克制的分层柔雾玻璃，配单层背景着色光学亮边。</string>
     <string name="agclio_language_title">语言</string>
     <string name="agclio_language_system">跟随系统</string>
     <string name="agclio_capsule_style_title">胶囊选择器样式</string>
