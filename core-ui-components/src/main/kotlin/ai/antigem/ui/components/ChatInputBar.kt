@@ -200,8 +200,8 @@ fun ChatInputBar(
         )
     }
 
-    val composerFill = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surface)
-    val composerControlFill = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
+    val composerFill = MaterialTheme.colorScheme.surface
+    val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
     val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -279,9 +279,6 @@ fun ChatInputBar(
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AgclioDesign.radii.composer
             val composerShape = RoundedCornerShape(composerRadius)
-            val readableComposerFill = composerFill.copy(
-                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.90f else 0.95f)
-            )
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomCenter
@@ -315,8 +312,8 @@ fun ChatInputBar(
                         isDark = isDark
                     ),
                 shape = composerShape,
-                color = readableComposerFill,
-                shadowElevation = if (isDark || readableComposerFill.alpha < 1f) 0.dp else 3.dp,
+                color = composerFill,
+                shadowElevation = if (isDark) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = null
             ) {
