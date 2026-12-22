@@ -607,7 +607,7 @@ internal fun AcpAccountDialog(
         DarkWorkspaceTheme {
             DsFullScreenDialog(
                 onDismissRequest = ::closeTerminal,
-                systemBarSurfaceColor = AppColors.current.editorBg,
+                systemBarSurfaceColor = AppColors.current.terminalBg,
             ) {
                 Column(
                     Modifier

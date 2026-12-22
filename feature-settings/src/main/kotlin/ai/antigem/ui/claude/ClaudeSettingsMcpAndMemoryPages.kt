@@ -90,7 +90,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val runtimeId = conversation?.id?.let(deps.backend::nativeRuntimeId)
     if (!remote && conversation?.id?.let(deps.backend::requiresNativeAccount) == true && runtimeId == null) {
-        Hint("Claude 会话所属运行环境尚未读取。")
+        Hint(stringResource(R.string.claude_mcp_runtime_not_loaded))
         return
     }
     val targetRuntimeId = if (remote) null else runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
@@ -156,7 +156,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             style = AgclioDesign.typography.rowTitle
         )
         Text(
-            listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "),
+            listOfNotNull(targetRuntimeId ?: stringResource(R.string.claude_mcp_remote_cli), cwd ?: stringResource(R.string.claude_memory_settings_default_workspace)).joinToString(" · "),
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -173,10 +173,10 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         return ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:$port$path", headers = deviceHeaders)
     }
     val presets = listOf(
-        ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        ClaudeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        ClaudeMcpPreset("网页预览", "检查并操作应用内网页开发预览", DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
-        ClaudeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
+        ClaudeMcpPreset(stringResource(R.string.shared_mcp_terminal), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
+        ClaudeMcpPreset(stringResource(R.string.shared_mcp_theme), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        ClaudeMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
+        ClaudeMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
             ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
     )
     // servers being added show up right away with their progress
@@ -217,12 +217,13 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             val op = ops[srv.name]
             val (statusColor, statusLabel) = when {
                 op != null -> MaterialTheme.colorScheme.onSurfaceVariant to op
-                srv.status == "connected" -> QuotaGreen to "已连接"
-                srv.status == "pending" -> QuotaAmber to "启动中"
-                srv.status == "failed" -> QuotaRed to "失败"
-                srv.status == "needs-auth" -> QuotaAmber to "需要登录"
-                srv.status == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant to "已停用"
-                else -> MaterialTheme.colorScheme.onSurfaceVariant to srv.status.ifBlank { "未知" }.replaceFirstChar { it.uppercase() }
+                srv.status == "connected" -> QuotaGreen to stringResource(R.string.ordinary_mcp_status_connected)
+                srv.status == "pending" -> QuotaAmber to stringResource(R.string.ordinary_mcp_status_starting)
+                srv.status == "failed" -> QuotaRed to stringResource(R.string.ordinary_mcp_status_failed)
+                srv.status == "needs-auth" -> QuotaAmber to stringResource(R.string.codex_mcp_page_login_required)
+                srv.status == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.ordinary_mcp_status_disabled)
+                else -> MaterialTheme.colorScheme.onSurfaceVariant to (srv.status.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+                        ?: stringResource(R.string.ordinary_mcp_status_unknown))
             }
             val cfg = srv.config
             fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content

@@ -107,6 +107,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,6 +124,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,6 +163,8 @@ internal fun TeamDotTopHeader(
         onStartVoiceCall != null -> HeaderActionSlot.CALL
         else -> HeaderActionSlot.NONE
     }
+
+    val activeActionSlot by rememberUpdatedState(actionSlot)
 
     DsWorkspaceTopBar(
         title = {
@@ -251,6 +256,8 @@ internal fun TeamDotTopHeader(
                 modifier = Modifier.padding(end = AgclioDesign.spacing.md),
                 label = "team_dot_header_action",
             ) { slot ->
+                val actionSemantics = if (slot == activeActionSlot) Modifier
+                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 when (slot) {
                     HeaderActionSlot.STOP -> DsCircleIconButton(
                         icon = DsRoundedIcons.Stop,
@@ -258,7 +265,8 @@ internal fun TeamDotTopHeader(
                             if (state.mode == TeamDotMode.GROUP_CHAT) R.string.team_dot_group_pause_cd
                             else R.string.team_dot_stop_reply_cd,
                         ),
-                        onClick = onStopReply,
+                        onClick = { if (slot == activeActionSlot) onStopReply() },
+                        modifier = actionSemantics,
                         containerColor = controlBg,
                         separatedSurface = true,
                     )
@@ -266,7 +274,8 @@ internal fun TeamDotTopHeader(
                         DsCircleIconButton(
                             icon = DsRoundedIcons.Headset,
                             contentDescription = stringResource(R.string.team_dot_call_cd),
-                            onClick = onStartVoiceCall,
+                            onClick = { if (slot == activeActionSlot) onStartVoiceCall() },
+                            modifier = actionSemantics,
                             containerColor = controlBg,
                             border = controlBorder,
                             separatedSurface = true,

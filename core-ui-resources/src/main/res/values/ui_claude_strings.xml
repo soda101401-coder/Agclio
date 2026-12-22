@@ -327,4 +327,6 @@
         <item quantity="one">%1$d plugin</item>
         <item quantity="other">%1$d plugins</item>
     </plurals>
+    <string name="claude_mcp_runtime_not_loaded">The runtime for this Claude session has not been loaded.</string>
+    <string name="claude_mcp_remote_cli">Remote CLI</string>
 </resources>

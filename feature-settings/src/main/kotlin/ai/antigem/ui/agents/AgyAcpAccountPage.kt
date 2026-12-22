@@ -503,7 +503,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         DarkWorkspaceTheme {
             DsFullScreenDialog(
                 onDismissRequest = ::closeTerminal,
-                systemBarSurfaceColor = AppColors.current.editorBg,
+                systemBarSurfaceColor = AppColors.current.terminalBg,
             ) {
                 Column(
                     Modifier

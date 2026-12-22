@@ -159,9 +159,10 @@ internal fun Hint(text: String) {
     Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+@Composable
 internal fun scopeLabel(scope: String) = when (scope) {
-    "user" -> "所有项目"
-    "local" -> "本项目（仅我）"
-    "project" -> "本项目（.mcp.json）"
+    "user" -> stringResource(R.string.claude_mcp_scope_user)
+    "local" -> stringResource(R.string.claude_mcp_scope_local)
+    "project" -> stringResource(R.string.claude_mcp_scope_project)
     else -> scope
 }

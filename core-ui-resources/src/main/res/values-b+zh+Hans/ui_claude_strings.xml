@@ -326,4 +326,6 @@
     <plurals name="agclio_claude_plugins_marketplace_count">
         <item quantity="other">%1$d 个插件</item>
     </plurals>
+    <string name="claude_mcp_runtime_not_loaded">Claude 会话所属运行环境尚未读取。</string>
+    <string name="claude_mcp_remote_cli">远程 CLI</string>
 </resources>
