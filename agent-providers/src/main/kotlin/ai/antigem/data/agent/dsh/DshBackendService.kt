@@ -145,10 +145,11 @@ class DshBackendService(
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     internal val _sessionControls = MutableStateFlow<DshSessionControlState?>(null)
-    internal val _selectedModelId = MutableStateFlow(preferences.selectedModel.value)
-    val selectedModelId: StateFlow<String> = combine(_selectedModelId, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
-        if (chat == null) draft else control?.displayedModel(chat.id, catalog.defaultSelection)?.compositeId.orEmpty()
-    }.stateIn(scope, SharingStarted.Eagerly, _selectedModelId.value)
+    internal val draftModelId: String get() = modelCatalog.value.dshDraftModelId(preferences.selectedModel.value)
+    val selectedModelId: StateFlow<String> = combine(preferences.selectedModel, _currentConversation, _sessionControls, modelCatalog) { preferred, chat, control, catalog ->
+        if (chat == null) catalog.dshDraftModelId(preferred)
+        else control?.displayedModel(chat.id, catalog.defaultSelection)?.compositeId.orEmpty()
+    }.stateIn(scope, SharingStarted.Eagerly, draftModelId)
 
     val reasoningEffort: StateFlow<String> = combine(preferences.reasoningEffort, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
         if (chat == null) draft else control?.displayedModel(chat.id, catalog.defaultSelection)?.reasoningEffort.orEmpty()

@@ -37,7 +37,7 @@ internal fun DshBackendService.dshControlBinding(
     val catalogDefault = modelCatalog.value.defaultSelection
     val draft = conversationId.isNullOrBlank()
     val currentModel = if (draft) {
-        _selectedModelId.value.ifBlank { catalogDefault?.compositeId.orEmpty() }
+        draftModelId
     } else _sessionControls.value?.displayedModel(conversationId.orEmpty(), catalogDefault)?.compositeId.orEmpty()
     if (currentModel.isNotBlank() && modelId.isNotBlank() && currentModel != modelId) return null
     val target = if (draft) null else dshSessionTarget(conversationId) ?: return null
@@ -151,7 +151,7 @@ private suspend fun DshBackendService.changeDshModelSelection(
         checkOwner()
         val current = if (expectedModel == null) null else if (target != null) {
             readDshModelForControl(target).also { checkOwner() }
-        } else _selectedModelId.value.ifBlank { modelCatalog.value.defaultSelection?.compositeId.orEmpty() }
+        } else draftModelId
         val chosen = dshModelForWrite(model, expectedModel, current)
         if (chosen == null) {
             // Editing only the draft effort (before a model catalog is available).
@@ -176,7 +176,6 @@ private suspend fun DshBackendService.changeDshModelSelection(
         }
         preferences.setSelectedModel(selected.compositeId)
         preferences.setReasoningEffort(selected.reasoningEffort.orEmpty())
-        _selectedModelId.value = selected.compositeId
     }
 }.onFailure { failure ->
     if (failure is CancellationException) throw failure

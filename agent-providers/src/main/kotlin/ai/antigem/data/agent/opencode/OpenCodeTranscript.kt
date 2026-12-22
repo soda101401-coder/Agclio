@@ -146,6 +146,11 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     )
     internal val completedProjections = HashMap<AssistantProjectionKey, ChatMessage>()
     internal val inboxTracker = OpenCodeInboxTracker()
+    internal class InteractionRead {
+        val permissions = mutableSetOf<String>()
+        val forms = mutableSetOf<String>()
+    }
+    internal var interactionRead: InteractionRead? = null
     internal val messages = LinkedHashMap<String, Msg>()
     val pendingPermissions = LinkedHashMap<String, Permission>()
     val pendingForms = LinkedHashMap<String, Form>()
@@ -188,6 +193,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         cachedUsageSummary = null
         sessionId = id
         inboxTracker.reset()
+        interactionRead = null
         completedProjections.clear()
         messages.clear()
         pendingPermissions.clear()
@@ -212,11 +218,13 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     // ------------------------------------------------------------------ history
 
     /** Replaces everything with the stored messages ([items] newest or oldest first, both work). */
-    fun loadHistory(items: List<JsonObject>, active: Boolean) = loadHistoryImpl(items, active)
+    fun loadHistory(items: List<JsonObject>, active: Boolean, preserveInteractions: Boolean = false) =
+        loadHistoryImpl(items, active, preserveInteractions)
 
     /** A partial newest page is usable only if its oldest record overlaps
      * the current transcript. Preserve everything strictly before it. */
-    fun mergeRecentHistory(items: List<JsonObject>): Boolean = mergeRecentHistoryImpl(items)
+    fun mergeRecentHistory(items: List<JsonObject>, preserveInteractions: Boolean = false): Boolean =
+        mergeRecentHistoryImpl(items, preserveInteractions)
 
     // ------------------------------------------------------------------ live events
 
@@ -297,21 +305,58 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         applyImpl(type, d, eventAtMs)
 
     fun addPermission(p: Permission) {
+        interactionRead?.permissions?.add(p.id)
         pendingPermissions[p.id] = p
         findTool(p.toolCallId)?.awaitingPermission = true
     }
 
-    fun addForm(f: Form) { pendingForms[f.id] = f }
+    fun addForm(f: Form) {
+        interactionRead?.forms?.add(f.id)
+        pendingForms[f.id] = f
+    }
 
-    fun removePermission(id: String, rejected: Boolean) {
-        val perm = pendingPermissions.remove(id) ?: return
+    fun removePermission(id: String, rejected: Boolean): Boolean {
+        interactionRead?.permissions?.add(id)
+        val perm = pendingPermissions.remove(id) ?: return false
         findTool(perm.toolCallId)?.let {
             it.awaitingPermission = false
             if (rejected) { it.toolStatus = "REJECTED"; it.endedAt = System.currentTimeMillis() }
         }
+        return true
     }
 
-    fun removeForm(id: String) { pendingForms.remove(id) }
+    fun removeForm(id: String) {
+        interactionRead?.forms?.add(id)
+        pendingForms.remove(id)
+    }
+
+    /** Merge native lists without rolling back changes observed while the request was in flight. */
+    internal fun restoreInteractions(
+        read: InteractionRead,
+        permissions: List<Permission>?,
+        forms: List<Form>?,
+        active: Boolean = true,
+    ): Boolean {
+        val ownsRead = interactionRead === read
+        if (ownsRead) {
+            interactionRead = null
+            if (permissions != null || !active) {
+                pendingPermissions.keys.retainAll(read.permissions)
+                for (permission in permissions.orEmpty()) {
+                    if (permission.id !in read.permissions) pendingPermissions[permission.id] = permission
+                }
+            }
+            if (forms != null || !active) {
+                pendingForms.keys.retainAll(read.forms)
+                for (form in forms.orEmpty()) {
+                    if (form.id !in read.forms) pendingForms[form.id] = form
+                }
+            }
+        }
+        // History rebuilt the tool parts, so rebind the current approvals.
+        for (permission in pendingPermissions.values) findTool(permission.toolCallId)?.awaitingPermission = true
+        return ownsRead
+    }
 
     /** A failure the app found itself (could not send, gave up after retries, no answer): an error card at the end. */
     fun addError(title: String, message: String) {

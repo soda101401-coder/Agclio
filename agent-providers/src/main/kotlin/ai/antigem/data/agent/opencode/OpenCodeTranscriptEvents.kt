@@ -13,11 +13,11 @@ import kotlinx.serialization.json.contentOrNull
 
 // ------------------------------------------------------------------ history
 
-internal fun OpenCodeTranscript.loadHistoryImpl(items: List<JsonObject>, active: Boolean) {
-    replaceHistory(items, active, emptyList())
+internal fun OpenCodeTranscript.loadHistoryImpl(items: List<JsonObject>, active: Boolean, preserveInteractions: Boolean) {
+    replaceHistory(items, active, emptyList(), preserveInteractions)
 }
 
-internal fun OpenCodeTranscript.mergeRecentHistoryImpl(items: List<JsonObject>): Boolean {
+internal fun OpenCodeTranscript.mergeRecentHistoryImpl(items: List<JsonObject>, preserveInteractions: Boolean): Boolean {
     val oldest = items.minOfOrNull { it.o("time").long("created") ?: return false } ?: return false
     val ids = items.mapNotNull { it.str("id") }.toSet()
     if (messages.values.none { it.id in ids && it.created == oldest }) return false
@@ -25,11 +25,13 @@ internal fun OpenCodeTranscript.mergeRecentHistoryImpl(items: List<JsonObject>):
     // observed tail yet. Do not treat missing live records as deletions.
     if (messages.values.any { it.created >= oldest && it.id !in ids && !it.local && !it.pending }) return false
     val prefix = messages.values.filter { it.created < oldest && it.id !in ids }
-    replaceHistory(items, false, prefix)
+    replaceHistory(items, false, prefix, preserveInteractions)
     return true
 }
 
-private fun OpenCodeTranscript.replaceHistory(items: List<JsonObject>, active: Boolean, prefix: List<Msg>) {
+private fun OpenCodeTranscript.replaceHistory(
+    items: List<JsonObject>, active: Boolean, prefix: List<Msg>, preserveInteractions: Boolean,
+) {
     cachedUsageSummary = null
     // prompts sent a moment ago (and the app's own error cards) that the stored list does not show yet stay visible:
     // without this a prompt sent while the previous turn's history was loading vanished, and its reply was glued
@@ -62,8 +64,10 @@ private fun OpenCodeTranscript.replaceHistory(items: List<JsonObject>, active: B
         retries = 0
         retryStatusActive = false
         isRateLimited = false
-        pendingPermissions.clear()
-        pendingForms.clear()
+        if (!preserveInteractions) {
+            pendingPermissions.clear()
+            pendingForms.clear()
+        }
         for (msg in messages.values) for (part in msg.parts) {
             part.streaming = false
             part.awaitingPermission = false
@@ -418,23 +422,22 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject, eventAtMs
                 messageId = src.str("messageID"),
                 metadata = d.o("metadata") ?: JsonObject(emptyMap())
             )
-            pendingPermissions[id] = perm
-            findTool(perm.toolCallId)?.awaitingPermission = true
+            addPermission(perm)
         }
         "permission.replied" -> {
-            val perm = pendingPermissions.remove(d.str("requestID")) ?: return false
-            findTool(perm.toolCallId)?.let {
-                it.awaitingPermission = false
-                if (d.str("reply") == "reject") { it.toolStatus = "REJECTED"; it.endedAt = System.currentTimeMillis() }
-            }
+            val id = d.str("requestID") ?: return false
+            if (!removePermission(id, rejected = d.str("reply") == "reject")) return false
         }
         "form.created" -> {
             val f = d.o("form") ?: return false
             val id = f.str("id") ?: return false
-            pendingForms[id] = Form(id, f.str("sessionID") ?: sessionId, f.str("title").orEmpty(), f.a("fields").orEmpty().mapNotNull { it.obj() },
-                f.o("metadata") ?: JsonObject(emptyMap()))
+            addForm(Form(id, f.str("sessionID") ?: sessionId, f.str("title").orEmpty(), f.a("fields").orEmpty().mapNotNull { it.obj() },
+                f.o("metadata") ?: JsonObject(emptyMap())))
         }
-        "form.replied", "form.cancelled" -> pendingForms.remove(d.str("formID") ?: d.str("id") ?: d.o("form").str("id"))
+        "form.replied", "form.cancelled" -> {
+            val id = d.str("formID") ?: d.str("id") ?: d.o("form").str("id") ?: return false
+            removeForm(id)
+        }
         else -> return false
     }
     return true
@@ -455,6 +458,7 @@ internal fun OpenCodeTranscript.endTurn(error: JsonObject?) {
     compactionBeforeTokens = null
     isRateLimited = false
     retryStatusActive = false
+    interactionRead = null
     pendingPermissions.clear()
     pendingForms.clear()
     for (msg in messages.values) {

@@ -1,7 +1,9 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshModelSelection
 import ai.antigem.protocol.dsh.DshModelSpec
+import ai.antigem.protocol.dsh.DshProviderCatalog
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlTransition
@@ -14,6 +16,28 @@ import org.junit.Test
 
 class DshSessionControlProjectionTest {
     private fun obj(json: String) = Json.parseToJsonElement(json).jsonObject
+
+    @Test fun inheritedDraftFollowsNativeDefaultWithoutReplacingExplicitPreference() {
+        val cached = DshModelCatalog(defaultSelection = DshModelSelection("first", "one"))
+        val live = cached.copy(defaultSelection = DshModelSelection("second", "two"))
+        assertEquals("first:one", cached.dshDraftModelId(""))
+        assertEquals("second:two", live.dshDraftModelId(""))
+        assertEquals("", live.copy(defaultSelection = null).dshDraftModelId(""))
+        assertEquals("first:one", live.dshDraftModelId("first:one"))
+    }
+
+    @Test fun legacyDraftPreferenceUsesTheFirstAvailableNativeProvider() {
+        val catalog = DshModelCatalog(providers = listOf(
+            DshProviderCatalog("unavailable", "Unavailable", available = false,
+                models = listOf(DshModelSpec("unavailable", "Unavailable", "same", "Same"))),
+            DshProviderCatalog("first", "First",
+                models = listOf(DshModelSpec("first", "First", "same", "Same"))),
+            DshProviderCatalog("second", "Second",
+                models = listOf(DshModelSpec("second", "Second", "same", "Same"))),
+        ))
+        assertEquals("first:same", catalog.dshDraftModelId("SaMe"))
+        assertEquals("unknown", catalog.dshDraftModelId("unknown"))
+    }
 
     @Test fun draftEffortUsesOnlyNativeDefaultsForTheSelectedModel() {
         val model = DshModelSpec("provider", "Provider", "model", "Model",

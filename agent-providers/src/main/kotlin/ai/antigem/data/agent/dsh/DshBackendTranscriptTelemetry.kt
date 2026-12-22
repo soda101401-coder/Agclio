@@ -341,7 +341,7 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     var hasUnpricedAssistant = messages.any { it.role == MessageRole.ASSISTANT && it.tokenUsage == null }
     var hasEstimate = false
     var costCurrency: String? = null
-    val fallbackModelId = _selectedModelId.value.trim().ifBlank { "unknown" }
+    val fallbackModelId = draftModelId.trim().ifBlank { "unknown" }
     val byModel = LinkedHashMap<String, ModelUsageRecord>()
     for (u in usages) {
         val reqs = if (u.requestCount > 0) u.requestCount else 1
@@ -403,7 +403,7 @@ internal fun DshBackendService.updateTelemetry(sessionId: String, messages: List
     // contextPressure 投影 = 上次采样 + 之后的上下文增减，代表「下一次请求」的占用；
     // 按消息 usage 拼出来的值在压缩或剪枝之后会停在旧数字上，看起来就不准。
     val currentUsed = hostOccupancy ?: usageUsed
-    val activeModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
+    val activeModelId = draftModelId.takeIf { it.isNotBlank() }
     val catalogMax = _availableModels.value.firstOrNull { it.id == activeModelId }?.nativeMaxTokens
         ?.takeIf { it > 0 }
     val maxCtx = hostWindow ?: catalogMax
@@ -445,7 +445,7 @@ internal fun DshBackendService.pricedTranscriptMessages(transcript: DshTranscrip
     transcript.toChatMessagesImpl(DshTurnCostContext(
         currency = preferredPricingCurrency(),
         language = context.resources.configuration.locales[0].language,
-        fallbackModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
+        fallbackModelId = draftModelId.takeIf { it.isNotBlank() }
     ))
 
 internal fun DshBackendService.refreshAccountBalanceIfDue() {

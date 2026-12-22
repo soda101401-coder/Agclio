@@ -298,4 +298,51 @@ class OpenCodeProjectionCacheTest {
         t.reset("other")
         assertNull(t.postCompactionContext)
     }
+
+    @Test
+    fun reconnectMergesNativeListsWithoutRevertingRealtimeInteractions() {
+        val t = OpenCodeTranscript("chat")
+        val read = OpenCodeTranscript.InteractionRead().also { t.interactionRead = it }
+        val stored = permission("earlier")
+        val completed = permission("done")
+        val live = obj("""{"id":"new","sessionID":"chat","action":"shell"}""")
+        t.apply("permission.asked", live)
+        t.apply("permission.replied", obj("""{"requestID":"done","sessionID":"chat","reply":"once"}"""))
+        t.apply("form.created", obj("""{"form":{"id":"new","sessionID":"chat","title":"new"}}"""))
+        t.apply("form.cancelled", obj("""{"formID":"done","sessionID":"chat"}"""))
+
+        t.loadHistory(emptyList(), active = false, preserveInteractions = true)
+        assertTrue(t.restoreInteractions(read, listOf(stored, completed), listOf(
+            OpenCodeTranscript.Form("earlier", "chat", "earlier", emptyList()),
+            OpenCodeTranscript.Form("done", "chat", "done", emptyList()),
+        )))
+        assertEquals(setOf("earlier", "new"), t.pendingPermissions.keys)
+        assertEquals(setOf("earlier", "new"), t.pendingForms.keys)
+
+        val invalidated = OpenCodeTranscript.InteractionRead().also { t.interactionRead = it }
+        t.reset("another-chat")
+        assertFalse(t.restoreInteractions(invalidated, listOf(stored), emptyList()))
+        assertTrue(t.pendingPermissions.isEmpty())
+    }
+
+    @Test
+    fun idleFailedRecoveryDoesNotKeepUntouchedOldCards() {
+        val t = OpenCodeTranscript("chat")
+        t.addPermission(permission("old"))
+        t.addForm(OpenCodeTranscript.Form("old", "chat", "old", emptyList()))
+        val read = OpenCodeTranscript.InteractionRead().also { t.interactionRead = it }
+        t.addPermission(permission("live"))
+        t.addForm(OpenCodeTranscript.Form("live", "chat", "live", emptyList()))
+        t.loadHistory(emptyList(), active = false, preserveInteractions = true)
+        assertTrue(t.restoreInteractions(read, null, null, active = false))
+        assertEquals(setOf("live"), t.pendingPermissions.keys)
+        assertEquals(setOf("live"), t.pendingForms.keys)
+        t.loadHistory(emptyList(), active = false)
+        assertTrue(t.pendingPermissions.isEmpty())
+        assertTrue(t.pendingForms.isEmpty())
+    }
+
+    private fun permission(id: String) = OpenCodeTranscript.Permission(
+        id, "chat", "shell", emptyList(), emptyList(), null, null, obj("{}"),
+    )
 }

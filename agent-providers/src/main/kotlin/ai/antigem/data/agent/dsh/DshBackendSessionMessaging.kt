@@ -336,12 +336,15 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
     if (staged != null && created.agentPreset != staged) {
         discardUnconfirmed(IllegalStateException("DSH did not confirm agent preset $staged."))
     }
-    val desiredModel = _selectedModelId.value
-    if (desiredModel.contains(':')) {
+    val preferredModel = preferences.selectedModel.value
+    val requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
+    val desiredModel = modelCatalog.value.dshDraftModelId(preferredModel)
+    // Inherited native defaults must not become a model write to the host.
+    if ((preferredModel.isNotBlank() || requestedEffort != null) && ':' in desiredModel) {
         val (provider, model) = desiredModel.split(':', limit = 2)
         val effort = resolveValidatedReasoningEffort(
             compositeModelId = desiredModel,
-            requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
+            requestedEffort = requestedEffort,
             notifyOnAdjust = true,
             draft = true,
         )
@@ -841,15 +844,4 @@ internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog, persi
             }
         }
     _availableModels.value = models
-    val currentSelected = _selectedModelId.value
-    if (currentSelected.isBlank()) {
-        catalog.defaultSelection?.let { _selectedModelId.value = it.compositeId }
-    } else if (!currentSelected.contains(':')) {
-        models.firstOrNull {
-            it.id.substringAfter(':', it.id).equals(currentSelected, ignoreCase = true)
-        }?.let { matched ->
-            _selectedModelId.value = matched.id
-        }
-    }
-
 }

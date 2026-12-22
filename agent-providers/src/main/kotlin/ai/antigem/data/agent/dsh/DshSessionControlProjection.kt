@@ -3,6 +3,7 @@ package ai.antigem.data.agent.dsh
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlTransition
 import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshModelSelection
 import ai.antigem.protocol.dsh.DshModelSpec
 import kotlinx.serialization.json.JsonArray
@@ -27,6 +28,17 @@ internal data class DshDraftAgentPreset(val owner: DshDraftControlOwner, val wor
 
     fun isFor(binding: AgentControlBinding?, actualWorkspace: String? = binding?.workspaceId): Boolean =
         binding != null && binding.owner == owner && binding.workspaceId == workspace && workspace == actualWorkspace
+}
+
+internal fun DshModelCatalog.dshDraftModelId(preferred: String): String = when {
+    preferred.isBlank() -> defaultSelection?.compositeId.orEmpty()
+    ':' in preferred -> preferred
+    // Older app preferences saved only the model name.
+    else -> providers.asSequence()
+        .filter { it.available }
+        .flatMap { it.models.asSequence() }
+        .firstOrNull { it.compositeId.substringAfter(':').equals(preferred, ignoreCase = true) }
+        ?.compositeId ?: preferred
 }
 
 /** Follow a native profile only for its own model; no declaration means no explicit override. */
