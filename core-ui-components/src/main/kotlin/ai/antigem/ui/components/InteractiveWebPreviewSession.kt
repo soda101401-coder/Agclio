@@ -35,6 +35,10 @@ internal class InteractiveWebPreviewSession(
         if (page === view) page = null
     }
 
+    fun visiblePage(): PreviewWebView? = page?.takeIf {
+        fullscreen && it.documentVisible && !it.rendererGone && it.isAttachedToWindow
+    }
+
     fun close() {
         val view = page ?: return
         page = null

@@ -107,6 +107,7 @@ data class WebPreviewState(
 /** Live WebView host attached while the Run screen's Preview tab is active. */
 interface WebPreviewHost {
     suspend fun navigate(url: String): JSONObject
+    suspend fun reload(): JSONObject
     suspend fun evaluateJson(script: String): JSONObject
     suspend fun captureScreenshot(savePath: String?): JSONObject
     suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
@@ -426,6 +427,7 @@ object WebPreviewBridge {
         if (_state.value.agentPaused && op in setOf("click", "type", "scroll", "reload")) {
             return errorJson("Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
         }
+        if (op == "reload") return host.reload()
         val boundedTimeout = timeoutMs.coerceIn(200, 8000)
         if (op == "wait_idle" || op == "wait_text" || op == "wait_selector") {
             return pollWaitCondition(host, op, value, boundedTimeout)

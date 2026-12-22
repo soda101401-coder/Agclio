@@ -1,7 +1,5 @@
 package ai.antigem.ui.components
 
-import ai.antigem.core.resources.R
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,14 +9,6 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.webkit.JavascriptInterface
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 
 internal class InteractiveUiJsBridge(
     private val context: Context,
@@ -59,18 +49,10 @@ internal class InteractiveUiJsBridge(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 internal class InteractiveWebPageView(
     context: Context
-) : WebView(context) {
+) : PreviewWebView(context) {
     val bridge = InteractiveUiJsBridge(context) { AppToastHelper.showToast(it) }
-    var onLoadFailure: ((String) -> Unit)? = null
-    var onRendererExit: (() -> Unit)? = null
-    var onPageVisible: (() -> Unit)? = null
-    var documentVisible = false
-        private set
-    var rendererGone = false
-        private set
     private var fullscreen = false
     private var cornerRadiusPx = 0f
 
@@ -81,57 +63,10 @@ internal class InteractiveWebPageView(
     }
 
     init {
-        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         outlineProvider = previewOutline
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadWithOverviewMode = false
-            useWideViewPort = true
-            displayZoomControls = false
-            cacheMode = WebSettings.LOAD_NO_CACHE
-            allowContentAccess = false
-        }
-        webChromeClient = WebChromeClient()
-        webViewClient = object : WebViewClient() {
-            override fun onPageCommitVisible(view: WebView, url: String?) {
-                notifyPageVisible()
-            }
-
-            override fun onPageFinished(view: WebView, url: String?) {
-                if (documentVisible) return
-                view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        notifyPageVisible()
-                    }
-                })
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) reportLoadFailure(error.description)
-            }
-
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) reportLoadFailure("HTTP ${response.statusCode}")
-            }
-
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                rendererGone = true
-                ChatWebViewCache.onRendererGone(view)
-                onRendererExit?.invoke()
-                return true
-            }
-        }
         addJavascriptInterface(bridge, "antiGemini")
-    }
-
-    fun loadDocument(key: String, baseUrl: String, html: String) {
-        if (tag == key) return
-        tag = key
-        documentVisible = false
-        loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
     }
 
     fun setPresentation(fill: Boolean, radius: Float) {
@@ -155,13 +90,8 @@ internal class InteractiveWebPageView(
         onPageVisible = null
     }
 
-    private fun notifyPageVisible() {
-        if (documentVisible) return
-        documentVisible = true
+    override fun onDocumentVisible() {
         applyPresentation()
-        val callback = onPageVisible
-        onPageVisible = null
-        callback?.invoke()
     }
 
     private fun applyPresentation() {
@@ -182,9 +112,5 @@ internal class InteractiveWebPageView(
             })($fullscreen)""".trimIndent(),
             null
         )
-    }
-
-    private fun reportLoadFailure(detail: CharSequence) {
-        onLoadFailure?.invoke(context.getString(R.string.interactive_ui_view_load_error, detail))
     }
 }

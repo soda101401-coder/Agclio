@@ -289,6 +289,21 @@ internal fun rememberChatLinkHandlers(
         val handler = FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
             previewWorkspaceRequired = true,
+            preparePreviewScreenshotAttachment = {
+                val focus = viewModel.attachmentFocus()
+                val destination = viewModel.currentSendOrigin().snapshot()
+                val sameDestination = {
+                    currentFileOwner() && viewModel.currentConversation.value?.readOnly != true &&
+                        viewModel.attachmentFocus() == focus &&
+                        destination.matchesDestination(viewModel.currentSendOrigin().snapshot())
+                }
+                val attach: (Uri) -> Boolean = { uri ->
+                    sameDestination().also { current ->
+                        if (current) viewModel.addAttachmentsFromUrisImpl(listOf(uri), context, sameDestination)
+                    }
+                }
+                attach
+            },
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
             onOpenCommit = when {
                 currentConv?.isCloud == true -> cloudCommitBaseUrl?.let { repoBase ->

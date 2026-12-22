@@ -158,7 +158,7 @@ Dot 在 `feature-chat` 保存会话索引、消息和模型偏好。主控文字
 
 ### UI 管理
 
-聊天内的 `live_preview` 和全屏 HTML 阅览共用同一个 WebView、文档与文件热更新。切换阅览方式时由对应窗口接管画布，文档修订和显式刷新通过原加载入口处理。工作区的「网页开发」预览使用独立的 `WebPreviewBridge`，为运行中的网页提供控制台、网络和设备视口调试。
+聊天内的 `live_preview`、全屏 HTML 阅览和「网页开发」共用 `PreviewWebView` 的加载、主文档状态、刷新与渲染生命周期，以及同一套网页截图逻辑。聊天和全屏之间交接同一个 WebView 与文件热更新。用户可将全屏实际画面截成当前聊天的草稿附件。开发界面通过 `WebPreviewBridge` 为运行中的 URL 提供控制台、网络和设备视口调试。
 
 当前设计系统采用四层独立管理，公共实现集中在 `core-designsystem`，跨业务复合组件由 `core-ui-components` 管理。
 

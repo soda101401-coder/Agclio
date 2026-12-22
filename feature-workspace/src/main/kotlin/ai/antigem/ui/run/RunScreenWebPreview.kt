@@ -8,10 +8,14 @@ import ai.antigem.data.run.RunStatus
 import ai.antigem.data.webpreview.PickedElementInfo
 import ai.antigem.data.webpreview.ViteErrorOverlayInfo
 import ai.antigem.data.webpreview.WebPreviewBridge
-import ai.antigem.data.webpreview.WebPreviewHost
 import ai.antigem.data.webpreview.WebPreviewScripts
 import ai.antigem.data.webpreview.WebPreviewViewport
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.components.ChatWebViewCache
+import ai.antigem.ui.components.PreviewWebView
+import ai.antigem.ui.components.capturePreviewBitmap
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -24,7 +28,6 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.compose.foundation.Image
@@ -90,16 +93,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import java.io.File
-import java.io.FileOutputStream
 import java.net.URI
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -119,8 +116,9 @@ internal fun WebPreviewPanel(
     val settings by WebPreviewPrefs.settings.collectAsState()
 
     var addressInput by remember { mutableStateOf(state.url) }
-    var activeWebView by remember { mutableStateOf<WebView?>(null) }
+    var activeWebView by remember { mutableStateOf<PreviewWebView?>(null) }
     var renderGeneration by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var crashCount by remember { mutableIntStateOf(0) }
     var pendingRecovery by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -174,7 +172,7 @@ internal fun WebPreviewPanel(
         WebPreviewBridge.beforeActionEvents.collect {
             val wv = activeWebView ?: return@collect
             if (wv.isAttachedToWindow && wv.width > 0 && wv.height > 0) {
-                val bmp = captureWebViewBitmap(wv, context)
+                val bmp = capturePreviewBitmap(wv)
                 if (bmp != null) {
                     val prev = beforeBitmap
                     beforeBitmap = bmp
@@ -223,12 +221,12 @@ internal fun WebPreviewPanel(
         }
     }
 
-    fun applyViewport(wv: WebView, viewport: WebPreviewViewport, reload: Boolean) {
+    fun applyViewport(wv: PreviewWebView, viewport: WebPreviewViewport, reload: Boolean) {
         val desktop = viewport == WebPreviewViewport.DESKTOP
         wv.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else null
         val mode = viewport.name.lowercase()
         wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
-        if (reload && !wv.url.isNullOrBlank()) wv.reload()
+        if (reload && !wv.url.isNullOrBlank()) wv.reloadPreview()
     }
 
     fun restorePreviewIfStopped(): Boolean {
@@ -256,7 +254,7 @@ internal fun WebPreviewPanel(
         if (restorePreviewIfStopped()) return
         val wv = activeWebView ?: return
         registerBridgeListener(wv, normalized)
-        wv.loadUrl(normalized)
+        wv.openPreviewUrl(normalized)
     }
 
     fun clearSelectionPins() {
@@ -268,7 +266,7 @@ internal fun WebPreviewPanel(
         val wv = activeWebView ?: return
         scope.launch {
             if (wv.isAttachedToWindow && wv.width > 0 && wv.height > 0) {
-                val bmp = captureWebViewBitmap(wv, context)
+                val bmp = capturePreviewBitmap(wv)
                 if (bmp != null) {
                     val prev = beforeBitmap
                     beforeBitmap = bmp
@@ -279,60 +277,9 @@ internal fun WebPreviewPanel(
         }
     }
 
-    // Attach host delegate so /web-preview MCP tools can drive this live WebView
     val host = remember(context) {
-        object : WebPreviewHost {
-            override suspend fun navigate(url: String): JSONObject = withContext(Dispatchers.Main) {
-                val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
-                loadTarget(url)
-                JSONObject().put("ok", true).put("url", url)
-            }
-
-            override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withContext(Dispatchers.Main) {
-                val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
-                applyViewport(wv, viewport, reload = false)
-                JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
-            }
-
-            override suspend fun evaluateJson(script: String): JSONObject = withContext(Dispatchers.Main) {
-                val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
-                val raw = withTimeoutOrNull(8_000L) {
-                    suspendCancellableCoroutine<String?> { cont ->
-                        wv.evaluateJavascript(script) { value ->
-                            if (cont.isActive) cont.resume(value)
-                        }
-                    }
-                } ?: return@withContext JSONObject().put("ok", false).put("error", "JavaScript evaluation timed out")
-                parseWebViewEvalJson(raw)
-            }
-
-            override suspend fun captureScreenshot(savePath: String?): JSONObject = withContext(Dispatchers.Main) {
-                val wv = activeWebView ?: return@withContext JSONObject().put("ok", false).put("error", "WebView not ready")
-                if (!wv.isAttachedToWindow || wv.width <= 0 || wv.height <= 0) {
-                    return@withContext JSONObject().put("ok", false).put("error", "WebView is not currently visible")
-                }
-                val bitmap = captureWebViewBitmap(wv, context)
-                    ?: return@withContext JSONObject().put("ok", false).put("error", "Screenshot capture failed")
-                val outFile = withContext(Dispatchers.IO) {
-                    val file = if (!savePath.isNullOrBlank()) {
-                        File(savePath).also { it.parentFile?.mkdirs() }
-                    } else {
-                        val dir = File(context.cacheDir, "web-preview").apply { mkdirs() }
-                        File(dir, "preview-${System.currentTimeMillis()}.png")
-                    }
-                    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 92, it) }
-                    file
-                }
-                val w = bitmap.width
-                val h = bitmap.height
-                bitmap.recycle()
-                JSONObject().apply {
-                    put("ok", true)
-                    put("path", outFile.absolutePath)
-                    put("width", w)
-                    put("height", h)
-                }
-            }
+        createDevPreviewHost(context, { activeWebView }, ::loadTarget) { view, viewport ->
+            applyViewport(view, viewport, reload = false)
         }
     }
 
@@ -384,7 +331,7 @@ internal fun WebPreviewPanel(
                 onClick = {
                     if (!restorePreviewIfStopped()) {
                         val wv = activeWebView
-                        if (wv != null && !wv.url.isNullOrBlank()) wv.reload()
+                        if (wv != null && !wv.url.isNullOrBlank()) wv.reloadPreview()
                         else if (addressInput.isNotBlank()) loadTarget(addressInput)
                     }
                 },
@@ -671,7 +618,7 @@ internal fun WebPreviewPanel(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            ai.antigem.ui.components.ChatWebViewCache.ensureWholeDocumentDrawEnabled()
+                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                             createDevPreviewWebView(
                                 context = ctx,
                                 initialUrl = state.url,
@@ -683,7 +630,10 @@ internal fun WebPreviewPanel(
                                 onPageChanged = { url, title, loading, back, forward ->
                                     canGoBack = back
                                     canGoForward = forward
-                                    if (loading) WebPreviewBridge.onPageStarted()
+                                    if (loading) {
+                                        loadError = null
+                                        WebPreviewBridge.onPageStarted()
+                                    }
                                     WebPreviewBridge.updateState {
                                         it.copy(
                                             url = url.ifBlank { it.url },
@@ -717,11 +667,14 @@ internal fun WebPreviewPanel(
                                         wv.evaluateJavascript("window.__agclioPreview?.toggleEruda(true);", null)
                                     }
                                 },
-                                onRendererGone = { wv ->
-                                    if (activeWebView === wv) activeWebView = null
+                                onLoadError = { detail ->
+                                    loadError = detail
+                                    WebPreviewBridge.updateState { it.copy(loading = false) }
+                                },
+                                onRendererGone = gone@{ wv ->
+                                    if (activeWebView !== wv) return@gone
+                                    activeWebView = null
                                     bridgeOrigins = emptySet()
-                                    (wv.parent as? ViewGroup)?.removeView(wv)
-                                    runCatching { wv.destroy() }
                                     crashCount++
                                     if (crashCount <= MAX_RENDERER_RECOVERIES) {
                                         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -734,15 +687,22 @@ internal fun WebPreviewPanel(
                             )
                         },
                         onRelease = { wv ->
-                            if (activeWebView === wv) activeWebView = null
-                            bridgeOrigins = emptySet()
-                            (wv.parent as? ViewGroup)?.removeView(wv)
-                            runCatching {
-                                wv.stopLoading()
-                                wv.loadUrl("about:blank")
-                                wv.destroy()
+                            if (activeWebView === wv) {
+                                activeWebView = null
+                                bridgeOrigins = emptySet()
                             }
+                            ChatWebViewCache.destroyView(wv)
                         },
+                    )
+                }
+
+                loadError?.let { error ->
+                    DsHintBanner(
+                        text = stringResource(R.string.interactive_ui_view_load_error, error),
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.run_preview_reload),
+                        onAction = { activeWebView?.reloadPreview() },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(AgclioDesign.spacing.sm)
                     )
                 }
 
@@ -872,7 +832,7 @@ internal fun WebPreviewPanel(
                 activeWebView?.let { wv ->
                     wv.clearCache(true)
                     wv.evaluateJavascript("window.__agclioPreview?.clearClientState();", null)
-                    wv.reload()
+                    wv.reloadPreview()
                 }
                 AppToastHelper.showToast(context.getString(R.string.run_preview_clean_slate_done), ChatToastType.SUCCESS)
             },

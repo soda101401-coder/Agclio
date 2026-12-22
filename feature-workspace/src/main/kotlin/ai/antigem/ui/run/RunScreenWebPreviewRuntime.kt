@@ -1,76 +1,49 @@
 package ai.antigem.ui.run
 
-import android.annotation.SuppressLint
-import android.app.Activity
+import ai.antigem.data.webpreview.WebPreviewHost
+import ai.antigem.data.webpreview.WebPreviewViewport
+import ai.antigem.ui.components.PreviewWebView
+import ai.antigem.ui.components.capturePreviewBitmap
 import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Rect
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
 import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
 import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import java.io.File
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
-@SuppressLint("SetJavaScriptEnabled")
 internal fun createDevPreviewWebView(
     context: Context,
     initialUrl: String,
     isDesktop: Boolean,
-    onAttach: (WebView) -> Unit,
+    onAttach: (PreviewWebView) -> Unit,
     onPageChanged: (url: String, title: String, loading: Boolean, canBack: Boolean, canForward: Boolean) -> Unit,
-    onPageReady: (WebView) -> Unit,
-    onRendererGone: (WebView) -> Unit,
-): WebView = WebView(context).apply {
-    settings.javaScriptEnabled = true
-    settings.domStorageEnabled = true
-    settings.allowFileAccess = false
-    settings.allowContentAccess = false
-    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    settings.useWideViewPort = true
+    onPageReady: (PreviewWebView) -> Unit,
+    onLoadError: (String) -> Unit,
+    onRendererGone: (PreviewWebView) -> Unit,
+): PreviewWebView = PreviewWebView(context).apply {
     settings.loadWithOverviewMode = true
+    settings.cacheMode = WebSettings.LOAD_DEFAULT
     settings.builtInZoomControls = true
-    settings.displayZoomControls = false
     if (isDesktop) settings.userAgentString = DESKTOP_USER_AGENT
     CookieManager.getInstance().setAcceptCookie(true)
-    webChromeClient = WebChromeClient()
-    webViewClient = object : WebViewClient() {
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            onPageChanged(url.orEmpty(), view.title.orEmpty(), true, view.canGoBack(), view.canGoForward())
-        }
-
-        override fun onPageCommitVisible(view: WebView, url: String?) {
-            onPageReady(view)
-        }
-
-        override fun onPageFinished(view: WebView, url: String?) {
-            onPageReady(view)
-            onPageChanged(url.orEmpty(), view.title.orEmpty(), false, view.canGoBack(), view.canGoForward())
-        }
-
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            onRendererGone(view)
-            return true
-        }
-    }
+    onNavigationStarted = { onPageChanged(it, title.orEmpty(), true, canGoBack(), canGoForward()) }
+    onNavigationFinished = { onPageChanged(it, title.orEmpty(), false, canGoBack(), canGoForward()) }
+    onPageVisible = { onPageReady(this) }
+    onLoadFailure = onLoadError
+    onRendererExit = { onRendererGone(this) }
     onAttach(this)
-    if (initialUrl.isNotBlank()) loadUrl(initialUrl)
+    openPreviewUrl(initialUrl)
 }
 
-internal fun parseWebViewEvalJson(raw: String): JSONObject {
+private fun parseWebViewEvalJson(raw: String): JSONObject {
     if (raw == "null" || raw.isBlank()) return JSONObject().put("ok", false).put("error", "Empty JS result")
     val unwrapped = runCatching {
         if (raw.startsWith("\"") && raw.endsWith("\"")) JSONObject("{\"v\":$raw}").getString("v") else raw
@@ -80,41 +53,67 @@ internal fun parseWebViewEvalJson(raw: String): JSONObject {
     }
 }
 
-internal suspend fun captureWebViewBitmap(webView: WebView, context: Context): Bitmap? {
-    val bitmap = runCatching {
-        Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
-    }.getOrNull() ?: return null
-    val window = context.findActivity()?.window
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window != null) {
-        val location = IntArray(2)
-        webView.getLocationInWindow(location)
-        val rect = Rect(location[0], location[1], location[0] + webView.width, location[1] + webView.height)
-        val ok = withTimeoutOrNull(4_000L) {
-            suspendCancellableCoroutine<Boolean> { cont ->
-                runCatching {
-                    PixelCopy.request(
-                        window,
-                        rect,
-                        bitmap,
-                        { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
-                        Handler(Looper.getMainLooper()),
-                    )
-                }.onFailure { if (cont.isActive) cont.resume(false) }
+
+internal fun createDevPreviewHost(
+    context: Context,
+    activeView: () -> PreviewWebView?,
+    loadTarget: (String) -> Unit,
+    applyViewport: (PreviewWebView, WebPreviewViewport) -> Unit
+): WebPreviewHost = object : WebPreviewHost {
+    override suspend fun navigate(url: String): JSONObject = withPage {
+        loadTarget(url)
+        JSONObject().put("ok", true).put("url", url)
+    }
+
+    override suspend fun reload(): JSONObject = withPage { view ->
+        if (view.reloadPreview()) JSONObject().put("ok", true).put("op", "reload")
+        else previewError("No page to reload")
+    }
+
+    override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withPage { view ->
+        applyViewport(view, viewport)
+        JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
+    }
+
+    override suspend fun evaluateJson(script: String): JSONObject = withPage { view ->
+        val raw = withTimeoutOrNull(8_000L) {
+            suspendCancellableCoroutine<String?> { cont ->
+                view.evaluateJavascript(script) { value ->
+                    if (cont.isActive) cont.resume(value)
+                }
             }
-        } == true
-        if (ok) return bitmap
+        }
+        if (raw == null) previewError("JavaScript evaluation timed out") else parseWebViewEvalJson(raw)
     }
-    return runCatching {
-        webView.draw(Canvas(bitmap))
-        bitmap
-    }.getOrElse {
-        bitmap.recycle()
-        null
+
+    override suspend fun captureScreenshot(savePath: String?): JSONObject = withPage { view ->
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            return@withPage previewError("WebView is not currently visible")
+        }
+        val bitmap = capturePreviewBitmap(view) ?: return@withPage previewError("Screenshot capture failed")
+        try {
+            val outFile = withContext(Dispatchers.IO) {
+                val file = if (!savePath.isNullOrBlank()) {
+                    File(savePath).also { it.parentFile?.mkdirs() }
+                } else {
+                    val dir = File(context.cacheDir, "web-preview").apply { mkdirs() }
+                    File(dir, "preview-${System.currentTimeMillis()}.png")
+                }
+                check(file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 92, it) })
+                file
+            }
+            JSONObject().put("ok", true).put("path", outFile.absolutePath)
+                .put("width", bitmap.width).put("height", bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
     }
+
+    private suspend fun withPage(action: suspend (PreviewWebView) -> JSONObject): JSONObject =
+        withContext(Dispatchers.Main) {
+            val view = activeView()?.takeUnless { it.rendererGone } ?: return@withContext previewError("WebView not ready")
+            action(view)
+        }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
+private fun previewError(message: String) = JSONObject().put("ok", false).put("error", message)

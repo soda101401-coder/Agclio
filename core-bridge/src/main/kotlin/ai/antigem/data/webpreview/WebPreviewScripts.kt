@@ -9,7 +9,7 @@ package ai.antigem.data.webpreview
  * - Automatic `<vite-error-overlay>` and Next.js `<nextjs-portal>` Shadow DOM capture.
  * - Read-only Vite/Next HMR WebSocket tap for live update pulse + post-HMR DOM mutation flash.
  * - Compact interactive accessibility/DOM snapshot with `@eN` refs + modal isolation.
- * - React-controlled-input-safe `click`/`type`/`scroll`/`reload` emitting target rects for
+ * - React-controlled-input-safe `click`/`type`/`scroll` emitting target rects for
  *   native Compose agent action highlights + DOM/network settle polling.
  * - Multi-element touch Pin Mode with ancestor breadcrumb re-targeting, Shadow DOM box-model
  *   visualizer, and multi-framework source resolution.
@@ -508,10 +508,6 @@ object WebPreviewScripts {
     } catch (_) {}
   }
   function act(op, ref, value, deltaY) {
-    if (op === 'reload') {
-      location.reload();
-      return { ok: true, op: 'reload' };
-    }
     if (op === 'scroll') {
       window.scrollBy({ top: typeof deltaY === 'number' ? deltaY : 400, behavior: 'instant' });
       return { ok: true, op: 'scroll', scrollY: Math.round(window.scrollY) };

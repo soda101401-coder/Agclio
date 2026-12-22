@@ -19,6 +19,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +70,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val INLINE_COLLAPSED_MAX_DP = 520
 private const val INLINE_EXPANDED_MAX_DP = 1400
@@ -200,6 +206,7 @@ internal fun InteractiveUiFullscreenDialog(
     onCopyCode: () -> Unit,
     onRestartApp: () -> Unit,
     extraMenuActions: List<InteractiveUiMenuAction> = emptyList(),
+    prepareScreenshotAttachment: (() -> (Uri) -> Boolean)? = null,
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -211,6 +218,10 @@ internal fun InteractiveUiFullscreenDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = scheme.background
     ) {
+        val context = LocalContext.current
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val scope = rememberCoroutineScope()
+        var capturingScreenshot by remember { mutableStateOf(false) }
         // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
         DsPageFrame(
             containerColor = scheme.background,
@@ -287,6 +298,34 @@ internal fun InteractiveUiFullscreenDialog(
                                         onCopyCode()
                                     }
                                 )
+                                if (!showCode && prepareScreenshotAttachment != null && !capturingScreenshot) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.interactive_ui_view_attach_screenshot)) },
+                                        leadingIcon = {
+                                            Icon(DsRoundedIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            val attach = prepareScreenshotAttachment()
+                                            capturingScreenshot = true
+                                            scope.launch {
+                                                try {
+                                                    val file = session.visiblePage()?.let { stagePreviewScreenshot(context, it, window) }
+                                                    val uri = file?.let {
+                                                        runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }.getOrNull()
+                                                    }
+                                                    if (uri != null && attach(uri)) onDismiss()
+                                                    else {
+                                                        file?.delete()
+                                                        AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_capture_failed))
+                                                    }
+                                                } finally {
+                                                    capturingScreenshot = false
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                                 if (extraMenuActions.isNotEmpty()) {
                                     DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                                     extraMenuActions.forEach { action ->
@@ -369,6 +408,7 @@ internal fun InteractiveWebCanvas(
     var pageVisible by remember(html, baseUrl, reloadKey, rendererRetry) { mutableStateOf(false) }
     var slowLoad by remember(html, baseUrl, reloadKey, rendererRetry) { mutableStateOf(false) }
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    val context = LocalContext.current
     val onHeight: (Int) -> Unit = { cssHeight ->
         // The page reports CSS pixels, which are 1:1 dp when loadWithOverviewMode is off.
         val clampedRaw = cssHeight.coerceIn(48, INLINE_EXPANDED_MAX_DP)
@@ -426,7 +466,7 @@ internal fun InteractiveWebCanvas(
                     val preview = session.attach(host, fill) ?: return@updatePreview
                     preview.bridge.onHeight = if (fill) null else onHeight
                     preview.bridge.onError = onError
-                    preview.onLoadFailure = { loadFailure = it }
+                    preview.onLoadFailure = { loadFailure = context.getString(R.string.interactive_ui_view_load_error, it) }
                     preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
                     preview.onRendererExit = {
                         session.forgetDead(preview)

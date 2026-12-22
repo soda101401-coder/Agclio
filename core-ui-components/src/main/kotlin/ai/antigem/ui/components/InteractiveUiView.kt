@@ -311,6 +311,7 @@ fun InteractiveUiView(
                 reloadKey++
             },
             extraMenuActions = extraMenuActions,
+            prepareScreenshotAttachment = linkHandler.preparePreviewScreenshotAttachment,
             onDismiss = {
                 previewSession.fullscreen = false
                 isFullscreen = false

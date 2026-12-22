@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import android.net.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 import ai.antigem.domain.model.FileDiffEntry
 
@@ -14,7 +15,9 @@ data class FileLinkHandler(
     val previewWorkspace: String? = null,
     val previewWorkspaceRequired: Boolean = false,
     val resolveMediaPath: (suspend (path: String) -> String)? = null,
-    val forMessage: ((messageId: String) -> FileLinkHandler)? = null
+    val forMessage: ((messageId: String) -> FileLinkHandler)? = null,
+    /** Capture the current draft destination before taking a preview screenshot. */
+    val preparePreviewScreenshotAttachment: (() -> (Uri) -> Boolean)? = null
 )
 
 /** Preserve literal spaces, '+', '%' and source-looking suffixes in file names across draft and sent attachments. */
