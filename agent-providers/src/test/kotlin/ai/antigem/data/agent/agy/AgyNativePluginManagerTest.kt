@@ -42,6 +42,34 @@ class AgyNativePluginManagerTest {
     }
 
     @Test
+    fun mutationsRequireNativeStateForTheExactPlugin() {
+        val official = "sample@antigravity-plugins-official"
+        val partner = "sample@antigravity-plugins-partners"
+        fun confirmed(json: String, target: String, action: String) =
+            agyNativePluginChangeConfirmed(parseNativePlugins(json), target, action)
+        val twoSources = """[{"name":"$official","enabled":true},{"name":"$partner","enabled":false}]"""
+        assertTrue(confirmed(twoSources, official, "enable"))
+        assertFalse(confirmed(twoSources, partner, "enable"))
+        assertTrue(confirmed(twoSources, partner, "disable"))
+        assertFalse(confirmed(twoSources, official, "disable"))
+        assertFalse(confirmed(twoSources, "sample", "enable"))
+
+        val unknown = """[{"name":"$official"}]"""
+        val admin = """[{"name":"$official","enabled":true,"disabledByAdmin":true}]"""
+        assertFalse(confirmed(unknown, official, "enable"))
+        assertFalse(confirmed(unknown, official, "disable"))
+        assertFalse(confirmed(admin, official, "disable"))
+        assertFalse(confirmed(admin, official, "enable"))
+        assertFalse(confirmed("[]", official, "disable"))
+
+        assertTrue(confirmed("""[{"name":"$partner"}]""", official, "uninstall"))
+        assertFalse(confirmed("""[{"name":"sample"}]""", official, "uninstall"))
+        assertFalse(confirmed(twoSources, official, "uninstall"))
+        assertFalse(confirmed(twoSources, "sample", "uninstall"))
+        assertTrue(confirmed("[]", "sample", "uninstall"))
+    }
+
+    @Test
     fun marketplaceCatalogParsesOfficialEntriesAndFiltersInvalidNames() {
         val items = parseMarketplaceCatalog("""
             {"name":"antigravity-plugins-official","plugins":[

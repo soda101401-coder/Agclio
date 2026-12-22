@@ -169,6 +169,9 @@ class AgyNativePluginManager(context: Context) {
                     AgyNativeFeedbackLease.hooksEnabled(app, snapshot.runtimeId)) {
                     if (action != "enable") AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, false)
                 }
+                check(agyNativePluginChangeConfirmed(after.plugins, cliTarget, action)) {
+                    "AGY 未确认插件操作结果（$cliTarget）。请先核对官方插件列表，不要直接重试。"
+                }
                 // Re-enabling is explicit; require the known hooks-only manifest
                 // shape and app ownership recorded on install before capture.
                 if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME && action == "enable" &&
@@ -390,6 +393,18 @@ class AgyNativePluginManager(context: Context) {
 
         fun normalizeCatalogKey(value: String): String =
             value.lowercase().replace(Regex("[^a-z0-9]+"), "")
+    }
+}
+
+internal fun agyNativePluginChangeConfirmed(plugins: List<AgyNativePlugin>, target: String, action: String): Boolean {
+    val (name, source) = AgyNativePluginManager.parseQualifiedIdentifier(target) ?: return false
+    val sameName = plugins.filter { it.name == name }
+    val exact = sameName.singleOrNull { source == null || it.source == source }
+    return when (action) {
+        "enable" -> exact?.isEffectivelyEnabled == true
+        "disable" -> exact?.enabled == false && !exact.isBlocked
+        "uninstall" -> sameName.none { source == null || it.source == source || it.qualifiedId == name }
+        else -> false
     }
 }
 
