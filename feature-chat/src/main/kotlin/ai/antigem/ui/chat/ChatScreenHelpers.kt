@@ -275,17 +275,19 @@ internal fun rememberChatListScrollState(
             )
         }.collect { (index, offset, canScrollForward) ->
             if (!canScrollForward) {
-                showWorkspaceCapsule = true
+                if (!isUserDragging) {
+                    showWorkspaceCapsule = true
+                }
                 accumUpPx = 0f
                 accumDownPx = 0f
-            } else if (index < prevIndex || (index == prevIndex && offset < prevOffset)) {
+            } else if (listState.isScrollInProgress && (index < prevIndex || (index == prevIndex && offset < prevOffset))) {
                 val delta = if (index < prevIndex) hideWorkspaceThresholdPx else (prevOffset - offset).toFloat()
                 accumUpPx += delta
                 accumDownPx = 0f
                 if (accumUpPx >= hideWorkspaceThresholdPx) {
                     showWorkspaceCapsule = false
                 }
-            } else if (index > prevIndex || (index == prevIndex && offset > prevOffset)) {
+            } else if (listState.isScrollInProgress && (index > prevIndex || (index == prevIndex && offset > prevOffset))) {
                 val delta = if (index > prevIndex) showWorkspaceThresholdPx else (offset - prevOffset).toFloat()
                 accumDownPx += delta
                 accumUpPx = 0f

@@ -152,6 +152,7 @@ internal fun ChatScreenScaffold(
         }
     }
     var bottomDockHeight by remember { mutableIntStateOf(0) }
+    var expandedBottomDockHeight by remember { mutableIntStateOf(0) }
     var composerContentHeight by remember { mutableIntStateOf(0) }
     val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
@@ -295,7 +296,15 @@ internal fun ChatScreenScaffold(
                         Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    val overlayPadding = with(density) { bottomDockHeight.toDp() }
+                    // Keep the timeline's bottom contentPadding anchored to the expanded dock height
+                    // while the composer is scroll-collapsed so folding the input bar on upward scroll
+                    // never shrinks LazyColumn's afterContentPadding and yanks the viewport to the tail.
+                    val timelineBottomDockHeight = if (scrollState.showWorkspaceCapsule) {
+                        bottomDockHeight
+                    } else {
+                        maxOf(expandedBottomDockHeight, bottomDockHeight)
+                    }
+                    val overlayPadding = with(density) { timelineBottomDockHeight.toDp() }
                     val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = latestPlan != null
@@ -421,6 +430,11 @@ internal fun ChatScreenScaffold(
                                 .onSizeChanged {
                                     if (kotlin.math.abs(it.height - bottomDockHeight) >= 4) {
                                         bottomDockHeight = it.height
+                                    }
+                                    if (scrollState.showWorkspaceCapsule &&
+                                        kotlin.math.abs(it.height - expandedBottomDockHeight) >= 4
+                                    ) {
+                                        expandedBottomDockHeight = it.height
                                     }
                                 }
                         ) {
