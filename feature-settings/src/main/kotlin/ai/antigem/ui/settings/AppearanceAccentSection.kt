@@ -10,7 +10,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.DefaultAccentSeedPresets
 import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
@@ -64,6 +63,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun AppearanceAccentSection(
+    defaultColor: Color,
     cardBg: Color,
     modifier: Modifier = Modifier
 ) {
@@ -102,7 +102,7 @@ internal fun AppearanceAccentSection(
         ) {
             AccentPalette(
                 selectedSeed = selectedSeed,
-                defaultColor = manager.baseSchemeOf(manager.themeFor(isAppInDarkTheme())).primary,
+                defaultColor = defaultColor,
                 presets = presets,
                 onSelectSeed = { manager.updateCustomAccentArgb(it) },
                 onRemovePreset = { manager.removeCustomAccentPreset(it) },

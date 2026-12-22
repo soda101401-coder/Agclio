@@ -271,9 +271,19 @@ internal fun CodexTranscript.structuredBlockForTool(
             val changes = item.json.a("changes").orEmpty().mapNotNull { it.obj() }
             val entries = changes.map { ch ->
                 val diffText = diffOf(ch)
-                val lines = diffText.lines()
-                val added = lines.count { it.startsWith("+") && !it.startsWith("+++") }
-                val removed = lines.count { it.startsWith("-") && !it.startsWith("---") }
+                var added = 0
+                var removed = 0
+                // Every diffOf path normalizes line separators to LF.
+                var line = 0
+                while (line < diffText.length) {
+                    when (diffText[line]) {
+                        '+' -> if (!diffText.startsWith("+++", line)) added++
+                        '-' -> if (!diffText.startsWith("---", line)) removed++
+                    }
+                    val newline = diffText.indexOf('\n', line)
+                    if (newline < 0) break
+                    line = newline + 1
+                }
                 FileDiffEntry(
                     path = ch.str("path").orEmpty(),
                     changeType = ch.o("kind").str("type") ?: "modify",

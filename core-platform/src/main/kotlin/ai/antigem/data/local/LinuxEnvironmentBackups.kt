@@ -30,6 +30,7 @@ object LinuxEnvironmentBackups {
     private const val HEADER = 1024 * 1024
     private const val MAX_FILE = 9L * 1024 * 1024 * 1024
     private const val HEADROOM = 64L * 1024 * 1024
+    private val ZERO_PADDING = ByteArray(32 * 1024)
     private val MAGIC = "AGCLXB01".toByteArray(Charsets.US_ASCII)
     private val gate = Mutex()
     private const val SUFFIX = ".agclio-linux"
@@ -76,12 +77,12 @@ object LinuxEnvironmentBackups {
             val hash = ByteArray(32).also { input.readFully(it) }
             require(MessageDigest.isEqual(hash, digest(bytes))) { "Backup manifest checksum mismatch" }
             // Reserved padding is zero in v1. Reject alternate hidden content.
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(ZERO_PADDING.size)
             var left = HEADER.toLong() - input.filePointer
             while (left > 0) {
                 val n = minOf(left, buffer.size.toLong()).toInt()
                 input.readFully(buffer, 0, n)
-                require((0 until n).all { buffer[it] == 0.toByte() })
+                require(java.util.Arrays.equals(buffer, 0, n, ZERO_PADDING, 0, n))
                 left -= n
             }
             JSONObject(bytes.decodeToString())

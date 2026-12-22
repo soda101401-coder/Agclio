@@ -338,9 +338,38 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
             return when (change.o("kind").str("type")) {
                 "add" -> diff.trimEnd('\n').lines().joinToString("\n") { "+$it" }
                 "delete" -> diff.trimEnd('\n').lines().joinToString("\n") { "-$it" }
-                else -> diff.lines().filterNot { it.startsWith("--- ") || it.startsWith("+++ ") || it.startsWith("diff --git") || it.startsWith("index ") }
-                    .joinToString("\n").trimEnd('\n')
+                else -> normalizedCodexUpdateDiff(diff)
             }
+        }
+
+        private fun String.hasCodexDiffHeaderAt(start: Int): Boolean =
+            startsWith("--- ", start) || startsWith("+++ ", start) ||
+                startsWith("diff --git", start) || startsWith("index ", start)
+
+        private fun normalizedCodexUpdateDiff(diff: String): String {
+            // Native unified diffs normally use LF. Preserve legacy CR/CRLF parsing.
+            if ('\r' in diff) return diff.lines().filterNot { it.hasCodexDiffHeaderAt(0) }
+                .joinToString("\n").trimEnd('\n')
+            var line = 0
+            var keptStart = 0
+            var filtered: StringBuilder? = null
+            while (line < diff.length) {
+                val newline = diff.indexOf('\n', line)
+                val next = if (newline < 0) diff.length else newline + 1
+                if (diff.hasCodexDiffHeaderAt(line)) {
+                    if (keptStart < line) {
+                        val out = filtered ?: StringBuilder(diff.length).also { filtered = it }
+                        out.append(diff, keptStart, line)
+                    }
+                    keptStart = next
+                }
+                line = next
+            }
+            val end = (diff.indexOfLast { it != '\n' } + 1).coerceAtLeast(keptStart)
+            val out = filtered ?: return diff.substring(keptStart, end)
+            out.append(diff, keptStart, end)
+            while (out.isNotEmpty() && out.last() == '\n') out.setLength(out.length - 1)
+            return out.toString()
         }
 
         fun errorTitle(e: JsonObject): String {

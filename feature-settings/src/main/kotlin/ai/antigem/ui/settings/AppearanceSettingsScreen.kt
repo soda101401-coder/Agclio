@@ -184,11 +184,13 @@ private fun AppearanceSubScreen(
         )
     }
     val activeDarkPreviewScheme = if (manager.pureBlackEnabled) oledDarkScheme else standardDarkScheme
+    val isCurrentlyDark = isAppInDarkTheme()
     val isGlass = manager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
 
     DsSettingsSubPage {
         // 1. Live interactive phone mockup preview
         AppearanceLivePreview(
+            previewScheme = if (isCurrentlyDark) activeDarkPreviewScheme else lightPreviewScheme,
             chatFontScale = chatFontScale,
             cardBg = cardBg
         )
@@ -243,7 +245,6 @@ private fun AppearanceSubScreen(
         )
 
         // 3. Dark Surface preview selector (Standard vs Pure Black OLED)
-        val isCurrentlyDark = isAppInDarkTheme()
         val oledSubtitle = if (isCurrentlyDark) {
             stringResource(R.string.prism_dark_surface_oled_desc)
         } else {
@@ -285,7 +286,10 @@ private fun AppearanceSubScreen(
         )
 
         // 4. Accent Color & Color Style
-        AppearanceAccentSection(cardBg = cardBg)
+        AppearanceAccentSection(
+            defaultColor = if (isCurrentlyDark) baseDarkScheme.primary else baseLightScheme.primary,
+            cardBg = cardBg
+        )
 
         AppearanceMaterialSection(cardBg)
 

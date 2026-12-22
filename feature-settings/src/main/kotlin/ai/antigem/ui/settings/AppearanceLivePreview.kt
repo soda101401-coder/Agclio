@@ -6,8 +6,6 @@ import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalSettingsGlyphPalette
 import ai.antigem.theme.SettingsGlyphTone
 import ai.antigem.theme.ThemeManager
-import ai.antigem.theme.derivePrismColorScheme
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -65,30 +63,12 @@ private enum class AppearancePreviewTab {
  */
 @Composable
 internal fun AppearanceLivePreview(
+    previewScheme: ColorScheme,
     chatFontScale: Float,
     cardBg: Color,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isAppInDarkTheme()
     val manager = ThemeManager
-    val baseScheme = remember(isDark, manager.lightId, manager.darkId, manager.customThemes) {
-        manager.baseSchemeOf(manager.themeFor(isDark))
-    }
-    val previewScheme = remember(
-        baseScheme,
-        isDark,
-        manager.customAccentArgb,
-        manager.colorStyle,
-        manager.pureBlackEnabled
-    ) {
-        derivePrismColorScheme(
-            baseScheme = baseScheme,
-            seedArgb = manager.customAccentArgb,
-            isDark = isDark,
-            style = manager.colorStyle,
-            pureBlack = manager.pureBlackEnabled
-        )
-    }
     val filledIcons = manager.filledPrefixIcons
     var selectedTab by rememberSaveable { mutableStateOf(AppearancePreviewTab.CHAT) }
 
