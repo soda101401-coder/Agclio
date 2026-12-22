@@ -535,17 +535,23 @@ internal fun AcpChatBackend.run(
                 executor.client = null
             }
             if (executors[id] === executor) {
-                change(id) { it.copy(
-                    error = if (it.transcript.provider.id == "agy" && failure is AcpRpcException) {
+                change(id) {
+                    val errorText = if (it.transcript.provider.id == "agy" && failure is AcpRpcException) {
                         AgyNativeOutcomeReader.rpc(failure.error, System.currentTimeMillis()).notice()
                     } else if (failure is AcpRpcException) {
                         (failure.error as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull
                             ?.takeIf { msg -> msg.isNotBlank() } ?: failure.message ?: "ACP 执行失败"
                     } else {
                         failure.message ?: "ACP 执行失败"
-                    },
-                    turnPhase = if (generating) AgentRunPhase.FAILED else it.turnPhase,
-                ) }
+                    }
+                    it.copy(
+                        error = errorText,
+                        turnPhase = if (generating) AgentRunPhase.FAILED else it.turnPhase,
+                        transcript = if (generating) {
+                            appendAcpTurnError(it.transcript, errorText, turnId = it.promptTurnId)
+                        } else it.transcript,
+                    )
+                }
             }
         } finally {
             if (executor.backgroundPrompt?.job === currentCoroutineContext()[Job]) {

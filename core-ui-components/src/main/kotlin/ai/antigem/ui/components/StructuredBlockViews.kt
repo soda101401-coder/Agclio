@@ -383,8 +383,6 @@ fun TurnExecutionSummaryCard(
         countsLabel.isNotBlank() -> null
         else -> "$stepCount 项"
     }
-    val statusSuffix = if (!isRunning && failureCount > 0) "$failureCount 项未通过" else null
-    val statusColor = contentColors.error
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
     val headerIcon = when {
         isLiveExpanded -> DsRoundedIcons.ExecutionTrace
@@ -449,15 +447,6 @@ fun TurnExecutionSummaryCard(
                         text = "· $secondaryCount",
                         style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
                         color = scheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                if (!statusSuffix.isNullOrBlank()) {
-                    DsRollingText(
-                        text = "· $statusSuffix",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Medium,
-                        color = statusColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

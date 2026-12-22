@@ -18,9 +18,9 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.PlanProgressCard
 import ai.antigem.ui.components.executionStateLabel
 import ai.antigem.ui.components.agentLabelShimmer
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -382,10 +382,15 @@ private fun CompactSubagentStatusList(
                             tint = AppColors.warning,
                             modifier = Modifier.size(13.dp)
                         )
-                        isRunning -> DsActivityIndicator(
+                        isRunning -> DsBlockScanIndicator(
                             modifier = Modifier.clearAndSetSemantics { },
                             color = contentColors.collaboration,
-                            diameter = 13.dp,
+                            blockCount = 3,
+                            blockWidth = 3.dp,
+                            blockHeight = 8.dp,
+                            blockSpacing = 2.dp,
+                            lift = 1.5.dp,
+                            cornerRadius = 1.2.dp,
                             delayMillis = 0
                         )
                         isFailed -> Icon(

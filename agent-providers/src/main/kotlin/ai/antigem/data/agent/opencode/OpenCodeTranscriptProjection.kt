@@ -415,6 +415,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
 
     val opCounts = counts.entries.map { OperationSummaryCount(it.key, it.value) }
     var targetObject: String? = null
+    var runLabel = ""
     val hasNativeOutcome = lastTurnOutcome != null && lastTurnOutcome == nativeOutcome
     val phase = when {
         compacting -> AgentRunPhase.COMPACTING
@@ -427,6 +428,9 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
                 val tool = lastRunningTool!!
                 val desc = describeTool(tool.toolName, tool.toolInput)
                 targetObject = extractTargetObject(tool.toolName, tool.toolInput, desc)
+                if (isOpenCodePassiveWaitTool(tool.toolName)) {
+                    runLabel = "后台观察中"
+                }
                 AgentRunPhase.fromToolCategory(toolTypeFor(tool.toolName).toSemanticCategory(tool.toolName))
             }
             lastStreamingPart?.kind == Part.Kind.REASONING -> AgentRunPhase.THINKING
@@ -445,6 +449,7 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
         conversationId = conversationId,
         agent = AgentKind.OPENCODE,
         phase = phase,
+        label = runLabel,
         targetObject = targetObject,
         startedAtMs = trailingSteps.firstOrNull()?.created,
         updatedAtMs = now,
@@ -462,6 +467,13 @@ internal fun OpenCodeTranscript.buildRunSnapshotImpl(conversationId: String): Ag
             else -> false
         },
     )
+}
+
+private fun isOpenCodePassiveWaitTool(name: String?): Boolean {
+    val n = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    return n == "sleep" || n == "wait" || n == "monitor" || n == "watch" ||
+        n == "schedulewakeup" || n == "bashoutput" || n == "taskoutput" ||
+        n.endsWith("_wait") || n.endsWith("_sleep") || n.endsWith("_monitor") || n.endsWith("_watch")
 }
 
 internal fun OpenCodeTranscript.buildContextWindowStateImpl(

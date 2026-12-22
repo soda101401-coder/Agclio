@@ -88,8 +88,30 @@ internal fun CodexTranscript.toChatMessagesImpl(conversationId: String, awaiting
             supplementDelivery = lp.supplementDelivery, renderClientId = lp.clientId))
     }
     for ((at, e) in errorCards) {
-        out.add(ChatMessage(id = "err_$at", conversationId = conversationId, role = MessageRole.ASSISTANT,
-            content = errorMarker(e.first, e.second, null), createdAt = at))
+        val id = "err_$at"
+        val title = e.first
+        val msg = e.second
+        out.add(
+            ChatMessage(
+                id = id,
+                conversationId = conversationId,
+                role = MessageRole.ASSISTANT,
+                content = "",
+                structuredBlocks = listOf(
+                    StructuredBlock.ErrorDetail(
+                        id = id,
+                        sequence = 0,
+                        timestampMs = at,
+                        status = ExecutionState.FAILED,
+                        title = title,
+                        userMessage = msg,
+                        shortError = conciseCodexError(msg, msg),
+                        fullError = msg
+                    )
+                ),
+                createdAt = at
+            )
+        )
     }
     return out
 }

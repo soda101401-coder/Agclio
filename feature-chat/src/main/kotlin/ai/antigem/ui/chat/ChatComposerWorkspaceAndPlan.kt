@@ -15,8 +15,8 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.agentLabelShimmer
 import ai.antigem.ui.components.displayExecutionPlanTitle
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
+import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.dsFluidPopupTrigger
 import ai.antigem.ui.designsystem.rememberDsFluidPopupTrigger
@@ -76,6 +76,25 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal fun hasLiveComposerExecutionStatus(
+    plan: StructuredBlock.PlanProgress?,
+    subagents: List<StructuredBlock.SubagentActivity>
+): Boolean {
+    if (subagents.any { it.isWaiting() || it.status.isActive }) return true
+    if (plan == null) return false
+    val stopped = plan.status in setOf(
+        ExecutionState.FAILED,
+        ExecutionState.REJECTED,
+        ExecutionState.TERMINATED,
+        ExecutionState.CANCELED
+    )
+    if (stopped) return false
+    val runningStep = plan.steps.any { it.executionState == ExecutionState.RUNNING }
+    val total = plan.steps.size
+    val completed = plan.completedCount
+    return runningStep || (plan.status.isActive && (total == 0 || completed < total))
+}
+
 @Composable
 internal fun ChatComposerExecutionPlanSlot(
     convId: String,
@@ -84,7 +103,7 @@ internal fun ChatComposerExecutionPlanSlot(
     autoExpandOnAttention: Boolean = false,
     onOpenChild: ((String) -> Unit)? = null,
 ) {
-    if (latestPlan == null && subagents.isEmpty()) return
+    if (!hasLiveComposerExecutionStatus(latestPlan, subagents)) return
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
@@ -488,9 +507,14 @@ private fun ExecutionPlanCapsule(
                     modifier = Modifier.size(13.dp),
                     tint = iconTint
                 )
-                active -> DsActivityIndicator(
+                active -> DsBlockScanIndicator(
                     color = iconTint,
-                    diameter = 13.dp,
+                    blockCount = 3,
+                    blockWidth = 3.dp,
+                    blockHeight = 8.dp,
+                    blockSpacing = 2.dp,
+                    lift = 1.5.dp,
+                    cornerRadius = 1.2.dp,
                     delayMillis = 0
                 )
                 allDone -> Icon(

@@ -285,7 +285,12 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
                 agy && turnPhase.isActive -> if (connected) AgentRunPhase.IDLE else AgentRunPhase.INTERRUPTED
                 else -> turnPhase
             }
+            val lastAssistantTool = transcript.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                ?.toolCalls?.lastOrNull { it.status == "RUNNING" }
+            val passiveWait = (live && nativeRootTools.values.any(::isPassiveWaitToolName)) ||
+                (generating && !phase.isTerminal && isPassiveWaitToolName(lastAssistantTool?.name))
             val label = when {
+                passiveWait -> "后台观察中"
                 agy && !generating && phase == AgentRunPhase.GENERATING && nativeActive -> "原生后台工作尚未全部空闲"
                 else -> ""
             }

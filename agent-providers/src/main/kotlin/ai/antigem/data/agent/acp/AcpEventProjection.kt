@@ -495,3 +495,73 @@ internal fun cancelAcpChildMessage(message: ChatMessage): ChatMessage {
         }
     })
 }
+
+internal fun isPassiveWaitToolName(nameOrKind: String?): Boolean {
+    val n = nameOrKind?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    return n == "sleep" || n == "wait" || n == "monitor" || n == "watch" ||
+        n == "schedulewakeup" || n == "bashoutput" || n == "taskoutput" ||
+        n.endsWith("_wait") || n.endsWith("_sleep") || n.endsWith("_monitor") || n.endsWith("_watch")
+}
+
+internal fun appendAcpTurnError(
+    transcript: AcpChatBackend.Transcript,
+    message: String,
+    title: String = "执行失败",
+    turnId: String? = null,
+    nowMs: Long = System.currentTimeMillis(),
+): AcpChatBackend.Transcript {
+    val clean = message.trim()
+    if (clean.isEmpty()) return transcript
+    val messages = transcript.messages.toMutableList()
+    val lastAssistantIndex = messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+    val lastUserIndex = messages.indexOfLast { it.role == MessageRole.USER }
+    val targetIndex = if (lastAssistantIndex > lastUserIndex) lastAssistantIndex else -1
+    val short = clean.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }?.take(120) ?: clean
+    if (targetIndex >= 0) {
+        val target = messages[targetIndex]
+        val existingErrors = target.structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>()
+        if (existingErrors.any { it.userMessage == clean || it.shortError == short }) {
+            return transcript
+        }
+        val blockId = "${target.id}:err:${target.structuredBlocks.size}"
+        val detail = StructuredBlock.ErrorDetail(
+            id = blockId,
+            sequence = target.structuredBlocks.size,
+            timestampMs = nowMs,
+            status = ExecutionState.FAILED,
+            nativeEventId = turnId,
+            title = title,
+            userMessage = clean,
+            shortError = short,
+            fullError = clean,
+        )
+        messages[targetIndex] = target.copy(
+            structuredBlocks = target.structuredBlocks + detail,
+            isStreaming = false,
+        )
+    } else {
+        val msgId = "acp-err-${turnId?.takeIf(String::isNotBlank) ?: java.util.UUID.randomUUID()}-$nowMs"
+        val detail = StructuredBlock.ErrorDetail(
+            id = "$msgId:err:0",
+            sequence = 0,
+            timestampMs = nowMs,
+            status = ExecutionState.FAILED,
+            nativeEventId = turnId,
+            title = title,
+            userMessage = clean,
+            shortError = short,
+            fullError = clean,
+        )
+        messages += ChatMessage(
+            id = msgId,
+            conversationId = transcript.conversation.id,
+            role = MessageRole.ASSISTANT,
+            content = "",
+            structuredBlocks = listOf(detail),
+            createdAt = nowMs,
+            isStreaming = false,
+            nativeTurnId = turnId,
+        )
+    }
+    return transcript.copy(messages = messages)
+}

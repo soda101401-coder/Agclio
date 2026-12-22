@@ -138,6 +138,10 @@ private inline fun forEachFoldRun(
             }
             end++
         }
+        val isCurrentTurn = (end until items.size).none { idx ->
+            val candidate = items[idx]
+            candidate is ChatFeedItem.User && !candidate.message.isSupplement
+        }
         // Live pure-thinking always uses the unified CompletedTools trace slot across
         // Standard and Concise so every agent transitions in place without layout jump.
         // Settled thought-only turns stay inline in Standard and are omitted in Concise.
@@ -149,8 +153,15 @@ private inline fun forEachFoldRun(
                 onPlain(items.subList(start, end))
             }
         } else if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
-            onGroup(anchor ?: items[firstStep].key, records)
-            emitNonExecutionItems(items, start, end, onPlain)
+            val absorbed = mutableListOf<ChatFeedItem>()
+            for (index in start until end) {
+                val item = items[index]
+                if (item.isExecutionStep() || item.isFoldableTurnArtifact(isCurrentTurn)) {
+                    absorbed.add(item)
+                }
+            }
+            onGroup(anchor ?: items[firstStep].key, absorbed)
+            emitNonExecutionItems(items, start, end, onPlain, includeTurnArtifacts = true, isCurrentTurn = isCurrentTurn)
         } else {
             onPlain(items.subList(start, end))
         }
@@ -158,15 +169,29 @@ private inline fun forEachFoldRun(
     }
 }
 
+private fun ChatFeedItem.isExecutionError(): Boolean = when (this) {
+    is ChatFeedItem.AssistantBlock -> block is MarkdownBlock.AgentError
+    is ChatFeedItem.Structured -> block is StructuredBlock.ErrorDetail
+    else -> false
+}
+
+private fun ChatFeedItem.isFoldableTurnArtifact(isCurrentTurn: Boolean): Boolean =
+    isExecutionError() ||
+        (!isCurrentTurn && this is ChatFeedItem.Structured && block is StructuredBlock.PlanProgress)
+
 private inline fun emitNonExecutionItems(
     items: List<ChatFeedItem>,
     start: Int,
     end: Int,
-    onPlain: (List<ChatFeedItem>) -> Unit
+    onPlain: (List<ChatFeedItem>) -> Unit,
+    includeTurnArtifacts: Boolean = false,
+    isCurrentTurn: Boolean = false,
 ) {
     var plainStart = start
     for (index in start until end) {
-        if (!items[index].isExecutionStep()) continue
+        val item = items[index]
+        val folded = item.isExecutionStep() || (includeTurnArtifacts && item.isFoldableTurnArtifact(isCurrentTurn))
+        if (!folded) continue
         if (plainStart < index) onPlain(items.subList(plainStart, index))
         plainStart = index + 1
     }
@@ -311,13 +336,12 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.FileDiff ->
-        block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT
+    is StructuredBlock.FileDiff,
     is StructuredBlock.CompactionEvent,
     is StructuredBlock.ModelSwitchEvent,
+    is StructuredBlock.RawEventFallback,
     is StructuredBlock.SubagentActivity ->
-        block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT &&
-            block.status != ExecutionState.FAILED
+        block.status != ExecutionState.WAITING_APPROVAL && block.status != ExecutionState.WAITING_INPUT
     else -> false
 }
 
@@ -494,8 +518,9 @@ internal fun mergeTurnFileDiffsInFeed(
 }
 
 internal fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
-    is ChatFeedItem.AssistantBlock -> (block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
-    is ChatFeedItem.Structured -> block.status == ExecutionState.FAILED
+    is ChatFeedItem.AssistantBlock -> block is MarkdownBlock.AgentError ||
+        (block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
+    is ChatFeedItem.Structured -> block is StructuredBlock.ErrorDetail || block.status == ExecutionState.FAILED
     else -> false
 }
 
@@ -580,19 +605,55 @@ internal fun activeSessionSubagents(messages: List<ChatMessage>): List<Structure
     return ordered.ifEmpty { emptyList() }
 }
 
-/** The composer owns the current plan; older plans are independent historical snapshots. */
+private fun StructuredBlock.SubagentActivity.isHostedLiveInComposer(): Boolean =
+    status.isActive ||
+        status == ExecutionState.WAITING_APPROVAL ||
+        status == ExecutionState.WAITING_INPUT
+
+private fun ChatFeedItem.isCurrentTurnPlanOrLiveSubagent(): Boolean =
+    this is ChatFeedItem.Structured && (
+        block is StructuredBlock.PlanProgress ||
+            (block is StructuredBlock.SubagentActivity && block.isHostedLiveInComposer())
+        )
+
+private fun ChatFeedItem.CompletedTools.withoutLiveSubagents(): ChatFeedItem.CompletedTools? {
+    if (records.none { it.isCurrentTurnPlanOrLiveSubagent() }) return this
+    val remaining = records.filterNot { it.isCurrentTurnPlanOrLiveSubagent() }
+    if (remaining.isEmpty()) return null
+    val completed = remaining.filterNot { it.isLiveProcess() }
+    return copy(
+        count = completed.size,
+        categoryCounts = summarizeCategories(completed),
+        isRunning = remaining.any { it.isLiveProcess() },
+        thinkingCount = completed.count { it.isThinkingStep() },
+        noticeCount = completed.count { it.isSystemNotice() },
+        failureCount = completed.count { it.isFailedExecutionRecord() },
+        records = remaining
+    )
+}
+
+/** The composer owns the current plan and live subagents; older snapshots and settled subagents stay in the feed. */
 internal fun withoutCurrentTurnPlans(items: List<ChatFeedItem>): List<ChatFeedItem> {
     val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
     if (start < 0) return items
     val tail = items.listIterator(start + 1)
     while (tail.hasNext()) {
         val item = tail.next()
-        if (item !is ChatFeedItem.Structured || item.block !is StructuredBlock.PlanProgress) continue
-        return buildList(items.size - 1) {
+        val hitsPlanOrLiveSub = item.isCurrentTurnPlanOrLiveSubagent() ||
+            (item is ChatFeedItem.CompletedTools && item.records.any { it.isCurrentTurnPlanOrLiveSubagent() })
+        if (!hitsPlanOrLiveSub) continue
+        return buildList(items.size) {
             addAll(items.subList(0, tail.previousIndex()))
+            if (item is ChatFeedItem.CompletedTools) {
+                item.withoutLiveSubagents()?.let(::add)
+            }
             while (tail.hasNext()) {
                 val next = tail.next()
-                if (next !is ChatFeedItem.Structured || next.block !is StructuredBlock.PlanProgress) add(next)
+                when {
+                    next.isCurrentTurnPlanOrLiveSubagent() -> Unit
+                    next is ChatFeedItem.CompletedTools -> next.withoutLiveSubagents()?.let(::add)
+                    else -> add(next)
+                }
             }
         }
     }

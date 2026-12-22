@@ -647,10 +647,14 @@ internal fun AcpChatBackend.startNativeHookObservation(id: String, executor: Exe
                         it.observedAtMs >= current.nativeActivityAtMs && System.currentTimeMillis() - it.observedAtMs in 0L..30_000L }
                         ?.let { agyStopOutcome(it) }
                     flushBufferedAcpChunks(id, executor, resetWindow = true)
-                    change(id) { state -> state.copy(nativeHookEvents = merged, nativeHooksLive = fresh,
-                        error = outcome?.takeUnless { it.kind == AgyFailureKind.CANCELLED }?.notice() ?: state.error,
-                        turnPhase = if (outcome == null || state.generating) state.turnPhase
-                            else agyOutcomePhase(outcome)) }
+                    change(id) { state ->
+                        val notice = outcome?.takeUnless { it.kind == AgyFailureKind.CANCELLED }?.notice()
+                        state.copy(nativeHookEvents = merged, nativeHooksLive = fresh,
+                            error = notice ?: state.error,
+                            turnPhase = if (outcome == null || state.generating) state.turnPhase else agyOutcomePhase(outcome),
+                            transcript = if (notice != null && outcome != null && agyOutcomePhase(outcome) == AgentRunPhase.FAILED)
+                                appendAcpTurnError(state.transcript, notice, turnId = state.promptTurnId) else state.transcript)
+                    }
                 }
                 delay(750)
             }

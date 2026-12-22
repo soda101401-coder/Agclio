@@ -715,10 +715,9 @@ internal fun ChatTimeline(
 
                                     val backgroundCount = state.backgroundTaskCount
                                     val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
-                                    val isSilentBackgroundSpinner = hasBackgroundTasks &&
-                                        workingSnapshot?.label?.startsWith("后台观察中") == true
+                                    val showWorkingRow = showTailWorkingSpinner && workingSnapshot != null && !hasBackgroundTasks
 
-                                    if (showTailWorkingSpinner && workingSnapshot != null && !isSilentBackgroundSpinner) {
+                                    if (showWorkingRow && workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             val workingEnter = userEnterTracker.workingRowEnterSpec(workingSnapshot.phase)
                                             val workingModifier = if (workingEnter != null) {

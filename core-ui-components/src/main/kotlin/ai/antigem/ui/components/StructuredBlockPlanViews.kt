@@ -7,7 +7,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -182,10 +182,15 @@ private fun EmbeddedPlanChecklist(
                     contentAlignment = Alignment.Center
                 ) {
                     when {
-                        isRunning -> DsActivityIndicator(
+                        isRunning -> DsBlockScanIndicator(
                             modifier = Modifier.clearAndSetSemantics { },
                             color = contentColors.activity,
-                            diameter = 13.dp,
+                            blockCount = 3,
+                            blockWidth = 3.dp,
+                            blockHeight = 7.dp,
+                            blockSpacing = 1.5.dp,
+                            lift = 1.5.dp,
+                            cornerRadius = 1.dp,
                             delayMillis = 0
                         )
                         isDone -> Icon(
@@ -370,9 +375,14 @@ fun SubagentActivityCard(
                 contentAlignment = Alignment.Center
             ) {
                 when {
-                    isRunning -> DsActivityIndicator(
+                    isRunning -> DsBlockScanIndicator(
                         color = contentColors.collaboration,
-                        diameter = 13.dp,
+                        blockCount = 3,
+                        blockWidth = 3.dp,
+                        blockHeight = 7.dp,
+                        blockSpacing = 1.5.dp,
+                        lift = 1.5.dp,
+                        cornerRadius = 1.dp,
                         delayMillis = 0
                     )
                     isDone -> Icon(

@@ -770,14 +770,19 @@ class ChatDisplayPolicyTest {
         assertEquals(pendingCapsule.key, approvedCapsule.key)
         assertEquals(listOf(tool1, approved, tool2), approvedCapsule.records)
 
-        // Questions, errors, and inline media also stay in-place without spawning a second capsule.
+        // Questions and inline media stay in-place; execution-phase errors fold into the single turn capsule.
         val question = tool(3, type = ToolType.ASK_CHOICE, status = "AWAITING_CHOICE")
         val error = ChatFeedItem.AssistantBlock("reply", 4, MarkdownBlock.AgentError(title = "Warn", userMessage = "Retrying"), false, false)
         val image = tool(5, type = ToolType.GENERATE_IMAGE, status = "SUCCESS")
         val mixed = display(listOf(prompt, tool1, question, error, image, tool2), ChatDisplayMode.STANDARD)
         val mixedCapsule = mixed.filterIsInstance<ChatFeedItem.CompletedTools>().single()
-        assertEquals(listOf(prompt, mixedCapsule, question, error, image), mixed)
+        assertEquals(listOf(prompt, mixedCapsule, question, image), mixed)
         assertEquals(prompt.key, mixedCapsule.firstBlockKey)
-        assertEquals(listOf(tool1, tool2), mixedCapsule.records)
+        assertEquals(listOf(tool1, error, tool2), mixedCapsule.records)
+        assertEquals(1, mixedCapsule.failureCount)
+
+        // Standalone blocking turn errors with zero execution steps remain visible in-place.
+        val standaloneError = display(listOf(prompt, error), ChatDisplayMode.STANDARD)
+        assertEquals(listOf(prompt, error), standaloneError)
     }
 }

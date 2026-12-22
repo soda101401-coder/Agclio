@@ -606,22 +606,31 @@ fun AgentErrorCard(
     val details = remember(error) { error.diagnosticText() }
     val canRecover = error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS
     // A failed operation does not by itself mean the entire Agent turn failed.
-    AgentExecutionGroup(
-        title = title, expanded = expanded, onToggle = { expanded = !expanded },
-        modifier = modifier, compact = true, inlineRow = true,
-        headerContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        leading = {
-            Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
-                tint = chatContentColors().error, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Warning,
+        title = title,
+        iconTint = chatContentColors().error,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        modifier = modifier,
+        expandedContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                ExecutionDiagnosticDetails(details.ifBlank { title })
+                if (canRecover) {
+                    DsButton(
+                        text = stringResource(R.string.markdown_content_reconnect_in_settings),
+                        onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
+                        kind = DsButtonKind.SECONDARY
+                    )
+                }
+            }
         }
-    ) {
-        ExecutionDiagnosticDetails(details.ifBlank { title })
-        if (canRecover) {
-            DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
-                onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
-                kind = DsButtonKind.SECONDARY)
-        }
-    }
+    )
 }
 
 /** Use the same session-scoped file reference resolver as clickable links.

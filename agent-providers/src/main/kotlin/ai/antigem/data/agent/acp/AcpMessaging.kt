@@ -492,12 +492,16 @@ internal fun AcpChatBackend.sendImpl(
             "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.INTERRUPTED
             else -> AgentRunPhase.IDLE
         }
+        val notice = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice()
         it.copy(
             canSteer = false,
-            error = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice() ?: it.error,
+            error = notice ?: it.error,
             turnPhase = nextPhase,
             promptOutcome = nextPhase.takeIf { phase -> phase.isTerminal },
             openCodeCompactionId = if (nextPhase.isTerminal || nextPhase == AgentRunPhase.IDLE) null else it.openCodeCompactionId,
+            transcript = if (nextPhase == AgentRunPhase.FAILED && notice != null) {
+                appendAcpTurnError(it.transcript, notice, turnId = it.promptTurnId)
+            } else it.transcript,
         )
     }
     executor.cancel?.cancel()

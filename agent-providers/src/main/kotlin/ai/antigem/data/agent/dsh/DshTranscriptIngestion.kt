@@ -435,10 +435,14 @@ internal fun DshTranscript.runSnapshotImpl(
         lastDraftPart is DraftPart.Text -> AgentRunPhase.GENERATING
         else -> AgentRunPhase.WAITING_MODEL
     }
+    val label = if (running && phase.isActive && !phase.needsAttention && isDshPassiveWaitTool(activeTool)) {
+        "后台观察中"
+    } else ""
     return AgentRunSnapshot(
         conversationId = conversationId,
         agent = AgentKind.DSH,
         phase = phase,
+        label = label,
         targetObject = activeTool.takeIf { phase.isActive && !phase.needsAttention },
         startedAtMs = turnStartedAtMs,
         updatedAtMs = System.currentTimeMillis(),
@@ -447,6 +451,13 @@ internal fun DshTranscript.runSnapshotImpl(
         turnId = nativeTurn?.toString(),
         terminalConfirmed = phase.isTerminal && terminalConfirmed,
     )
+}
+
+private fun isDshPassiveWaitTool(name: String?): Boolean {
+    val n = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    return n == "sleep" || n == "wait" || n == "monitor" || n == "watch" ||
+        n == "schedulewakeup" || n == "bashoutput" || n == "taskoutput" ||
+        n.endsWith("_wait") || n.endsWith("_sleep") || n.endsWith("_monitor") || n.endsWith("_watch")
 }
 
 private fun DshTranscript.activeToolName(): String? {
