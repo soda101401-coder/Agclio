@@ -29,16 +29,16 @@ data class SavedArtifactDownload(
     val displayName: String,
 )
 
-internal data class DownloadReceipt(
+data class DownloadReceipt(
     val state: MediaDownloadState,
     val saved: SavedArtifactDownload? = null,
 )
 
 object ArtifactDownloadHelper {
     private val _receipts = MutableStateFlow<Map<String, DownloadReceipt>>(emptyMap())
-    internal val receipts = _receipts.asStateFlow()
+    val receipts = _receipts.asStateFlow()
 
-    internal fun downloadKey(kind: String, source: String, title: String): String =
+    fun downloadKey(kind: String, source: String, title: String): String =
         "$kind:${HubMediaResolver.stableDiskCacheKey(source)}:$title"
 
     private fun publishReceipt(key: String, receipt: DownloadReceipt?) {
