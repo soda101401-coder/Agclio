@@ -56,12 +56,27 @@ internal class ChatUserEnterTracker {
         }
         lastFeedRef = feedItems
 
-        val currentUsers = ArrayList<ChatFeedItem.User>()
-        val trackAllThinking = lastConversationKey != conversationKey || !initialized || waitingForInitialHistory
+        val switchedConversation = lastConversationKey != conversationKey
+        val previousUsers = if (switchedConversation) emptyList() else lastUsers
+        var matchingUsers = 0
+        var changedUsers: ArrayList<ChatFeedItem.User>? = null
+        val trackAllThinking = switchedConversation || !initialized || waitingForInitialHistory
         val currentThinking = ArrayList<ChatFeedItem.AssistantThinking>()
         for (item in feedItems) {
             when (item) {
-                is ChatFeedItem.User -> currentUsers.add(item)
+                is ChatFeedItem.User -> {
+                    val changed = changedUsers
+                    if (changed != null) {
+                        changed.add(item)
+                    } else if (previousUsers.getOrNull(matchingUsers) == item) {
+                        matchingUsers++
+                    } else {
+                        changedUsers = ArrayList<ChatFeedItem.User>(previousUsers.size).apply {
+                            addAll(previousUsers.subList(0, matchingUsers))
+                            add(item)
+                        }
+                    }
+                }
                 is ChatFeedItem.AssistantThinking -> if (trackAllThinking || item.key !in seenThinkingKeys) {
                     currentThinking.add(item)
                 }
@@ -69,7 +84,10 @@ internal class ChatUserEnterTracker {
             }
         }
 
-        if (lastConversationKey != conversationKey) {
+        val currentUsers = changedUsers ?: if (matchingUsers == previousUsers.size) previousUsers
+            else previousUsers.subList(0, matchingUsers).toList()
+
+        if (switchedConversation) {
             val promotedFromEmptyDraft = lastConversationKey != null &&
                 lastFeedWasEmpty &&
                 isDraftConversationKey(lastConversationKey!!)
@@ -145,9 +163,9 @@ internal class ChatUserEnterTracker {
             return
         }
 
-        // Assistant stream updates do not change the user rows or their animation fingerprints.
+        // Reuse the ordered, equal user rows without allocating another list on each assistant delta.
         // Thinking rows still need to be processed below on every new feed.
-        if (currentUsers != lastUsers) updateUserRows(currentUsers, nowMs)
+        if (currentUsers !== lastUsers) updateUserRows(currentUsers, nowMs)
 
         val addedThinking = if (trackAllThinking) currentThinking.filter { it.key !in seenThinkingKeys } else currentThinking
         if (addedThinking.isNotEmpty()) {

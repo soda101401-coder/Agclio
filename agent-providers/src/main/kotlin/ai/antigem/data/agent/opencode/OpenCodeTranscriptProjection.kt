@@ -129,9 +129,14 @@ private fun OpenCodeTranscript.assistantMessage(conversationId: String, steps: L
         flatIdx++
     }
     val trailingForms = if (trailing && pendingForms.isNotEmpty()) {
-        val toolKeys = messages.values.asSequence().flatMap { it.parts.asSequence() }
-            .map { it.key }.toHashSet()
-        pendingForms.values.filter { it.toolCallId == null || "tool:${it.toolCallId}" !in toolKeys }
+        // Only linked form IDs matter; do not index the whole transcript on each live projection.
+        val unmatchedToolKeys = pendingForms.values.mapNotNullTo(HashSet()) { it.toolCallId?.let { id -> "tool:$id" } }
+        if (unmatchedToolKeys.isNotEmpty()) {
+            findMatches@ for (message in messages.values) for (part in message.parts) {
+                if (unmatchedToolKeys.remove(part.key) && unmatchedToolKeys.isEmpty()) break@findMatches
+            }
+        }
+        pendingForms.values.filter { form -> form.toolCallId?.let { "tool:$it" in unmatchedToolKeys } ?: true }
     } else emptyList()
     val hasTrailingExtraForms = trailingForms.isNotEmpty()
     flatIdx = 0

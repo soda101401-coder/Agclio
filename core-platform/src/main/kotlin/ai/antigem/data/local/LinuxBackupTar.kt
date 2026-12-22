@@ -283,7 +283,7 @@ internal object LinuxBackupTar {
         var bytes = 0L
         val buffer = ByteArray(64 * 1024)
         // Bound inflated tar framing as well as logical regular-file bytes.
-        val gzip = GZIPInputStream(input.buffered())
+        val gzip = GZIPInputStream(input.buffered(), buffer.size)
         val bounded = object : java.io.FilterInputStream(gzip) {
             var remaining = MAX_BYTES + 2L * 1024 * 1024 * 1024
             private fun account(n: Int): Int {

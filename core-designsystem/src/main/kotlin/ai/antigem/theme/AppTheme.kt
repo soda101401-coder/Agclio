@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import java.util.HexFormat
 
 /**
  * One app theme: a name, whether it is dark, and its colors by token (see [ThemeTokens]).
@@ -298,16 +299,21 @@ object ThemeTokens {
         }
     }
 
-    fun hex(argb: Long): String = "#%08X".format(argb and 0xFFFFFFFFL)
+    fun hex(argb: Long): String = "#${colorHex.toHexDigits(argb, 8)}"
 
-    private val hexColorPattern by lazy { Regex("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}") }
+    private val colorHex = HexFormat.of().withUpperCase()
 
     /** "#RRGGBB", "#AARRGGBB", "RRGGBB" or "0xAARRGGBB" → ARGB, or null. */
     fun parse(text: String): Long? {
-        val t = text.trim().removePrefix("#").removePrefix("0x").removePrefix("0X")
-        if (!t.matches(hexColorPattern)) return null
-        val v = t.toLong(16)
-        return if (t.length == 6) (0xFF000000L or v) else v
+        val t = text.trim()
+        var start = if (t.startsWith('#')) 1 else 0
+        if (t.startsWith("0x", start)) start += 2
+        if (t.startsWith("0X", start)) start += 2
+        val digits = t.length - start
+        if (digits != 6 && digits != 8) return null
+        for (i in start until t.length) if (!HexFormat.isHexDigit(t[i].code)) return null
+        val v = HexFormat.fromHexDigitsToLong(t, start, t.length)
+        return if (digits == 6) (0xFF000000L or v) else v
     }
 }
 
