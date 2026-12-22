@@ -15,6 +15,14 @@ class RuntimeModuleTest {
     }
 
     @Test
+    fun tmuxControlParser_encodesControlBytesAndSubranges() {
+        val bytes = byteArrayOf(0x01, 0x00, 0x1b, 0x5b, 0x41, 0x80.toByte(), 0xff.toByte(), 0x0a)
+        assertEquals("01 00 1b 5b 41 80 ff 0a", TmuxControlParser.encodeToHex(bytes))
+        assertEquals("1b 5b 41 80 ff", TmuxControlParser.encodeToHex(bytes, offset = 2, count = 5))
+        assertEquals("", TmuxControlParser.encodeToHex(bytes, offset = bytes.size, count = 0))
+    }
+
+    @Test
     fun tmuxControlParser_decodesPaneOutput() {
         var capturedPane: String? = null
         var capturedText = ""

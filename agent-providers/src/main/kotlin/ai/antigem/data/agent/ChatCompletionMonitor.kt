@@ -313,7 +313,7 @@ object ChatCompletionMonitor {
         }
         // The status and operation summaries use the original order.
         assistantMessages.reverse()
-        val allTools = assistantMessages.flatMap { it.toolCalls }
+        val allTools = assistantMessages.singleOrNull()?.toolCalls ?: assistantMessages.flatMap { it.toolCalls }
 
         val pendingApproval = allTools.lastOrNull {
             ExecutionState.fromLegacyStatus(it.status) == ExecutionState.WAITING_APPROVAL ||

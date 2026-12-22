@@ -224,6 +224,8 @@ class TmuxControlParser(
     }
 
     companion object {
+        private val SendKeysHexFormat = HexFormat { bytes.byteSeparator = " " }
+
         /**
          * Decodes tmux -CC octal escapes (\nnn and \134) into exact binary bytes.
          * Pure byte manipulation prevents any UTF-8 decoding corruption.
@@ -260,15 +262,7 @@ class TmuxControlParser(
          */
         fun encodeToHex(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size): String {
             if (count <= 0) return ""
-            val sb = StringBuilder(count * 3)
-            for (i in offset until (offset + count)) {
-                if (sb.isNotEmpty()) sb.append(' ')
-                val b = bytes[i].toInt() and 0xFF
-                val hex = Integer.toHexString(b)
-                if (hex.length == 1) sb.append('0')
-                sb.append(hex)
-            }
-            return sb.toString()
+            return bytes.toHexString(offset, offset + count, SendKeysHexFormat)
         }
 
         /**
