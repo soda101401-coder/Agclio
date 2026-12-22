@@ -9,7 +9,7 @@
 - 快捷面板放可直接选择的模式和一键切换的功能，同时显示额度与当前模型。输入框加号保留需要选择附件、目标或配置的入口，例如 ACP 会话设置、目标、技能和 MCP。权限不猜当前值、不预选高权限；明确单轮范围并按能力提供撤销。AGY 的完整权限须提示自动命令和工作区外访问。
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时，右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；服务日志入口在调试版本或当前错误、中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
-- 单条回复底栏（`AssistantMessageFooter`）统一使用 `onSurface` 72% 不透明度的公共图标（复制、全文选择、朗读、二次确认重新生成、原始载荷与产物入口），右侧仅通过 `ReplyUsageLink` 露实际耗时，金额、额度和估算放二级详情。
+- 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 颜色与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时时回退为波形图标）统一打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
 - Dot 用户气泡使用主题 primaryContainer 和 onPrimaryContainer，模型气泡使用中性表面。群聊中同一发送者连续发言只在首条气泡上方显示头像和身份；引用用公共 Reply 图标与单行摘要，放在对应气泡下方。长按菜单共用公共操作行及矢量。聊天信息依次展示成员、共享内容、发言规则和管理操作，共享内容使用带分隔线的平面设置行。
 - Dot 在页面范围内微调公共排版和控件尺寸。主要文字及行高按原令牌增大约 4%，消息行高 24sp，设置行最小高度增加 2dp，输入区同步留出空间。
 - 两种工作区布局都在输入框上方右侧使用同一个计划/子任务短胶囊（`ChatComposerExecutionPlanSlot`），点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`。工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。

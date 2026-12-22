@@ -264,8 +264,8 @@ fun MessageBubble(
 internal fun MessageActionIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-    iconSize: Dp = 17.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    iconSize: Dp = DsRoundedIcons.messageSize,
     onClick: () -> Unit
 ) {
     DsIconButton(
@@ -312,7 +312,7 @@ internal fun MessageContentActionBar(
                 tint = if (copied) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    MaterialTheme.colorScheme.onSurface
                 }
             ) {
                 if (readingModeCopy) {
@@ -371,60 +371,55 @@ fun AssistantMessageFooter(
     var showSelectText by remember(message.id) { mutableStateOf(false) }
     var confirmRetry by remember(message.id) { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                start = AgclioDesign.spacing.lg,
-                end = AgclioDesign.spacing.lg,
-                top = AgclioDesign.spacing.xxs,
-                bottom = AgclioDesign.spacing.xxs
-            ),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+    val showDurationLink = diagnosticText == null && responseDurationMs != null && responseDurationMs > 0L
+
+    MessageContentActionBar(
+        text = diagnosticText ?: responseText,
+        // Optical left alignment: 32dp button with 20dp icon has 6dp inner padding, so start = 10dp aligns icon edge with 16dp body text.
+        modifier = modifier.padding(
+            start = AgclioDesign.spacing.lg - 6.dp,
+            end = AgclioDesign.spacing.lg,
+            top = AgclioDesign.spacing.xxs,
+            bottom = AgclioDesign.spacing.xxs
+        ),
+        showSelection = false,
+        readingModeCopy = diagnosticText == null,
+        quoteText = diagnosticText,
+        copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
+        copiedLabel = if (diagnosticText == null) R.string.message_bubble_copied_response else R.string.markdown_content_error_details_copied
     ) {
-        if (diagnosticText == null && responseDurationMs != null && responseDurationMs > 0L) {
-            ReplyCompletionSignoffRow(
+        val speakText = responseText
+        if (diagnosticText == null && onToggleSpeak != null && speakText.isNotBlank()) {
+            MessageActionIcon(
+                icon = if (isSpeaking) DsRoundedIcons.Stop else DsRoundedIcons.VolumeUp,
+                label = stringResource(if (isSpeaking) R.string.voice_stop_reading else R.string.voice_read_aloud),
+                tint = if (isSpeaking) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                onClick = { onToggleSpeak(message, speakText) }
+            )
+        }
+        // a mistaken tap must not replace the reply: ask first
+        if (canRetry) MessageActionIcon(
+            icon = DsRoundedIcons.Refresh,
+            label = stringResource(R.string.message_bubble_regenerate_response),
+            onClick = { confirmRetry = true }
+        )
+        if (showDurationLink) {
+            Spacer(Modifier.weight(1f))
+            ReplyFooterDurationLink(
                 durationMs = responseDurationMs,
                 onClick = { showDetailsSheet = true }
             )
-        }
-
-        MessageContentActionBar(
-            text = diagnosticText ?: responseText,
-            // Optical left alignment: offset 32dp button padding so 17dp icon edge aligns with 16dp body text.
-            modifier = Modifier.offset(x = (-7).dp),
-            showSelection = false,
-            readingModeCopy = diagnosticText == null,
-            quoteText = diagnosticText,
-            copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
-            copiedLabel = if (diagnosticText == null) R.string.message_bubble_copied_response else R.string.markdown_content_error_details_copied
-        ) {
-            val speakText = responseText
-            if (diagnosticText == null && onToggleSpeak != null && speakText.isNotBlank()) {
-                MessageActionIcon(
-                    icon = if (isSpeaking) DsRoundedIcons.Stop else DsRoundedIcons.VolumeUp,
-                    label = stringResource(if (isSpeaking) R.string.voice_stop_reading else R.string.voice_read_aloud),
-                    tint = if (isSpeaking) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                    },
-                    onClick = { onToggleSpeak(message, speakText) }
-                )
-            }
-            // a mistaken tap must not replace the reply: ask first
-            if (canRetry) MessageActionIcon(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.message_bubble_regenerate_response),
-                onClick = { confirmRetry = true }
+        } else if (hasDetailsSheet) {
+            Spacer(Modifier.weight(1f))
+            MessageActionIcon(
+                icon = DsRoundedIcons.Usage,
+                label = stringResource(R.string.reply_usage_title),
+                onClick = { showDetailsSheet = true }
             )
-            if (hasDetailsSheet) {
-                MessageActionIcon(
-                    icon = DsRoundedIcons.Usage,
-                    label = stringResource(R.string.reply_usage_title),
-                    onClick = { showDetailsSheet = true }
-                )
-            }
         }
     }
 

@@ -12,19 +12,13 @@ import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,96 +27,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
- * Agclio 2x2 geometric block-scan emblem paired with Claude-style turn completion sign-offs.
- * Pulses in theme primary while [isRunning] is true, then settles into a calm stepped-opacity
- * graphite seal once the turn finishes so long histories remain visually quiet.
+ * Right-aligned completion duration trigger in [AssistantMessageFooter].
+ * Displays the telemetry waveform, formatted duration, and chevron; tapping opens [ReplyActionsAndDetailsSheet].
  */
 @Composable
-internal fun ReplyCompletionSeal(
-    isRunning: Boolean,
-    modifier: Modifier = Modifier,
-    size: Dp = 14.dp,
-) {
-    val baseColor = if (isRunning) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val phase = if (isRunning) {
-        val transition = rememberInfiniteTransition(label = "reply_completion_seal")
-        val animated by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "seal_wave_phase",
-        )
-        animated
-    } else {
-        0f
-    }
-
-    Canvas(modifier = modifier.size(size)) {
-        val pad = this.size.width * 0.10f
-        val gap = this.size.width * 0.12f
-        val cell = (this.size.width - pad * 2f - gap) / 2f
-        val radius = CornerRadius(cell * 0.28f, cell * 0.28f)
-        val settledAlphas = floatArrayOf(0.78f, 0.28f, 0.52f, 0.78f)
-        val offsets = arrayOf(
-            Offset(pad, pad),
-            Offset(pad + cell + gap, pad),
-            Offset(pad, pad + cell + gap),
-            Offset(pad + cell + gap, pad + cell + gap),
-        )
-        for (i in 0..3) {
-            val alpha = if (isRunning) {
-                val wave = sin((phase * 2.0 * PI) - i * (PI / 2.2)).toFloat()
-                0.28f + 0.70f * ((wave + 1f) * 0.5f)
-            } else {
-                settledAlphas[i]
-            }
-            drawRoundRect(
-                color = baseColor.copy(alpha = alpha),
-                topLeft = offsets[i],
-                size = Size(cell, cell),
-                cornerRadius = radius,
-            )
-        }
-    }
-}
-
-/**
- * Quiet Claude-style completion sign-off rendered directly below an assistant reply.
- * Tapping opens [ReplyActionsAndDetailsSheet] with quick actions and single-turn telemetry.
- */
-@Composable
-internal fun ReplyCompletionSignoffRow(
+internal fun ReplyFooterDurationLink(
     durationMs: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val duration = formatTelemetryDuration(durationMs)
     if (duration.isBlank()) return
+    val tint = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(AgclioDesign.radii.sm))
@@ -131,17 +58,29 @@ internal fun ReplyCompletionSignoffRow(
                 onClickLabel = stringResource(R.string.reply_usage_title),
                 onClick = onClick,
             )
-            .padding(vertical = AgclioDesign.spacing.xxs, horizontal = 2.dp),
+            .heightIn(min = 32.dp)
+            .padding(horizontal = AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
     ) {
-        ReplyCompletionSeal(isRunning = false, size = 14.dp)
+        Icon(
+            imageVector = DsRoundedIcons.Usage,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
         DsRollingText(
             text = duration,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = tint,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = DsRoundedIcons.Right,
+            contentDescription = null,
+            tint = tint.copy(alpha = 0.65f),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
@@ -286,7 +225,12 @@ internal fun ReplyActionsAndDetailsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                ReplyCompletionSeal(isRunning = false, size = 15.dp)
+                Icon(
+                    imageVector = DsRoundedIcons.Usage,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
                     text = stringResource(R.string.reply_usage_title),
                     style = MaterialTheme.typography.titleMedium,
