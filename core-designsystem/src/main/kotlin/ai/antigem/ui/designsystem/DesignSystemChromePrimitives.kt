@@ -642,6 +642,7 @@ fun DsFloatingPopover(
         dsExpandedSurfaceColor(base = base, isDark = isDark)
     }
     val resolvedShadow = shadowElevation ?: DsMaterialPreset.popoverShadowElevation.resolve(isDark)
+    val jellyOwnsShadow = LocalJellyOwnsPopoverShadow.current
     val surfaceModifier = modifier.dsFloatingSurfaceChrome(
         shape = shape,
         isDark = isDark,
@@ -650,6 +651,7 @@ fun DsFloatingPopover(
         popoverElevation = resolvedShadow,
         shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
         rimEnabled = base.alpha > 0.01f,
+        elevationEnabled = !jellyOwnsShadow,
     )
     Surface(
         modifier = surfaceModifier,

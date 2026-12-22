@@ -82,6 +82,7 @@ private val LocalOptionalButtonPopupOrigin = compositionLocalOf<State<TransformO
 private val LocalButtonMorphTarget = compositionLocalOf<State<PopupMorphTarget?>?> { null }
 private val LocalButtonContainerBounds = compositionLocalOf<State<PopupContainerBounds?>?> { null }
 internal val LocalJellyPopupBodyMotion = compositionLocalOf<Modifier> { Modifier }
+internal val LocalJellyOwnsPopoverShadow = compositionLocalOf { false }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -471,6 +472,7 @@ fun DsCompactPopoverMotion(
             ) {
                 CompositionLocalProvider(
                     LocalPopoverShadowInset provides 0.dp,
+                    LocalJellyOwnsPopoverShadow provides true,
                     LocalActionSurfaceInteractive provides !closing,
                     LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
                         boundsProvider = { containerBounds?.value },
@@ -554,6 +556,7 @@ fun DsAnchoredPopupMotion(
     ) {
         CompositionLocalProvider(
             LocalPopoverShadowInset provides 0.dp,
+            LocalJellyOwnsPopoverShadow provides true,
             LocalJellyPopupBodyMotion provides Modifier.dsJellyContentFadeThrough(
                 boundsProvider = { containerBounds?.value },
                 progressProvider = { minOf(progressXProvider(), progressProvider()) },

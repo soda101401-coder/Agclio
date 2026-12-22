@@ -1,18 +1,28 @@
 package ai.antigem.ui.designsystem
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -264,13 +274,68 @@ internal fun Modifier.dsJellyContainerClip(
         val shellDriver = maxOf(progressX, progressY)
         alpha = jellyShellAlpha(shellDriver)
 
-        // Preserve underdamped spring overshoot and vertical liquid momentum around the anchor pivot.
+        // Unclipped outer transform layer: overshoot breathe and liquid momentum move card and shadow as one body.
         transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
         scaleX = popupContainerOvershootScale(progressX)
         scaleY = popupContainerOvershootScale(progressY)
         translationY = popupDropletMomentumY(bounds, progressY, maxDipPx = 18.dp.toPx())
-
-        // Release clip only when both axes are settled at rest so overshoot never flaps clip on/off.
+        clip = false
+    }
+    .drawWithCache {
+        val shadowBlurPx = 22.dp.toPx().coerceAtLeast(1f)
+        val shadowOffsetYPx = 8.dp.toPx()
+        val baseShadowAlpha = if (isDark) 0.20f else 0.09f
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.Black.toArgb()
+            maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        val shadowCutout = Path()
+        val openRadiusPx = openRadius.toPx()
+        onDrawBehind {
+            if (!visible()) return@onDrawBehind
+            val bounds = boundsProvider() ?: return@onDrawBehind
+            val progressX = progressXProvider()
+            val progressY = progressProvider()
+            val shadowStrength = minOf(progressX, progressY).coerceIn(0f, 1f)
+            if (shadowStrength <= 0.01f) return@onDrawBehind
+            val settled = progressX >= 0.999f && progressY >= 0.999f && settledProvider()
+            val frame = if (settled) {
+                PopupContainerFrame(0f, 0f, size.width, size.height, openRadiusPx.coerceAtMost(minOf(size.width, size.height) * 0.5f))
+            } else {
+                popupContainerFrame(bounds, progressX, progressY, openRadiusPx)
+            }
+            shadowPaint.alpha = (baseShadowAlpha * shadowStrength * 255f).toInt().coerceIn(0, 255)
+            shadowCutout.reset()
+            shadowCutout.addRoundRect(
+                RoundRect(
+                    left = frame.left,
+                    top = frame.top,
+                    right = frame.left + frame.width,
+                    bottom = frame.top + frame.height,
+                    cornerRadius = CornerRadius(frame.radius, frame.radius),
+                )
+            )
+            clipPath(shadowCutout, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawRoundRect(
+                        frame.left,
+                        frame.top + shadowOffsetYPx * shadowStrength,
+                        frame.left + frame.width,
+                        frame.top + frame.height + shadowOffsetYPx * shadowStrength,
+                        frame.radius,
+                        frame.radius,
+                        shadowPaint,
+                    )
+                }
+            }
+        }
+    }
+    .graphicsLayer {
+        if (!visible()) return@graphicsLayer
+        val bounds = boundsProvider() ?: return@graphicsLayer
+        val progressX = progressXProvider()
+        val progressY = progressProvider()
+        // Clip only the inner card surface during morph; outer shadow stays unclipped and continuous.
         if (progressX >= 0.999f && progressY >= 0.999f && settledProvider()) return@graphicsLayer
         val frame = popupContainerFrame(bounds, progressX, progressY, openRadius.toPx())
         clip = true

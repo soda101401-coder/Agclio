@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -246,7 +247,14 @@ internal fun DsPopupMotionBox(
     openRadius: Dp,
     content: @Composable () -> Unit,
 ) {
+    val jellyOwnsShadow = state.jelly && state.containerBounds != null
     Box(modifier = state.containerModifier(expanded, shadowInset, openRadius)) {
-        content()
+        if (jellyOwnsShadow) {
+            CompositionLocalProvider(LocalJellyOwnsPopoverShadow provides true) {
+                content()
+            }
+        } else {
+            content()
+        }
     }
 }

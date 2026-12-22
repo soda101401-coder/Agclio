@@ -671,62 +671,41 @@ enum class DsEdge { Top, Bottom }
 fun Modifier.dsEdgeMaterial(
     base: Color,
     edge: DsEdge = DsEdge.Top,
-    backdrop: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") backdrop: Boolean = true,
     solidFraction: Float = 0f
 ): Modifier {
-    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
+    val clampedSolid = solidFraction.coerceIn(0f, 0.72f)
     val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
         ThemeManager.cardTransparency / 100f
     } else 0f
-    val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
-    val liquidBackdrop = if (backdrop) LocalLiquidBackdrop.current else null
-    val useProgressiveBlur = liquidBackdrop != null
-    val midAlpha = if (useProgressiveBlur) 0.54f else 0.64f
-    val fade = remember(base, edge, clampedSolid, alphaScale, midAlpha) {
+    val alphaScale = (1f - transparencyRatio * 0.35f).coerceIn(0.76f, 1f)
+    // Pure multi-stop ease-out veil in the exact canvas color: mathematically zero color shift
+    // or horizontal seam over uniform backgrounds, while smoothly dissolving scrolled content.
+    val fade = remember(base, edge, clampedSolid, alphaScale) {
+        fun stopAt(t: Float): Float = clampedSolid + (1f - clampedSolid) * t
+        val a0 = 0.98f * alphaScale
         when (edge) {
-            DsEdge.Top -> if (clampedSolid > 0f) {
-                Brush.verticalGradient(
-                    0f to base.copy(alpha = 0.96f * alphaScale),
-                    clampedSolid to base.copy(alpha = 0.88f * alphaScale),
-                    (clampedSolid + (1f - clampedSolid) * 0.52f) to base.copy(alpha = midAlpha * alphaScale),
-                    1f to base.copy(alpha = 0f)
-                )
-            } else {
-                Brush.verticalGradient(
-                    0f to base.copy(alpha = 0.96f * alphaScale),
-                    0.36f to base.copy(alpha = 0.84f * alphaScale),
-                    0.72f to base.copy(alpha = midAlpha * alphaScale),
-                    1f to base.copy(alpha = 0f)
-                )
-            }
-            DsEdge.Bottom -> {
-                val solidStart = (1f - clampedSolid).coerceIn(0.15f, 1f)
-                if (clampedSolid > 0f) {
-                    Brush.verticalGradient(
-                        0f to base.copy(alpha = 0f),
-                        solidStart * 0.42f to base.copy(alpha = midAlpha * alphaScale),
-                        solidStart to base.copy(alpha = 0.88f * alphaScale),
-                        1f to base.copy(alpha = 0.97f * alphaScale)
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0f to base.copy(alpha = 0f),
-                        0.28f to base.copy(alpha = midAlpha * alphaScale),
-                        0.64f to base.copy(alpha = 0.84f * alphaScale),
-                        1f to base.copy(alpha = 0.97f * alphaScale)
-                    )
-                }
-            }
+            DsEdge.Top -> Brush.verticalGradient(
+                0.00f to base.copy(alpha = a0),
+                stopAt(0.15f) to base.copy(alpha = 0.94f * alphaScale),
+                stopAt(0.32f) to base.copy(alpha = 0.82f * alphaScale),
+                stopAt(0.48f) to base.copy(alpha = 0.64f * alphaScale),
+                stopAt(0.64f) to base.copy(alpha = 0.42f * alphaScale),
+                stopAt(0.78f) to base.copy(alpha = 0.22f * alphaScale),
+                stopAt(0.90f) to base.copy(alpha = 0.07f * alphaScale),
+                1.00f to base.copy(alpha = 0f),
+            )
+            DsEdge.Bottom -> Brush.verticalGradient(
+                0.00f to base.copy(alpha = 0f),
+                (1f - stopAt(0.90f)) to base.copy(alpha = 0.07f * alphaScale),
+                (1f - stopAt(0.78f)) to base.copy(alpha = 0.22f * alphaScale),
+                (1f - stopAt(0.64f)) to base.copy(alpha = 0.42f * alphaScale),
+                (1f - stopAt(0.48f)) to base.copy(alpha = 0.64f * alphaScale),
+                (1f - stopAt(0.32f)) to base.copy(alpha = 0.82f * alphaScale),
+                (1f - stopAt(0.15f)) to base.copy(alpha = 0.94f * alphaScale),
+                1.00f to base.copy(alpha = a0),
+            )
         }
-    }
-    if (useProgressiveBlur && liquidBackdrop != null) {
-        return dsDrawProgressiveEdgeBackdrop(
-            backdrop = liquidBackdrop,
-            edge = edge,
-            blurRadius = if (isLiquidGlass) DsMaterialPreset.liquidEdgeBlurRadius else frostedBackdropRadius(),
-            fadeBrush = fade,
-        )
     }
     return background(fade)
 }
