@@ -12,6 +12,8 @@ import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
 import android.app.Application
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
@@ -685,6 +687,27 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
         AgentBackendRegistry.Owner.NATIVE -> Unit
     }
     val agent = nativeAgentForMessage(targetMsg.id) ?: return
+    val direct = targetMsg.attachments.filter { !it.reference }
+    fun cleanPrompt(text: String) =
+        ai.antigem.data.files.AttachedFiles.stripInlineText(text, direct, first = agent == AgentKind.CLAUDE)
+    fun recoverDirectAttachments() {
+        if (direct.isNotEmpty()) {
+            val focus = attachmentFocus()
+            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                prepareAttachments(focus) {
+                    val ready = withContext(Dispatchers.IO) {
+                        direct.mapNotNull { ai.antigem.data.files.AttachedFiles.prepareForSend(getApplication(), it) }
+                    }
+                    if (attachmentFocus() == focus) {
+                        val ids = direct.map { it.id }.toSet()
+                        _attachments.update { current -> current.filterNot { it.id in ids } + ready }
+                        if (ready.size != direct.size)
+                            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_unavailable))
+                    }
+                }
+            }
+        }
+    }
     val firstUser = backendRegistry.backendOf(agent).messages.value.firstOrNull { it.role == MessageRole.USER }?.id == targetMsg.id
     val restored: (String) -> Unit = { text ->
         if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
@@ -692,26 +715,10 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
         if (store.currentConversation.value?.id == conversation.id) {
             // Keep every direct attachment in the recovery accounting, even when its
             // payload or local original was lost. Missing files must not disappear silently.
-            val direct = targetMsg.attachments.filter { !it.reference }
-            val cleaned = ai.antigem.data.files.AttachedFiles.stripInlineText(text, direct, first = agent == AgentKind.CLAUDE)
+            val cleaned = cleanPrompt(text)
             restoreAttachedFiles(cleaned)
             onRestored(editableText(cleaned))
-            if (direct.isNotEmpty()) {
-                val focus = attachmentFocus()
-                viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    prepareAttachments(focus) {
-                        val ready = withContext(Dispatchers.IO) {
-                            direct.mapNotNull { ai.antigem.data.files.AttachedFiles.prepareForSend(getApplication(), it) }
-                        }
-                        if (attachmentFocus() == focus) {
-                            val ids = direct.map { it.id }.toSet()
-                            _attachments.update { current -> current.filterNot { it.id in ids } + ready }
-                            if (ready.size != direct.size)
-                                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_unavailable))
-                        }
-                    }
-                }
-            }
+            recoverDirectAttachments()
         }
     }
     when (agent) {
@@ -719,7 +726,27 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
         AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
         AgentKind.CLAUDE -> claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
         AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
-        AgentKind.DSH -> dshBackend.editMessage(targetMsg.id, restored)
+        AgentKind.DSH -> {
+            val editFocus = attachmentFocus()
+            dshBackend.editMessage(conversation.id, targetMsg.id) { fork ->
+                val current = store.currentConversation.value
+                if (current == null || current.agent != AgentKind.DSH ||
+                    backendRegistry.ownerOf(current) != AgentBackendRegistry.Owner.NATIVE ||
+                    attachmentFocus() != editFocus) return@editMessage
+                val cleaned = cleanPrompt(fork.text)
+                val draft = editableText(cleaned)
+                // The composer saves the source and loads the target on navigation.
+                setDraft(fork.conversationId, TextFieldValue(draft, TextRange(draft.length)))
+                saveCurrentAttachments()
+                dshBackend.selectConversation(fork.conversationId)
+                if (store.currentConversation.value?.id == fork.conversationId) {
+                    restoreAttachmentsFor(fork.conversationId)
+                    clearPendingThreadContexts()
+                    restoreAttachedFiles(cleaned)
+                    recoverDirectAttachments()
+                }
+            }
+        }
     }
 }
 

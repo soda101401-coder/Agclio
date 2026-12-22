@@ -92,7 +92,7 @@ internal fun DshBackendService.resolvePreferredPermissionPreset(
 ): String {
     val saved = preferences.defaultPermissionPreset.value.trim()
     if (saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })) return saved
-    val catalogDefault = catalogDefaultPermissionPreset.trim()
+    val catalogDefault = catalogDefaultPermissionPreset.value.trim()
     if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
     return presets.firstOrNull { it.id == "workspace-write" }?.id
         ?: presets.firstOrNull()?.id.orEmpty()
@@ -238,7 +238,7 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
                 val (presets, catalogDefault) = client.listPermissionPresetsWithDefault()
                 _permissionPresets.value = presets
                 bootCache.savePermissionPresets(currentCacheOrigin(), presets, catalogDefault)
-                if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset = catalogDefault
+                if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset.value = catalogDefault
                 val current = _activePermissionPreset.value
                 if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || presets.none { it.id == current })) {
                     val resolved = resolvePreferredPermissionPreset(presets)
@@ -619,22 +619,22 @@ internal suspend fun DshBackendService.regenerateMessageImpl(messageId: String):
     _error.value = e.message
 }
 
-/**
- * Rewinds to right before [messageId] by forking the session at `seq - 1` and returns
- * the original user text for restoration into the composer.
- */
-internal suspend fun DshBackendService.editMessageImpl(messageId: String): Result<String> = withRpc { client ->
-    val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
-    val userMsg = _messages.value.firstOrNull { it.id == messageId && it.role == MessageRole.USER }
-        ?: throw IllegalStateException("未找到可编辑的用户消息")
+data class DshMessageEditFork(val conversationId: String, val text: String)
+
+/** Rewinds on a new native branch; its draft must be staged before the branch is selected. */
+internal suspend fun DshBackendService.editMessageImpl(sessionId: String, messageId: String): Result<DshMessageEditFork> = withRpc { client ->
+    check(_currentConversation.value?.id == sessionId) { "SESSION_CHANGED" }
+    val userMsg = _messages.value.firstOrNull {
+        it.conversationId == sessionId && it.id == messageId && it.role == MessageRole.USER
+    } ?: throw IllegalStateException("未找到可编辑的用户消息")
     val atSeq = ((userMsg.sequence ?: 1) - 1).coerceAtLeast(0)
     val forkedId = client.forkSession(sessionId = sessionId, atSeq = atSeq)
-    if (forkedId.isBlank()) throw IllegalStateException("DSH 回退分叉失败")
+    check(forkedId.isNotBlank() && forkedId != sessionId) { "DSH 回退分叉失败" }
     refreshCatalogAndSessions()
-    selectSession(forkedId)
-    userMsg.content
+    check(rpc === client) { "SESSION_CHANGED" }
+    DshMessageEditFork(forkedId, userMsg.content)
 }.onFailure { e ->
-    _error.value = e.message
+    if (_currentConversation.value?.id == sessionId) _error.value = e.message
 }
 
 internal fun DshBackendService.stopStreamingImpl(conversationId: String?) {

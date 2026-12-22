@@ -431,8 +431,15 @@ class DshChatBackend(
                 val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
                 Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat?.let { live?.compositeId == modelId })
             },
-            combine(permissionPresets, activePermissionPreset, currentConversation) { presets, active, chat ->
-                Triple(presets, active, chat == null)
+            combine(
+                permissionPresets, activePermissionPreset, currentConversation,
+                defaultPermissionPreset, service.catalogDefaultPermissionPreset,
+            ) { presets, active, chat, preferred, catalogDefault ->
+                val draft = chat == null
+                val selected = if (draft) {
+                    preferred.takeIf { id -> presets.any { it.id == id } } ?: catalogDefault
+                } else active
+                Triple(presets, selected, draft)
             },
             combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
                 val staged = if (chat == null) service.currentDshDraftPreset(service.stagedAgentPreset) else null
@@ -497,10 +504,7 @@ class DshChatBackend(
             }
             if (permPresets.isNotEmpty()) {
                 val staged = if (draft) service.currentDshDraftPreset(service.stagedPermissionPreset) else null
-                val active = if (draft) {
-                    defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
-                        ?: service.catalogDefaultPermissionPreset.takeIf { id -> permPresets.any { it.id == id } }
-                } else activePerm.takeIf { id -> permPresets.any { it.id == id } }
+                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
                 val label = when {
                     draft -> R.string.dsh_preset_title
                     activePerm.isBlank() -> R.string.dsh_preset_current_unconfirmed
@@ -632,11 +636,11 @@ class DshChatBackend(
         }
     }
 
-    fun editMessage(messageId: String, onRestored: (String) -> Unit) {
+    fun editMessage(sessionId: String, messageId: String, onForked: (DshMessageEditFork) -> Unit) {
         scope.launch {
-            service.editMessage(messageId).onSuccess { restoredText ->
+            service.editMessage(sessionId, messageId).onSuccess { fork ->
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    onRestored(restoredText)
+                    if (attached && service.currentConversation.value?.id == sessionId) onForked(fork)
                 }
             }
         }

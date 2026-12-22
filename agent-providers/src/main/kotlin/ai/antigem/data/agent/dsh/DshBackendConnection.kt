@@ -50,7 +50,7 @@ internal fun DshBackendService.restoreBootCache() {
     if (_permissionPresets.value.isEmpty()) {
         bootCache.loadPermissionPresets(origin)?.let { cached ->
             _permissionPresets.value = cached.presets
-            if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset = cached.defaultId
+            if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset.value = cached.defaultId
             val current = _activePermissionPreset.value
             if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || cached.presets.none { it.id == current })) {
                 val resolved = resolvePreferredPermissionPreset(cached.presets)

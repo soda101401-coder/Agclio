@@ -583,6 +583,8 @@ internal suspend fun CodexChatBackend.mcpListImpl(threadId: String?, expectedTar
         val toolsError = st.str("toolsError")?.takeIf { it.isNotBlank() }
         val status = st.str("runtimeStatus")
             ?: when {
+                // A config entry or discovered tool catalog is not the thread's live connection.
+                threadId != null -> null
                 config["enabled"] == JsonPrimitive(false) -> "disabled"
                 toolsError != null -> "failed"
                 toolCount > 0 -> "connected"

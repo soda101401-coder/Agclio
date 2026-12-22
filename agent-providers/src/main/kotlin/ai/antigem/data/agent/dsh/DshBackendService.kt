@@ -191,7 +191,7 @@ class DshBackendService(
 
     internal val _activePermissionPreset = MutableStateFlow(preferences.defaultPermissionPreset.value)
     val activePermissionPreset: StateFlow<String> = _activePermissionPreset.asStateFlow()
-    @Volatile internal var catalogDefaultPermissionPreset: String = ""
+    internal val catalogDefaultPermissionPreset = MutableStateFlow("")
 
     internal val _agentPresets = MutableStateFlow<List<DshAgentPreset>>(emptyList())
     val agentPresets: StateFlow<List<DshAgentPreset>> = _agentPresets.asStateFlow()
@@ -497,7 +497,7 @@ class DshBackendService(
     ): Result<DshActionCardResult> =
         actOnActionCardImpl(cardId, verb, payload)
     suspend fun regenerateMessage(messageId: String): Result<Unit> = regenerateMessageImpl(messageId)
-    suspend fun editMessage(messageId: String): Result<String> = editMessageImpl(messageId)
+    suspend fun editMessage(sessionId: String, messageId: String): Result<DshMessageEditFork> = editMessageImpl(sessionId, messageId)
     fun stopStreaming(conversationId: String? = currentConversation.value?.id) = stopStreamingImpl(conversationId)
     suspend fun selectModel(
         compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id,
