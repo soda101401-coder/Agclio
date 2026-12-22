@@ -36,6 +36,7 @@ pub(crate) struct Host {
     active: Arc<RwLock<()>>,
     connections: Arc<std::sync::Mutex<BTreeMap<String, Connection>>>,
     released: Arc<Notify>,
+    session_store: Arc<std::sync::RwLock<Option<crate::session_runtime::store::SessionStore>>>,
 }
 
 struct Connection {
@@ -78,7 +79,42 @@ impl Launch {
 
 impl Host {
     pub(crate) fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
-        Self { core, shutdown, active: Arc::default(), connections: Arc::default(), released: Arc::default() }
+        Self {
+            core,
+            shutdown,
+            active: Arc::default(),
+            connections: Arc::default(),
+            released: Arc::default(),
+            session_store: Arc::new(std::sync::RwLock::new(None)),
+        }
+    }
+
+    pub(crate) fn attach_session_store(&self, store: crate::session_runtime::store::SessionStore) {
+        *self.session_store.write().unwrap_or_else(|e| e.into_inner()) = Some(store);
+    }
+
+    fn project_acp_stdout(&self, line: &str) {
+        let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return;
+        };
+        let Ok(frame) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        if frame["method"].as_str() != Some("session/update") {
+            return;
+        }
+        let params = &frame["params"];
+        let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let update = &params["update"];
+        if let Ok(key) = crate::session_runtime::types::SessionKey::validated(
+            "default",
+            crate::session_runtime::types::ProviderId::Acp,
+            session_id,
+        ) {
+            crate::session_runtime::drivers::acp::project_acp_update(&store, &key, update);
+        }
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
@@ -288,7 +324,10 @@ async fn serve(host: Host, mut socket: WebSocket) {
             loop {
                 let message = tokio::select! {
                     line = stdout.next_line() => match line? {
-                        Some(line) => Message::Text(line.into()),
+                        Some(line) => {
+                            host.project_acp_stdout(&line);
+                            Message::Text(line.into())
+                        }
                         None => break,
                     },
                     line = stderr.next_segment(), if diagnostics_open => match line? {

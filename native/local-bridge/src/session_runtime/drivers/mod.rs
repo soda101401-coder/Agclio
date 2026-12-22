@@ -8,3 +8,4 @@ pub mod dsh;
 pub mod opencode;
 pub mod opencode_projection;
 pub mod paseo;
+pub mod stream_pump;

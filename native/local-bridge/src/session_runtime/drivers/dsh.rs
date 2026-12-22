@@ -1,5 +1,6 @@
 //! Minimal native DSH ProviderDriver preserving suggestedActions, plan mode, and compaction.
 
+use super::stream_pump::spawn_line_stream_pump;
 use crate::session_runtime::{
     driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
     store::SessionStore,
@@ -10,11 +11,16 @@ use crate::session_runtime::{
 };
 use reqwest::Client;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 pub struct DshDriver {
     store: SessionStore,
     client: Client,
+    attached_streams: Arc<Mutex<HashSet<(String, SessionKey)>>>,
 }
 
 impl DshDriver {
@@ -24,7 +30,35 @@ impl DshDriver {
             .timeout(Duration::from_secs(30))
             .build()
             .unwrap_or_default();
-        Self { store, client }
+        Self {
+            store,
+            client,
+            attached_streams: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    fn ensure_stream_pump(&self, key: &SessionKey, params: &Value) {
+        let Some(base_url) = params["dshBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let default_path = format!("/api/sessions/{}/events", key.conversation_id);
+        let stream_path = params["streamPath"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&default_path);
+        let url = format!("{}{}", base_url.trim_end_matches('/'), stream_path);
+        let mut req = self.client.get(&url).header("accept", "text/event-stream");
+        if let Some(token) = params["token"].as_str().filter(|s| !s.is_empty()) {
+            req = req.bearer_auth(token);
+        }
+        let store = self.store.clone();
+        let target_key = key.clone();
+        spawn_line_stream_pump(
+            self.attached_streams.clone(),
+            (url, key.clone()),
+            req,
+            move |ev| project_dsh_event(&store, &target_key, ev),
+        );
     }
 
     async fn post_dsh(
@@ -104,9 +138,12 @@ impl ProviderDriver for DshDriver {
         &'a self,
         _ctx: &'a DriverContext,
         key: &'a SessionKey,
-        _params: Value,
+        params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move { Ok(self.store.snapshot_or_empty(key)) })
+        Box::pin(async move {
+            self.ensure_stream_pump(key, &params);
+            Ok(self.store.snapshot_or_empty(key))
+        })
     }
 
     fn send_turn<'a>(
@@ -129,6 +166,7 @@ impl ProviderDriver for DshDriver {
                     },
                 },
             );
+            self.ensure_stream_pump(key, &params);
             let body = json!({ "sessionId": key.conversation_id, "input": input, "params": params });
             if let Some(resp) = self.post_dsh(&params, "/api/sessions/message", body).await? {
                 return Ok(resp);

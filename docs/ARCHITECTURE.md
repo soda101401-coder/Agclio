@@ -65,7 +65,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 ### 运行与数据
 
-- 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话运行时契约：`GET /api/v2/sessions`（列表）、`GET /api/v2/sessions/snapshot`（单会话快照）、`POST /api/v2/sessions/command`（create/resume/send/cancel/approve/setConfig）、`POST /api/v2/sessions/ingest`（统一原生事件投影）及 `GET /api/v2/sessions/ws`（单连接热切换实时投影流）。所有内存状态、查询与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime`（Codex/Claude/OpenCode 均已挂接后台原生事件泵，实时投影至 `SessionStore`），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
+- 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话运行时契约：`GET /api/v2/sessions`（列表）、`GET /api/v2/sessions/snapshot`（单会话快照）、`POST /api/v2/sessions/command`（create/resume/send/cancel/approve/setConfig）、`POST /api/v2/sessions/ingest`（统一原生事件投影）及 `GET /api/v2/sessions/ws`（单连接热切换实时投影流）。所有内存状态、查询与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime` 且全部挂接 Rust 后台实时事件泵（stdio / stdout / SSE / NDJSON），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
 
 - Rust 目录和用量服务使用有界的解码缓存，磁盘文件替换或删除后重读。同一 profile 的写入锁由磁盘任务持有。轨迹按 profile 和会话保存，增量更新复投影受影响的尾部，保留附件、工具输出和子代理结果。发送、取消和审批继续由现有 Agent 驱动执行。
 

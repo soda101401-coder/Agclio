@@ -602,6 +602,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             protected = protected.merge(dsh.clone().routes());
             dsh_cleanup = Some(dsh.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
+            acp.attach_session_store(session_builder.store());
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;

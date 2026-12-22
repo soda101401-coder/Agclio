@@ -1,5 +1,6 @@
 //! Minimal native AGY Hub ProviderDriver (ConnectRPC direct call + SessionStore projection).
 
+use super::stream_pump::spawn_line_stream_pump;
 use crate::session_runtime::{
     driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
     store::SessionStore,
@@ -10,11 +11,16 @@ use crate::session_runtime::{
 };
 use reqwest::Client;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 pub struct AgyDriver {
     store: SessionStore,
     client: Client,
+    attached_streams: Arc<Mutex<HashSet<(String, SessionKey)>>>,
 }
 
 impl AgyDriver {
@@ -24,7 +30,34 @@ impl AgyDriver {
             .timeout(Duration::from_secs(60))
             .build()
             .unwrap_or_default();
-        Self { store, client }
+        Self {
+            store,
+            client,
+            attached_streams: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    fn ensure_stream_pump(&self, key: &SessionKey, params: &Value) {
+        let Some(base_url) = params["hubBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let stream_path = params["streamPath"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("/api/agy/events");
+        let url = format!("{}{}", base_url.trim_end_matches('/'), stream_path);
+        let mut req = self.client.get(&url).header("accept", "text/event-stream");
+        if let Some(csrf) = params["csrfToken"].as_str().filter(|s| !s.is_empty()) {
+            req = req.header("x-codeium-csrf-token", csrf);
+        }
+        let store = self.store.clone();
+        let target_key = key.clone();
+        spawn_line_stream_pump(
+            self.attached_streams.clone(),
+            (url, key.clone()),
+            req,
+            move |ev| project_agy_event(&store, &target_key, ev),
+        );
     }
 
     async fn call_hub(
@@ -119,9 +152,12 @@ impl ProviderDriver for AgyDriver {
         &'a self,
         _ctx: &'a DriverContext,
         key: &'a SessionKey,
-        _params: Value,
+        params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move { Ok(self.store.snapshot_or_empty(key)) })
+        Box::pin(async move {
+            self.ensure_stream_pump(key, &params);
+            Ok(self.store.snapshot_or_empty(key))
+        })
     }
 
     fn send_turn<'a>(
@@ -155,6 +191,7 @@ impl ProviderDriver for AgyDriver {
                     },
                 },
             );
+            self.ensure_stream_pump(key, &params);
             if let Some(resp) = self
                 .call_hub(&params, "SendUserCascadeMessage", params.clone())
                 .await?
