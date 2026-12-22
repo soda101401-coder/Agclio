@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
-pub fn routes() -> Router {
+pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         // ACP
         .route("/api/protocols/acp/decode-line", post(acp_decode_line))

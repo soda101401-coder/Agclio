@@ -213,7 +213,7 @@ impl TrajectoryStore {
         }
     }
 
-    pub fn routes(self) -> Router {
+    pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
         Router::new()
             .route("/api/trajectory/ingest", post(handle_ingest))
             .route("/api/trajectory/project", post(handle_project))

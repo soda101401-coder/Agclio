@@ -47,7 +47,20 @@ pub enum AcpFrameError {
     InvalidResponse(String),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+impl std::fmt::Display for AcpFrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExpectedObject => write!(f, "expected JSON object"),
+            Self::InvalidJsonRpcVersion => write!(f, "invalid jsonrpc version"),
+            Self::InvalidId => write!(f, "invalid JSON-RPC id"),
+            Self::InvalidConfig(msg) => write!(f, "invalid config: {msg}"),
+            Self::InvalidResponse(msg) => write!(f, "invalid response: {msg}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum AcpInboundFrame {
     Empty,
     Diagnostic(String),

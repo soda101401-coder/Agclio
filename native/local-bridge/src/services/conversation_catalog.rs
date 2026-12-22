@@ -438,7 +438,15 @@ fn upsert_in_path(
         .map(|r| (r.id.clone(), r))
         .collect();
 
+    let incoming_ids: HashSet<String> = req
+        .rows
+        .iter()
+        .filter_map(|row| sanitize_id(&row.id).ok())
+        .collect();
     for ack_id in &ack_set {
+        if incoming_ids.contains(ack_id) {
+            continue;
+        }
         if let Some(row) = by_id.get_mut(ack_id) {
             if row.local_optimistic {
                 row.local_optimistic = false;

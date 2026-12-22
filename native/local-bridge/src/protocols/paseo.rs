@@ -13,6 +13,17 @@ pub enum PaseoFrameError {
     UnexpectedPayload(usize),
 }
 
+impl std::fmt::Display for PaseoFrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidOpcode(op) => write!(f, "invalid paseo opcode: {op}"),
+            Self::InvalidIdLength(len) => write!(f, "invalid paseo id length: {len}"),
+            Self::PayloadTooLarge(len) => write!(f, "paseo payload too large: {len}"),
+            Self::UnexpectedPayload(len) => write!(f, "unexpected paseo payload: {len}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaseoStartupPolicy {
@@ -48,7 +59,8 @@ impl PaseoRequestSpec {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PaseoSelectionState {
     pub selected_host: Option<String>,
     pub selected_workspace: Option<String>,

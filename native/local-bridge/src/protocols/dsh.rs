@@ -20,14 +20,25 @@ pub enum DshProtocolError {
     InvalidFrame(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Display for DshProtocolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidEndpoint(value) => write!(f, "invalid DSH endpoint: {value}"),
+            Self::InvalidFrame(message) => write!(f, "invalid DSH frame: {message}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DshLaunchUrl {
     pub base_url: String,
     pub authority: String,
     pub token: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DshRpcOutcome {
     Ok(Value),
     Error {
@@ -37,7 +48,8 @@ pub enum DshRpcOutcome {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DshMuxFrame {
     Item {
         stream_id: String,
@@ -54,7 +66,8 @@ pub enum DshMuxFrame {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DshHostEvent {
     Ready {
         client_id: Option<String>,
@@ -136,7 +149,16 @@ pub fn parse_launch_url(text: &str) -> Option<DshLaunchUrl> {
 }
 
 pub fn loopback_callback_origin(base_url: Option<&str>) -> Option<String> {
-    let parsed = Url::parse(base_url?.trim()).ok()?;
+    let raw = base_url?.trim();
+    let bracket_fixed;
+    let raw = match raw.strip_prefix("http://::1") {
+        Some(rest) if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') => {
+            bracket_fixed = format!("http://[::1]{rest}");
+            bracket_fixed.as_str()
+        }
+        _ => raw,
+    };
+    let parsed = Url::parse(raw).ok()?;
     if parsed.scheme() != "http" {
         return None;
     }

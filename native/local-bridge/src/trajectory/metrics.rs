@@ -182,7 +182,7 @@ pub fn update_context_window_state(
     } else if let Some((&p_idx, p_usage)) = active_steps
         .iter()
         .rev()
-        .filter(|(&idx, s)| idx > guard_step && is_planner_step(s))
+        .filter(|(idx, s)| **idx > guard_step && is_planner_step(s))
         .find_map(|(idx, s)| {
             s.metadata
                 .as_ref()
@@ -284,8 +284,8 @@ pub fn derive_run_state(
     let is_canceling = status == CascadeRunStatus::Canceling;
     let is_running = matches!(status, CascadeRunStatus::Running | CascadeRunStatus::Busy);
 
-    let waiting_step = active_steps.iter().rev().find(|(&idx, s)| {
-        !user_responded_steps.contains(&idx)
+    let waiting_step = active_steps.iter().rev().find(|(idx, s)| {
+        !user_responded_steps.contains(*idx)
             && (s.status == CortexStepStatus::Waiting || s.requested_interaction.is_some())
     });
     let is_waiting_interaction = waiting_step.is_some();
