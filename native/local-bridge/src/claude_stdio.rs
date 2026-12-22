@@ -11,7 +11,7 @@ mod native_storage;
 #[path = "claude_remote.rs"]
 mod remote;
 pub(crate) use remote::routes as remote_routes;
-use crate::runtime_stdio::{launch_runtime, terminate};
+use crate::runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate};
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -435,7 +435,7 @@ impl Instance {
             let _overlay=overlay;
             let mut line = Vec::new();
             let reason = loop {
-                line.clear();
+                reset_protocol_read_buffer(&mut line);
                 let mut bounded = (&mut reader).take(MAX_FRAME as u64 + 1);
                 let result = tokio::select! {
                     _ = crate::wait_for_shutdown(stopping.clone()) => break "stopped",
@@ -469,7 +469,7 @@ impl Instance {
             }
             owner.notify();
             owner.stop.send_replace(true);
-            drop(reader);
+            drop((reader, line));
             let result = terminate(&mut child).await;
             drain.abort();
             owner.writer.lock().await.take();

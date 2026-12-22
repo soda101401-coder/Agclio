@@ -1,5 +1,5 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
-use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime_inherited_stderr, terminate}};
+use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime_inherited_stderr, reset_protocol_read_buffer, terminate}};
 use axum::{
     body::Bytes,
     extract::{
@@ -350,7 +350,7 @@ impl Codex {
         tokio::spawn(async move {
             let mut line = Vec::new();
             let reason = loop {
-                line.clear();
+                reset_protocol_read_buffer(&mut line);
                 let mut bounded = (&mut reader).take(MAX_LINE as u64 + 1);
                 let read = tokio::select! {
                     _ = crate::wait_for_shutdown(stopping.clone()) => break None,
@@ -384,7 +384,7 @@ impl Codex {
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
             }
-            drop(reader);
+            drop((reader, line));
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
             if terminate(&mut child).await.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {

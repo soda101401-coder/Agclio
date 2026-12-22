@@ -8,6 +8,16 @@ const TERMINATE_KILL_WAIT: Duration = Duration::from_secs(3);
 
 fn invalid(message: &'static str) -> io::Error { io::Error::other(message) }
 
+pub(crate) fn reset_protocol_read_buffer(buffer: &mut Vec<u8>) {
+    // Reuse normal frames, but do not keep a rare multi-megabyte reply's
+    // scratch allocation for the entire lifetime of the CLI connection.
+    if buffer.capacity() > 8 * 1024 * 1024 {
+        *buffer = Vec::new();
+    } else {
+        buffer.clear();
+    }
+}
+
 pub(crate) async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
     if let Some(status) = child.try_wait()? { return Ok(status); }
     if let Some(pid) = child.id() {
@@ -166,5 +176,25 @@ pub(crate) async fn confirm_failed_start_cleanup(core: &FsPath, id: &str) -> boo
 pub(crate) async fn seal_failed_unstarted(core: &FsPath, id: &str) {
     if fresh_execution_record(id).is_ok() {
         let _ = seal_unused_execution(core, id).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn protocol_reader_reuses_normal_scratch_and_releases_large_frames() {
+        let mut line = Vec::with_capacity(16 * 1024);
+        line.extend(b"typical frame");
+        let allocation = line.as_ptr();
+        super::reset_protocol_read_buffer(&mut line);
+        assert!(line.is_empty());
+        assert_eq!(line.as_ptr(), allocation);
+
+        line.reserve_exact(16 * 1024 * 1024);
+        line.extend(b"large frame");
+        super::reset_protocol_read_buffer(&mut line);
+        assert_eq!(line.capacity(), 0);
+        line.extend(b"next frame");
+        assert_eq!(line.as_slice(), b"next frame");
     }
 }
