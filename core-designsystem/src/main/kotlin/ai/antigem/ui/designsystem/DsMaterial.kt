@@ -548,7 +548,7 @@ internal fun Modifier.dsFloatingInnerRim(
  * - Blur OFF: draws the surface tint and subtle rim highlight.
  * - LIQUID_GLASS + [LayerBackdrop]: renders Kyant interactive liquid glass with lens refraction,
  *   5x5 luminance adaptation, directional rim highlight, and pointer-following press glow.
- * - FROSTED: applies layered color to the shared Kyant backdrop with the standard specular rim.
+ * - FROSTED: applies optical frosted blur + 2.5D concentric bright outer ring and inner recessed groove.
  */
 @Composable
 fun Modifier.dsMaterialBackdrop(
@@ -573,9 +573,12 @@ fun Modifier.dsMaterialBackdrop(
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val surfaceAlpha = rawTintAlpha.coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f)
     if (liquidBackdrop == null) {
-        return clip(shape)
-            .background(base.copy(alpha = surfaceAlpha))
-            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
+        val baseModifier = clip(shape).background(base.copy(alpha = surfaceAlpha))
+        return if (material == GlassMaterialStyle.FROSTED) {
+            baseModifier.dsFrostedOpticalRim(shape = shape, isDark = isDark)
+        } else {
+            baseModifier.dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
+        }
     }
     if (material == GlassMaterialStyle.LIQUID_GLASS) {
         val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
@@ -610,7 +613,7 @@ fun Modifier.dsMaterialBackdrop(
         tintColor = base.copy(alpha = tintAlpha),
         isDark = isDark,
     )
-    return frosted.dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
+    return frosted.dsFrostedOpticalRim(shape = shape, isDark = isDark)
 }
 
 /**

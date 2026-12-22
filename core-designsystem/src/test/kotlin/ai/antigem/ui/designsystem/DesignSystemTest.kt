@@ -296,4 +296,30 @@ class DesignSystemTest {
         assertTrue(pureWhiteFrosted.red < 0.99f && pureWhiteFrosted.green < 0.99f)
         assertTrue(ThemeTokens.contrast(pureWhiteFrosted, dsReadableForeground(pureWhiteFrosted, Color(0xFF191919))) >= 4.5f)
     }
+
+    @Test
+    fun frostedOpticalSpec_preservesDiagonalSpecularAndConcentricInnerGroove() {
+        val dark = dsFrostedOpticalSpec(isDark = true)
+        val light = dsFrostedOpticalSpec(isDark = false)
+
+        // Backdrop saturation boost and OLED dark graphite lift
+        assertTrue(dark.backdropSaturation > 1.25f)
+        assertTrue(light.backdropSaturation > 1.15f)
+        assertTrue(dark.graphiteLiftAlpha > 0f)
+        assertEquals(0f, light.graphiteLiftAlpha, 0.0001f)
+
+        // 45-degree dual-specular outer ring: top-left primary > bottom-right secondary > unbroken mid-arc
+        assertTrue(dark.outerPrimaryAlpha in 0.35f..0.46f)
+        assertTrue(dark.outerPrimaryAlpha > dark.outerSecondaryAlpha)
+        assertTrue(dark.outerSecondaryAlpha > dark.outerMidAlpha && dark.outerMidAlpha > 0f)
+
+        assertTrue(light.outerPrimaryAlpha >= 0.88f)
+        assertTrue(light.outerPrimaryAlpha > light.outerSecondaryAlpha)
+        assertTrue(light.outerSecondaryAlpha > light.outerMidAlpha && light.outerMidAlpha >= 0.40f)
+
+        // Concentric inner soft recessed groove nested inside the outer bright ring
+        assertTrue(dark.grooveCoreAlpha > dark.grooveMidAlpha && dark.grooveMidAlpha > dark.grooveOuterAlpha)
+        assertTrue(light.grooveCoreAlpha > light.grooveMidAlpha && light.grooveMidAlpha > light.grooveOuterAlpha)
+        assertTrue(light.lightEdgeGuardAlpha in 0.03f..0.08f)
+    }
 }
