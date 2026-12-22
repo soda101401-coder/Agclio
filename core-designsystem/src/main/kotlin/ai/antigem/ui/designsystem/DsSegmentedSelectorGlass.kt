@@ -102,7 +102,7 @@ internal class SlidingPillShadow {
 /**
  * Draws the indicator pill behind the labels across all 3 material tiers with zero per-frame allocations:
  * - [GlassMaterialStyle.SOLID]: 100% opaque elevated keycap with cached dual elevation shadow + crisp top rim.
- * - [GlassMaterialStyle.FROSTED]: transitions smoothly into a restrained Miuix-style translucent mist pill
+ * - [GlassMaterialStyle.FROSTED]: transitions smoothly into a restrained translucent mist pill
  *   BEHIND the labels (so label text stays 100% razor-sharp) with soft shadow + 0.85dp frosted hairline.
  * - [GlassMaterialStyle.LIQUID_GLASS]: resting solid fill fades out cleanly as [liftProgress] rises so
  *   the sibling [DsSlidingPillGlassOverlay] clear optical lens refracts the labels underneath.
@@ -167,7 +167,7 @@ internal fun DrawScope.drawSlidingPillSurface(
 
     if (fillAlpha > 0.01f) {
         val drawColor = if (isFrosted && liftProgress > 0.01f) {
-            // Miuix-style restrained translucent mist pill behind sharp labels
+            // Restrained translucent mist pill behind sharp labels
             val mistTarget = if (isDark) {
                 Color(0xFF2E323C).copy(alpha = 0.72f)
             } else {

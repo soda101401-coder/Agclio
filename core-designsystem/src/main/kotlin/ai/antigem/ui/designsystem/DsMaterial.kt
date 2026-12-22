@@ -148,7 +148,7 @@ fun dsMaterialHasBackdrop(): Boolean =
     LocalLiquidBackdrop.current != null
 
 /**
- * FlClash-aligned material role tiers. Callers declare *what surface they are* instead of
+ * Unified material role tiers. Callers declare *what surface they are* instead of
  * branching on [GlassMaterialStyle], so FROSTED and LIQUID_GLASS always share identical coverage:
  * - [FLOATING]: top-bar capsules, dock pills, floating buttons, floating search bar.
  * - [EXPANDED]: anchored popovers, expanded cards, pull-down HUD (higher readability floor).
@@ -314,9 +314,8 @@ internal data class DsPrismHairlineAlphas(
 )
 
 /**
- * Calibrated to FlClash `prism_ui` (`LiquidGlassRim.paintLine` / `kLine = 0.67dp`):
- * continuous horizontal gradient `[side, corner, flat, flat, corner, side]` so top/bottom edges
- * remain unbroken and crisp on light canvases while sides carry subtle optical darkening.
+ * Continuous 0.67dp horizontal gradient `[side, corner, flat, flat, corner, side]` so top/bottom
+ * edges remain unbroken and crisp on light canvases while sides carry subtle optical darkening.
  */
 internal fun dsPrismHairlineAlphas(
     isDark: Boolean,
@@ -354,7 +353,7 @@ internal fun dsFloatingBevelTopAlpha(isDark: Boolean, tier: DsSurfaceRimTier): F
     (if (isDark) 0.18f else 0.44f) * dsSurfaceRimAlphaScale(tier)
 
 /**
- * Sculpted 3D inner bevel for filled capsule buttons (calibrated to FlClash `prism_ui`):
+ * Sculpted 3D inner bevel for filled capsule buttons:
  * combines a continuous 0.67dp horizontal outer hairline on light fills with a two-band inner
  * specular chamfer + soft volume cushion so buttons read as tactile 3D objects rather than flat strokes.
  */
@@ -450,7 +449,7 @@ internal fun Modifier.dsButtonInnerBevel(
 
 /** Optical rim intensity tier for two-layer dimensional surfaces. */
 enum class DsSurfaceRimTier {
-    /** Full-strength FlClash-calibrated outer hairline + 3D inner bevel for floating capsules, bars, and popovers. */
+    /** Full-strength outer hairline + 3D inner bevel for floating capsules, bars, and popovers. */
     FLOATING,
 
     /** Crisp (~72%) dimensional rim for in-page cards, tracks, and filter pills so they separate cleanly on pure-white canvases without competing with floating chrome. */
@@ -463,11 +462,11 @@ internal fun dsSurfaceRimAlphaScale(tier: DsSurfaceRimTier): Float = when (tier)
 }
 
 /**
- * Unified FlClash `prism_ui`-calibrated dimensional surface rim:
- * 1) Continuous 0.67dp (`kLine`) horizontal gradient outer hairline (`LiquidGlassRim.paintLine`)
- *    keeping top, bottom, and side contours crisp and unbroken on light canvases;
- * 2) Two-band inset 3D specular chamfer + soft volume cushion (`_shineBands`-inspired falloff)
- *    giving cards, buttons, bars, and popovers subtle sculpted depth rather than a flat pasted stroke.
+ * Unified dimensional surface rim:
+ * 1) Continuous 0.67dp horizontal gradient outer hairline keeping top, bottom, and side contours
+ *    crisp and unbroken on light canvases;
+ * 2) Two-band inset 3D specular chamfer + soft volume cushion giving cards, buttons, bars, and
+ *    popovers subtle sculpted depth rather than a flat pasted stroke.
  */
 @Composable
 fun Modifier.dsSurfaceInnerRim(
@@ -631,7 +630,7 @@ internal fun dsInsetMaterialFillColor(
             DsMaterialPreset.frostedTintMin.resolve(isDark),
             DsMaterialPreset.frostedTintMax.resolve(isDark),
         )
-        dsMiuixFrostedSurfaceColor(
+        dsFrostedSurfaceColor(
             backdropColor = canvasBackground,
             veilTint = base.copy(alpha = tintAlpha),
             isDark = isDark,
@@ -719,7 +718,7 @@ fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean = true): Modifier 
 
 /**
  * Whisper-light translucent edge veil for screens whose top/bottom chrome consists entirely of
- * floating glass capsules (e.g. main chat stage, matching Telegram chat).
+ * floating glass capsules (e.g. main chat stage).
  * Keeps scrolled messages crisp around the floating capsules while gently protecting status-bar
  * and gesture-bar legibility without full-width blur or an opaque shelf.
  */

@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Unified hairline width calibrated to FlClash `prism_ui` (`LiquidGlassRim.paintLine` / `kLine`). */
+/** Unified outer hairline width for dimensional surface rims. */
 val DS_PRISM_HAIRLINE_WIDTH: Dp = 0.67.dp
 
 data class DsMaterialAlphaTier(
@@ -24,7 +24,7 @@ data class DsPopoverElevationTier(
 
 /**
  * Single source of truth for material alpha, blur, and popover elevation presets across
- * SOLID, FROSTED, and LIQUID_GLASS surfaces (calibrated to FlClash `prism_ui`).
+ * SOLID, FROSTED, and LIQUID_GLASS surfaces.
  */
 object DsMaterialPreset {
     const val minSurfaceAlpha: Float = 0.40f

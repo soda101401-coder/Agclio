@@ -277,22 +277,22 @@ class DesignSystemTest {
     }
 
     @Test
-    fun miuixFrostedSurfaceColor_liftsDarkCanvasAndGuardsPureWhite() {
+    fun frostedSurfaceColor_liftsDarkCanvasAndGuardsPureWhite() {
         val darkCanvas = Color(0xFF121214)
         val darkVeil = Color(0xFF1E1E22).copy(alpha = 0.78f)
-        val darkFrosted = dsMiuixFrostedSurfaceColor(darkCanvas, darkVeil, isDark = true)
+        val darkFrosted = dsFrostedSurfaceColor(darkCanvas, darkVeil, isDark = true)
         assertEquals(1f, darkFrosted.alpha, 0.001f)
         assertTrue(darkFrosted.red > darkCanvas.red)
         assertTrue(ThemeTokens.contrast(darkFrosted, dsReadableForeground(darkFrosted, Color(0xFFF2F2F2))) >= 4.5f)
 
         val lightGrayCanvas = Color(0xFFF2F2F7)
         val lightVeil = Color.White.copy(alpha = 0.86f)
-        val lightFrosted = dsMiuixFrostedSurfaceColor(lightGrayCanvas, lightVeil, isDark = false)
+        val lightFrosted = dsFrostedSurfaceColor(lightGrayCanvas, lightVeil, isDark = false)
         assertEquals(1f, lightFrosted.alpha, 0.001f)
         assertTrue(ThemeTokens.contrast(lightFrosted, dsReadableForeground(lightFrosted, Color(0xFF191919))) >= 4.5f)
 
         // Pure white dialogs must not vanish into #FFFFFF
-        val pureWhiteFrosted = dsMiuixFrostedSurfaceColor(Color.White, Color.White.copy(alpha = 0.86f), isDark = false)
+        val pureWhiteFrosted = dsFrostedSurfaceColor(Color.White, Color.White.copy(alpha = 0.86f), isDark = false)
         assertTrue(pureWhiteFrosted.red < 0.99f && pureWhiteFrosted.green < 0.99f)
         assertTrue(ThemeTokens.contrast(pureWhiteFrosted, dsReadableForeground(pureWhiteFrosted, Color(0xFF191919))) >= 4.5f)
     }

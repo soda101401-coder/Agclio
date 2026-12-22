@@ -41,14 +41,14 @@
 所有设置页、二级子页、引导/阅读器全屏弹窗及工作区工具页统一遵循以下顶栏与边缘材质规范：
 
 - **统一页面壳与顶栏组件**：默认使用 `DsPageFrame(overlayHeader = true)` + `DsTopBar`（设置页使用 `SettingsSubPage` / `DsSettingsSubPage` / `SettingsTopBar`），使用统一圆形毛玻璃操作按钮；禁止新增原生 `TopAppBar` / `CenterAlignedTopAppBar` / `SmallTopAppBar` / `MediumTopAppBar` / `LargeTopAppBar`，禁止手搓 `Row + DsIconButton + DsHairlineDivider` 实色顶栏。
-- **Telegram 式渐进模糊与柔边渐隐**：顶栏与状态栏区域统一通过 `dsEdgeMaterial` / `dsTopEdgeMaterial` 承载渐进毛玻璃模糊与柔和渐变渐隐（`solidFraction = 0f`、开启 `backdrop = true`），禁止使用不透明纯色遮帘或 `DsHairlineDivider` 硬切分界线；正文滚动容器通过 `LocalPageHeaderHeight.current` 预留顶部内边距，让内容自然滚入顶栏与状态栏后方。
+- **渐进模糊与柔边渐隐**：顶栏与状态栏区域统一通过 `dsEdgeMaterial` / `dsTopEdgeMaterial` 承载渐进毛玻璃模糊与柔和渐变渐隐（`solidFraction = 0f`、开启 `backdrop = true`），禁止使用不透明纯色遮帘或 `DsHairlineDivider` 硬切分界线；正文滚动容器通过 `LocalPageHeaderHeight.current` 预留顶部内边距，让内容自然滚入顶栏与状态栏后方。
 - **底部悬浮停靠栏同源规则**：底部悬浮胶囊/输入栏（如文件浏览器底部胶囊、聊天输入停靠栏）遵循同套渐进边缘模糊与柔边渐隐材质规范，保持上下边缘视觉连续。
-- **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
+- **全胶囊悬浮顶/底栏（聊天主舞台）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
 - **原生画布例外（`// ui-native:`）**：仅当全屏页面内容为 WebView、画布、PTY 终端或 IDE 编辑器等交互表面、叠层顶栏会遮挡首行交互区域时，允许使用 `DsPageFrame(overlayHeader = false)` 配合 `DsTopBar`，且必须在调用处显式标注 `// ui-native: 具体原因`。
 
-## FlClash 统一交互语法与单选收口规则（全端铁律）
+## 统一交互语法与单选收口规则（全端铁律）
 
-除聊天主舞台（消息气泡、工具调用卡、思考折叠、Diff 与输入栏）外，全端设置、管理、表单与选择场景统一收口到 FlClash 交互语法，严禁在业务页自创额外变体：
+除聊天主舞台（消息气泡、工具调用卡、思考折叠、Diff 与输入栏）外，全端设置、管理、表单与选择场景统一收口到同一套交互语法，严禁在业务页自创额外变体：
 
 - **2–5 项设置枚举单选 → 锚定弹出菜单行（`DsOptionRow`）**：统一使用 `DsOptionRow`（右侧胶囊触发 `DsAnchoredChoiceMenu`），单行零副标题，解释性说明统一落到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`。
 - **2–3 项平级视图/Tab 切换或 2 项面板模式头 → 滑块分段器（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：仅用于平级视图切换（如页面 Tab / 筛选器）或 2 项面板模式头（如「跟随系统 / 自定义」），禁止把多个设置枚举堆叠成一排排滑块。
@@ -58,15 +58,15 @@
 - **异步进度与零禁用清单**：统一非阻塞顶部进度条 + 行内锁定 + 顶部浮层提示（`DsNotificationHost`），零阻塞 Loading 弹窗；全端 **0 FAB、0 侧滑删除、0 下拉刷新、0 底部 SnackBar/Toast**；单行最多 4 槽位且仅 1 个主控件，移动 Sheet 顶栏 ≤3 个动作槽位。
 - **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏设置单选、禁止整页手写 `DsRadioButton` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选、禁止把多选项拆成两排堆叠滑块。
 
-## 分组说明与提示文案下沉规则（Telegram 式卡片外 Footer）
+## 分组说明与提示文案下沉规则（卡片外 Footer）
 
-参考 Telegram 分组设置页的视觉层级，将卡片内空间留给操作与状态，说明性文案统一放在卡片外下方：
+遵循分组设置页的清晰视觉层级，将卡片内空间留给操作与状态，说明性文案统一放在卡片外下方：
 
 - **统一使用卡片外 Footer**：静态说明、生效范围、默认策略、兼容说明以及无操作按钮的中性提示，统一放在对应分组卡片**下方**的画布上，设置页优先使用 `SettingsSection(footer = ...)` / `SettingsSectionFooter`，其他模块使用 `DsSectionFooter`。
 - **禁止中性说明塞入卡片或横幅**：禁止用无操作按钮的中性 `DsHintBanner`（默认 `tone = DsStatusTone.NEUTRAL` 且无 `actionLabel`）承载静态解释性文案；禁止把纯说明段落塞进卡片内部占行，或通过 `DsSectionHeader(subtitle = ...)` 把长段解释堆在卡片上方。
 - **`DsHintBanner` 的保留边界**：仅用于**动态反馈或强提醒**——包括 `DANGER`（错误/失败）、`WARNING`（风险/未生效/配置冲突提醒）、`SUCCESS`（显式完成反馈），或带有 `actionLabel`/`onAction` 可点击动作的引导横幅；这类动态或可交互横幅保持使用 `DsHintBanner`，不降级为静默 footer。
 
-## 高频交互与动效标准（Telegram 式交互原语）
+## 高频交互与动效标准（公共交互原语）
 
 下列 7 套动效原语统一在 `core-designsystem` 单点沉淀、复用 `AppMotion` 弹簧曲线并遵循减弱动效（`AgclioDesign.reducedMotion`）；所有落点必须严守「不改动聊天主舞台既有入口职责」边界：
 

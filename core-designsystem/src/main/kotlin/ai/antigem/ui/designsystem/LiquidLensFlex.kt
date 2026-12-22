@@ -18,9 +18,8 @@ import kotlin.math.pow
 import kotlin.math.tanh
 
 /**
- * Kotlin/Compose adaptation of TelegramMessenger/Telegram-iOS `LiquidLensFlex.swift`
- * (4334a025cfdf, GPL-2.0-or-later; see docs/ui/motion.md), (reverse-engineered from UIKitCore 27.0
- * `_UIFlexInteraction` loupe variant 4).
+ * Velocity/acceleration flex integrator for sliding glass pills. Attribution and license:
+ * third_party/NOTICES.md.
  *
  * Provides frame-rate-independent EMA velocity/acceleration tracking, size-interpolated flex bounds
  * (`37dp..70dp`), smooth `tanh` asymptotic `softClamp`, and a 480 Hz semi-implicit Euler spring

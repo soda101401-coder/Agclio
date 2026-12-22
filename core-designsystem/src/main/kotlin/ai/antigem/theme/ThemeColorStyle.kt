@@ -53,7 +53,7 @@ data class SettingsGlyphPalette(
     }
 }
 
-/** Accent seeds from FlClash's default theme palette. */
+/** Default accent seed presets for the theme palette. */
 val DefaultAccentSeedPresets: List<Long> = listOf(
     0xFFF44847L,
     0xFF007AFFL,
@@ -69,7 +69,7 @@ private val PureInk = Color(0xFF111114)
 private val PureWhite = Color.White
 
 /**
- * 4-tier surface hierarchy aligned with FlClash / prism_ui:
+ * 4-tier surface hierarchy:
  * Page -> Card -> Block -> Inset, with dark-only elevation for sheets/dialogs.
  */
 enum class DsSurfaceLevel {
@@ -93,7 +93,7 @@ enum class DsSurfaceLevel {
 }
 
 /**
- * Lifts every dark surface slot up one tier (prism_ui ElevatedSurfaceExt.elevated),
+ * Lifts every dark surface slot up one tier,
  * preventing BottomSheets, Dialogs, and floating overlays from vanishing into Pure Black OLED.
  */
 fun elevateDarkColorScheme(scheme: ColorScheme): ColorScheme {
