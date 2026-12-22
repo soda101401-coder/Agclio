@@ -81,4 +81,21 @@ class PopupFluidMotionTest {
         assertTrue(popupFluidDistance(pose.copy(blend = 0f), gap) > 0f)
         assertTrue(popupFluidDistance(pose, gap) < 0f)
     }
+
+    @Test fun overlapsAnchorDistinguishesCoveringAndAdjacentPopups() {
+        assertTrue(popupFluidOverlapsAnchor(history, historyCard))
+        assertTrue(!popupFluidOverlapsAnchor(workspace, workspaceCard))
+    }
+
+    @Test fun attachedDropReturnsExactAnchorAtEndpointsAndDeformsMidFlight() {
+        val duration = POPUP_FLUID_OPEN_MS / 1000f
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, 0f, duration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, true, duration, duration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, 0f, duration, 3f))
+        assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, duration, duration, 3f))
+        val openPull = popupFluidAttachedDrop(workspace, workspaceCard, true, 0.055f, duration, 3f)
+        assertTrue("Opening pull should tug upward toward the card", openPull.center.y < workspace.center.y)
+        val closeRecoil = popupFluidAttachedDrop(workspace, workspaceCard, false, 0.16f, duration, 3f)
+        assertTrue("Closing recoil should compress downward away from the card", closeRecoil.center.y > workspace.center.y)
+    }
 }

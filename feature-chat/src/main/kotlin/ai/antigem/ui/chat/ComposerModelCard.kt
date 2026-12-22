@@ -141,12 +141,25 @@ internal fun ComposerModelCardPopover(
     val right = minOf(composerSpan.last + 1, windowWidth - safe.getRight(density, direction))
     if (right <= left) return
     val composerWidth = with(density) { (right - left).toDp() }
+    val deliverExit: () -> Unit = {
+        val action = exit
+        onDismiss()
+        when (action) {
+            PopoverExit.OPEN_PICKER -> onOpenFullPicker()
+            PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
+            else -> Unit
+        }
+    }
     DsButtonAnchoredPopup(
         anchor = IntRect(left, anchor.top, right, anchor.bottom),
         motionAnchor = anchor,
         maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() }.coerceAtMost(ai.antigem.ui.designsystem.DS_POPOVER_SHADOW_INSET),
         focusable = false,
         waitForFirstPlacement = true,
+        popupTrigger = trigger,
+        fluidExpanded = exit == null,
+        onFluidClosed = deliverExit,
+        fluidRadius = AgclioDesign.radii.composer,
         onDismissRequest = {
             if (exit == null) {
                 exit = PopoverExit.DISMISS
@@ -157,15 +170,7 @@ internal fun ComposerModelCardPopover(
         DsCompactPopoverMotion(
             closing = exit != null,
             trigger = trigger,
-            onClosed = {
-                val action = exit
-                onDismiss()
-                when (action) {
-                    PopoverExit.OPEN_PICKER -> onOpenFullPicker()
-                    PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
-                    else -> Unit
-                }
-            },
+            onClosed = deliverExit,
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(

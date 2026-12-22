@@ -173,7 +173,14 @@ fun AttachmentSelectorBottomSheet(
             waitForFirstPlacement = true,
             onDismissRequest = { close() },
             horizontalAlignment = Alignment.Start,
-            focusable = true
+            focusable = true,
+            popupTrigger = trigger,
+            fluidExpanded = afterClose == null,
+            onFluidClosed = {
+                val action = afterClose
+                onDismiss()
+                action?.invoke()
+            },
         ) {
             menu()
         }

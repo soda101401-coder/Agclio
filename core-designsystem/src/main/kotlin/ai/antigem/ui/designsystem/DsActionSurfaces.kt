@@ -255,7 +255,9 @@ fun DsButtonAnchoredPopup(
     maxShadowInset: Dp = DS_POPOVER_SHADOW_INSET,
     waitForFirstPlacement: Boolean = false,
     fluidTrigger: DsFluidPopupTrigger? = null,
+    popupTrigger: DsPopupTriggerState? = null,
     fluidExpanded: Boolean = false,
+    onFluidClosed: (() -> Unit)? = null,
     onFluidTriggerTap: ((IntOffset) -> Boolean)? = null,
     fluidRadius: Dp = AgclioDesign.radii.popover,
     content: @Composable () -> Unit
@@ -267,10 +269,10 @@ fun DsButtonAnchoredPopup(
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
     val origin = remember { mutableStateOf<TransformOrigin?>(null) }
     val jelly = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
-    val fluid = fluidTrigger?.takeIf { jelly && it.recorded && it.bounds != null }
+    val fluid = (fluidTrigger ?: popupTrigger?.fluidTrigger)?.takeIf { jelly && it.recorded && it.bounds != null }
     val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
     val spread = with(density) { 23.dp.roundToPx() }
-    val space = fluid?.bounds?.let { PopupFluidSpace(0, it.height + spread) } ?: PopupFluidSpace.None
+    val space = fluid?.bounds?.let { PopupFluidSpace(0, maxOf(it.height, motionAnchor.height) + spread) } ?: PopupFluidSpace.None
     val currentSpace by rememberUpdatedState(space)
     val currentFluid by rememberUpdatedState(fluid)
     val morphTarget = if (jelly) remember { mutableStateOf<PopupMorphTarget?>(null) } else null
@@ -343,7 +345,7 @@ fun DsButtonAnchoredPopup(
             if (fluid != null) {
                 DsFluidPopupWindowBody(
                     fluid, fluidExpanded, fluidPlacement.value, space, fluidRadius, onDismissRequest,
-                    onSourceTap = onFluidTriggerTap, content = body,
+                    onClosed = onFluidClosed, onSourceTap = onFluidTriggerTap, content = body,
                 )
             } else body()
         }
@@ -360,6 +362,13 @@ fun DsCompactPopoverMotion(
     trigger: DsPopupTriggerState? = null,
     content: @Composable () -> Unit
 ) {
+    val shadowInset = LocalPopoverShadowInset.current
+    if (LocalFluidPopupBody.current != null) {
+        Box(modifier.padding(shadowInset), contentAlignment = contentAlignment) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp, LocalActionSurfaceInteractive provides !closing, content = content)
+        }
+        return
+    }
     val reducedMotion = AgclioDesign.reducedMotion
     val motionStyle = ThemeManager.popupMotionStyle
     val optionalOrigin = LocalOptionalButtonPopupOrigin.current
@@ -376,12 +385,8 @@ fun DsCompactPopoverMotion(
     val revealReady = LocalButtonRevealReady.current || reducedMotion || closing
     val triggerReady = jellyContainer && revealReady && containerBounds?.value != null
     if (trigger != null && triggerReady) {
-        DisposableEffect(trigger, scaleXAnim) {
-            onDispose { trigger.released(scaleXAnim) }
-        }
-        LaunchedEffect(trigger, closing) {
-            if (!closing) trigger.opened(scaleXAnim)
-        }
+        DisposableEffect(trigger, scaleXAnim) { onDispose { trigger.released(scaleXAnim) } }
+        LaunchedEffect(trigger, closing) { if (!closing) trigger.opened(scaleXAnim) }
     }
     LaunchedEffect(closing, reducedMotion, revealReady, motionStyle, trigger) {
         if (!closing) {
@@ -456,7 +461,6 @@ fun DsCompactPopoverMotion(
             latestOnClosed()
         }
     }
-    val shadowInset = LocalPopoverShadowInset.current
     val jellyProgressX = { popupJellyProgress(scaleXAnim.value, startX) }
     val jellyProgressY = { popupJellyProgress(scaleYAnim.value, startY) }
     Box(

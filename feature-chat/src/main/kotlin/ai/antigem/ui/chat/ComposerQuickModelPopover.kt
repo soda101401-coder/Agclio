@@ -156,19 +156,24 @@ internal fun ComposerQuickModelPopover(
         onScrolled = drag::refreshHover
     )
 
+    val deliverQuickClose: () -> Unit = {
+        val picked = if (sliderRelease != null) sliderRelease.picked else pendingSelection
+        pendingSelection = null
+        if (picked != null) onSelect(picked) else onDismiss()
+    }
     DsButtonAnchoredPopup(
         anchor = anchor,
         focusable = !drag.pointerHeld && sliderRelease == null,
+        popupTrigger = trigger,
+        fluidExpanded = !closing,
+        onFluidClosed = deliverQuickClose,
+        fluidRadius = AgclioDesign.radii.composer,
         onDismissRequest = { if (!drag.pointerHeld && !closing) requestedClose = true }
     ) {
         DsCompactPopoverMotion(
             closing = closing,
             trigger = trigger,
-            onClosed = {
-                val picked = if (sliderRelease != null) sliderRelease.picked else pendingSelection
-                pendingSelection = null
-                if (picked != null) onSelect(picked) else onDismiss()
-            },
+            onClosed = deliverQuickClose,
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(

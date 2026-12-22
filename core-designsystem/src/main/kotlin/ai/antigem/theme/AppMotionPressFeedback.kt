@@ -1,5 +1,9 @@
 package ai.antigem.theme
 
+import ai.antigem.ui.designsystem.DsFluidPopupTrigger
+import ai.antigem.ui.designsystem.dsFluidPopupTrigger
+import ai.antigem.ui.designsystem.rememberDsFluidPopupTrigger
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -224,6 +228,7 @@ class DsPopupTriggerState internal constructor() {
 
     private var phase by mutableStateOf(Phase.Idle)
     private var source: Any? = null
+    internal var fluidTrigger by mutableStateOf<DsFluidPopupTrigger?>(null)
     internal val openForRebound: Boolean get() = phase == Phase.Open
     internal val hasLanded: Boolean get() = phase == Phase.Landed
 
@@ -259,12 +264,23 @@ fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState):
 /** Keep a paired button's glyph/tint on the same visual state without changing its business state. */
 @Composable
 fun isPopupTriggerVisuallyOpen(expanded: Boolean, trigger: DsPopupTriggerState?): Boolean =
-    expanded && (trigger == null || !isJellyPopupMotionEnabled() || trigger.openForRebound)
+    expanded && (trigger == null || !isJellyPopupMotionEnabled() || trigger.openForRebound || trigger.fluidTrigger != null)
 
 @Composable
-fun Modifier.dsJellyPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState?): Modifier =
-    if (trigger == null) dsJellyPopupRebound(expanded, closeAlreadyLanded = true)
-    else dsPairedPopupRebound(expanded && trigger.openForRebound, trigger)
+fun Modifier.dsJellyPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState?): Modifier {
+    if (trigger == null) return dsJellyPopupRebound(expanded, closeAlreadyLanded = true)
+    val fluidEnabled = isJellyPopupMotionEnabled()
+    val fluid = rememberDsFluidPopupTrigger()
+    DisposableEffect(trigger, fluid, fluidEnabled) {
+        trigger.fluidTrigger = if (fluidEnabled) fluid else null
+        onDispose { if (trigger.fluidTrigger === fluid) trigger.fluidTrigger = null }
+    }
+    return if (fluidEnabled) {
+        dsFluidPopupTrigger(fluid, enabled = true)
+    } else {
+        dsPairedPopupRebound(expanded && trigger.openForRebound, trigger)
+    }
+}
 
 @Composable
 fun Modifier.dsJellyPopupRebound(trigger: DsPopupTriggerState, activeAnchor: Boolean = true): Modifier =

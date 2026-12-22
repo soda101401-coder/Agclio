@@ -340,7 +340,7 @@ internal fun ChatComposerWorkspaceControl(
                 waitForFirstPlacement = true,
                 onDismissRequest = { onExpandedChange(false) },
                 horizontalAlignment = Alignment.Start,
-                motionAnchor = (if (showLocalRuntime && openedFromDot) dotBounds else nameBounds) ?: anchor,
+                motionAnchor = anchor,
                 fluidTrigger = workspaceTrigger,
                 fluidExpanded = workspaceExpanded,
                 onFluidTriggerTap = { pointer ->
