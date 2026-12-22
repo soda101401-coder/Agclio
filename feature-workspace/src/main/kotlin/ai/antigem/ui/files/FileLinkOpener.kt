@@ -34,7 +34,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsTransferProgress
 import ai.antigem.ui.designsystem.DsTopStatusPopup
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.CoroutineScope
@@ -326,39 +326,16 @@ private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
             .padding(horizontal = 16.dp)
             .widthIn(min = 240.dp, max = 380.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
         ) {
-            DsMorphingContent(
-                targetState = progress == null,
-                modifier = Modifier.weight(1f),
-                label = "busy_dialog_progress"
-            ) { indeterminate ->
-                val p = progress
-                if (indeterminate || p == null) {
-                    DsLoadingRow(label = label)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            label,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis
-                        )
-                        DsProgress(
-                            progress = p,
-                            label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((p * 100).toInt()).toString())
-                        )
-                    }
-                }
-            }
-            DsButton(
-                text = stringResource(R.string.accounts_ui_cancel),
-                onClick = onCancel,
-                kind = DsButtonKind.TEXT
+            DsTransferProgress(
+                label = label,
+                progress = progress,
+                onCancel = onCancel,
+                cancelLabel = stringResource(R.string.accounts_ui_cancel)
             )
         }
     }

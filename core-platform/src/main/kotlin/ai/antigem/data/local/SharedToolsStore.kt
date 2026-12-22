@@ -357,7 +357,17 @@ internal suspend fun SharedTools.installNativeGitHubCliImpl(
             else completed.completeExceptionally(failure)
         }
     ) {
-        result = NativeToolPackages.installGitHubCli(app, runtime, onLine)
+        result = NativeToolPackages.installGitHubCli(app, runtime) { line ->
+            val progress = ComponentTasks.downloadProgress(line)
+            if (progress != null) {
+                onTransfer(progress.downloadedBytes, progress.totalBytes, false)
+            } else if (line.isNotBlank()) {
+                if (line.contains("extracting", ignoreCase = true) || line.contains("解压")) {
+                    onTransfer(null, null, true)
+                }
+                onLine(line)
+            }
+        }
     }
     check(started) { "Another native package operation is running in this environment" }
     try {

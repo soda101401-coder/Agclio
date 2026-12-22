@@ -195,16 +195,11 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         val total = progress.total?.let { " / " + Formatter.formatFileSize(context, it) }.orEmpty()
         val label = stringResource(R.string.linux_backup_working, phase, bytes + total)
         val totalBytes = progress.total?.takeIf { it > 0 }
-        if (totalBytes != null) {
-            DsProgress(
-                progress = (progress.bytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f),
-                label = label,
-                showPercent = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            DsLoadingRow(label = label, modifier = Modifier.fillMaxWidth())
-        }
+        ComponentTransferProgress(
+            label = label,
+            progress = totalBytes?.let { (progress.bytes.toDouble() / it).toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
     error?.let { DsHintBanner(text = stringResource(R.string.linux_backup_failed, it), tone = DsStatusTone.WARNING) }
     outcome?.let { Text(stringResource(it), style = AgclioDesign.typography.rowSubtitle) }

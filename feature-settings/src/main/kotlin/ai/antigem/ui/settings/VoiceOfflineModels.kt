@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.LegacySpeechFile
 import ai.antigem.core.voice.LegacySpeechFiles
@@ -77,22 +80,42 @@ internal fun VoiceOfflineModels(language: String, cardBg: Color) {
 
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(title = stringResource(R.string.voice_settings_section_local_models))
+        val packActive = pack.phase == SpeechPackPhase.DOWNLOADING || pack.phase == SpeechPackPhase.CHECKING
         DsSettingsGroup(count = 1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(R.string.voice_settings_language),
-                subtitle = packDescription(pack),
-                trailing = {
-                    if (pack.phase == SpeechPackPhase.AVAILABLE || pack.phase == SpeechPackPhase.UNKNOWN ||
-                        pack.phase == SpeechPackPhase.FAILED) {
-                        DsButton(
-                            text = stringResource(R.string.voice_settings_model_download),
-                            onClick = { LocalSpeechModelManager.download(context, language) },
-                            kind = DsButtonKind.SECONDARY,
-                            size = DsButtonSize.COMPACT
-                        )
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_settings_language),
+                    subtitle = if (packActive) null else packDescription(pack),
+                    trailing = {
+                        if (pack.phase == SpeechPackPhase.AVAILABLE || pack.phase == SpeechPackPhase.UNKNOWN ||
+                            pack.phase == SpeechPackPhase.FAILED) {
+                            DsButton(
+                                text = stringResource(R.string.voice_settings_model_download),
+                                onClick = { LocalSpeechModelManager.download(context, language) },
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT
+                            )
+                        }
                     }
+                )
+                if (packActive) {
+                    val activeLabel = when (pack.phase) {
+                        SpeechPackPhase.CHECKING -> stringResource(R.string.voice_pack_checking)
+                        else -> stringResource(R.string.voice_pack_requesting)
+                    }.let { msg -> if (pack.language.isBlank()) msg else "${pack.language} · $msg" }
+                    ComponentTransferProgress(
+                        label = activeLabel,
+                        progress = if (pack.phase == SpeechPackPhase.DOWNLOADING) {
+                            pack.progress?.let { (it / 100f).coerceIn(0f, 1f) }
+                        } else null,
+                        modifier = Modifier.padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
+                        )
+                    )
                 }
-            )
+            }
         }
         DsSectionFooter(text = stringResource(R.string.voice_settings_section_local_models_subtitle))
         if (legacy.isNotEmpty()) {

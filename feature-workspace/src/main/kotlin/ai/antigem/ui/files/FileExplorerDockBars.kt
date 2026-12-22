@@ -93,21 +93,36 @@ internal fun FileExplorerBottomBar(
                     .background(MaterialTheme.colorScheme.inverseSurface)
                     .clickable(enabled = collapseFraction > 0.2f) { onExpandDock() }
             ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        (state.busy ?: "") + (state.busyTransferDetail?.let { "  " + it } ?: state.busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.busyTransferJob != null) {
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = { state.busyTransferJob?.cancel() },
-                            kind = DsButtonKind.TEXT,
-                            containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
-                            contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            (state.busy ?: "") + (state.busyTransferDetail?.let { "  " + it } ?: state.busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.busyTransferJob != null) {
+                            DsButton(
+                                text = stringResource(R.string.accounts_ui_cancel),
+                                onClick = { state.busyTransferJob?.cancel() },
+                                kind = DsButtonKind.TEXT,
+                                containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                            )
+                        }
+                    }
+                    state.busyProgress?.takeIf { it.isFinite() && it in 0f..1f }?.let { fraction ->
+                        DsProgress(
+                            progress = fraction,
+                            trackHeight = 3.dp,
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

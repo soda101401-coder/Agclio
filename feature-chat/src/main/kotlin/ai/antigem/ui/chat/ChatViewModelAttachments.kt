@@ -236,7 +236,7 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
         reference = true
     )
     uploadFolders[id] = folder to connection
-    _attachmentProgress.update { it + (id to 0f) }
+    _attachmentProgress.update { it + (id to if (fileSize > 0L) 0f else -1f) }
     val job = viewModelScope.launch {
         var sentTotal = 0L
         var lastPercent = -1

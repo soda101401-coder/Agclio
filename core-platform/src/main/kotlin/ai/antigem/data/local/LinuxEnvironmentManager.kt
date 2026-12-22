@@ -20,8 +20,14 @@ enum class LinuxInstallPhase {
     val cancellable get() = this in setOf(DOWNLOADING, EXTRACTING, VERIFYING)
     val busy get() = cancellable || this == MAINTAINING
 }
-data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null,
-    val detail: String? = null)
+data class LinuxInstallStatus(
+    val phase: LinuxInstallPhase,
+    val percent: Int = 0,
+    val error: String? = null,
+    val detail: String? = null,
+    val downloadedBytes: Long? = null,
+    val totalBytes: Long? = null
+)
 
 /**
  * Independent Linux rootfs provisioning from pinned OCI or checksum-verified HTTPS archives.

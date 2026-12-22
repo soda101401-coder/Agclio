@@ -336,29 +336,16 @@ internal fun AgentCliJobFeedback(
                 label = "agent_cli_job_feedback"
             ) { isActive ->
                 if (isActive) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            ComponentTransferProgress(
-                                label = stringResource(R.string.agclio_cli_running, title),
-                                downloaded = local?.downloadedBytes,
-                                total = local?.totalBytes,
-                                processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
-                            )
-                        }
-                        if (local != null && agent != null) {
-                            DsButton(
-                                text = stringResource(R.string.accounts_ui_cancel),
-                                kind = DsButtonKind.SECONDARY,
-                                size = DsButtonSize.COMPACT,
-                                minHeight = 34.dp,
-                                onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } },
-                            )
-                        }
-                    }
+                    ComponentTransferProgress(
+                        label = stringResource(R.string.agclio_cli_running, title),
+                        downloaded = local?.downloadedBytes,
+                        total = local?.totalBytes,
+                        processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+                        onCancel = if (local != null && agent != null) {
+                            { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } }
+                        } else null,
+                        cancelLabel = stringResource(R.string.accounts_ui_cancel),
+                    )
                 } else {
                     val status = when (result) {
                         0 -> stringResource(R.string.agclio_cli_complete, title)

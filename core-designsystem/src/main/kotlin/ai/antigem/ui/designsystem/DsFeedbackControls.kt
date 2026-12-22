@@ -13,7 +13,9 @@ import ai.antigem.ui.components.ChatToastType
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import android.text.format.Formatter
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.animation.AnimatedVisibility
@@ -529,6 +531,8 @@ fun DsProgress(
                         text = label,
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -537,8 +541,10 @@ fun DsProgress(
                 if (showPercent) {
                     Text(
                         text = "$percent%",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = AgclioDesign.spacing.sm)
                     )
                 }
             }
@@ -564,6 +570,89 @@ fun DsProgress(
                 )
             }
         }
+    }
+}
+
+/** Returns finite fraction in 0f..1f only when real transfer byte totals exist. */
+fun dsTransferFraction(downloaded: Long?, total: Long?): Float? {
+    if (downloaded == null || total == null || downloaded <= 0L || total < downloaded) return null
+    return (downloaded.toDouble() / total.toDouble()).toFloat()
+}
+
+/**
+ * Unified download/install/transfer progress row across all modules.
+ * - Determinate bytes (`downloadedBytes` + `totalBytes`): linear bar + bytes label + tabular `%`.
+ * - Determinate fraction (`progress` in `0f..1f`): linear bar + `label` + tabular `%`.
+ * - Indeterminate received bytes (`downloadedBytes > 0`, no total): block-scan `DsLoadingRow` + received bytes.
+ * - Indeterminate stage (`processingLabel` or unknown progress): block-scan `DsLoadingRow` + stage/fallback label.
+ */
+@Composable
+fun DsTransferProgress(
+    label: String,
+    modifier: Modifier = Modifier,
+    downloadedBytes: Long? = null,
+    totalBytes: Long? = null,
+    progress: Float? = null,
+    processingLabel: String? = null,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    onCancel: (() -> Unit)? = null,
+    cancelLabel: String? = null,
+) {
+    val context = LocalContext.current
+    val byteFraction = if (processingLabel == null) dsTransferFraction(downloadedBytes, totalBytes) else null
+    val activeFraction = byteFraction ?: if (processingLabel == null) {
+        progress?.takeIf { it.isFinite() && it in 0f..1f }
+    } else {
+        null
+    }
+    val rowContent: @Composable () -> Unit = {
+        DsMorphingContent(
+            targetState = activeFraction != null,
+            modifier = Modifier.fillMaxWidth(),
+            label = "ds_transfer_progress"
+        ) { determinate ->
+            if (determinate && activeFraction != null) {
+                val barLabel = if (byteFraction != null && downloadedBytes != null && totalBytes != null) {
+                    stringResource(
+                        R.string.component_transfer_bytes,
+                        Formatter.formatFileSize(context, downloadedBytes),
+                        Formatter.formatFileSize(context, totalBytes)
+                    )
+                } else {
+                    label
+                }
+                DsProgress(
+                    progress = activeFraction,
+                    label = barLabel,
+                    tone = tone,
+                    modifier = Modifier.fillMaxWidth(),
+                    showPercent = true
+                )
+            } else {
+                val text = processingLabel ?: downloadedBytes?.takeIf { it > 0L }?.let {
+                    stringResource(R.string.component_transfer_received, Formatter.formatFileSize(context, it))
+                } ?: label
+                DsLoadingRow(text, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+    if (onCancel != null && !cancelLabel.isNullOrBlank()) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            Box(Modifier.weight(1f)) { rowContent() }
+            DsButton(
+                text = cancelLabel,
+                kind = DsButtonKind.SECONDARY,
+                size = DsButtonSize.COMPACT,
+                minHeight = 34.dp,
+                onClick = onCancel,
+            )
+        }
+    } else {
+        Box(modifier = modifier.fillMaxWidth()) { rowContent() }
     }
 }
 

@@ -1,10 +1,14 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.core.voice.VoiceSettings
+import ai.antigem.data.local.LocalVoiceInstallTarget
 import ai.antigem.data.local.LocalVoiceServerManager
 import ai.antigem.data.local.LocalVoiceServerPhase
 import ai.antigem.theme.AgclioDesign
@@ -83,14 +87,19 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
     val showServiceActions = runtimeId != null && !isBusy &&
         state.phase != LocalVoiceServerPhase.IDLE && state.phase != LocalVoiceServerPhase.CHECKING
 
+    val sttTransferActive = isBusy && (state.activeTarget == LocalVoiceInstallTarget.STT || state.activeTarget == null)
+    val ttsTransferActive = isBusy && state.activeTarget == LocalVoiceInstallTarget.TTS
+    val transferProcessingLabel = when {
+        state.phase == LocalVoiceServerPhase.STARTING -> stringResource(R.string.voice_local_srv_starting)
+        state.phase == LocalVoiceServerPhase.INSTALLING && state.downloadedBytes == null && state.progress == null ->
+            state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
+        else -> null
+    }
+
     val sttSubtitle = when {
         state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING ->
             stringResource(R.string.voice_local_srv_checking)
-        state.phase == LocalVoiceServerPhase.INSTALLING ->
-            if (state.progress != null) stringResource(R.string.voice_local_srv_downloading, state.detail, state.progress!!)
-            else state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
-        state.phase == LocalVoiceServerPhase.STARTING ->
-            stringResource(R.string.voice_local_srv_starting)
+        sttTransferActive -> null
         state.phase == LocalVoiceServerPhase.ERROR ->
             state.detail.ifBlank { stringResource(R.string.voice_error) }
         state.hasModel && !state.hasEngine -> stringResource(R.string.voice_local_engine_missing)
@@ -108,11 +117,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
     val ttsSubtitle = when {
         state.phase == LocalVoiceServerPhase.IDLE || state.phase == LocalVoiceServerPhase.CHECKING ->
             stringResource(R.string.voice_local_srv_checking)
-        state.phase == LocalVoiceServerPhase.INSTALLING ->
-            if (state.progress != null) stringResource(R.string.voice_local_srv_downloading, state.detail, state.progress!!)
-            else state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) }
-        state.phase == LocalVoiceServerPhase.STARTING ->
-            stringResource(R.string.voice_local_srv_starting)
+        ttsTransferActive -> null
         state.phase == LocalVoiceServerPhase.ERROR ->
             state.detail.ifBlank { stringResource(R.string.voice_error) }
         state.hasTtsModel && !state.hasEngine -> stringResource(R.string.voice_local_engine_missing)
@@ -129,92 +134,124 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
 
     val rows = buildList<@Composable () -> Unit> {
         add {
-            DsSettingsRow(
-                title = stringResource(R.string.voice_local_srv_title),
-                subtitle = sttSubtitle,
-                trailing = {
-                    when {
-                        !showServiceActions -> Unit
-                        !state.hasModel || !state.hasEngine -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_srv_install),
-                                onClick = {
-                                    scope.launch {
-                                        if (runtimeId != null && LocalVoiceServerManager.installAndStart(context, useMirror, runtimeId).isSuccess) {
-                                            applyAsDictation()
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_local_srv_title),
+                    subtitle = sttSubtitle,
+                    trailing = {
+                        when {
+                            !showServiceActions -> Unit
+                            !state.hasModel || !state.hasEngine -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_srv_install),
+                                    onClick = {
+                                        scope.launch {
+                                            if (runtimeId != null && LocalVoiceServerManager.installAndStart(context, useMirror, runtimeId).isSuccess) {
+                                                applyAsDictation()
+                                            }
                                         }
-                                    }
-                                },
-                                kind = DsButtonKind.PRIMARY,
-                                size = DsButtonSize.COMPACT
-                            )
-                        }
-                        state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_srv_start),
-                                onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.start(context, it) } } },
-                                kind = DsButtonKind.SECONDARY,
-                                size = DsButtonSize.COMPACT
-                            )
-                        }
-                        state.phase == LocalVoiceServerPhase.RUNNING && !isActiveSttEndpoint -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_srv_use),
-                                onClick = ::applyAsDictation,
-                                kind = DsButtonKind.PRIMARY,
-                                size = DsButtonSize.COMPACT
-                            )
+                                    },
+                                    kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
+                            state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_srv_start),
+                                    onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.start(context, it) } } },
+                                    kind = DsButtonKind.SECONDARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
+                            state.phase == LocalVoiceServerPhase.RUNNING && !isActiveSttEndpoint -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_srv_use),
+                                    onClick = ::applyAsDictation,
+                                    kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
                         }
                     }
+                )
+                if (sttTransferActive) {
+                    ComponentTransferProgress(
+                        label = state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) },
+                        downloaded = state.downloadedBytes,
+                        total = state.totalBytes,
+                        progress = state.progress?.let { (it / 100f).coerceIn(0f, 1f) },
+                        processingLabel = transferProcessingLabel,
+                        modifier = Modifier.padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
+                        )
+                    )
                 }
-            )
+            }
         }
         add {
-            DsSettingsRow(
-                title = stringResource(R.string.voice_local_tts_title),
-                subtitle = ttsSubtitle,
-                trailing = {
-                    when {
-                        !showServiceActions -> Unit
-                        !state.hasTtsModel || !state.hasEngine -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_tts_install),
-                                onClick = {
-                                    scope.launch {
-                                        if (runtimeId != null && LocalVoiceServerManager.installAndStartTts(context, useMirror, runtimeId).isSuccess) {
-                                            applyAsTts()
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = stringResource(R.string.voice_local_tts_title),
+                    subtitle = ttsSubtitle,
+                    trailing = {
+                        when {
+                            !showServiceActions -> Unit
+                            !state.hasTtsModel || !state.hasEngine -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_tts_install),
+                                    onClick = {
+                                        scope.launch {
+                                            if (runtimeId != null && LocalVoiceServerManager.installAndStartTts(context, useMirror, runtimeId).isSuccess) {
+                                                applyAsTts()
+                                            }
                                         }
-                                    }
-                                },
-                                kind = DsButtonKind.PRIMARY,
-                                size = DsButtonSize.COMPACT
-                            )
-                        }
-                        state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_srv_start),
-                                onClick = {
-                                    scope.launch {
-                                        if (runtimeId != null && LocalVoiceServerManager.start(context, runtimeId).isSuccess) {
-                                            applyAsTts()
+                                    },
+                                    kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
+                            state.phase == LocalVoiceServerPhase.STOPPED || state.phase == LocalVoiceServerPhase.ERROR -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_srv_start),
+                                    onClick = {
+                                        scope.launch {
+                                            if (runtimeId != null && LocalVoiceServerManager.start(context, runtimeId).isSuccess) {
+                                                applyAsTts()
+                                            }
                                         }
-                                    }
-                                },
-                                kind = DsButtonKind.SECONDARY,
-                                size = DsButtonSize.COMPACT
-                            )
-                        }
-                        state.phase == LocalVoiceServerPhase.RUNNING && !isActiveTtsEndpoint -> {
-                            DsButton(
-                                text = stringResource(R.string.voice_local_tts_use),
-                                onClick = ::applyAsTts,
-                                kind = DsButtonKind.PRIMARY,
-                                size = DsButtonSize.COMPACT
-                            )
+                                    },
+                                    kind = DsButtonKind.SECONDARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
+                            state.phase == LocalVoiceServerPhase.RUNNING && !isActiveTtsEndpoint -> {
+                                DsButton(
+                                    text = stringResource(R.string.voice_local_tts_use),
+                                    onClick = ::applyAsTts,
+                                    kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT
+                                )
+                            }
                         }
                     }
+                )
+                if (ttsTransferActive) {
+                    ComponentTransferProgress(
+                        label = state.detail.ifBlank { stringResource(R.string.voice_local_srv_installing) },
+                        downloaded = state.downloadedBytes,
+                        total = state.totalBytes,
+                        progress = state.progress?.let { (it / 100f).coerceIn(0f, 1f) },
+                        processingLabel = transferProcessingLabel,
+                        modifier = Modifier.padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
+                        )
+                    )
                 }
-            )
+            }
         }
         if (showServiceActions && state.phase == LocalVoiceServerPhase.RUNNING) {
             add {

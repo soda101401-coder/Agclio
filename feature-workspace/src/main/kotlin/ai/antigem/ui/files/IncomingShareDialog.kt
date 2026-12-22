@@ -35,7 +35,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsTransferProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.launch
@@ -160,19 +160,11 @@ fun IncomingShareDialog(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                val p = s.progress
-                DsMorphingContent(
-                    targetState = p != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "incoming_share_saving_progress"
-                ) { hasProgress ->
-                    val progress = s.progress
-                    if (hasProgress && progress != null) {
-                        DsProgress(progress = progress, label = s.name, showPercent = true)
-                    } else {
-                        DsLoadingRow(label = s.name)
-                    }
-                }
+                DsTransferProgress(
+                    label = s.name,
+                    progress = s.progress,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

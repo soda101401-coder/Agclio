@@ -553,7 +553,11 @@ internal fun FileExplorerTopBar(
             }
             val transferProgress = state.busyProgress.takeIf { state.busy != null }
             when {
-                transferProgress != null -> DsProgress(progress = transferProgress, showPercent = true, modifier = Modifier.fillMaxWidth())
+                transferProgress != null -> DsTransferProgress(
+                    label = state.busyTransferDetail ?: state.busy.orEmpty(),
+                    progress = transferProgress,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 state.busy == null && (state.loading || state.deepLoading) -> DsLoadingRow(
                     label = stringResource(R.string.explorer_dialogs_reading),
                     modifier = Modifier.fillMaxWidth()

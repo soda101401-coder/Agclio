@@ -226,14 +226,26 @@ private suspend fun LinuxEnvironmentManager.receiveImage(
     update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "$label · connecting to image storage"))
     val partial = File(archive.parentFile, archive.name + ".partial")
     val before = partial.length()
-    fun progress(percent: Int) = update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING,
-        percent, detail = "$label · receiving image"))
+    fun progress(percent: Int, downloaded: Long? = null, total: Long? = null) = update(
+        distro,
+        LinuxInstallStatus(
+            phase = LinuxInstallPhase.DOWNLOADING,
+            percent = percent,
+            detail = "$label · receiving image",
+            downloadedBytes = downloaded,
+            totalBytes = total
+        )
+    )
+    val reportBytes: (Long, Long) -> Unit = { received, total ->
+        val pct = if (total > 0L) ((received * 100L) / total).toInt().coerceIn(0, 100) else 0
+        progress(pct, received, total)
+    }
     try {
-        downloadVerified(url, token, digest, size, archive, client = http, progress = ::progress)
+        downloadVerified(url, token, digest, size, archive, client = http, onBytes = reportBytes) {}
     } catch (failure: RegistryTransportFailure) {
         currentCoroutineContext().ensureActive()
         if (partial.length() <= before) throw failure
-        downloadVerified(url, token, digest, size, archive, client = http, progress = ::progress)
+        downloadVerified(url, token, digest, size, archive, client = http, onBytes = reportBytes) {}
     }
 }
 
@@ -499,7 +511,9 @@ private suspend fun LinuxEnvironmentManager.verifiedFile(file: File, expected: S
 
 internal suspend fun LinuxEnvironmentManager.downloadVerified(
     url: String, token: String?, expected: String, size: Long, file: File,
-    client: okhttp3.OkHttpClient = http, progress: (Int) -> Unit
+    client: okhttp3.OkHttpClient = http,
+    onBytes: ((Long, Long) -> Unit)? = null,
+    progress: (Int) -> Unit
 ) {
     require(size in 1..MAX_COMPRESSED && validDigest(expected))
     val path = file.toPath()
@@ -507,7 +521,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
     val part = partial.toPath()
     for (p in listOf(path, part)) require(Files.notExists(p, NOFOLLOW_LINKS) ||
         Files.isRegularFile(p, NOFOLLOW_LINKS)) { "Unsafe layer cache path" }
-    if (verifiedFile(file, expected, size)) { progress(100); return }
+    if (verifiedFile(file, expected, size)) { onBytes?.invoke(size, size); progress(100); return }
     Files.deleteIfExists(path)
     val partialSize = partial.length()
     val verifiedCompletePartial = partialSize == size && verifiedFile(partial, expected, size)
@@ -515,7 +529,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
         Files.deleteIfExists(part)
     if (!verifiedCompletePartial && partial.length() < size) {
         var received = partial.length()
-        if (received > 0) progress((received * 100 / size).toInt())
+        if (received > 0) { onBytes?.invoke(received, size); progress((received * 100 / size).toInt()) }
         var retry: Boolean
         do {
             currentCoroutineContext().ensureActive()
@@ -559,7 +573,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
                             output.write(buffer, 0, count)
                             received += count
                             val percent = (received * 100 / size).toInt()
-                            if (percent != last) { progress(percent); last = percent }
+                            if (percent != last) { onBytes?.invoke(received, size); progress(percent); last = percent }
                         }
                     }
                 }
@@ -576,6 +590,7 @@ internal suspend fun LinuxEnvironmentManager.downloadVerified(
     java.nio.channels.FileChannel.open(part, java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
         .use { it.force(true) }
     Files.move(part, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    onBytes?.invoke(size, size)
     progress(100)
 }
 

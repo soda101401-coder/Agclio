@@ -32,11 +32,19 @@ enum class LocalVoiceServerPhase {
     ERROR
 }
 
+enum class LocalVoiceInstallTarget {
+    STT,
+    TTS
+}
+
 data class LocalVoiceServerState(
     val phase: LocalVoiceServerPhase = LocalVoiceServerPhase.IDLE,
     val runtimeId: String? = null,
     val detail: String = "",
     val progress: Int? = null,
+    val downloadedBytes: Long? = null,
+    val totalBytes: Long? = null,
+    val activeTarget: LocalVoiceInstallTarget? = null,
     val endpoint: String = LocalVoiceServerManager.DEFAULT_ENDPOINT,
     val modelId: String = LocalVoiceServerManager.MODEL_ID,
     val ttsModelId: String = LocalVoiceServerManager.TTS_MODEL_ID,
@@ -154,13 +162,20 @@ object LocalVoiceServerManager {
         }
     }
 
-    private suspend fun ensureEngineInstalled(runtime: RuntimeEnvironment, hasEngine: Boolean) {
+    private suspend fun ensureEngineInstalled(
+        runtime: RuntimeEnvironment,
+        hasEngine: Boolean,
+        target: LocalVoiceInstallTarget
+    ) {
         if (hasEngine) return
         update(
             _state.value.copy(
                 phase = LocalVoiceServerPhase.INSTALLING,
                 detail = "Installing sherpa-onnx-node...",
-                progress = null
+                progress = null,
+                downloadedBytes = null,
+                totalBytes = null,
+                activeTarget = target
             )
         )
         val cmd = "mkdir -p '$GUEST_VOICE_DIR' && cd '$GUEST_VOICE_DIR' && " +
@@ -179,7 +194,7 @@ object LocalVoiceServerManager {
             val hasModel = probe?.optBoolean("hasModel", false) == true
             val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
 
-            ensureEngineInstalled(runtime, hasEngine)
+            ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.STT)
 
             if (!hasModel) {
                 val hostBase = if (useMirror) "https://hf-mirror.com" else "https://huggingface.co"
@@ -192,7 +207,8 @@ object LocalVoiceServerManager {
                     target = tokensHostFile,
                     expectedSha256 = TOKENS_SHA256,
                     label = "tokens.txt",
-                    reusedDsh = reusedDsh
+                    reusedDsh = reusedDsh,
+                    installTarget = LocalVoiceInstallTarget.STT
                 )
                 downloadFile(
                     url = "$hostBase$HF_REPO_PATH/model.int8.onnx",
@@ -200,6 +216,7 @@ object LocalVoiceServerManager {
                     expectedSha256 = MODEL_SHA256,
                     label = "SenseVoice int8 (239 MB)",
                     reusedDsh = reusedDsh,
+                    installTarget = LocalVoiceInstallTarget.STT,
                     fallbackTotalBytes = MODEL_BYTES
                 )
             }
@@ -210,7 +227,10 @@ object LocalVoiceServerManager {
                 _state.value.copy(
                     phase = LocalVoiceServerPhase.ERROR,
                     detail = err.message ?: "Installation failed.",
-                    progress = null
+                    progress = null,
+                    downloadedBytes = null,
+                    totalBytes = null,
+                    activeTarget = null
                 )
             )
         }
@@ -223,7 +243,7 @@ object LocalVoiceServerManager {
             val hasTtsModel = probe?.optBoolean("hasTtsModel", false) == true
             val reusedDsh = probe?.optBoolean("reusedDsh", false) == true
 
-            ensureEngineInstalled(runtime, hasEngine)
+            ensureEngineInstalled(runtime, hasEngine, LocalVoiceInstallTarget.TTS)
 
             if (!hasTtsModel) {
                 val archiveHostFile = RuntimeEnvironments.guestHostFile(app, runtime, GUEST_TTS_ARCHIVE)
@@ -236,6 +256,7 @@ object LocalVoiceServerManager {
                     minBytes = KOKORO_MIN_ARCHIVE_BYTES,
                     label = "Kokoro v1.1 int8 (147 MB)",
                     reusedDsh = reusedDsh,
+                    installTarget = LocalVoiceInstallTarget.TTS,
                     fallbackTotalBytes = KOKORO_ARCHIVE_BYTES
                 )
                 update(
@@ -243,6 +264,9 @@ object LocalVoiceServerManager {
                         phase = LocalVoiceServerPhase.INSTALLING,
                         detail = "Extracting Kokoro v1.1...",
                         progress = null,
+                        downloadedBytes = null,
+                        totalBytes = null,
+                        activeTarget = LocalVoiceInstallTarget.TTS,
                         reusedDshEngine = reusedDsh
                     )
                 )
@@ -268,7 +292,10 @@ object LocalVoiceServerManager {
                 _state.value.copy(
                     phase = LocalVoiceServerPhase.ERROR,
                     detail = err.message ?: "TTS installation failed.",
-                    progress = null
+                    progress = null,
+                    downloadedBytes = null,
+                    totalBytes = null,
+                    activeTarget = null
                 )
             )
         }
@@ -333,7 +360,15 @@ object LocalVoiceServerManager {
             ownedHealth(server)?.let { return it }
             check(stopOwned(runtime)) { "The previous voice server has not stopped." }
         }
-        update(_state.value.copy(phase = LocalVoiceServerPhase.STARTING, detail = "Starting...", progress = null))
+        update(
+            _state.value.copy(
+                phase = LocalVoiceServerPhase.STARTING,
+                detail = "Starting...",
+                progress = null,
+                downloadedBytes = null,
+                totalBytes = null
+            )
+        )
         deployScript(app, runtime)
         val instanceId = UUID.randomUUID().toString()
         val execution = runtime.start(
@@ -479,6 +514,7 @@ object LocalVoiceServerManager {
         expectedSha256: String?,
         label: String,
         reusedDsh: Boolean,
+        installTarget: LocalVoiceInstallTarget,
         fallbackTotalBytes: Long = -1L,
         minBytes: Long = 1L
     ) = withContext(Dispatchers.IO) {
@@ -493,6 +529,7 @@ object LocalVoiceServerManager {
             val total = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
             val buf = ByteArray(64 * 1024)
             var lastPct = -1
+            var lastBytesReported = 0L
             FileOutputStream(part).use { out ->
                 body.byteStream().use { input ->
                     while (isActive) {
@@ -502,13 +539,22 @@ object LocalVoiceServerManager {
                         digest?.update(buf, 0, n)
                         downloaded += n
                         val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else null
-                        if (pct != null && pct != lastPct) {
-                            lastPct = pct
+                        val shouldEmit = if (pct != null) {
+                            pct != lastPct
+                        } else {
+                            downloaded - lastBytesReported >= 256L * 1024L
+                        }
+                        if (shouldEmit) {
+                            if (pct != null) lastPct = pct
+                            lastBytesReported = downloaded
                             update(
                                 _state.value.copy(
                                     phase = LocalVoiceServerPhase.INSTALLING,
                                     detail = label,
                                     progress = pct,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total.takeIf { it > 0L },
+                                    activeTarget = installTarget,
                                     reusedDshEngine = reusedDsh
                                 )
                             )

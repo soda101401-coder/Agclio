@@ -358,7 +358,17 @@ internal object NativeToolPackages {
             val tempBinary = Files.createTempFile(localBin.toPath(), ".gh-", ".tmp").toFile()
             try {
                 onLine("正在下载 $assetName…")
-                downloadFile("https://github.com/cli/cli/releases/download/$tag/$assetName", tempArchive)
+                var lastReportMs = 0L
+                downloadFile("https://github.com/cli/cli/releases/download/$tag/$assetName", tempArchive) { downloaded, total ->
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastReportMs >= 120L || (total > 0L && downloaded >= total)) {
+                        lastReportMs = now
+                        onLine(
+                            if (total > 0L) "AGCLIO_DOWNLOAD_BYTES $downloaded $total"
+                            else "AGCLIO_DOWNLOAD_BYTES $downloaded"
+                        )
+                    }
+                }
                 currentCoroutineContext().ensureActive()
                 val actualSha = archiveSha256(tempArchive)
                 check(actualSha == expectedSha) { "GitHub CLI 压缩包 SHA-256 校验失败" }
@@ -406,11 +416,16 @@ internal object NativeToolPackages {
             error("请求 $url 失败：${err.message ?: err.javaClass.simpleName}")
         }
 
-    private fun downloadFile(url: String, destination: File) {
+    private fun downloadFile(
+        url: String,
+        destination: File,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
+    ) {
         GitHubNetworkHelper.downloadFileWithFailover(
             directUrl = url,
             destination = destination,
-            userAgent = "Agclio-Android"
+            userAgent = "Agclio-Android",
+            onProgress = onProgress
         )
     }
 

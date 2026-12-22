@@ -616,15 +616,15 @@ private fun IndependentLinuxDetail(
                                 .fillMaxWidth()
                                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
                         ) {
-                            if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
-                                ai.antigem.ui.designsystem.DsProgress(
-                                    progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
-                                    label = statusLabel,
-                                    showPercent = true
-                                )
-                            } else {
-                                ai.antigem.ui.designsystem.DsLoadingRow(statusLabel)
-                            }
+                            ComponentTransferProgress(
+                                label = statusLabel,
+                                downloaded = if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING) selectedStatus.downloadedBytes else null,
+                                total = if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING) selectedStatus.totalBytes else null,
+                                progress = if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
+                                    (selectedStatus.percent / 100f).coerceIn(0f, 1f)
+                                } else null,
+                                processingLabel = if (selectedStatus.phase != LinuxInstallPhase.DOWNLOADING) statusLabel else null
+                            )
                         }
                         if (actions.isNotEmpty()) DsHairlineDivider()
                     }

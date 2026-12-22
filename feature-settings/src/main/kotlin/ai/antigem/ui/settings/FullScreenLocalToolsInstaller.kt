@@ -296,6 +296,22 @@ fun FullScreenLocalToolsInstaller(
                                     }
                                 },
                                 extra = {
+                                    if (status?.phase?.busy == true) {
+                                        val busyLabel = linuxInstallLabel(
+                                            status,
+                                            fallback = stringResource(R.string.linux_independent_setup_description)
+                                        )
+                                        ComponentTransferProgress(
+                                            label = busyLabel,
+                                            downloaded = if (status.phase == LinuxInstallPhase.DOWNLOADING) status.downloadedBytes else null,
+                                            total = if (status.phase == LinuxInstallPhase.DOWNLOADING) status.totalBytes else null,
+                                            progress = if (status.phase == LinuxInstallPhase.DOWNLOADING && status.percent > 0) {
+                                                (status.percent / 100f).coerceIn(0f, 1f)
+                                            } else null,
+                                            processingLabel = if (status.phase != LinuxInstallPhase.DOWNLOADING) busyLabel else null,
+                                            modifier = Modifier.padding(bottom = AgclioDesign.spacing.md)
+                                        )
+                                    }
                                     val rawErr = if (selectedDistro == distro) linuxError else null
                                     if (rawErr != null && rawErr != unsupportedArchMessage) {
                                         var errExpanded by remember { mutableStateOf(false) }

@@ -10,7 +10,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsTransferProgress
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -355,21 +355,14 @@ fun GitCloneDialog(
                     Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.70f)) {
                     if (isRunning) {
                         val progress = cloneProgress
-                        if (progress != null) {
-                            DsProgress(
-                                progress = progress.fraction,
-                                label = progress.label,
-                                showPercent = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            ai.antigem.ui.designsystem.DsLoadingRow(
-                                label = logs.lastOrNull()?.replace(GIT_ANSI_REGEX, "")?.trim()
+                        DsTransferProgress(
+                            label = progress?.label
+                                ?: logs.lastOrNull()?.replace(GIT_ANSI_REGEX, "")?.trim()
                                     ?.takeIf { it.isNotBlank() }
-                                    ?: stringResource(R.string.git_clone_dialog_cloning),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                                ?: stringResource(R.string.git_clone_dialog_cloning),
+                            progress = progress?.fraction,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                     }
                     // Terminal output container

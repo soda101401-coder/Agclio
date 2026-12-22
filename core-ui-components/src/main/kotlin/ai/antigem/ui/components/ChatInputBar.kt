@@ -485,14 +485,21 @@ fun ChatInputBar(
                                                 )
                                                 // a file sent by path: its size, or how far its copy to the agent's machine is
                                                 if (copyProgress != null) {
-                                                    Text(
-                                                        text = stringResource(R.string.chat_input_bar_copying, ((copyProgress * 100).toInt()).toString()),
-                                                        fontSize = 10.5.sp,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1
-                                                    )
-                                                    DsProgress(progress = copyProgress,
-                                                        modifier = Modifier.width(110.dp).padding(top = 2.dp))
+                                                    if (copyProgress < 0f) {
+                                                        ai.antigem.ui.designsystem.DsLoadingRow(
+                                                            label = stringResource(R.string.incoming_share_dialog_saving),
+                                                            modifier = Modifier.widthIn(max = 120.dp)
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = stringResource(R.string.chat_input_bar_copying, ((copyProgress * 100).toInt()).toString()),
+                                                            fontSize = 10.5.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                        DsProgress(progress = copyProgress,
+                                                            modifier = Modifier.width(110.dp).padding(top = 2.dp))
+                                                    }
                                                 } else if (att.reference && att.size > 0) {
                                                     Text(
                                                         text = ai.antigem.data.files.FileKinds.formatSize(att.size),
