@@ -5,7 +5,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.CapsuleSelectorStyle
 import ai.antigem.theme.GlassMaterialStyle
-import ai.antigem.theme.SlidingGlassStyle
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
@@ -341,15 +340,7 @@ fun <T> DsSlidingSelector(
     val materialStyle = ThemeManager.glassMaterialStyle
     val useGlassLift = !reducedMotion && materialStyle == GlassMaterialStyle.LIQUID_GLASS
     val useFrostedLift = !reducedMotion && materialStyle == GlassMaterialStyle.FROSTED
-    val glassPlusMode = ThemeManager.liquidGlassPlus
-    val slidingGlassStyle = ThemeManager.slidingGlassStyle
-    val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
-    val slidingGlassDispersion = ThemeManager.slidingGlassDispersion / 100f
-    val slidingGlassJelly = ThemeManager.slidingGlassJelly / 100f
-    val glassIsDroplet = useGlassLift && slidingGlassStyle == SlidingGlassStyle.DROPLET
-    val currentGlassIsDroplet by rememberUpdatedState(glassIsDroplet)
-    val currentSlidingGlassJelly by rememberUpdatedState(slidingGlassJelly)
-    val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
+    val currentUseGlassLift by rememberUpdatedState(useGlassLift)
     val pillGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val selectorBackdrop = if (useGlassLift) rememberLayerBackdrop() else null
     val pillAmbientShadow = remember { SlidingPillShadow() }
@@ -443,10 +434,10 @@ fun <T> DsSlidingSelector(
                         if (isPressed) return
                         isPressed = true
                         if (!reducedMotion) {
-                            val isDroplet = currentGlassIsDroplet
-                            val pressJelly = currentSlidingGlassJelly
-                            val targetPressX = if (isDroplet) 1.05f + 0.06f * pressJelly else 1.04f + 0.05f * pressJelly
-                            val targetPressY = if (isDroplet) 1.14f + 0.12f * pressJelly else 1.12f + 0.08f * pressJelly
+                            val isLiquid = currentUseGlassLift
+                            val pressJelly = DsLiquidGlassPressSpec.JELLY
+                            val targetPressX = if (isLiquid) 1.05f + 0.06f * pressJelly else 1.04f + 0.05f * pressJelly
+                            val targetPressY = if (isLiquid) 1.14f + 0.12f * pressJelly else 1.12f + 0.08f * pressJelly
                             jellyScope.launch {
                                 launch { pillScaleX.animateTo(targetPressX, scaleXSpring) }
                                 launch { pillScaleY.animateTo(targetPressY, scaleYSpring) }
@@ -632,11 +623,11 @@ fun <T> DsSlidingSelector(
                     overhangMarginX = reachPx,
                 )
                 if (rect != null) {
-                    val isDroplet = glassIsDroplet
-                    val jellyGain = if (isDroplet) (0.55f + 0.75f * slidingGlassJelly) else (0.50f + 0.55f * slidingGlassJelly)
+                    val pressJelly = DsLiquidGlassPressSpec.JELLY
+                    val jellyGain = if (useGlassLift) (0.55f + 0.75f * pressJelly) else (0.50f + 0.55f * pressJelly)
                     val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
                     val velStretch = (1f + abs(velFactor) * 0.72f * jellyGain).coerceIn(1f, 1.32f)
-                    val liftRef = if (isDroplet) (0.14f + 0.12f * slidingGlassJelly) else (0.12f + 0.08f * slidingGlassJelly)
+                    val liftRef = if (useGlassLift) (0.14f + 0.12f * pressJelly) else (0.12f + 0.08f * pressJelly)
                     val liftProgress = if (reducedMotion) 0f else {
                         maxOf(
                             ((pillScaleY.value - 1f) / liftRef.coerceAtLeast(0.08f)).coerceIn(0f, 1f),
@@ -786,11 +777,6 @@ fun <T> DsSlidingSelector(
                 backdrop = selectorBackdrop,
                 geometry = pillGeometry,
                 isDark = isDark,
-                plusMode = glassPlusMode,
-                glassStyle = slidingGlassStyle,
-                refractionStrength = slidingGlassRefraction,
-                dispersionStrength = slidingGlassDispersion,
-                highlightStrength = slidingGlassHighlight,
             )
         }
     }

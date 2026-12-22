@@ -451,7 +451,6 @@ fun Modifier.dsMaterialBackdrop(
         val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
         val interaction = if (observePress) rememberDsGlassInteraction() else null
         val reducedMotion = LocalReducedMotion.current
-        val plusMode = ThemeManager.liquidGlassPlus
         val glassModifier = dsDrawInteractiveLiquidGlass(
             isDark = isDark,
             backdrop = liquidBackdrop,
@@ -461,7 +460,6 @@ fun Modifier.dsMaterialBackdrop(
             interaction = interaction,
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
-            plusMode = plusMode,
         )
         return glassModifier.dsSubtleSpecularHighlight(
             shape = shape,

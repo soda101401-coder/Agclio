@@ -7,9 +7,7 @@
     <string name="agclio_material_solid">纯色</string>
     <string name="agclio_material_frosted">雾玻璃</string>
     <string name="agclio_material_liquid">液态玻璃</string>
-    <string name="agclio_material_liquid_plus">液态玻璃 Plus</string>
-    <string name="agclio_material_liquid_plus_toast">已开启液态玻璃 Plus，GPU 消耗较高，部分机型可能出现掉帧。</string>
-    <string name="agclio_material_liquid_detail">克制光学透镜与自适应亮度，滑块按压浮起时清透折射。</string>
+    <string name="agclio_material_liquid_detail">统一清透光学透镜与彩虹色散按压反馈，自适应背景亮度。</string>
     <string name="agclio_material_solid_detail">关闭所有玻璃与模糊，保持纯色实底与实体抬升手感，GPU 开销最低。</string>
     <string name="agclio_material_frosted_detail">克制的分层柔雾玻璃，模糊度与卡片透明度可分别调节。</string>
     <string name="agclio_language_title">语言</string>
@@ -31,18 +29,8 @@
     <string name="agclio_popup_motion_preview_item_1">感受双轴果冻展开</string>
     <string name="agclio_popup_motion_preview_item_2">点任意项收回看按钮回弹</string>
     <string name="agclio_popup_motion_preview_item_3">切换上方三档实时对比</string>
-    <string name="agclio_sliding_glass_style_title">滑块液态玻璃方案</string>
-    <string name="agclio_sliding_glass_style_prism">棱镜玻璃</string>
-    <string name="agclio_sliding_glass_style_droplet">水滴玻璃</string>
-    <string name="agclio_sliding_glass_style_prism_detail">平顶窄边折射配弯角彩虹色散，中心清透锐利。</string>
-    <string name="agclio_sliding_glass_style_droplet_detail">饱满水珠穹顶折射，带拖动果冻形变、湿润高光与底部焦散。</string>
     <string name="agclio_sliding_glass_preview_label">实时试滑预览</string>
     <string name="agclio_sliding_glass_preview_tab_1">项目</string>
     <string name="agclio_sliding_glass_preview_tab_2">Git</string>
     <string name="agclio_sliding_glass_preview_tab_3">环境</string>
-    <string name="agclio_sliding_glass_refraction">折射饱满度</string>
-    <string name="agclio_sliding_glass_dispersion">彩虹色散强度</string>
-    <string name="agclio_sliding_glass_jelly">果冻弹性形变</string>
-    <string name="agclio_sliding_glass_highlight">湿润高光与焦散</string>
-    <string name="agclio_sliding_glass_reset">恢复当前方案默认</string>
 </resources>

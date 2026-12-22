@@ -26,13 +26,6 @@ import java.util.UUID
  * Light / Dark / Auto is still the app's theme mode setting (Settings → Themes); this decides which light theme
  * and which dark theme those mean. Everything here is Compose snapshot state: reading it in the UI recomposes on change.
  */
-enum class SlidingGlassStyle {
-    /** Crisp flat-center optical prism loupe with tight bevel refraction and corner rainbow dispersion. */
-    PRISM,
-    /** Plump water-droplet bead with smooth dome refraction, velocity jelly stretch, wet highlight, and bottom caustic. */
-    DROPLET
-}
-
 enum class CapsuleSelectorStyle {
     /** High-contrast solid monochrome indicator pill (ink black in light mode, crisp light in dark mode). */
     MONOCHROME,
@@ -82,18 +75,6 @@ object ThemeManager {
     var cardTransparency by mutableStateOf(12)
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.SOLID)
-        private set
-    var liquidGlassPlus by mutableStateOf(false)
-        private set
-    var slidingGlassStyle by mutableStateOf(SlidingGlassStyle.DROPLET)
-        private set
-    var slidingGlassRefraction by mutableStateOf(72)
-        private set
-    var slidingGlassDispersion by mutableStateOf(78)
-        private set
-    var slidingGlassJelly by mutableStateOf(75)
-        private set
-    var slidingGlassHighlight by mutableStateOf(82)
         private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.SOFT_MIST)
         private set
@@ -237,80 +218,6 @@ object ThemeManager {
         }
     }
 
-    fun updateLiquidGlassPlus(enabled: Boolean) {
-        if (liquidGlassPlus != enabled) {
-            liquidGlassPlus = enabled
-            prefs?.edit()?.putBoolean("liquid_glass_plus", enabled)?.apply()
-        }
-    }
-
-    fun updateSlidingGlassStyle(style: SlidingGlassStyle, applyPresetDefaults: Boolean = true) {
-        val changed = slidingGlassStyle != style
-        if (changed) {
-            slidingGlassStyle = style
-            prefs?.edit()?.putString("sliding_glass_style", style.name)?.apply()
-        }
-        if (changed && applyPresetDefaults) {
-            resetSlidingGlassTuning(style)
-        }
-    }
-
-    fun updateSlidingGlassRefraction(percent: Int, persist: Boolean = true) {
-        val value = percent.coerceIn(0, 100)
-        if (slidingGlassRefraction == value) return
-        slidingGlassRefraction = value
-        if (persist) prefs?.edit()?.putInt("sliding_glass_refraction", value)?.apply()
-    }
-
-    fun updateSlidingGlassDispersion(percent: Int, persist: Boolean = true) {
-        val value = percent.coerceIn(0, 100)
-        if (slidingGlassDispersion == value) return
-        slidingGlassDispersion = value
-        if (persist) prefs?.edit()?.putInt("sliding_glass_dispersion", value)?.apply()
-    }
-
-    fun updateSlidingGlassJelly(percent: Int, persist: Boolean = true) {
-        val value = percent.coerceIn(0, 100)
-        if (slidingGlassJelly == value) return
-        slidingGlassJelly = value
-        if (persist) prefs?.edit()?.putInt("sliding_glass_jelly", value)?.apply()
-    }
-
-    fun updateSlidingGlassHighlight(percent: Int, persist: Boolean = true) {
-        val value = percent.coerceIn(0, 100)
-        if (slidingGlassHighlight == value) return
-        slidingGlassHighlight = value
-        if (persist) prefs?.edit()?.putInt("sliding_glass_highlight", value)?.apply()
-    }
-
-    fun persistSlidingGlassTuning() {
-        prefs?.edit()
-            ?.putString("sliding_glass_style", slidingGlassStyle.name)
-            ?.putInt("sliding_glass_refraction", slidingGlassRefraction)
-            ?.putInt("sliding_glass_dispersion", slidingGlassDispersion)
-            ?.putInt("sliding_glass_jelly", slidingGlassJelly)
-            ?.putInt("sliding_glass_highlight", slidingGlassHighlight)
-            ?.apply()
-    }
-
-    fun resetSlidingGlassTuning(style: SlidingGlassStyle = slidingGlassStyle) {
-        when (style) {
-            SlidingGlassStyle.PRISM -> {
-                slidingGlassRefraction = 48
-                slidingGlassDispersion = 65
-                slidingGlassJelly = 45
-                slidingGlassHighlight = 65
-            }
-            SlidingGlassStyle.DROPLET -> {
-                slidingGlassRefraction = 72
-                slidingGlassDispersion = 78
-                slidingGlassJelly = 75
-                slidingGlassHighlight = 82
-            }
-        }
-        persistSlidingGlassTuning()
-    }
-
     /** Percentage of the underlying surface visible through the card, not content opacity. */
     fun updateCardTransparency(percent: Int, persist: Boolean = true) {
         val value = percent.coerceIn(0, 60)
@@ -353,14 +260,6 @@ object ThemeManager {
         ChatPaletteSettings.init(p)
         glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 64)
         glassMaterialStyle = readGlassMaterialStyle(p)
-        liquidGlassPlus = p.getBoolean("liquid_glass_plus", false)
-        slidingGlassStyle = runCatching {
-            p.getString("sliding_glass_style", null)?.let { SlidingGlassStyle.valueOf(it) }
-        }.getOrNull() ?: SlidingGlassStyle.DROPLET
-        slidingGlassRefraction = p.getInt("sliding_glass_refraction", 72).coerceIn(0, 100)
-        slidingGlassDispersion = p.getInt("sliding_glass_dispersion", 78).coerceIn(0, 100)
-        slidingGlassJelly = p.getInt("sliding_glass_jelly", 75).coerceIn(0, 100)
-        slidingGlassHighlight = p.getInt("sliding_glass_highlight", 82).coerceIn(0, 100)
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
         }.getOrNull() ?: CapsuleSelectorStyle.SOFT_MIST

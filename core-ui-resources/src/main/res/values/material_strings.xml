@@ -7,9 +7,7 @@
     <string name="agclio_material_solid">Solid</string>
     <string name="agclio_material_frosted">Frosted glass</string>
     <string name="agclio_material_liquid">Liquid glass</string>
-    <string name="agclio_material_liquid_plus">Liquid glass Plus</string>
-    <string name="agclio_material_liquid_plus_toast">Liquid glass Plus enabled. Higher GPU usage may reduce frame rate on some devices.</string>
-    <string name="agclio_material_liquid_detail">Restrained optical lens with adaptive brightness and clear refraction on press.</string>
+    <string name="agclio_material_liquid_detail">Unified crystal-clear optical lens with prismatic rainbow press dispersion and adaptive brightness.</string>
     <string name="agclio_material_solid_detail">Pure opaque surfaces with zero blur or glass. Lowest GPU usage with crisp lifted-pill motion.</string>
     <string name="agclio_material_frosted_detail">Restrained layered frosted glass. Adjust blur radius and card transparency separately.</string>
     <string name="agclio_language_title">Language</string>
@@ -31,18 +29,8 @@
     <string name="agclio_popup_motion_preview_item_1">Dual-axis jelly bloom</string>
     <string name="agclio_popup_motion_preview_item_2">Tap to watch button rebound</string>
     <string name="agclio_popup_motion_preview_item_3">Switch presets above to compare</string>
-    <string name="agclio_sliding_glass_style_title">Sliding pill glass style</string>
-    <string name="agclio_sliding_glass_style_prism">Prism glass</string>
-    <string name="agclio_sliding_glass_style_droplet">Water droplet</string>
-    <string name="agclio_sliding_glass_style_prism_detail">Flat-center crisp refraction with tight bevel and corner rainbow dispersion.</string>
-    <string name="agclio_sliding_glass_style_droplet_detail">Plump water-bead dome refraction with jelly drag stretch, wet highlight, and bottom caustic.</string>
     <string name="agclio_sliding_glass_preview_label">Live drag preview</string>
     <string name="agclio_sliding_glass_preview_tab_1">Project</string>
     <string name="agclio_sliding_glass_preview_tab_2">Git</string>
     <string name="agclio_sliding_glass_preview_tab_3">Env</string>
-    <string name="agclio_sliding_glass_refraction">Refraction fullness</string>
-    <string name="agclio_sliding_glass_dispersion">Rainbow dispersion</string>
-    <string name="agclio_sliding_glass_jelly">Jelly stretch</string>
-    <string name="agclio_sliding_glass_highlight">Wet highlight &amp; caustic</string>
-    <string name="agclio_sliding_glass_reset">Reset preset defaults</string>
 </resources>

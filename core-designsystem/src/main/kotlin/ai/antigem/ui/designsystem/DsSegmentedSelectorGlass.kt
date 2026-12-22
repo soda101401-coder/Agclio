@@ -1,7 +1,6 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.GlassMaterialStyle
-import ai.antigem.theme.SlidingGlassStyle
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
@@ -24,10 +23,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -237,43 +239,51 @@ internal fun DrawScope.drawGlassSpecularRim(
     )
 }
 
+/** Single unified optical preset for all LIQUID_GLASS press and drag interactions. */
+internal object DsLiquidGlassPressSpec {
+    const val REFRACTION = 0.72f
+    const val DISPERSION = 0.78f
+    const val JELLY = 0.75f
+    const val HIGHLIGHT = 0.82f
+}
+
+private fun prismaticBevelBrush(center: Offset, peak: Float): Brush = Brush.sweepGradient(
+    0.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
+    0.12f to Color(0xFF93A8FF).copy(alpha = peak * 0.70f),
+    0.25f to Color.Transparent,
+    0.42f to Color(0xFF78C8FF).copy(alpha = peak * 0.80f),
+    0.58f to Color(0xFFFFA582).copy(alpha = peak * 0.80f),
+    0.75f to Color.Transparent,
+    0.90f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
+    1.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
+    center = center,
+)
+
 /**
- * Restrained edge-only prismatic bevel fringe (used ONLY when Liquid Glass Plus is enabled).
- * Kept subtle along the outer 1.4dp bevel so corners never show gaudy rainbow blotches.
+ * Edge-only prismatic rainbow bevel fringe shared across all Liquid Glass press interactions.
  */
-private fun DrawScope.drawPrismaticBevelDispersion(
+internal fun DrawScope.drawPrismaticBevelDispersion(
     width: Float,
     height: Float,
     radiusPx: Float,
     liftProgress: Float,
     isDark: Boolean,
-    dispersionStrength: Float,
+    dispersionStrength: Float = DsLiquidGlassPressSpec.DISPERSION,
 ) {
     val clampedDisp = dispersionStrength.coerceIn(0f, 1f)
-    if (clampedDisp <= 0.02f) return
-    val inset = 1.2.dp.toPx()
+    if (clampedDisp <= 0.02f || liftProgress <= 0.01f) return
+    val insetPx = 1.2.dp.toPx()
     val strokeW = 1.5.dp.toPx()
-    val innerW = (width - inset * 2f).coerceAtLeast(1f)
-    val innerH = (height - inset * 2f).coerceAtLeast(1f)
-    val innerR = (radiusPx - inset).coerceAtLeast(0f)
+    val innerW = (width - insetPx * 2f).coerceAtLeast(1f)
+    val innerH = (height - insetPx * 2f).coerceAtLeast(1f)
+    val innerR = (radiusPx - insetPx).coerceAtLeast(0f)
     val basePeak = if (isDark) 0.26f else 0.18f
     val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.32f)
     val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
-    val center = Offset(width * 0.5f, height * 0.5f)
-    val dispersionBrush = Brush.sweepGradient(
-        0.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
-        0.12f to Color(0xFF93A8FF).copy(alpha = peak * 0.70f),
-        0.25f to Color.Transparent,
-        0.42f to Color(0xFF78C8FF).copy(alpha = peak * 0.80f),
-        0.58f to Color(0xFFFFA582).copy(alpha = peak * 0.80f),
-        0.75f to Color.Transparent,
-        0.90f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
-        1.00f to Color(0xFF78C8FF).copy(alpha = peak * 0.85f),
-        center = center,
-    )
+    val dispersionBrush = prismaticBevelBrush(Offset(width * 0.5f, height * 0.5f), peak)
     drawRoundRect(
         brush = dispersionBrush,
-        topLeft = Offset(inset, inset),
+        topLeft = Offset(insetPx, insetPx),
         size = Size(innerW, innerH),
         cornerRadius = CornerRadius(innerR, innerR),
         style = Stroke(width = strokeW),
@@ -281,30 +291,51 @@ private fun DrawScope.drawPrismaticBevelDispersion(
     )
 }
 
+/** Shape-generalized prismatic rainbow bevel fringe for floating circular buttons and capsules. */
+internal fun DrawScope.drawPrismaticBevelDispersionForShape(
+    shape: Shape,
+    liftProgress: Float,
+    isDark: Boolean,
+    dispersionStrength: Float = DsLiquidGlassPressSpec.DISPERSION,
+) {
+    val clampedDisp = dispersionStrength.coerceIn(0f, 1f)
+    if (clampedDisp <= 0.02f || liftProgress <= 0.01f) return
+    val insetPx = 1.2.dp.toPx()
+    val innerW = size.width - insetPx * 2f
+    val innerH = size.height - insetPx * 2f
+    if (innerW <= 1f || innerH <= 1f) return
+    val innerOutline = shape.createOutline(Size(innerW, innerH), layoutDirection, this)
+    val strokeW = 1.5.dp.toPx()
+    val basePeak = if (isDark) 0.26f else 0.18f
+    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.32f)
+    val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
+    val dispersionBrush = prismaticBevelBrush(Offset(innerW * 0.5f, innerH * 0.5f), peak)
+    inset(insetPx) {
+        drawOutline(
+            outline = innerOutline,
+            brush = dispersionBrush,
+            style = Stroke(width = strokeW),
+            blendMode = blend,
+        )
+    }
+}
+
 /**
  * Sibling optical glass loupe rendered ABOVE the captured track + labels in [GlassMaterialStyle.LIQUID_GLASS].
- * Aligned with prism_ui's restrained LensGlass optics: clear center (zero blur, natural saturation),
- * zero fake white catchlight spots, zero dispersion in standard mode, crisp 1.1dp bevel rim, and
- * subtle exterior-only shadow; optional restrained edge dispersion & gentle magnification in [plusMode].
+ * Uses the single unified crystal-clear droplet refraction + prismatic rainbow bevel dispersion preset.
  */
 @Composable
 internal fun DsSlidingPillGlassOverlay(
     backdrop: LayerBackdrop,
     geometry: SlidingPillGeometry,
     isDark: Boolean,
-    plusMode: Boolean,
-    glassStyle: SlidingGlassStyle,
-    refractionStrength: Float,
-    dispersionStrength: Float,
-    highlightStrength: Float,
 ) {
     val ambientShadow = remember { SlidingPillShadow() }
     val contactShadow = remember { SlidingPillShadow() }
     val pillClipPath = remember { Path() }
-    val isDroplet = glassStyle == SlidingGlassStyle.DROPLET
-    val refract = refractionStrength.coerceIn(0f, 1f)
-    val disp = dispersionStrength.coerceIn(0f, 1f)
-    val highlight = highlightStrength.coerceIn(0f, 1f)
+    val refract = DsLiquidGlassPressSpec.REFRACTION
+    val disp = DsLiquidGlassPressSpec.DISPERSION
+    val highlight = DsLiquidGlassPressSpec.HIGHLIGHT
 
     Box(
         modifier = Modifier
@@ -338,11 +369,7 @@ internal fun DsSlidingPillGlassOverlay(
                     val ambientDy = 4.5.dp.toPx() * lift
                     val contactBlur = (2.2.dp.toPx() * lift).coerceAtLeast(0.5f)
                     val contactDy = 0.8.dp.toPx() * lift
-                    val ambientAlpha = if (plusMode) {
-                        if (isDark) 0.22f else 0.10f
-                    } else {
-                        if (isDark) 0.16f else 0.07f
-                    }
+                    val ambientAlpha = if (isDark) 0.22f else 0.10f
                     val contactAlpha = if (isDark) 0.10f else 0.04f
 
                     clipPath(pillClipPath, clipOp = ClipOp.Difference) {
@@ -379,38 +406,27 @@ internal fun DsSlidingPillGlassOverlay(
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.minDimension >= 4f) {
                         colorControls(
-                            brightness = if (isDark) (if (plusMode) 0.07f else 0.045f) else 0.0f,
-                            contrast = if (plusMode) 1.04f else 1.01f,
-                            saturation = if (plusMode) 1.14f else 1.0f,
+                            brightness = if (isDark) 0.07f else 0.0f,
+                            contrast = 1.04f,
+                            saturation = 1.14f,
                         )
-                        if (refract > 0.02f) {
-                            val heightFrac = if (plusMode && isDroplet) {
-                                0.12f + 0.08f * refract
-                            } else {
-                                0.09f + 0.07f * refract
-                            }
-                            val amountFrac = if (plusMode && isDroplet) {
-                                0.18f + 0.16f * refract
-                            } else {
-                                0.12f + 0.14f * refract
-                            }
-                            val maxLens = (size.minDimension * 0.22f).coerceAtLeast(1f)
-                            val lensHeight = (size.minDimension * heightFrac * lift).coerceIn(1f, maxLens)
-                            val lensAmount = (size.minDimension * amountFrac * lift).coerceAtLeast(1f)
-                            lens(
-                                refractionHeight = lensHeight,
-                                refractionAmount = lensAmount,
-                                depthEffect = false,
-                                // prism_ui SegmentedControl._Thumb explicitly disables dispersion in standard mode
-                                chromaticAberration = plusMode && disp > 0.05f,
-                            )
-                        }
+                        val heightFrac = 0.12f + 0.08f * refract
+                        val amountFrac = 0.18f + 0.16f * refract
+                        val maxLens = (size.minDimension * 0.22f).coerceAtLeast(1f)
+                        val lensHeight = (size.minDimension * heightFrac * lift).coerceIn(1f, maxLens)
+                        val lensAmount = (size.minDimension * amountFrac * lift).coerceAtLeast(1f)
+                        lens(
+                            refractionHeight = lensHeight,
+                            refractionAmount = lensAmount,
+                            depthEffect = false,
+                            chromaticAberration = true,
+                        )
                     }
                 },
                 onDrawBackdrop = { drawBackdrop ->
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.width > 0f && size.height > 0f) {
-                        val zoomGain = if (plusMode) (0.03f + 0.025f * refract) else (0.015f * refract)
+                        val zoomGain = 0.03f + 0.025f * refract
                         val zoom = 1f + zoomGain * lift
                         scale(scaleX = zoom, scaleY = zoom, pivot = center) {
                             drawBackdrop()
@@ -421,7 +437,7 @@ internal fun DsSlidingPillGlassOverlay(
                     val lift = geometry.liftProgress.coerceIn(0f, 1f)
                     if (lift > 0.01f && size.width > 0f && size.height > 0f) {
                         val r = geometry.cornerRadiusPx.coerceAtMost(size.height / 2f)
-                        val highlightGain = if (plusMode) (0.55f + 0.45f * highlight) else (0.40f + 0.35f * highlight)
+                        val highlightGain = 0.55f + 0.45f * highlight
                         val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * lift).coerceIn(0f, 0.24f)
                         val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * lift).coerceIn(0f, 0.14f)
                         drawRect(
@@ -431,16 +447,14 @@ internal fun DsSlidingPillGlassOverlay(
                                 1.00f to Color.White.copy(alpha = bottomSheen),
                             ),
                         )
-                        if (plusMode) {
-                            drawPrismaticBevelDispersion(
-                                width = size.width,
-                                height = size.height,
-                                radiusPx = r,
-                                liftProgress = lift,
-                                isDark = isDark,
-                                dispersionStrength = disp,
-                            )
-                        }
+                        drawPrismaticBevelDispersion(
+                            width = size.width,
+                            height = size.height,
+                            radiusPx = r,
+                            liftProgress = lift,
+                            isDark = isDark,
+                            dispersionStrength = disp,
+                        )
                         drawGlassSpecularRim(
                             left = 0f,
                             top = 0f,

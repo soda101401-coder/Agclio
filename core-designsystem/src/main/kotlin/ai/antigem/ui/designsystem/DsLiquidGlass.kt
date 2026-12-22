@@ -355,7 +355,6 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     lensHeight: Dp? = null,
     lensAmount: Dp? = null,
     innerShadow: InnerShadow? = null,
-    plusMode: Boolean = false,
 ): Modifier {
     val activeInteraction = if (reducedMotion) null else interaction
     val resolvedHighlight = highlight
@@ -369,27 +368,15 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                    val press = if (plusMode) activeInteraction?.pressProgress ?: 0f else 0f
-                    if (plusMode) {
-                        vibrancy()
-                        colorControls(
-                            brightness = 0.04f,
-                            contrast = 1f,
-                            saturation = 1.65f,
-                        )
-                    } else {
-                        // Single merged ColorFilter pass (vibrancy() is colorControls(saturation = 1.5f);
-                        // stacking both would allocate two separate RenderEffect ColorFilter passes).
-                        colorControls(
-                            brightness = 0.04f,
-                            contrast = 1f,
-                            saturation = 1.80f,
-                        )
-                    }
-                    // Standard mode keeps blur and lens geometry invariant across press animations
-                    // so the GPU doesn't rebuild the RenderEffect/AGSL chain every frame.
-                    // Plus mode clears frost into a crystal-clear convex lens droplet on press with
-                    // spherical depth bend and rim chromatic dispersion, then returns to 0 dispersion at rest.
+                    val press = activeInteraction?.pressProgress ?: 0f
+                    val activeOptics = press > 0.01f
+                    colorControls(
+                        brightness = if (isDark && activeOptics) 0.07f else 0.04f,
+                        contrast = if (activeOptics) 1.04f else 1f,
+                        saturation = if (activeOptics) 1.65f else 1.80f,
+                    )
+                    // Clears frost into a crystal-clear convex lens droplet on press with
+                    // spherical depth bend and prismatic rainbow dispersion, returning to rest cleanly.
                     val restBlurPx = (
                         if (l > 0f) {
                             lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
@@ -397,14 +384,11 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
                         }
                     ) * blurScale
-                    val blurRadiusPx = (
-                        if (plusMode && press > 0.001f) {
-                            val crystalBlurPx = (restBlurPx * 0.14f).coerceAtMost(1.5f.dp.toPx())
-                            lerp(restBlurPx, crystalBlurPx, press)
-                        } else {
-                            restBlurPx
-                        }
-                    ).coerceAtLeast(0.5f)
+                    val blurRadiusPx = if (press > 0.001f) {
+                        lerp(restBlurPx, 0.5f, press).coerceAtLeast(0.5f)
+                    } else {
+                        restBlurPx.coerceAtLeast(0.5f)
+                    }
                     blur(blurRadiusPx)
                     // Keep refractionHeight bounded below the medial axis and skip lens refraction
                     // when the surface shrinks below 4px.
@@ -414,7 +398,6 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             .coerceIn(1f, maxLens)
                         val restLensAmount = (lensAmount?.toPx() ?: (size.minDimension / 2f))
                             .coerceAtLeast(1f)
-                        val activeOptics = plusMode && press > 0.01f
                         val resolvedLensHeight = if (activeOptics) {
                             val dropletHeight = (size.minDimension * 0.34f).coerceIn(restLensHeight, maxLens)
                             lerp(restLensHeight, dropletHeight, press)
@@ -439,49 +422,58 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             },
             onDrawBackdrop = { drawBackdrop ->
                 if (size.width > 0f && size.height > 0f) {
-                    drawBackdrop()
+                    val press = activeInteraction?.pressProgress ?: 0f
+                    if (press > 0.01f) {
+                        val zoom = 1f + (0.03f + 0.025f * DsLiquidGlassPressSpec.REFRACTION) * press
+                        scale(scaleX = zoom, scaleY = zoom, pivot = center) {
+                            drawBackdrop()
+                        }
+                    } else {
+                        drawBackdrop()
+                    }
                     layer?.record { drawBackdrop() }
                 }
             },
             onDrawSurface = {
                 if (size.width > 0f && size.height > 0f) {
-                    // Native SimpMusic veil: adapts to sampled backdrop luminance (0.12..0.50)
-                    // so glass stays rich over bright content without washing out.
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val veilColor = if (isDark) Color.Black else Color(0xFFF5F6F8)
-                    val effectiveMin = if (isDark || plusMode) minScrim else maxOf(minScrim, 0.22f)
-                    val effectiveMax = if (isDark || plusMode) maxScrim else maxOf(maxScrim, 0.56f)
-                    val restVeilAlpha = lerp(effectiveMin, effectiveMax, lumNorm)
+                    val restVeilAlpha = lerp(minScrim, maxScrim, lumNorm)
                     val press = activeInteraction?.pressProgress ?: 0f
-                    val veilAlpha = if (plusMode && press > 0f) {
+                    val veilAlpha = if (press > 0f) {
                         restVeilAlpha * (1f - 0.85f * press)
                     } else {
                         restVeilAlpha
                     }
                     drawRect(veilColor.copy(alpha = veilAlpha))
-                    if (press > 0f) {
-                        if (plusMode) {
-                            drawRect(Color.Black.copy(alpha = 0.03f * press))
-                            drawRect(
-                                color = Color.White.copy(alpha = (if (isDark) 0.08f else 0.12f) * press),
-                                blendMode = BlendMode.Plus,
-                            )
-                        }
+                    if (press > 0.01f) {
+                        val highlightGain = 0.55f + 0.45f * DsLiquidGlassPressSpec.HIGHLIGHT
+                        val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * press).coerceIn(0f, 0.24f)
+                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * press).coerceIn(0f, 0.14f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = topSheen),
+                                0.50f to Color.Transparent,
+                                1.00f to Color.White.copy(alpha = bottomSheen),
+                            ),
+                        )
+                        drawPrismaticBevelDispersionForShape(
+                            shape = shape,
+                            liftProgress = press,
+                            isDark = isDark,
+                            dispersionStrength = DsLiquidGlassPressSpec.DISPERSION,
+                        )
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
                                     Color.White.copy(
-                                        alpha = (if (plusMode) {
-                                            if (isDark) 0.16f else 0.36f
-                                        } else {
-                                            if (isDark) 0.20f else 0.42f
-                                        }) * press,
+                                        alpha = (if (isDark) 0.14f else 0.26f) * press,
                                     ),
                                     Color.Transparent,
                                 ),
                                 center = activeInteraction?.touchPosition
                                     ?: Offset(size.width / 2f, size.height / 2f),
-                                radius = (size.minDimension * if (plusMode) 1.5f else 1.25f).coerceAtLeast(1f),
+                                radius = (size.minDimension * 1.4f).coerceAtLeast(1f),
                             ),
                             blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
                         )
@@ -491,9 +483,9 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             layerBlock = if (activeInteraction != null) {
                 {
                     val p = activeInteraction.pressProgress
-                    val targetScale = if (plusMode) maxOf(pressedScale, 1.07f) else pressedScale
+                    val targetScale = maxOf(pressedScale, 1.07f)
                     val baseScale = lerp(1f, targetScale, p)
-                    if (plusMode && p > 0.001f && size.width > 0f && size.height > 0f) {
+                    if (p > 0.001f && size.width > 0f && size.height > 0f) {
                         val drag = activeInteraction.dragOffset
                         val stretchX = (0.025f * tanh((abs(drag.x) / size.width.coerceAtLeast(1f)) * 2.2f)) * p
                         val stretchY = (0.025f * tanh((abs(drag.y) / size.height.coerceAtLeast(1f)) * 2.2f)) * p

@@ -125,11 +125,6 @@ internal fun DsLiquidSwitchImpl(
     }
 
     val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val glassPlusMode = ThemeManager.liquidGlassPlus
-    val slidingGlassStyle = ThemeManager.slidingGlassStyle
-    val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
-    val slidingGlassDispersion = ThemeManager.slidingGlassDispersion / 100f
-    val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
@@ -327,11 +322,6 @@ internal fun DsLiquidSwitchImpl(
                 backdrop = backdrop,
                 geometry = thumbGeometry,
                 isDark = isDark,
-                plusMode = glassPlusMode,
-                glassStyle = slidingGlassStyle,
-                refractionStrength = slidingGlassRefraction,
-                dispersionStrength = slidingGlassDispersion,
-                highlightStrength = slidingGlassHighlight,
             )
         }
     }
@@ -379,11 +369,6 @@ internal fun DsLiquidSliderImpl(
 
     val liftAnim = remember { Animatable(0f) }
     val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val glassPlusMode = ThemeManager.liquidGlassPlus
-    val slidingGlassStyle = ThemeManager.slidingGlassStyle
-    val slidingGlassRefraction = ThemeManager.slidingGlassRefraction / 100f
-    val slidingGlassDispersion = ThemeManager.slidingGlassDispersion / 100f
-    val slidingGlassHighlight = ThemeManager.slidingGlassHighlight / 100f
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
@@ -601,11 +586,6 @@ internal fun DsLiquidSliderImpl(
                 backdrop = backdrop,
                 geometry = thumbGeometry,
                 isDark = isDark,
-                plusMode = glassPlusMode,
-                glassStyle = slidingGlassStyle,
-                refractionStrength = slidingGlassRefraction,
-                dispersionStrength = slidingGlassDispersion,
-                highlightStrength = slidingGlassHighlight,
             )
         }
     }
