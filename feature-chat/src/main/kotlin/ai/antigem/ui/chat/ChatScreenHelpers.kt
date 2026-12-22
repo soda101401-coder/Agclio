@@ -20,6 +20,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -42,9 +45,6 @@ import ai.antigem.ui.components.CodeBlockExpansionCache
 import android.app.Activity
 import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onSubscription
@@ -156,8 +156,8 @@ internal fun rememberChatAttachmentActions(viewModel: ChatViewModel): ChatAttach
         }
     }
     val scope = rememberCoroutineScope()
+    val appContext = context.applicationContext
     val launchCamera: () -> Unit = {
-        val appContext = context.applicationContext
         scope.launch {
             try {
                 val uri = withContext(Dispatchers.IO) {
@@ -166,8 +166,8 @@ internal fun rememberChatAttachmentActions(viewModel: ChatViewModel): ChatAttach
                 }
                 tempCameraUri = uri
                 cameraPhotoLauncher.launch(uri)
-            } catch (e: CancellationException) {
-                throw e
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e("ChatScreen", "Failed to launch camera", e)
             }

@@ -63,8 +63,7 @@ internal class HudPull {
     private var settled by mutableFloatStateOf(0f)
     private var fallbackTravel = 1f
     private var settleJob: Job? = null
-    private var cachedBlurKey: Long = Long.MIN_VALUE
-    private var cachedBlurEffect: RenderEffect? = null
+    private val dismissBlurCache = mutableMapOf<Int, RenderEffect>()
 
     private val travel: Float
         get() = (panel.bottom - anchor.bottom).takeIf { it > 0 }?.toFloat()
@@ -146,8 +145,7 @@ internal class HudPull {
         interactive = false
         mounted = false
         settled = 0f
-        cachedBlurKey = Long.MIN_VALUE
-        cachedBlurEffect = null
+        dismissBlurCache.clear()
     }
 
     /**
@@ -214,22 +212,14 @@ internal class HudPull {
         translationY = if (reduced) 0f else lerp(-10.dp.toPx(), 0f, bodyAlpha)
 
         if (!reduced && closing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t in 0.02f..0.92f) {
-            val blurBucket = ((1f - t) * 60f).roundToInt().coerceIn(0, 60).toLong()
-            val dBucket = ((density * 10f).roundToInt() and 0xFF).toLong()
-            val cacheKey = (blurBucket shl 9) or (dBucket shl 1)
-            val effect = if (cacheKey == cachedBlurKey && cachedBlurEffect != null) {
-                cachedBlurEffect
-            } else {
-                val blurPx = ((blurBucket / 60f) * 6.dp.toPx()).coerceAtLeast(0.5f)
+            val blurPx = ((1f - t) * 6.dp.toPx()).coerceAtLeast(0.5f)
+            val blurBucket = (blurPx * 0.5f).roundToInt().coerceAtLeast(1) * 2
+            renderEffect = dismissBlurCache.getOrPut(blurBucket) {
+                val r = blurBucket.toFloat()
                 AndroidRenderEffect
-                    .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                    .createBlurEffect(r, r, Shader.TileMode.CLAMP)
                     .asComposeRenderEffect()
-                    .also {
-                        cachedBlurKey = cacheKey
-                        cachedBlurEffect = it
-                    }
             }
-            renderEffect = effect
         } else {
             renderEffect = null
         }

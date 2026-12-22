@@ -164,11 +164,8 @@ internal fun rememberChatSlashCommands(
                 argumentHint = command.argumentHint
             )
         }
-        mode.isPaseo -> viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle().value
-        mode.isClaude -> viewModel.claudeBackend.slashCommands.collectAsStateWithLifecycle().value
-        mode.isCodex -> viewModel.codexBackend.slashCommands.collectAsStateWithLifecycle().value
-        mode.isOpenCode -> viewModel.openCodeBackend.slashCommands.collectAsStateWithLifecycle().value
-        mode.isDsh -> viewModel.dshBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isPaseo || mode.isClaude || mode.isCodex || mode.isOpenCode || mode.isDsh ->
+            viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle().value
         mode.isAgy -> {
             val agySlashScope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
             val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
@@ -185,13 +182,7 @@ internal fun rememberChatSlashCommands(
 
     // the "/" menu follows the open chat's project
     LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.paseo, conversation?.paseoProvider, conversation?.modelId, paseoConnected) {
-        when {
-            mode.isPaseo -> viewModel.paseoBackend.refreshSlashCommands()
-            mode.isClaude -> viewModel.claudeBackend.refreshInfoForChat()
-            mode.isCodex -> viewModel.codexBackend.refreshSkills(force = false)
-            mode.isOpenCode -> viewModel.openCodeBackend.refreshSlashCommands()
-            mode.isDsh -> viewModel.dshBackend.refreshSlashCommands()
-        }
+        viewModel.refreshFocusedSlashCommands(mode)
     }
 
     return commands

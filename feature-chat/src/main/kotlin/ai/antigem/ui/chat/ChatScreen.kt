@@ -8,7 +8,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.LocalChatDisplayMode
@@ -37,8 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -59,14 +56,10 @@ fun ChatScreen(
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
-    val routedMessages by viewModel.messages.collectAsStateWithLifecycle()
-    val acpHistoryMessages = remember(viewModel, currentConv, routedMessages) {
-        viewModel.focusedAcpHistoryMessages(currentConv, routedMessages)
-    }
-    val canonicalMessages = acpHistoryMessages ?: routedMessages
+    val canonicalMessages by viewModel.canonicalMessages.collectAsStateWithLifecycle()
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
-    val providerSelectedModelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
+    val selectedModelId by viewModel.focusedSelectedModelId.collectAsStateWithLifecycle()
     val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
@@ -107,10 +100,6 @@ fun ChatScreen(
         currentConv?.id?.takeIf { id -> conversations.any { it.id == id } }
     }
     val isReadOnlyChat = currentConv?.readOnly == true
-    val selectedModelId = if (mode.isPaseo) {
-        if (currentConv?.id?.startsWith("paseo-draft:") == true) currentConv?.modelId.orEmpty()
-        else viewModel.paseoBackend.sessionControls.collectAsStateWithLifecycle().value[currentConv?.id]?.model.orEmpty()
-    } else providerSelectedModelId
     val quotaSummary = if (mode.isAgy) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
     val preferredModelName = if (mode.isAgy) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val showTopContext = showContextUsage &&
@@ -163,70 +152,18 @@ fun ChatScreen(
         onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
 
-    val paseoSubmissions = if (mode.isPaseo) {
-        val submissions by viewModel.paseoBackend.submissions.collectAsStateWithLifecycle()
-        val id = currentConv?.id
-        remember(submissions, id) {
-            submissions.filterValues { it.conversationId == id || (id != null && it.draftId == id) }
-        }
-    } else emptyMap()
-    val deliveryBackend = currentConv?.takeUnless { isReadOnlyChat }?.let(viewModel.backendRegistry::messageDeliveryBackend)
-    val localDelivery = rememberLocalDeliveryMessages(deliveryBackend, currentConv?.id)
-    val sendActions = rememberMessageSendActions(deliveryBackend, currentConv?.id)
-    val hasPaseoSubmissions = paseoSubmissions.isNotEmpty()
-    val paseoNativeMessageIds = remember(canonicalMessages, hasPaseoSubmissions) {
-        if (hasPaseoSubmissions) canonicalMessages.mapTo(HashSet()) { it.id } else emptySet()
+    val paseoSubmissions by viewModel.focusedPaseoSubmissions.collectAsStateWithLifecycle()
+    val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.paseo, currentConv?.acpProvider, isReadOnlyChat) {
+        viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }
-    val messages = remember(canonicalMessages, paseoSubmissions, localDelivery, currentConv?.id) {
-        if (paseoSubmissions.isEmpty()) mergeLocalDeliveryMessages(canonicalMessages, localDelivery) else {
-            val echoedIds = canonicalMessages.mapNotNullTo(HashSet()) { it.renderClientId }
-            val userTexts = if (paseoSubmissions.values.any { it.initial })
-                canonicalMessages.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
-            else emptySet()
-            canonicalMessages + paseoSubmissions.values
-                .filter { it.id !in paseoNativeMessageIds && it.id !in echoedIds && (!it.initial || it.text !in userTexts) }
-                .map { pending ->
-                    ChatMessage(
-                        id = pending.id, conversationId = currentConv?.id ?: pending.conversationId,
-                        role = MessageRole.USER, content = pending.text,
-                        createdAt = pending.createdAt, attachments = pending.attachments,
-                        renderClientId = pending.id
-                    )
-                }
-        }
-    }
-    val paseoPermission = if (mode.isPaseo) {
-        key(currentConv?.id) {
-            val id = currentConv?.id
-            val focused = remember(viewModel, id) {
-                viewModel.paseoBackend.permissions.map { permissions ->
-                    permissions.values.firstOrNull { it.agentId == id }
-                }.distinctUntilChanged()
-            }
-            focused.collectAsStateWithLifecycle(initialValue = null).value
-        }
-    } else null
+    val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
+    val paseoPermission by viewModel.focusedPaseoPermission.collectAsStateWithLifecycle()
     val paseoSelection = paseoConfig.selection
     val paseoChatUsage = if (mode.isPaseo) {
         val focusedUsage by viewModel.focusedPaseoUsage.collectAsStateWithLifecycle()
         focusedUsage?.takeIf { it.first == currentConv?.id }?.second
     } else null
-    val paseoQuotaAgent = currentConv?.id?.takeIf { mode.isPaseo && !it.startsWith("paseo-draft:") }
-    var paseoQuota by remember(paseoQuotaAgent, paseoConnected, selectedModelId) {
-        mutableStateOf<ai.antigem.domain.model.ModelQuota?>(null)
-    }
-    LaunchedEffect(paseoQuotaAgent, paseoConnected, selectedModelId, isActivelyRunning) {
-        val id = paseoQuotaAgent
-        if (id != null && paseoConnected && !isActivelyRunning) {
-            try {
-                paseoQuota = viewModel.paseoBackend.loadChatQuota(id, selectedModelId)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                if (cancelled is kotlinx.coroutines.TimeoutCancellationException) paseoQuota = null else throw cancelled
-            } catch (_: Exception) {
-                paseoQuota = null
-            }
-        }
-    }
+    val paseoQuota by viewModel.focusedPaseoQuota.collectAsStateWithLifecycle()
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
     val composerQuote = rememberChatQuoteInsertion(draftState, currentConv?.id, isReadOnlyChat)
@@ -237,16 +174,12 @@ fun ChatScreen(
         systemConnectionState.isHubOnline, paseoConnected, viewModel,
     )
 
-    val claudeModelInfos = if (mode.isClaude) viewModel.claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
-    val modelNameOf: (String) -> String = remember(mode.isClaude, claudeModelInfos, availableModels) {
-        val names = mutableMapOf<String, String>()
-        if (mode.isClaude) {
-            claudeModelInfos.filter { it.value != "default" }.forEach { m -> m.resolvedModel?.let { names.putIfAbsent(it, m.displayName) } }
-            claudeModelInfos.forEach { m -> names.putIfAbsent(m.value, m.displayName) }
-        } else {
-            availableModels.forEach { m -> names.putIfAbsent(m.id, m.displayName); names.putIfAbsent(m.key, m.displayName) }
+    val focusedModelNames by viewModel.focusedModelNames.collectAsStateWithLifecycle()
+    val modelNameOf: (String) -> String = remember(mode.isClaude, focusedModelNames) {
+        { id ->
+            if (mode.isClaude) focusedModelNames[id]?.takeIf { it.isNotBlank() } ?: id.removePrefix("claude-")
+            else focusedModelNames[id] ?: id
         }
-        { id -> if (mode.isClaude) names[id]?.takeIf { it.isNotBlank() } ?: id.removePrefix("claude-") else names[id] ?: id }
     }
     val convKey = currentConv?.id ?: "empty"
     val firstPromptHandoff = currentConv?.firstPromptHandoff

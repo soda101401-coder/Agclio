@@ -700,6 +700,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Messages of the chat on screen, from the agent that owns it. */
     internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
     override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
+    val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
+    val focusedPaseoSubmissions: StateFlow<Map<String, ai.antigem.data.agent.paseo.PaseoSubmission>> = buildFocusedPaseoSubmissionsFlow()
+    val canonicalMessages: StateFlow<List<ChatMessage>> = buildCanonicalMessagesFlow()
+    val displayMessages: StateFlow<List<ChatMessage>> = buildDisplayMessagesFlow()
+    val focusedPaseoPermission: StateFlow<ai.antigem.data.agent.paseo.PaseoPermission?> = buildFocusedPaseoPermissionFlow()
+    val focusedPaseoQuota: StateFlow<ModelQuota?> = buildFocusedPaseoQuotaFlow()
+    val focusedModelNames: StateFlow<Map<String, String>> = buildFocusedModelNamesFlow()
+    val focusedBackendSlashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = buildFocusedBackendSlashCommandsFlow()
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================
