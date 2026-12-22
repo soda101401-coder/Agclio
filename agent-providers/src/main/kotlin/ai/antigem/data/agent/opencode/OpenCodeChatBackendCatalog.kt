@@ -342,7 +342,7 @@ internal fun OpenCodeChatBackend.publishModels() {
             draftVariantChoice.value == "inherit-model-variant"
         ) {
             // A cached draft may already have the right model when the native Agent catalogue arrives.
-            _variant.value = rememberedVariant(cur)
+            _variant.value = rememberedVariant(cur, honorPreference = false)
         }
     }
 }
@@ -489,12 +489,12 @@ internal fun OpenCodeChatBackend.preferredVariantChoice(modelId: String): String
     if (prefs.hasVariantPreference(modelId)) prefs.variantFor(modelId) ?: "default-model-variant"
     else "inherit-model-variant"
 
-/** Resolve the native configured variant only when the user has not chosen an explicit default or override. */
-internal fun OpenCodeChatBackend.rememberedVariant(modelId: String): String? {
+/** Read this model's saved choice unless the current draft explicitly inherits native configuration. */
+internal fun OpenCodeChatBackend.rememberedVariant(modelId: String, honorPreference: Boolean = true): String? {
     val conversation = store.currentConversation.value
     val focused = if (requiresFocusedCatalog(conversation)) focusedCatalogFor(conversation?.id) else null
     val levels = (if (requiresFocusedCatalog(conversation)) focused?.variants.orEmpty() else _modelVariants.value)[modelId].orEmpty()
-    if (prefs.hasVariantPreference(modelId)) return prefs.variantFor(modelId)?.takeIf { it in levels }
+    if (honorPreference && prefs.hasVariantPreference(modelId)) return prefs.variantFor(modelId)?.takeIf { it in levels }
     val configured = (if (requiresFocusedCatalog(conversation)) focused?.agents.orEmpty() else _agents.value)
         .firstOrNull { it.id == _agent.value } ?: return null
     val base = currentModelSpeeds()[modelId]?.baseId ?: modelId

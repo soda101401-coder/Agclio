@@ -24,7 +24,9 @@ internal fun OpenCodeChatBackend.snapshotDraftControls(conv: Conversation): Open
         profile = AgentPersistentStorage.activeProfile(application),
     )
     val model = _selectedModelId.value
-    val variant = if (draftVariantChoice.value == "inherit-model-variant") rememberedVariant(model) else _variant.value
+    val variant = if (draftVariantChoice.value == "inherit-model-variant") {
+        rememberedVariant(model, honorPreference = false)
+    } else _variant.value
     return OpenCodeDraftControls(
         AgentControlBinding(owner = origin, scope = AgentControlScope.SESSION, conversationId = conv.id,
             sessionId = null, workspaceId = workspacePath(conv), modelId = model),

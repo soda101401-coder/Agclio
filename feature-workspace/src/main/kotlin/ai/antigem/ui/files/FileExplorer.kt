@@ -196,6 +196,7 @@ private fun FileExplorerBody(
         val (key, target) = navRequest ?: return@LaunchedEffect
         if (key != stateKey) return@LaunchedEffect
         ExplorerNav.consume()
+        if (state.searching) state.closeSearch()
         val targetSide = if (
             !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
             !ai.antigem.data.local.RustPublicServices.isManagedFilePath(target) &&

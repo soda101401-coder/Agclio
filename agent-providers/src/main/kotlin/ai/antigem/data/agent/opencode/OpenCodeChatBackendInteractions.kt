@@ -91,7 +91,7 @@ internal fun OpenCodeChatBackend.selectDefaultChatOptionImpl(optionId: String, c
                 draftControlRevision.incrementAndGet()
                 _agent.value = choiceId
                 if (draftVariantChoice.value == "inherit-model-variant") {
-                    _variant.value = rememberedVariant(_selectedModelId.value)
+                    _variant.value = rememberedVariant(_selectedModelId.value, honorPreference = false)
                 }
             }
         }
@@ -165,14 +165,12 @@ internal fun OpenCodeChatBackend.selectChatOptionImpl(conversationId: String?, m
             speedChoices(modelId, currentModelSpeeds(), chatAvailableModels.value).any { it.id == choiceId }) {
             val selectedVariant = _variant.value?.takeIf { it in chatModelVariants.value[choiceId].orEmpty() }
             if (conv != null && conv.id in created) updateSessionModel(conv, choiceId, selectedVariant, expectedModel = modelId)
-            else {
+            else if (conv != null) {
                 val inherited = draftVariantChoice.value == "inherit-model-variant"
                 selectModel(choiceId)
-                if (inherited) {
-                    prefs.clearVariant(choiceId)
-                    draftVariantChoice.value = "inherit-model-variant"
-                    _variant.value = rememberedVariant(choiceId)
-                } else setVariant(selectedVariant)
+                // A speed selection changes this draft, not the destination model's saved variant.
+                draftVariantChoice.value = if (inherited) "inherit-model-variant" else selectedVariant ?: "default-model-variant"
+                _variant.value = if (inherited) rememberedVariant(choiceId, honorPreference = false) else selectedVariant
             }
         }
         "permission" -> if (choiceId in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO))
@@ -243,7 +241,7 @@ internal fun OpenCodeChatBackend.selectAgentImpl(agentId: String) {
         draftControlRevision.incrementAndGet()
         _agent.value = agentId
         prefs.setAgent(agentId)
-        if (draftVariantChoice.value == "inherit-model-variant") _variant.value = rememberedVariant(_selectedModelId.value)
+        if (draftVariantChoice.value == "inherit-model-variant") _variant.value = rememberedVariant(_selectedModelId.value, honorPreference = false)
         return
     }
     updateNativeControls(conv.id) { location ->

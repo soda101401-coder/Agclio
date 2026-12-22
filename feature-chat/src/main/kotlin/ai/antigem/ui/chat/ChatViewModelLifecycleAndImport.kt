@@ -517,6 +517,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
 
 
 internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, uri: Uri) {
+    val origin = store.currentConversation.value?.importFocusKey()
     val load = sharedChatImports.begin()
     sharedConversationLoadJob?.cancel()
     sharedConversationLoadJob = viewModelScope.launch(Dispatchers.IO) {
@@ -563,7 +564,7 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
                         )
                         true
                     }
-                    if (accepted) openRestoredWhenAgyReady(restored.id)
+                    if (accepted) openRestoredWhenAgyReady(restored.id, origin)
                     return@launch
                 }
 
@@ -590,24 +591,19 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
     }
 }
 
-/**
- * A restored Antigravity chat can only be shown once the hub is up (its steps come from the hub): open it then.
- * Not if the user opened another existing chat meanwhile (it stays in the list).
- */
+// DSH drafts have a blank conversation ID, but retain their local session identity.
+private fun Conversation.importFocusKey() = agent to id.ifBlank { sessionId }
 
-internal suspend fun ChatViewModel.openRestoredWhenAgyReady(id: String) {
-    val before = store.currentConversation.value?.id
+/** Wait for the native Hub without taking focus away from a chat opened during the import. */
+private suspend fun ChatViewModel.openRestoredWhenAgyReady(id: String, origin: Pair<AgentKind, String>?) {
     val ready = withTimeoutOrNull(180_000) { systemConnectionState.first { it.isReady } } != null
-    if (!ready) {
-        withContext(Dispatchers.Main) {
+    withContext(Dispatchers.Main) {
+        if (!ready) {
             ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_antigravity_has_not_started_yet_the_restored), ai.antigem.ui.components.ChatToastType.INFO)
+        } else if (store.currentConversation.value?.importFocusKey() == origin) {
+            selectConversation(id)
         }
-        return
     }
-    val now = store.currentConversation.value
-    val userMovedOn = now != null && now.id != before && now.title != "New Chat"
-    if (userMovedOn) return
-    withContext(Dispatchers.Main) { selectConversation(id) }
 }
 
 
