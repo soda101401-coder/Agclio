@@ -424,7 +424,7 @@ class OpenCodeChatBackend(
     internal val focusedCatalogRevision = java.util.concurrent.atomic.AtomicLong()
     internal var settingsCatalogJob: Job? = null
     internal var focusedCatalogJob: Job? = null
-    internal var settingsCatalogOrigin: String? = null
+    internal var settingsCatalogKey: Pair<String, String>? = null
     internal var focusedCatalogKey: Pair<String?, String>? = null
     internal var settingsCatalogLocation: OpenCodeBridgeClient.McpLocation? = null
     internal var settingsCatalogPending = false

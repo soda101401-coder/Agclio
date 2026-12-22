@@ -110,6 +110,7 @@ internal fun RustPublicServices.sharedMemoryScopeImpl(): String {
 }
 
 internal fun RustPublicServices.isPersistenceScopeCurrentImpl(scope: String): Boolean {
+    if (scope.startsWith(RemoteRustCapabilities.SCOPE_PREFIX)) return scope == RemoteRustCapabilities.instance.scope()
     if (scope.startsWith("shared-local:")) return scope == sharedMemoryScope()
     if (!scope.startsWith("session:")) return scope == memoryScope()
     val context = app ?: return false

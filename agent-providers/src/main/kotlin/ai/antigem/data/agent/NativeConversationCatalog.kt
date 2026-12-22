@@ -31,7 +31,8 @@ internal class NativeConversationCatalog(
         val merged = mergeAgentConversations(local, nativeRows.map(::projectRunning))
         val predicate = exclude
         rows.value = if (predicate == null) merged else merged.filterNot(predicate)
-        if ((serverList != null || localRows.isNotEmpty()) && isCatalogAvailableSafe()) {
+        val scope = ConversationCatalogBridgeClient.localStorageScope()
+        if ((serverList != null || localRows.isNotEmpty()) && scope != null) {
             val nativeDtos = (serverList ?: nativeRows).map {
                 ConversationCatalogRowDto.fromConversation(projectRunning(it), localOptimistic = false)
             }
@@ -40,10 +41,10 @@ internal class NativeConversationCatalog(
             }
             syncScope.launch {
                 if (localDtos.isNotEmpty()) {
-                    runCatching { ConversationCatalogBridgeClient.upsert(rows = localDtos, source = "local") }
+                    runCatching { ConversationCatalogBridgeClient.upsert(rows = localDtos, source = "local", scope = scope) }
                 }
                 if (nativeDtos.isNotEmpty()) {
-                    runCatching { ConversationCatalogBridgeClient.upsert(rows = nativeDtos, source = "native") }
+                    runCatching { ConversationCatalogBridgeClient.upsert(rows = nativeDtos, source = "native", scope = scope) }
                 }
             }
         }
@@ -53,7 +54,7 @@ internal class NativeConversationCatalog(
     fun acknowledge(summary: Conversation) {
         localRows.remove(summary.id)
         publish(nativeRows.filterNot { it.id == summary.id } + summary)
-        if (isCatalogAvailableSafe()) {
+        ConversationCatalogBridgeClient.localStorageScope()?.let { scope ->
             val dto = ConversationCatalogRowDto.fromConversation(projectRunning(summary), localOptimistic = false)
             syncScope.launch {
                 runCatching {
@@ -61,6 +62,7 @@ internal class NativeConversationCatalog(
                         rows = listOf(dto),
                         source = "native",
                         acknowledgeIds = listOf(summary.id),
+                        scope = scope,
                     )
                 }
             }
@@ -77,9 +79,9 @@ internal class NativeConversationCatalog(
     fun archive(id: String, archived: Boolean): Boolean {
         if (nativeRows.none { it.id == id }) return false
         update(id) { it.copy(archived = archived) }
-        if (isCatalogAvailableSafe()) {
+        ConversationCatalogBridgeClient.localStorageScope()?.let { scope ->
             syncScope.launch {
-                runCatching { ConversationCatalogBridgeClient.mutateArchive(id = id, archived = archived) }
+                runCatching { ConversationCatalogBridgeClient.mutateArchive(id = id, archived = archived, scope = scope) }
             }
         }
         return true
@@ -88,9 +90,10 @@ internal class NativeConversationCatalog(
     fun rename(id: String, title: String) {
         update(id) { it.copy(title = title) }
         val clean = title.trim()
-        if (clean.isNotEmpty() && isCatalogAvailableSafe()) {
+        val scope = ConversationCatalogBridgeClient.localStorageScope()
+        if (clean.isNotEmpty() && scope != null) {
             syncScope.launch {
-                runCatching { ConversationCatalogBridgeClient.mutateRename(id = id, title = clean) }
+                runCatching { ConversationCatalogBridgeClient.mutateRename(id = id, title = clean, scope = scope) }
             }
         }
     }
@@ -98,7 +101,5 @@ internal class NativeConversationCatalog(
     companion object {
         private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        private fun isCatalogAvailableSafe(): Boolean =
-            runCatching { ConversationCatalogBridgeClient.isAvailable() }.getOrDefault(false)
     }
 }

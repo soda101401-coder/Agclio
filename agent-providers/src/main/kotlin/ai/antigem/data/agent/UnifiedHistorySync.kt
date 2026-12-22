@@ -2,6 +2,7 @@ package ai.antigem.data.agent
 
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.ConversationCatalogBridgeClient
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -48,6 +49,7 @@ object UnifiedHistorySync {
     }
 
     private suspend fun mirrorConversation(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
+        val catalogScope = ConversationCatalogBridgeClient.localStorageScope()
         val foreground = source.messages.value
         val rawMessages = if (source.currentConversation.value?.id == conversation.id &&
             foreground.any { it.conversationId == conversation.id }) {
@@ -78,7 +80,7 @@ object UnifiedHistorySync {
             engineBindings = mapOf(engineKey to nativeBindingId),
             messages = normalized,
         ).isSuccess
-        if (ok && runCatching { ai.antigem.data.remote.ConversationCatalogBridgeClient.isAvailable() }.getOrDefault(false)) {
+        if (ok && catalogScope != null) {
             val rowDto = ai.antigem.data.remote.ConversationCatalogRowDto.fromConversation(
                 conversation = conversation.copy(
                     title = cleanTitle,
@@ -90,10 +92,11 @@ object UnifiedHistorySync {
                 enginesOverride = listOf(engineKey),
             )
             runCatching {
-                ai.antigem.data.remote.ConversationCatalogBridgeClient.upsert(
+                ConversationCatalogBridgeClient.upsert(
                     rows = listOf(rowDto),
                     source = "native",
                     updatedAtMs = updatedAt,
+                    scope = catalogScope,
                 )
             }
         }

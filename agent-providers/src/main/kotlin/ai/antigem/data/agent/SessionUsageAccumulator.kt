@@ -147,33 +147,27 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
             costOnlyIsData: Boolean = false,
             scope: String? = null,
         ): Boolean {
-            if (summary.conversationId.isBlank() || !isBridgeAvailableSafe()) return false
-            val targetScope = scope ?: UsageLedgerBridgeClient.storageScope()
+            if (summary.conversationId.isBlank()) return false
+            val targetScope = scope ?: UsageLedgerBridgeClient.localStorageScope() ?: return false
+            if (!UsageLedgerBridgeClient.canAttempt(targetScope)) return false
             enqueueWrite(targetScope, summary.conversationId) {
                 UsageLedgerBridgeClient.recordReplace(summary, costOnlyIsData, scope = targetScope)
             }
             return true
         }
 
-        private fun isBridgeAvailableSafe(): Boolean =
-            runCatching { UsageLedgerBridgeClient.isAvailable() }.getOrDefault(false)
-
         suspend fun loadSummaryPreferRust(
             conversationId: String,
             fallback: () -> SessionUsageSummary,
         ): SessionUsageSummary {
-            if (conversationId.isNotBlank() && isBridgeAvailableSafe()) {
-                val remote = runCatching {
-                    UsageLedgerBridgeClient.get(conversationId).getOrNull()?.toDomain()
-                }.getOrNull()
-                if (remote != null) return remote
-            }
-            return fallback()
+            if (conversationId.isBlank()) return fallback()
+            val scope = UsageLedgerBridgeClient.localStorageScope() ?: return fallback()
+            return UsageLedgerBridgeClient.get(conversationId, scope = scope).getOrNull()?.toDomain() ?: fallback()
         }
 
         fun clearConversation(conversationId: String) {
-            if (conversationId.isBlank() || !isBridgeAvailableSafe()) return
-            val scope = UsageLedgerBridgeClient.storageScope()
+            if (conversationId.isBlank()) return
+            val scope = UsageLedgerBridgeClient.localStorageScope() ?: return
             enqueueWrite(scope, conversationId) {
                 UsageLedgerBridgeClient.delete(conversationId, scope = scope)
             }

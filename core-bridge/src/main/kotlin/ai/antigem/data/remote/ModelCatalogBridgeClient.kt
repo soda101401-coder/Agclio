@@ -2,6 +2,10 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.local.canAttemptSharedBridge
+import ai.antigem.data.local.localSharedBridgeScope
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
@@ -95,20 +99,15 @@ object ModelCatalogBridgeClient {
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val req = chain.request()
-                val routed = RustPublicServices.route(req)
-                val finalReq = routed ?: req.newBuilder()
-                    .header(AuthPreferences.currentFramedHeader, "1")
-                    .build()
-                chain.proceed(finalReq)
-            }
+            .followRedirects(false)
             .build()
     }
 
-    fun storageScope(): String = RustPublicServices.sharedMemoryScope()
+    fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
-    fun isAvailable(): Boolean = RustPublicServices.hasActiveCapability("model-catalog-v1")
+    fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("model-catalog-v1")
+
+    fun canAttempt(scope: String): Boolean = RustPublicServices.canAttemptSharedBridge(scope, "model-catalog-v1")
 
     /**
      * Normalizes an arbitrary provider/origin key to match Rust `model_catalog::sanitize_provider`:
@@ -142,7 +141,7 @@ object ModelCatalogBridgeClient {
                 )
                 .get()
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshot"]
                 if (el == null || el is JsonNull) {
                     null
@@ -166,7 +165,7 @@ object ModelCatalogBridgeClient {
                 )
                 .get()
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshots"]
                 if (el == null || el is JsonNull) {
                     emptyList()
@@ -206,7 +205,7 @@ object ModelCatalogBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing model catalog snapshot in response")
                 json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
             }
@@ -228,7 +227,7 @@ object ModelCatalogBridgeClient {
                 )
                 .delete()
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 obj["deleted"]?.jsonPrimitive?.booleanOrNull ?: false
             }
         }.onFailure { if (it is CancellationException) throw it }
@@ -236,8 +235,9 @@ object ModelCatalogBridgeClient {
 
     private fun baseUrl(): String = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
-    private fun <T> executeJson(req: Request, parse: (JsonObject) -> T): T {
-        client.newCall(req).execute().use { resp ->
+    private suspend fun <T> executeJson(req: Request, scope: String, parse: (JsonObject) -> T): T {
+        val routed = RustPublicServices.routeSharedBridge(req, scope, "model-catalog-v1")
+        client.newCall(routed).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             val obj = if (raw.isNotBlank()) {
                 runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()

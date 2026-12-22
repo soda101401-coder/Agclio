@@ -163,7 +163,10 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 ai.antigem.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(applicationContext)
             }
             runStartupStep("LocalCliJobs") { ai.antigem.data.local.LocalCliJobs.initialize(applicationContext) }
-            runStartupStep("RustPublicServices") { ai.antigem.data.local.RustPublicServices.initialize(applicationContext) }
+            runStartupStep("RustPublicServices") {
+                ai.antigem.data.local.RustPublicServices.initialize(applicationContext)
+                ai.antigem.data.local.observeRemoteRustConnection(applicationContext)
+            }
             runStartupStep("LocalSkillsService") { ai.antigem.data.local.LocalSkillsService.initialize(applicationContext) }
             runStartupStep("BackgroundChatTurn") { ai.antigem.data.agent.BackgroundChatTurn.initialize(applicationContext) }
             // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)

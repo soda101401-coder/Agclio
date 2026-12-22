@@ -465,6 +465,10 @@ class AuthPreferences(context: Context) {
 
     fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", { currentRemoteMode })
 
+    fun observeBridgeEndpoints(): Flow<Triple<String, String, Boolean>> =
+        observeSyncPreference("agy_bridge_http_url", { Triple(currentBridgeHttpUrl, currentHubUrl, currentRemoteTunnel) },
+            "agy_hub_url", "remote_tunnel")
+
     /** Observe the effective headers for the selected remote connection. */
     fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =
         observeSyncPreference("security_token", { currentFramedHeader to edgeHeader() },

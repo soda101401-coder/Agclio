@@ -74,9 +74,9 @@ internal fun AgyChatBackend.restoreBootCache() {
 }
 
 private fun AgyChatBackend.restoreBridgeCatalogIfEmpty(origin: QueueOrigin) {
-    if (origin.runtimeId == null || !ModelCatalogBridgeClient.isAvailable()) return
+    if (origin.runtimeId == null) return
     val key = cacheOriginKey(origin)
-    val scope = ModelCatalogBridgeClient.storageScope()
+    val scope = ModelCatalogBridgeClient.localStorageScope() ?: return
     val revision = authReadRevision.get()
     backendScope.launch(Dispatchers.Main.immediate) {
         val cached = withContext(Dispatchers.IO) { bootCache.loadCatalogPreferRust(key, scope) } ?: return@launch

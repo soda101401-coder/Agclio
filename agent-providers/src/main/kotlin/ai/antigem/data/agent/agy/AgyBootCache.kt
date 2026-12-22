@@ -41,7 +41,7 @@ internal class AgyBootCache(context: Context) {
                 put("models", encoded)
             }
             prefs.edit().putString("catalog:$origin", root.toString()).apply()
-            if (ModelCatalogBridgeClient.isAvailable()) {
+            ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
                 val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("agy", origin)
                 val modelObjs = encoded.mapNotNull { it.asJsonObjectOrNull() }
                 syncScope.launch {
@@ -51,6 +51,7 @@ internal class AgyBootCache(context: Context) {
                         defaultModelId = selectedModelId.takeIf { it.isNotBlank() },
                         defaultFamily = ModelFamily.GEMINI.name,
                         maxCount = MAX_CACHED_MODELS,
+                        scope = scope,
                     )
                 }
             }
@@ -79,9 +80,9 @@ internal class AgyBootCache(context: Context) {
 
     suspend fun loadCatalogPreferRust(
         origin: String,
-        scope: String = ModelCatalogBridgeClient.storageScope(),
+        scope: String? = ModelCatalogBridgeClient.localStorageScope(),
     ): CachedCatalog? {
-        if (ModelCatalogBridgeClient.isAvailable()) {
+        if (scope != null && ModelCatalogBridgeClient.canAttempt(scope)) {
             val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("agy", origin)
             val snapshot = ModelCatalogBridgeClient.getCatalog(providerKey, scope = scope).getOrNull()
             if (snapshot != null && snapshot.models.isNotEmpty()) {
@@ -114,10 +115,10 @@ internal class AgyBootCache(context: Context) {
             .remove("catalog:$origin")
             .remove("email:$origin")
             .apply()
-        if (ModelCatalogBridgeClient.isAvailable()) {
+        ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
             val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("agy", origin)
             syncScope.launch {
-                ModelCatalogBridgeClient.deleteCatalog(providerKey)
+                ModelCatalogBridgeClient.deleteCatalog(providerKey, scope = scope)
             }
         }
     }

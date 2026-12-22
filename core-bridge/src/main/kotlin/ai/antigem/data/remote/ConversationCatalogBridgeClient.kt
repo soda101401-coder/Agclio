@@ -2,6 +2,9 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.local.localSharedBridgeScope
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
@@ -115,22 +118,13 @@ object ConversationCatalogBridgeClient {
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val req = chain.request()
-                val routed = RustPublicServices.route(req)
-                val finalReq = routed ?: req.newBuilder()
-                    .header(AuthPreferences.currentFramedHeader, "1")
-                    .build()
-                chain.proceed(finalReq)
-            }
+            .followRedirects(false)
             .build()
     }
 
-    fun storageScope(): String = RustPublicServices.sharedMemoryScope()
+    fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
-    fun isAvailable(): Boolean = runCatching {
-        RustPublicServices.hasActiveCapability("conversation-catalog-v1")
-    }.getOrDefault(false)
+    fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("conversation-catalog-v1")
 
     suspend fun list(
         agent: String? = null,
@@ -157,7 +151,7 @@ object ConversationCatalogBridgeClient {
                 )
                 .get()
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
                 json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
             }
@@ -189,7 +183,7 @@ object ConversationCatalogBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
                 json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
             }
@@ -276,7 +270,7 @@ object ConversationCatalogBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
                 val snapshot = json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
                 val deleted = obj["deleted"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -287,8 +281,9 @@ object ConversationCatalogBridgeClient {
 
     private fun baseUrl(): String = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
-    private fun <T> executeJson(req: Request, parse: (JsonObject) -> T): T {
-        client.newCall(req).execute().use { resp ->
+    private suspend fun <T> executeJson(req: Request, scope: String, parse: (JsonObject) -> T): T {
+        val routed = RustPublicServices.routeSharedBridge(req, scope, "conversation-catalog-v1")
+        client.newCall(routed).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             val obj = if (raw.isNotBlank()) {
                 runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()

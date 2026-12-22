@@ -264,6 +264,12 @@ object RemoteServerManager {
         if (control === s && s.isConnected) {
             _localForwards.value = localStatuses
             _tunnels.value = active
+            val bridgePort = appContext?.let { plan(it).bridgePort }
+            if (AuthPreferences.currentRemoteTunnel && bridgePort != null && localStatuses[bridgePort]?.opened == true) {
+                ai.antigem.data.local.bindRemoteRustBridgeTunnel(s, bridgePort) {
+                    control === s && s.isConnected && localForwards.value[bridgePort]?.opened == true
+                }
+            }
         }
     }
 

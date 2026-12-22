@@ -73,8 +73,10 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
         val revisionCounter = if (sessionId == null) settingsCatalogRevision else focusedCatalogRevision
         val origin = if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
             else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val bridgeScope = ModelCatalogBridgeClient.storageScope()
         val key = sessionId to origin
-        if (sessionId == null && settingsCatalogJob?.isActive == true && settingsCatalogOrigin == origin ||
+        val settingsKey = origin to bridgeScope
+        if (sessionId == null && settingsCatalogJob?.isActive == true && settingsCatalogKey == settingsKey ||
             sessionId != null && focusedCatalogJob?.isActive == true && focusedCatalogKey == key) {
             if (nativeUpdate) {
                 if (sessionId == null) settingsCatalogPending = true else focusedCatalogPending = true
@@ -83,6 +85,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
         }
         val revision = revisionCounter.incrementAndGet()
         fun current() = revisionCounter.get() == revision &&
+            (!origin.startsWith("remote:") || ModelCatalogBridgeClient.storageScope() == bridgeScope) &&
             (if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
              else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id) == origin &&
             (sessionId == null || store.currentConversation.value?.id == sessionId)
@@ -230,7 +233,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
                             _allModels.value = list
                             defaultModelId = defaultId
                             publishModels()
-                            saveCachedModels(origin, list, defaultId)
+                            saveCachedModels(origin, list, defaultId, bridgeScope)
                             _isRefreshingModels.value = false
                         }
                         // Publish optional native metadata independently of the initial model result.
@@ -263,7 +266,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
                             _allModels.value = updatedModels
                             defaultModelId = actualDefault
                             publishModels()
-                            saveCachedModels(origin, updatedModels, actualDefault)
+                            saveCachedModels(origin, updatedModels, actualDefault, bridgeScope)
                         }
                     }
                     .onFailure { fail(it.message) }
@@ -278,7 +281,7 @@ internal fun OpenCodeChatBackend.refreshModelCatalog(sessionId: String?, nativeU
                 }
             }
         }
-        if (sessionId == null) { settingsCatalogOrigin = origin; settingsCatalogJob = job }
+        if (sessionId == null) { settingsCatalogKey = settingsKey; settingsCatalogJob = job }
         else { focusedCatalogKey = key; focusedCatalogJob = job }
         job.invokeOnCompletion { failure ->
             val rerun = synchronized(this) {
@@ -386,7 +389,12 @@ internal fun OpenCodeChatBackend.currentCatalogOrigin(): String =
     if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
     else ai.antigem.data.local.RuntimeEnvironments.current(application).id
 
-internal fun OpenCodeChatBackend.saveCachedModels(origin: String, models: List<AiModel>, defaultId: String?) {
+private fun OpenCodeChatBackend.saveCachedModels(
+    origin: String,
+    models: List<AiModel>,
+    defaultId: String?,
+    bridgeScope: String,
+) {
     if (models.isEmpty()) return
     runCatching {
         val normalized = models.take(120).map { m ->
@@ -398,19 +406,20 @@ internal fun OpenCodeChatBackend.saveCachedModels(origin: String, models: List<A
             put("models", encoded)
         }.toString()
         catalogCachePrefs.edit().putString("catalog:$origin", payload).apply()
-        if (runCatching { ai.antigem.data.remote.ModelCatalogBridgeClient.isAvailable() }.getOrDefault(false)) {
-            val providerKey = ai.antigem.data.remote.ModelCatalogBridgeClient.sanitizeProviderKey("opencode", origin)
+        if (ModelCatalogBridgeClient.canAttempt(bridgeScope)) {
+            val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("opencode", origin)
             val modelObjs = encoded.mapNotNull {
                 with(ai.antigem.data.agent.AgentModelCatalogCache) { it.asJsonObjectOrNull() }
             }
             backendScope.launch(Dispatchers.IO) {
                 runCatching {
-                    ai.antigem.data.remote.ModelCatalogBridgeClient.upsertCatalog(
+                    ModelCatalogBridgeClient.upsertCatalog(
                         provider = providerKey,
                         models = modelObjs,
                         defaultModelId = defaultId?.takeIf { it.isNotBlank() },
                         defaultFamily = ai.antigem.domain.model.ModelFamily.OTHER.name,
                         maxCount = 120,
+                        scope = bridgeScope,
                     )
                 }
             }
@@ -419,8 +428,9 @@ internal fun OpenCodeChatBackend.saveCachedModels(origin: String, models: List<A
 }
 
 internal fun OpenCodeChatBackend.restoreBridgeCatalogIfEmpty(origin: String) {
-    if (_allModels.value.isNotEmpty() || !ModelCatalogBridgeClient.isAvailable()) return
+    if (_allModels.value.isNotEmpty()) return
     val scope = ModelCatalogBridgeClient.storageScope()
+    if (!ModelCatalogBridgeClient.canAttempt(scope)) return
     val revision = settingsCatalogRevision.get()
     val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("opencode", origin)
     backendScope.launch(Dispatchers.Main.immediate) {

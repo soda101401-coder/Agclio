@@ -2,6 +2,9 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -90,21 +93,14 @@ object TrajectoryBridgeClient {
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
-            .addInterceptor { chain ->
-                val req = chain.request()
-                val routed = RustPublicServices.route(req)
-                val finalReq = routed ?: req.newBuilder()
-                    .header(AuthPreferences.currentFramedHeader, "1")
-                    .build()
-                chain.proceed(finalReq)
-            }
+            .followRedirects(false)
             .build()
     }
 
-    fun storageScope(): String = RustPublicServices.sharedMemoryScope()
+    fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
     fun isAvailable(): Boolean = runCatching {
-        RustPublicServices.hasActiveCapability(CAPABILITY)
+        RustPublicServices.hasSharedBridgeCapability(CAPABILITY)
     }.getOrDefault(false)
 
     suspend fun ingest(
@@ -128,7 +124,7 @@ object TrajectoryBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
+            executeJson(req, scope) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
         }.onFailure { if (it is CancellationException) throw it }
     }
 
@@ -151,7 +147,7 @@ object TrajectoryBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj ->
+            executeJson(req, scope) { obj ->
                 (obj["messages"] as? JsonArray) ?: JsonArray(emptyList())
             }
         }.onFailure { if (it is CancellationException) throw it }
@@ -172,7 +168,7 @@ object TrajectoryBridgeClient {
                 )
                 .get()
                 .build()
-            executeJson(req) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
+            executeJson(req, scope) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
         }.onFailure { if (it is CancellationException) throw it }
     }
 
@@ -191,7 +187,7 @@ object TrajectoryBridgeClient {
                 )
                 .get()
                 .build()
-            executeJson(req) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
+            executeJson(req, scope) { obj -> json.decodeFromJsonElement<TrajectorySnapshotDto>(obj) }
         }.onFailure { if (it is CancellationException) throw it }
     }
 
@@ -214,14 +210,15 @@ object TrajectoryBridgeClient {
                 )
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            executeJson(req) { obj -> obj["revision"]?.jsonPrimitive?.longOrNull ?: 0L }
+            executeJson(req, scope) { obj -> obj["revision"]?.jsonPrimitive?.longOrNull ?: 0L }
         }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun baseUrl(): String = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
-    private fun <T> executeJson(req: Request, parse: (JsonObject) -> T): T {
-        client.newCall(req).execute().use { resp ->
+    private suspend fun <T> executeJson(req: Request, scope: String, parse: (JsonObject) -> T): T {
+        val routed = RustPublicServices.routeSharedBridge(req, scope, CAPABILITY)
+        client.newCall(routed).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             val obj = if (raw.isNotBlank()) {
                 runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()

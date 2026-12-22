@@ -57,7 +57,7 @@ internal class CodexBootCache(context: Context) {
                 put("defaultEffort", defaultEfforts[m.id].orEmpty())
             }
             prefs.edit().putString("catalog:$origin", arr.toString()).apply()
-            if (ModelCatalogBridgeClient.isAvailable()) {
+            ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
                 val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", origin)
                 val modelObjs = arr.mapNotNull { it.asJsonObjectOrNull() }
                 syncScope.launch {
@@ -67,6 +67,7 @@ internal class CodexBootCache(context: Context) {
                         defaultFamily = ModelFamily.OTHER.name,
                         defaultBaseName = "OpenAI",
                         maxCount = MAX_CACHED_MODELS,
+                        scope = scope,
                     )
                 }
             }
@@ -109,9 +110,10 @@ internal class CodexBootCache(context: Context) {
     }.getOrNull()
 
     suspend fun loadCatalogPreferRust(origin: String): CachedCatalog? {
-        if (ModelCatalogBridgeClient.isAvailable()) {
+        val scope = ModelCatalogBridgeClient.localStorageScope()
+        if (scope != null) {
             val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", origin)
-            val snapshot = ModelCatalogBridgeClient.getCatalog(providerKey).getOrNull()
+            val snapshot = ModelCatalogBridgeClient.getCatalog(providerKey, scope = scope).getOrNull()
             if (snapshot != null && snapshot.models.isNotEmpty()) {
                 val models = mutableListOf<AiModel>()
                 val efforts = linkedMapOf<String, List<String>>()
