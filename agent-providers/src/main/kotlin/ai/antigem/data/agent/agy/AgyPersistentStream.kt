@@ -4,6 +4,7 @@ import ai.antigem.data.agent.agy.AgyChatBackend.*
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.SessionUsageAccumulator
+import ai.antigem.data.remote.ConfirmedProjectionBridgeClient
 import ai.antigem.data.remote.UsageLedgerBridgeClient
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.SessionUsageSummary
@@ -11,7 +12,9 @@ import ai.antigem.domain.chat.ingestBackfilledHistory
 import ai.antigem.domain.chat.missingHistoryPrefixCount
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.domain.model.ChatTurn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -19,6 +22,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.util.Log
 import ai.antigem.domain.model.AgentKind
+
+private data class ConfirmedAgyProjection(
+    val sourceRevision: Long,
+    val snapshot: ConfirmedProjectionBridgeClient.Snapshot,
+)
 
 private val CLOUD_INITIAL_404_RETRY_DELAYS_MS = longArrayOf(150L, 300L, 500L, 750L, 1_000L)
 
@@ -70,6 +78,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
 
     val streamOrigin = conversationQueueOrigin(conversationId)
     val usageScope = UsageLedgerBridgeClient.storageScope()
+    val projectionScope = ConfirmedProjectionBridgeClient.localScope()
     val streamWorker = Dispatchers.IO.limitedParallelism(1)
     persistentStreamJob = backendScope.launch(streamWorker) {
         val hubUrl = AuthPreferences.currentHubUrl
@@ -103,6 +112,26 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                     var lastPublishedWaiting: Boolean? = null
                     var lastPublishedFullyIdle: Boolean? = null
                     val slowLaneIntervalMs = 200L
+                    val projectionUpdates = projectionScope?.let { target ->
+                        Channel<ConfirmedAgyProjection>(Channel.CONFLATED).also { updates ->
+                            launch(Dispatchers.IO) {
+                                for (update in updates) {
+                                    if (activeStreamConversationId != conversationId ||
+                                        conversationQueueOrigin(conversationId) != streamOrigin
+                                    ) break
+                                    try {
+                                        ConfirmedProjectionBridgeClient.publish(
+                                            target, "agy", conversationId, update.sourceRevision, update.snapshot,
+                                        )
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        Log.d("AgyProjection", "Confirmed projection unavailable", failure)
+                                    }
+                                }
+                            }.invokeOnCompletion { updates.cancel() }
+                        }
+                    }
 
                     suspend fun publishState(forceSlowLane: Boolean = false) {
                         if (activeStreamConversationId != conversationId) return
@@ -163,6 +192,18 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                 settleSupplementAfterIdle(conversationId, fullyIdle)
                             }
                             if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
+                        }
+
+                        if (runSlowLane && projectionUpdates != null &&
+                            activeStreamConversationId == conversationId && trajectoryEngine.conversationId == conversationId
+                        ) {
+                            projectionUpdates.trySend(ConfirmedAgyProjection(
+                                android.os.SystemClock.elapsedRealtimeNanos(),
+                                ConfirmedProjectionBridgeClient.Snapshot(
+                                    msgs, trajectoryEngine.runState.value, trajectoryEngine.contextState.value,
+                                    trajectoryEngine.sessionUsage.value,
+                                ),
+                            ))
                         }
 
                         if (settled && activeStreamConversationId == conversationId &&
@@ -255,7 +296,7 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                         } finally {
                             messagePublisher.cancel()
                         }
-                    }
+                    }.also { job -> job.invokeOnCompletion { projectionUpdates?.close() } }
 
                     val watchdogJob = launch(Dispatchers.Default) {
                         var mismatchSinceMs = 0L
