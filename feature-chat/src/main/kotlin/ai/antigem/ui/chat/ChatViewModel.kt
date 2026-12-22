@@ -656,7 +656,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             addAll(paseo)
             addAll(acp)
             sortByDescending { it.updatedAt }
-        }.distinctBy { it.id }
+            val seen = HashSet<String>()
+            if (removeAll { !seen.add(it.id) }) trimToSize()
+        }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val dotHiddenConversationIds = combine(

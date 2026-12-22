@@ -490,7 +490,7 @@ private fun OpenCodeTranscript.lastAssistant(): Msg? = messages.values.lastOrNul
 internal fun OpenCodeTranscript.findTool(toolId: String?): Part? {
     if (toolId == null) return null
     val key = "tool:$toolId"
-    for (msg in messages.values.reversed()) msg.parts.find { it.key == key }?.let {
+    for (msg in messages.reversed().values) msg.parts.find { it.key == key }?.let {
         msg.projectionVersion++
         return it
     }
