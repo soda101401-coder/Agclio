@@ -186,8 +186,8 @@ internal fun jellyShellAlpha(progress: Float): Float {
 internal fun jellyFadeThroughContentAlpha(progress: Float, closing: Boolean): Float {
     val p = progress.coerceIn(0f, 1f)
     return if (closing) {
-        val phase = ((p - 0.56f) / 0.44f).coerceIn(0f, 1f)
-        phase.pow(1.15f)
+        val phase = ((p - 0.68f) / 0.32f).coerceIn(0f, 1f)
+        phase.pow(1.25f)
     } else {
         val phase = ((p - 0.18f) / 0.66f).coerceIn(0f, 1f)
         1f - (1f - phase).pow(4)
@@ -241,8 +241,8 @@ internal fun Modifier.dsJellyContainerClip(
         }
         val progressX = progressXProvider()
         val progressY = progressProvider()
-        val combined = minOf(progressX, progressY)
-        alpha = jellyShellAlpha(combined)
+        val shellDriver = maxOf(progressX, progressY)
+        alpha = jellyShellAlpha(shellDriver)
 
         // Preserve underdamped spring overshoot past 1.0 around the anchor pivot.
         transformOrigin = TransformOrigin(bounds.alignX, bounds.alignY)
@@ -270,8 +270,9 @@ internal fun Modifier.dsJellyContainerClip(
         val settled = progressX >= 0.999f && progressY >= 0.999f && settledProvider()
         if (settled) return@drawWithContent
         val combined = minOf(progressX, progressY).coerceIn(0f, 1f)
+        val shellDriver = maxOf(progressX, progressY).coerceIn(0f, 1f)
         // Smoothly fade the dynamic morph specular rim as the silhouette merges into the resting card rim.
-        val morphRimStrength = (1f - ((combined - 0.78f) / 0.22f).coerceIn(0f, 1f)) * jellyShellAlpha(combined)
+        val morphRimStrength = (1f - ((combined - 0.78f) / 0.22f).coerceIn(0f, 1f)) * jellyShellAlpha(shellDriver)
         if (morphRimStrength <= 0.01f) return@drawWithContent
         val frame = popupContainerFrame(bounds, progressX, progressY, openRadius.toPx())
         val strokePx = 1.dp.toPx()

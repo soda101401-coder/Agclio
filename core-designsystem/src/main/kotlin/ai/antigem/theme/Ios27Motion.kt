@@ -69,17 +69,17 @@ object Ios27Motion {
     const val PopupDropletReturnStiffness = 165f
     const val PopupDropletReturnDampingRatio = 0.80f
 
-    // Agclio's two-axis droplet adaptation. Prism's opening uses one 400 / 0.754 spring.
-    // Opening: X leads (460 / 0.78); Y reuses Prism's opening spring.
-    // Closing: Y leads (210 / 0.84); X retains the softer droplet tail (165 / 0.80).
-    const val PopupDropletOpenXStiffness = 460f
-    const val PopupDropletOpenXDampingRatio = 0.78f
-    const val PopupDropletOpenYStiffness = PopupOpenStiffness
-    const val PopupDropletOpenYDampingRatio = PopupOpenDampingRatio
-    const val PopupDropletCloseXStiffness = PopupDropletReturnStiffness
-    const val PopupDropletCloseXDampingRatio = PopupDropletReturnDampingRatio
-    const val PopupDropletCloseYStiffness = PopupBouncyCloseStiffness
-    const val PopupDropletCloseYDampingRatio = PopupBouncyCloseDampingRatio
+    // iOS fluid droplet dual-axis morph:
+    // Opening: Y leads (340 / 0.72) while X follows smoothly (280 / 0.76).
+    // Closing: X collapses first (250 / 0.80) into a vertical droplet capsule while Y trails (155 / 0.80).
+    const val PopupDropletOpenXStiffness = 280f
+    const val PopupDropletOpenXDampingRatio = 0.76f
+    const val PopupDropletOpenYStiffness = 340f
+    const val PopupDropletOpenYDampingRatio = 0.72f
+    const val PopupDropletCloseXStiffness = 250f
+    const val PopupDropletCloseXDampingRatio = 0.80f
+    const val PopupDropletCloseYStiffness = 155f
+    const val PopupDropletCloseYDampingRatio = 0.80f
 
     // TelegramMessenger/Telegram-iOS TouchEffect.swift (2d3694841e804, GPL-2.0-or-later).
     // Independent Compose mapping of the spring parameters and fixed radial highlight.

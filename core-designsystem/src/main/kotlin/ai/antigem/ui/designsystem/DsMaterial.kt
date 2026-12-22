@@ -499,31 +499,25 @@ fun Modifier.dsSurfaceInnerRim(
             } else null
             val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
             val innerH = innerSize.height.coerceAtLeast(1f)
-            val chamferStroke = Stroke(width = (0.60.dp * 2f).toPx())
-            val cushionStroke = Stroke(width = (2.2.dp * 2f).toPx())
-            val topAlpha = (if (isDark) 0.22f else 0.52f) * scale
-            val innerBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = topAlpha),
-                0.42f to Color.White.copy(alpha = topAlpha * 0.16f),
-                1.00f to Color.White.copy(alpha = topAlpha * 0.26f),
-                startY = 0f,
-                endY = innerH,
-            )
-            val cushionBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = (if (isDark) 0.065f else 0.14f) * scale),
-                0.40f to Color.Transparent,
-                1.00f to Color.Black.copy(alpha = (if (isDark) 0.08f else 0.032f) * scale),
-                startY = 0f,
-                endY = innerH,
-            )
+            val useFloatingBevel = tier == DsSurfaceRimTier.FLOATING
+            val chamferStroke = Stroke(width = (0.55.dp * 2f).toPx())
+            val topAlpha = (if (isDark) 0.18f else 0.44f) * scale
+            val innerBrush = if (useFloatingBevel) {
+                Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = topAlpha),
+                    0.38f to Color.White.copy(alpha = topAlpha * 0.12f),
+                    1.00f to Color.White.copy(alpha = topAlpha * 0.20f),
+                    startY = 0f,
+                    endY = innerH,
+                )
+            } else null
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
                     drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
-                    if (innerOutline != null && innerClipPath != null) {
+                    if (useFloatingBevel && innerBrush != null && innerOutline != null && innerClipPath != null) {
                         inset(insetPx) {
                             clipPath(innerClipPath) {
-                                drawOutline(outline = innerOutline, brush = cushionBrush, style = cushionStroke)
                                 drawOutline(outline = innerOutline, brush = innerBrush, style = chamferStroke)
                             }
                         }

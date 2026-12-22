@@ -390,16 +390,23 @@ fun DsCompactPopoverMotion(
                 visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
             } else if (jellyContainer) {
                 coroutineScope {
-                    launch { scaleXAnim.animateTo(startX, Ios27Motion.popupDropletCloseXSpring()) }
-                    launch { scaleYAnim.animateTo(startY, Ios27Motion.popupDropletCloseYSpring()) }
-                    if (trigger != null) launch {
-                        trigger.awaitGlassLanding(
-                            scaleXAnim,
-                            { popupJellyProgress(scaleXAnim.value, startX) },
-                            { popupJellyProgress(scaleYAnim.value, startY) },
-                        )
+                    val landingJob = trigger?.let { activeTrigger ->
+                        launch {
+                            activeTrigger.awaitGlassLanding(
+                                scaleXAnim,
+                                { popupJellyProgress(scaleXAnim.value, startX) },
+                                { popupJellyProgress(scaleYAnim.value, startY) },
+                            )
+                        }
                     }
+                    val xJob = launch { scaleXAnim.animateTo(startX, Ios27Motion.popupDropletCloseXSpring()) }
+                    val yJob = launch { scaleYAnim.animateTo(startY, Ios27Motion.popupDropletCloseYSpring()) }
+                    xJob.join()
+                    yJob.join()
+                    landingJob?.cancel()
                 }
+                scaleXAnim.snapTo(startX)
+                scaleYAnim.snapTo(startY)
             } else {
                 coroutineScope {
                     launch { visibility.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }

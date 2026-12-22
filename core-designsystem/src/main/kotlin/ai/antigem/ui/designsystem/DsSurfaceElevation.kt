@@ -52,7 +52,7 @@ fun Modifier.dsFloatingControlElevation(
         val outline = shape.createOutline(size, layoutDirection, this)
         val clipOutlinePath = Path().apply { addOutline(outline) }
         val androidPath = clipOutlinePath.asAndroidPath()
-        val shadowBase = Color(0xFF0F172A)
+        val shadowBase = if (isDark) Color.Black else Color(0xFF0F172A)
 
         val contactBlur = 3.dp.toPx().coerceAtLeast(1f)
         val contactOffsetY = 1.dp.toPx()
@@ -100,7 +100,7 @@ fun Modifier.dsSoftPopoverShadow(
 ): Modifier = drawWithCache {
     val strength = (elevation / 16.dp).coerceIn(0.35f, 1f)
     val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-    val shadowBase = Color(0xFF0F172A)
+    val shadowBase = if (isDark) Color.Black else Color(0xFF0F172A)
 
     val clipOutlinePath = Path().apply {
         addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius, radius)))
@@ -165,7 +165,7 @@ fun Modifier.dsCardElevationShadow(
         val outline = shape.createOutline(size, layoutDirection, this)
         val clipOutlinePath = Path().apply { addOutline(outline) }
         val androidPath = clipOutlinePath.asAndroidPath()
-        val shadowBase = Color(0xFF0F172A)
+        val shadowBase = if (isDark) Color.Black else Color(0xFF0F172A)
 
         val contactBlur = 1.2.dp.toPx().coerceAtLeast(1f)
         val contactOffsetY = 0.5.dp.toPx()

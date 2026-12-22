@@ -48,8 +48,8 @@ class PopupMotionTest {
         val openY = Ios27Motion.popupDropletOpenYSpring().motion(0f, 1f)
         val closeX = Ios27Motion.popupDropletCloseXSpring().motion(1f, 0f)
         val closeY = Ios27Motion.popupDropletCloseYSpring().motion(1f, 0f)
-        assertTrue(openX.getValueFromNanos(75_000_000L) > openY.getValueFromNanos(75_000_000L))
-        assertTrue(closeY.getValueFromNanos(75_000_000L) < closeX.getValueFromNanos(75_000_000L))
+        assertTrue(openY.getValueFromNanos(75_000_000L) > openX.getValueFromNanos(75_000_000L))
+        assertTrue(closeX.getValueFromNanos(75_000_000L) < closeY.getValueFromNanos(75_000_000L))
         for (spec in listOf(
             Ios27Motion.popupDropletOpenXSpring(true),
             Ios27Motion.popupDropletOpenYSpring(true),

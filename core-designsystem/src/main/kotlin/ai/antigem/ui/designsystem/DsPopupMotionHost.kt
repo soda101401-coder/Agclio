@@ -32,13 +32,13 @@ import kotlinx.coroutines.launch
 internal fun popupJellyProgress(scale: Float, from: Float): Float =
     ((scale - from) / (1f - from).coerceAtLeast(0.01f)).coerceAtLeast(0f)
 
-/** Uses the rendered shell's own disappearance threshold, not the spring's settling duration. */
+/** Uses the rendered shell's own disappearance threshold with a non-zero epsilon so springs never deadlock. */
 internal suspend fun DsPopupTriggerState.awaitGlassLanding(
     source: Any,
     progressX: () -> Float,
     progressY: () -> Float,
 ) {
-    snapshotFlow { jellyShellAlpha(minOf(progressX(), progressY())) <= 0f }.first { it }
+    snapshotFlow { jellyShellAlpha(maxOf(progressX(), progressY())) <= 0.02f }.first { it }
     landed(source)
 }
 
@@ -192,16 +192,23 @@ internal fun rememberDsPopupMotionState(
                 alphaAnim.snapTo(0f)
             } else if (jelly && containerBounds != null) {
                 coroutineScope {
-                    launch { scaleXAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseXSpring(reducedMotion = false)) }
-                    launch { scaleYAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseYSpring(reducedMotion = false)) }
-                    if (trigger != null) launch {
-                        trigger.awaitGlassLanding(
-                            scaleXAnim,
-                            { popupJellyProgress(scaleXAnim.value, closedScale) },
-                            { popupJellyProgress(scaleYAnim.value, closedScale) },
-                        )
+                    val landingJob = trigger?.let { activeTrigger ->
+                        launch {
+                            activeTrigger.awaitGlassLanding(
+                                scaleXAnim,
+                                { popupJellyProgress(scaleXAnim.value, closedScale) },
+                                { popupJellyProgress(scaleYAnim.value, closedScale) },
+                            )
+                        }
                     }
+                    val xJob = launch { scaleXAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseXSpring(reducedMotion = false)) }
+                    val yJob = launch { scaleYAnim.animateTo(closedScale, Ios27Motion.popupDropletCloseYSpring(reducedMotion = false)) }
+                    xJob.join()
+                    yJob.join()
+                    landingJob?.cancel()
                 }
+                scaleXAnim.snapTo(closedScale)
+                scaleYAnim.snapTo(closedScale)
             } else {
                 coroutineScope {
                     launch { scaleXAnim.animateTo(closedScale, AppMotion.Transitions.popoverScaleX(false, motionStyle)) }
