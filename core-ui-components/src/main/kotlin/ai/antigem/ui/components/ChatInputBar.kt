@@ -783,7 +783,6 @@ fun ChatInputBar(
                 collapsedStatusPhase = collapsedStatusPhase,
                 collapsedStatusMeta = collapsedStatusMeta,
                 onExpandComposer = onExpandComposer,
-                onStopStreaming = onStopStreaming,
             )
             }
         }

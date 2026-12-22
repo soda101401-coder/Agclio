@@ -4,15 +4,12 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,15 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,7 +39,6 @@ internal fun ChatInputCollapsedCapsule(
     collapsedStatusPhase: AgentRunPhase?,
     collapsedStatusMeta: String?,
     onExpandComposer: (() -> Unit)?,
-    onStopStreaming: () -> Unit,
 ) {
     val showCapsule by androidx.compose.runtime.remember {
         androidx.compose.runtime.derivedStateOf {
@@ -62,7 +53,6 @@ internal fun ChatInputCollapsedCapsule(
         val activePhase = collapsedStatusPhase?.takeIf { pillRunning && it.isActive }
         val pillAttention = activePhase?.needsAttention == true ||
             activePhase == AgentRunPhase.RETRYING || activePhase == AgentRunPhase.RECONNECTING
-        val showStop = pillRunning && !pillAttention
         val pillSurfaceModifier = Modifier.dsFloatingSurfaceChrome(
             shape = CircleShape,
             isDark = isDark,
@@ -75,9 +65,13 @@ internal fun ChatInputCollapsedCapsule(
             else -> R.string.composer_scroll_pill_reply
         }
         val labelColor = if (pillAttention) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface
-        val stopDescription = stringResource(R.string.chat_input_bar_stop)
 
-        Row(
+        Surface(
+            onClick = { onExpandComposer?.invoke() },
+            shape = CircleShape,
+            color = pillColor,
+            border = null,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .padding(bottom = 6.dp)
                 .graphicsLayer {
@@ -87,93 +81,57 @@ internal fun ChatInputCollapsedCapsule(
                     translationY = (1f - py) * 18.dp.toPx()
                     scaleX = 0.88f + 0.12f * px
                     scaleY = 0.92f + 0.08f * py
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                }
+                .then(pillSurfaceModifier),
         ) {
-            Surface(
-                onClick = { onExpandComposer?.invoke() },
-                shape = CircleShape,
-                color = pillColor,
-                border = null,
-                shadowElevation = 0.dp,
-                modifier = if (showStop) Modifier.weight(1f, fill = false).then(pillSurfaceModifier)
-                    else pillSurfaceModifier
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 42.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 42.dp)
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Icon(
-                        imageVector = if (pillRunning) workingPhaseIcon(activePhase) else DsRoundedIcons.Edit,
-                        contentDescription = null,
-                        tint = if (pillAttention) labelColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
+                Icon(
+                    imageVector = if (pillRunning) workingPhaseIcon(activePhase) else DsRoundedIcons.Edit,
+                    contentDescription = null,
+                    tint = if (pillAttention) labelColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(labelRes),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (pillAttention) FontWeight.SemiBold else FontWeight.Medium,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.agentLabelShimmer(
+                        active = pillRunning && !pillAttention,
+                        color = labelColor
+                    )
+                )
+                if (!collapsedStatusMeta.isNullOrBlank()) {
+                    Text(
+                        text = "·",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
+                        maxLines = 1
                     )
                     Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (pillAttention) FontWeight.SemiBold else FontWeight.Medium,
-                        color = labelColor,
+                        text = collapsedStatusMeta,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.agentLabelShimmer(
-                            active = pillRunning && !pillAttention,
-                            color = labelColor
-                        )
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (!collapsedStatusMeta.isNullOrBlank()) {
-                        Text(
-                            text = "·",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = collapsedStatusMeta,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (pillAttention) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Down,
-                            contentDescription = null,
-                            tint = labelColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
-            }
-            if (showStop) {
-                Surface(
-                    onClick = onStopStreaming,
-                    shape = CircleShape,
-                    color = pillColor,
-                    border = null,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = stopDescription
-                        }
-                        .then(pillSurfaceModifier)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))
-                        )
-                    }
+                if (pillAttention) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Down,
+                        contentDescription = null,
+                        tint = labelColor,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
