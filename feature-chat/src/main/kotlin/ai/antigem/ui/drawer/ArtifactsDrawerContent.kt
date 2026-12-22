@@ -51,7 +51,8 @@ private val GENERATED_MEDIA_NAME_REGEX = Regex("^media_\\d+_[0-9a-fA-F]+$", Rege
 fun ArtifactsDrawerContent(
     artifacts: List<ArtifactSnapshot>,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canInteract: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -125,10 +126,12 @@ fun ArtifactsDrawerContent(
                         header = if (showSectionHeaders) stringResource(R.string.artifacts_drawer_section_documents) else null,
                         items = docArtifacts,
                         onOpen = { artifact ->
+                            if (!canInteract()) return@ArtifactGroupSection
                             val uri = artifact.absoluteUri.ifBlank { artifact.name }
                             fileLinkHandler.onOpenFile(uri)
                         },
                         onDownload = { artifact ->
+                            if (!canInteract()) return@ArtifactGroupSection
                             ArtifactDownloadHelper.downloadArtifact(
                                 context = context,
                                 artifact = artifact,
@@ -143,8 +146,12 @@ fun ArtifactsDrawerContent(
                     ArtifactGroupSection(
                         header = if (showSectionHeaders) stringResource(R.string.artifacts_drawer_section_media) else null,
                         items = mediaArtifacts,
-                        onOpen = { artifact -> selectedImageForPreview = artifact },
+                        onOpen = { artifact ->
+                            if (!canInteract()) return@ArtifactGroupSection
+                            selectedImageForPreview = artifact
+                        },
                         onDownload = { artifact ->
+                            if (!canInteract()) return@ArtifactGroupSection
                             ArtifactDownloadHelper.downloadArtifact(
                                 context = context,
                                 artifact = artifact,

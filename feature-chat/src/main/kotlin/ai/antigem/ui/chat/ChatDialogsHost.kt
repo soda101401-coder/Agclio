@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -245,7 +247,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     showWorkspaceFolderBrowserDialog: Boolean,
     onOpenWorkspaceFolderBrowser: () -> Unit,
     onDismissWorkspaceFolderBrowser: () -> Unit,
-    showArtifactsDrawer: Boolean,
+    artifactsDrawerSession: () -> Any?,
     onDismissArtifactsDrawer: () -> Unit,
     activeFileDetailsPath: String?,
     onDismissFileDetails: () -> Unit,
@@ -450,13 +452,17 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     // Centered Floating Artifacts Card Modal (V1 sheet-radius card, hugs content height)
+    val drawerSession = artifactsDrawerSession()
+    val canInteract = { drawerSession != null && artifactsDrawerSession() === drawerSession }
+    val dismissArtifactsDrawer: () -> Unit = { if (canInteract()) onDismissArtifactsDrawer() }
     AnimatedVisibility(
-        visible = showArtifactsDrawer,
+        visible = drawerSession != null,
         enter = AppMotion.Transitions.sidePanelScrimEnter(LocalReducedMotion.current),
         exit = AppMotion.Transitions.sidePanelScrimExit(LocalReducedMotion.current),
         modifier = Modifier
             .fillMaxSize()
             .zIndex(90000f)
+            .then(if (drawerSession != null) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })
     ) {
         Box(
             modifier = Modifier
@@ -464,8 +470,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 .background(Color.Black.copy(alpha = 0.48f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onDismissArtifactsDrawer() }
+                    indication = null,
+                    onClick = dismissArtifactsDrawer,
+                )
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -496,7 +503,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             ) {
                 ArtifactsDrawerContent(
                     artifacts = artifacts,
-                    onClose = { onDismissArtifactsDrawer() }
+                    onClose = dismissArtifactsDrawer,
+                    canInteract = canInteract,
                 )
             }
         }

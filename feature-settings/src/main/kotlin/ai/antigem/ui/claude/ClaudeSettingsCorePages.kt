@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -566,6 +567,7 @@ internal fun HooksPage(deps: ClaudeSettingsDeps) {
 
 @Composable
 internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
+    val resources = LocalResources.current
     val settings by deps.config.settings.collectAsState()
     val path by deps.config.settingsPath.collectAsState()
     val error by deps.config.settingsError.collectAsState()
@@ -607,15 +609,15 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
         }
         val compactPct = ((env as? JsonObject)?.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") as? JsonPrimitive)?.content.orEmpty()
         SettingsSection(
-            title = "自动压缩触发比例",
-            footer = "写入 settings.json 的 env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，控制上下文占用达到多少百分比时自动压缩。"
+            title = stringResource(R.string.claude_advanced_compaction_threshold),
+            footer = stringResource(R.string.claude_advanced_compaction_threshold_detail)
         ) {
             SettingsContentCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("默认" to "", "60%" to "60", "75%" to "75", "85%" to "85").forEach { (label, value) ->
+                    listOf(stringResource(R.string.settings_dialog_default) to "", "60%" to "60", "75%" to "75", "85%" to "85").forEach { (label, value) ->
                         DsButton(
                             text = label,
                             kind = if (compactPct == value) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
@@ -633,7 +635,12 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
                                     }
                                     if (nextEnv.isNotEmpty()) put("env", nextEnv)
                                 }
-                                deps.config.saveSettings(nextRoot, if (value.isEmpty()) "已恢复默认自动压缩比例" else "自动压缩比例已设为 $label")
+                                val feedback = if (value.isEmpty()) {
+                                    resources.getString(R.string.claude_advanced_compaction_default_saved)
+                                } else {
+                                    resources.getString(R.string.claude_advanced_compaction_threshold_saved, label)
+                                }
+                                deps.config.saveSettings(nextRoot, feedback)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -663,17 +670,17 @@ internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
             onSecondary = { deps.config.loadSettings() },
             onPrimary = {
                 val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
-                    parseError = "JSON 无效：${it.message}"
+                    parseError = resources.getString(R.string.claude_hooks_json_invalid, it.message)
                     null
                 }
                 when (parsed) {
                     null -> Unit
-                    is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
-                    else -> parseError = "settings.json 必须是 JSON 对象"
+                    is JsonObject -> deps.config.saveSettings(parsed, resources.getString(R.string.claude_advanced_settings_saved))
+                    else -> parseError = resources.getString(R.string.claude_advanced_settings_object_required)
                 }
             },
         )
     }
 
-    AgentCliPath(path, title = "配置文件路径")
+    AgentCliPath(path, title = stringResource(R.string.claude_advanced_config_file_path))
 }

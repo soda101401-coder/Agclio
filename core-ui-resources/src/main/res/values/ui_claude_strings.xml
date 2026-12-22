@@ -329,4 +329,11 @@
     </plurals>
     <string name="claude_mcp_runtime_not_loaded">The runtime for this Claude session has not been loaded.</string>
     <string name="claude_mcp_remote_cli">Remote CLI</string>
+    <string name="claude_advanced_compaction_threshold">Auto-compaction threshold</string>
+    <string name="claude_advanced_compaction_threshold_detail">Sets env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in settings.json to control when the conversation is automatically compacted.</string>
+    <string name="claude_advanced_compaction_default_saved">Restored the default auto-compaction threshold</string>
+    <string name="claude_advanced_compaction_threshold_saved">Auto-compaction threshold set to %1$s</string>
+    <string name="claude_advanced_settings_saved">Saved settings.json</string>
+    <string name="claude_advanced_settings_object_required">settings.json must be a JSON object</string>
+    <string name="claude_advanced_config_file_path">Configuration file path</string>
 </resources>

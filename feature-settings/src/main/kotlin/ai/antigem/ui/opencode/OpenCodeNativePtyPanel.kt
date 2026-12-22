@@ -252,7 +252,8 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
                         style = AgclioDesign.typography.rowSubtitle, color = AppColors.current.editorText)
                 }
                 DsHairlineDivider()
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth()
+                    .consumeWindowInsets(WindowInsets.displayCutout.only(WindowInsetsSides.Top))) {
                     LocalTerminalContent(onClose = onDetach, customSession = session,
                         showFloatingPill = false, backgroundColor = AppColors.current.terminalBg,
                         showSessionHeader = false, focusScreenMode = null, showKeyboardOnOpen = true)

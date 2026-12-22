@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
 @Stable
 internal class ChatScreenDialogState(
     settingsRequestState: MutableState<ChatSettingsRequest?>,
-    showArtifactsDrawerState: MutableState<Boolean>,
+    private val showArtifactsDrawerState: MutableState<Boolean>,
+    private val artifactsDrawerSessionState: MutableState<Any>,
     showClaudeLoginState: MutableState<Boolean>,
     showClaudeUsageState: MutableState<Boolean>,
     showModelSelectorState: MutableState<Boolean>,
@@ -62,7 +63,14 @@ internal class ChatScreenDialogState(
     activeFileDetailsPathState: MutableState<String?>,
 ) {
     var settingsRequest by settingsRequestState
-    var showArtifactsDrawer by showArtifactsDrawerState
+    var showArtifactsDrawer: Boolean
+        get() = showArtifactsDrawerState.value
+        set(value) {
+            if (value && !showArtifactsDrawerState.value) artifactsDrawerSessionState.value = Any()
+            showArtifactsDrawerState.value = value
+        }
+    val artifactsDrawerSession: Any?
+        get() = artifactsDrawerSessionState.value.takeIf { showArtifactsDrawer }
     var showClaudeLogin by showClaudeLoginState
     var showClaudeUsage by showClaudeUsageState
     var showModelSelector by showModelSelectorState
@@ -108,6 +116,7 @@ internal fun rememberChatScreenDialogState(
         mutableStateOf<ChatSettingsRequest?>(null)
     }
     val showArtifactsDrawerState = rememberSaveable { mutableStateOf(false) }
+    val artifactsDrawerSessionState = remember { mutableStateOf(Any()) }
     val showClaudeLoginState = remember { mutableStateOf(false) }
     val showClaudeUsageState = remember { mutableStateOf(false) }
     val showModelSelectorState = remember(currentConv?.id, currentConv?.acpProvider,
@@ -150,6 +159,7 @@ internal fun rememberChatScreenDialogState(
     return ChatScreenDialogState(
         settingsRequestState = settingsRequestState,
         showArtifactsDrawerState = showArtifactsDrawerState,
+        artifactsDrawerSessionState = artifactsDrawerSessionState,
         showClaudeLoginState = showClaudeLoginState,
         showClaudeUsageState = showClaudeUsageState,
         showModelSelectorState = showModelSelectorState,
@@ -520,7 +530,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         showWorkspaceFolderBrowserDialog = dialogs.showWorkspaceFolderBrowserDialog,
         onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
         onDismissWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = false },
-        showArtifactsDrawer = dialogs.showArtifactsDrawer,
+        artifactsDrawerSession = { dialogs.artifactsDrawerSession },
         onDismissArtifactsDrawer = { dialogs.showArtifactsDrawer = false },
         activeFileDetailsPath = dialogs.activeFileDetailsPath,
         onDismissFileDetails = { dialogs.activeFileDetailsPath = null },
