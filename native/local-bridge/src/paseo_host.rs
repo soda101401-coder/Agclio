@@ -93,6 +93,48 @@ impl Host {
         self.daemons.lock().unwrap().get(runtime_id).cloned()
     }
 
+    pub(crate) async fn endpoint(&self, runtime_id: Option<&str>) -> io::Result<DaemonEndpoint> {
+        let (runtime_id, slot) = if let Some(id) = runtime_id {
+            self.slot(id).map(|slot| (id.to_owned(), slot))
+        } else {
+            let daemons = self.daemons.lock().unwrap();
+            let mut live = daemons.iter().filter(|(_, slot)| {
+                slot.try_lock().is_ok_and(|slot| slot.as_ref().is_some_and(Daemon::live))
+            });
+            let slot = live.next().map(|(id, slot)| (id.clone(), slot.clone()));
+            if live.next().is_some() {
+                return Err(io::Error::other("Paseo runtime ID is required"));
+            }
+            slot
+        }.ok_or_else(|| io::Error::other("No owned Paseo daemon is active"))?;
+        let (owner, home, execution_id) = {
+            let slot = slot.lock().await;
+            let daemon = slot.as_ref().filter(|daemon| daemon.live())
+                .ok_or_else(|| io::Error::other("Owned Paseo daemon has stopped"))?;
+            (daemon.owner, daemon.home.clone(), daemon.execution_id.clone())
+        };
+        tokio::task::spawn_blocking(move || {
+            let before = read_owned_lock(owner, &home)?;
+            let listen = before.listen.as_deref().ok_or_else(|| io::Error::other("Paseo daemon is not ready"))?;
+            let (host, port) = listen.rsplit_once(':').ok_or_else(|| io::Error::other("Invalid Paseo daemon listener"))?;
+            if !matches!(host, "localhost" | "127.0.0.1") {
+                return Err(io::Error::other("Paseo daemon listener must be local"));
+            }
+            let port = port.parse::<u16>().ok().filter(|port| *port != 0)
+                .ok_or_else(|| io::Error::other("Invalid Paseo daemon port"))?;
+            let mut credential = String::new();
+            open_private(&home.join("local-credential"))?.take(256).read_to_string(&mut credential)?;
+            let credential = credential.trim();
+            if credential.len() != 43 || !credential.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+                return Err(io::Error::other("Invalid Paseo local credential"));
+            }
+            if before != read_owned_lock(owner, &home)? {
+                return Err(io::Error::other("Paseo daemon changed during credential lookup"));
+            }
+            Ok(DaemonEndpoint { runtime_id, execution_id, url: format!("ws://127.0.0.1:{port}/ws"), credential: credential.to_owned() })
+        }).await.map_err(io::Error::other)?
+    }
+
     async fn retire(current: &mut Option<Daemon>, execution_id: Option<&str>) -> io::Result<()> {
         if let Some(daemon) = current.as_mut().filter(|daemon| execution_id.is_none_or(|id| daemon.execution_id == id)) {
             daemon.stop().await?;
@@ -227,26 +269,39 @@ fn cleanup_confirmed(status: std::process::ExitStatus) -> bool {
     status.code().is_some_and(|code| code != 125)
 }
 
-#[derive(Deserialize)]
+pub(crate) struct DaemonEndpoint {
+    pub runtime_id: String,
+    pub execution_id: String,
+    pub url: String,
+    pub credential: String,
+}
+
+#[derive(Deserialize, PartialEq)]
 struct DaemonLock {
     pid: u32,
     listen: Option<String>,
 }
 
+fn open_private(path: &Path) -> io::Result<fs::File> {
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let stat = file.metadata()?;
+    if !stat.is_file() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {
+        return Err(io::Error::other("Paseo credential or lock file is not private"));
+    }
+    Ok(file)
+}
+
+fn read_owned_lock(owner: Identity, home: &Path) -> io::Result<DaemonLock> {
+    let lock: DaemonLock = serde_json::from_reader(open_private(&home.join("paseo.pid"))?.take(4096))?;
+    if !owner.owns(lock.pid)? {
+        return Err(io::Error::other("Paseo daemon ownership changed"));
+    }
+    Ok(lock)
+}
+
 fn daemon_ready(owner: Identity, home: &Path) -> bool {
-    let read = || -> io::Result<bool> {
-        let lock = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(home.join("paseo.pid"))?;
-        let stat = lock.metadata()?;
-        if !stat.is_file() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {
-            return Ok(false);
-        }
-        let lock: DaemonLock = serde_json::from_reader(lock.take(4096))?;
-        Ok(lock.listen.is_some_and(|listen| !listen.is_empty())
-            && fs::symlink_metadata(home.join("local-credential"))?.is_file()
-            && owner.owns(lock.pid)?)
-    };
-    read().unwrap_or(false)
+    read_owned_lock(owner, home).is_ok_and(|lock| lock.listen.is_some_and(|listen| !listen.is_empty()))
+        && open_private(&home.join("local-credential")).is_ok()
 }
 
 async fn capture_output(log: fs::File, mut stdout: impl AsyncRead + Unpin, mut stderr: impl AsyncRead + Unpin) {

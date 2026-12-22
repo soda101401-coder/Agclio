@@ -1,22 +1,111 @@
-//! Clean native Claude Code `stream-json` projector into `SessionStore`.
-//! Covers text/thinking deltas, tool_use/tool_result correlation, compact_boundary,
-//! control_request/cancel, rate_limit_event, and final usage/result.
+//! Native Claude Code `stream-json` projector into `SessionStore`.
+//! Covers text/thinking deltas, `input_json_delta` accumulation, `parent_tool_use_id`
+//! subagent linking, `tool_use`/`tool_result` correlation, `permission_denied` and
+//! auth/billing error detection, `command_lifecycle`, `config_options`, `compact_boundary`,
+//! `control_request`/`control_response`/`cancel`, `rate_limit_event`, and final usage/result.
 
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, RunPhase, RunState, SessionDelta, SessionKey, SessionMessage,
-        ToolRecord, UsageSummary,
+        now_ms, ApprovalItem, ConfigOption, ContextWindowState, RunPhase, RunState, SessionDelta,
+        SessionKey, SessionMessage, ToolRecord, UsageSummary,
     },
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-pub(crate) fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+const PERMISSION_MODE_CHOICES: &[&str] = &["default", "acceptEdits", "plan", "auto", "dontAsk"];
+
+pub fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
         Some("stream_event") => project_stream_event(store, key, ev),
         Some("assistant") => project_assistant_message(store, key, ev),
-        Some("user") => project_user_tool_results(store, key, ev),
-        Some("system") if ev["subtype"].as_str() == Some("compact_boundary") => {
+        Some("user") => project_user_event(store, key, ev),
+        Some("command_lifecycle") => project_command_lifecycle(store, key, ev),
+        Some("system") => project_system_event(store, key, ev),
+        Some("control_request") => project_control_request(store, key, ev),
+        Some("control_cancel_request") => {
+            if let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ApprovalResolved {
+                        request_id: request_id.to_owned(),
+                    },
+                );
+            }
+        }
+        Some("control_response") => project_control_response(store, key, ev),
+        Some("rate_limit_event") => project_rate_limit(store, key, ev),
+        Some("result") => project_result(store, key, ev),
+        _ => {}
+    }
+}
+
+fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    match ev["subtype"].as_str() {
+        Some("init") => {
+            let options = build_config_options(store, key, ev);
+            if !options.is_empty() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ConfigUpdated {
+                        config_options: options,
+                    },
+                );
+            }
+            let mut ext = Map::new();
+            if let Some(m) = ev["model"].as_str().filter(|s| !s.is_empty()) {
+                ext.insert("model".to_owned(), json!(m));
+            }
+            if let Some(mode) = ev["permissionMode"].as_str().filter(|s| !s.is_empty()) {
+                ext.insert("permissionMode".to_owned(), json!(mode));
+            }
+            if let Some(cmds) = ev
+                .get("slash_commands")
+                .or_else(|| ev.get("commands"))
+                .filter(|v| v.is_array())
+            {
+                ext.insert("slashCommands".to_owned(), cmds.clone());
+            }
+            if let Some(caps) = ev.get("capabilities").filter(|v| v.is_array()) {
+                ext.insert("capabilities".to_owned(), caps.clone());
+            }
+            if let Some(mcp) = ev.get("mcp_servers").filter(|v| v.is_array()) {
+                ext.insert("mcpServers".to_owned(), mcp.clone());
+            }
+            if !ext.is_empty() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::NativeExtPatched {
+                        patch: Value::Object(ext),
+                    },
+                );
+            }
+        }
+        Some("status") => {
+            let options = build_config_options(store, key, ev);
+            if !options.is_empty() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ConfigUpdated {
+                        config_options: options,
+                    },
+                );
+            }
+            if ev["status"].as_str() == Some("compacting") {
+                store.apply_delta(
+                    key,
+                    SessionDelta::RunStateChanged {
+                        run_state: RunState {
+                            phase: RunPhase::Running,
+                            active_turn_id: None,
+                            status_text: Some("Compacting context".to_owned()),
+                            error: None,
+                        },
+                    },
+                );
+            }
+        }
+        Some("compact_boundary") => {
             let id = ev["uuid"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -45,252 +134,722 @@ pub(crate) fn project_claude_stream_event(store: &SessionStore, key: &SessionKey
                 },
             );
         }
-        Some("control_request") => {
-            if let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) {
-                let kind = ev["request"]["subtype"]
-                    .as_str()
-                    .unwrap_or("control_request")
-                    .to_owned();
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            title: kind.clone(),
-                            kind,
-                            payload: ev["request"].clone(),
+        Some("command_lifecycle") => project_command_lifecycle(store, key, ev),
+        Some("permission_denied") => project_permission_denied(store, key, ev),
+        Some("local_command") => {
+            if let Some(raw) = ev["content"].as_str() {
+                let text = strip_local_command_tags(raw);
+                if !text.is_empty() {
+                    let id = ev["uuid"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("local-cmd-{}", now_ms()));
+                    store.apply_delta(
+                        key,
+                        SessionDelta::MessageUpsert {
+                            message: SessionMessage {
+                                id,
+                                role: "system".to_owned(),
+                                text,
+                                thought: None,
+                                tool_calls: Vec::new(),
+                                turn_id: None,
+                                streaming: false,
+                                meta: json!({ "itemType": "local_command" }),
+                                updated_at_ms: now_ms(),
+                            },
                         },
-                    },
-                );
-            }
-        }
-        Some("control_cancel_request") => {
-            if let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalResolved {
-                        request_id: request_id.to_owned(),
-                    },
-                );
-            }
-        }
-        Some("rate_limit_event") => {
-            store.apply_delta(
-                key,
-                SessionDelta::NativeExtPatched {
-                    patch: json!({ "rateLimit": ev }),
-                },
-            );
-        }
-        Some("result") => {
-            let is_error = ev["is_error"].as_bool().unwrap_or(false);
-            if let Some(usage) = ev["usage"].as_object() {
-                let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-                let output = usage.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
-                let cached = usage
-                    .get("cache_read_input_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                store.apply_delta(
-                    key,
-                    SessionDelta::UsageUpdated {
-                        usage: UsageSummary {
-                            input_tokens: input,
-                            output_tokens: output,
-                            cached_input_tokens: cached,
-                            total_tokens: input + output,
-                        },
-                    },
-                );
-            }
-            let run_state = if is_error {
-                RunState {
-                    phase: RunPhase::Error,
-                    active_turn_id: None,
-                    status_text: None,
-                    error: ev["result"].as_str().map(str::to_owned),
+                    );
                 }
-            } else {
-                RunState::default()
-            };
-            store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
+            }
+        }
+        Some("task_started" | "task_progress" | "task_updated" | "task_notification") => {
+            project_task_event(store, key, ev);
         }
         _ => {}
     }
 }
 
-fn project_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    let inner = &ev["event"];
-    let msg_id = ev["uuid"]
+fn project_permission_denied(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let raw_msg = ev["message"]
         .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("claude-live")
-        .to_owned();
-    match inner["type"].as_str() {
-        Some("content_block_delta") => match inner["delta"]["type"].as_str() {
-            Some("text_delta") => {
-                if let Some(delta) = inner["delta"]["text"].as_str() {
-                    store.apply_delta(
-                        key,
-                        SessionDelta::MessageAppend {
-                            message_id: msg_id,
-                            role: "assistant".to_owned(),
-                            turn_id: None,
-                            delta: delta.to_owned(),
-                        },
-                    );
-                }
-            }
-            Some("thinking_delta") => {
-                if let Some(delta) = inner["delta"]["thinking"].as_str() {
-                    store.apply_delta(
-                        key,
-                        SessionDelta::ThoughtAppend {
-                            message_id: msg_id,
-                            turn_id: None,
-                            delta: delta.to_owned(),
-                        },
-                    );
-                }
-            }
-            _ => {}
-        },
-        Some("content_block_start") => {
-            let block = &inner["content_block"];
-            if block["type"].as_str() == Some("tool_use") {
-                if let Some(tool) = parse_claude_tool_use(block) {
-                    store.apply_delta(
-                        key,
-                        SessionDelta::ToolRecordUpsert {
-                            message_id: msg_id,
-                            turn_id: None,
-                            tool,
-                        },
-                    );
-                }
-            }
-        }
-        _ => {}
-    }
-}
+        .or_else(|| ev["decision_reason"].as_str())
+        .unwrap_or("Permission denied");
+    let clean_msg = raw_msg.split(" IMPORTANT:").next().unwrap_or(raw_msg).trim();
+    let tool_name = ev["tool_name"].as_str().filter(|s| !s.is_empty());
+    let tool_use_id = ev["tool_use_id"].as_str().filter(|s| !s.is_empty());
+    let blocked_path = ev["blocked_path"].as_str().filter(|s| !s.is_empty());
 
-fn project_assistant_message(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    let msg = &ev["message"];
-    let id = msg["id"]
-        .as_str()
-        .or_else(|| ev["uuid"].as_str())
-        .unwrap_or("claude-assistant")
-        .to_owned();
-    let mut texts = Vec::new();
-    let mut thoughts = Vec::new();
-    let mut tools = Vec::new();
-    if let Some(blocks) = msg["content"].as_array() {
-        for block in blocks {
-            match block["type"].as_str() {
-                Some("text") => {
-                    if let Some(t) = block["text"].as_str() {
-                        texts.push(t);
-                    }
-                }
-                Some("thinking") => {
-                    if let Some(t) = block["thinking"].as_str() {
-                        thoughts.push(t);
-                    }
-                }
-                Some("tool_use") => {
-                    if let Some(tool) = parse_claude_tool_use(block) {
-                        tools.push(tool);
-                    }
-                }
-                _ => {}
+    if let (Some(tid), Some(snapshot)) = (tool_use_id, store.snapshot(key)) {
+        if let Some((msg_id, mut tool)) = find_tool_by_id(&snapshot.messages, tid) {
+            tool.status = "REJECTED".to_owned();
+            if tool.output.is_empty() && !clean_msg.is_empty() {
+                tool.output = clean_msg.to_owned();
             }
-        }
-    }
-    store.apply_delta(
-        key,
-        SessionDelta::MessageUpsert {
-            message: SessionMessage {
-                id,
-                role: "assistant".to_owned(),
-                text: texts.join("\n"),
-                thought: (!thoughts.is_empty()).then(|| thoughts.join("\n")),
-                tool_calls: tools,
-                turn_id: None,
-                streaming: false,
-                meta: Value::Null,
-                updated_at_ms: now_ms(),
-            },
-        },
-    );
-}
-
-fn project_user_tool_results(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    let Some(blocks) = ev["message"]["content"].as_array() else {
-        return;
-    };
-    let Some(snapshot) = store.snapshot(key) else {
-        return;
-    };
-    for block in blocks {
-        if block["type"].as_str() != Some("tool_result") {
-            continue;
-        }
-        let Some(tool_id) = block["tool_use_id"].as_str().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let is_error = block["is_error"].as_bool().unwrap_or(false);
-        let output = extract_tool_result_text(&block["content"]);
-        // Locate the assistant message owning this tool_use_id and update its status/output.
-        if let Some((msg_id, existing_tool)) = snapshot.messages.iter().rev().find_map(|m| {
-            m.tool_calls
-                .iter()
-                .find(|t| t.id == tool_id)
-                .map(|t| (m.id.clone(), t.clone()))
-        }) {
-            let mut updated = existing_tool;
-            updated.status = if is_error {
-                "FAILED".to_owned()
-            } else {
-                "SUCCESS".to_owned()
-            };
-            updated.output = output;
+            let obj = ensure_meta_object(&mut tool.meta);
+            obj.insert("permissionDenied".to_owned(), json!(true));
+            if let Some(path) = blocked_path {
+                obj.insert("blockedPath".to_owned(), json!(path));
+            }
             store.apply_delta(
                 key,
                 SessionDelta::ToolRecordUpsert {
                     message_id: msg_id,
                     turn_id: None,
-                    tool: updated,
+                    tool,
+                },
+            );
+        }
+    }
+
+    store.apply_delta(
+        key,
+        SessionDelta::NativeExtPatched {
+            patch: json!({
+                "permissionDenied": true,
+                "errorCategory": "permission_denied",
+                "lastPermissionDenied": {
+                    "message": clean_msg,
+                    "toolName": tool_name,
+                    "toolUseId": tool_use_id,
+                    "blockedPath": blocked_path,
+                }
+            }),
+        },
+    );
+
+    if !clean_msg.is_empty() {
+        let id = ev["uuid"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("perm-denied-{}", tool_use_id.unwrap_or("notice")));
+        store.apply_delta(
+            key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id,
+                    role: "system".to_owned(),
+                    text: clean_msg.to_owned(),
+                    thought: None,
+                    tool_calls: Vec::new(),
+                    turn_id: None,
+                    streaming: false,
+                    meta: json!({
+                        "itemType": "permission_denied",
+                        "toolName": tool_name,
+                        "toolUseId": tool_use_id,
+                        "blockedPath": blocked_path,
+                    }),
+                    updated_at_ms: now_ms(),
+                },
+            },
+        );
+    }
+}
+
+fn project_command_lifecycle(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let state = ev["state"].as_str().unwrap_or("unknown");
+    let uuid = ev["command_uuid"]
+        .as_str()
+        .or_else(|| ev["uuid"].as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cmd");
+    let command = ev["command"]
+        .as_str()
+        .or_else(|| ev["command_name"].as_str())
+        .or_else(|| ev["name"].as_str())
+        .filter(|s| !s.is_empty());
+    let args = ev["args"].as_str().filter(|s| !s.is_empty());
+    let output = ev["output"]
+        .as_str()
+        .or_else(|| ev["message"].as_str())
+        .filter(|s| !s.is_empty());
+    let ts = now_ms();
+
+    let entry = json!({
+        "commandUuid": uuid,
+        "state": state,
+        "command": command,
+        "args": args,
+        "output": output,
+        "updatedAtMs": ts,
+    });
+    let queue_entry = if state == "queued" {
+        json!({
+            "id": uuid,
+            "command": command,
+            "args": args,
+            "state": state,
+            "updatedAtMs": ts,
+        })
+    } else {
+        Value::Null
+    };
+    store.apply_delta(
+        key,
+        SessionDelta::NativeExtPatched {
+            patch: json!({
+                "commandLifecycle": entry,
+                "commandsByUuid": { uuid: entry },
+                "queuedMessages": { uuid: queue_entry },
+            }),
+        },
+    );
+
+    if let Some(cmd_name) = command {
+        if cmd_name.starts_with('/') || output.is_some() {
+            let text = match (output, args) {
+                (Some(out), _) => out.to_owned(),
+                (None, Some(a)) => format!("{cmd_name} {a} ({state})"),
+                (None, None) => format!("{cmd_name} ({state})"),
+            };
+            store.apply_delta(
+                key,
+                SessionDelta::MessageUpsert {
+                    message: SessionMessage {
+                        id: format!("cmd-{uuid}"),
+                        role: "system".to_owned(),
+                        text,
+                        thought: None,
+                        tool_calls: Vec::new(),
+                        turn_id: None,
+                        streaming: matches!(state, "queued" | "started"),
+                        meta: json!({
+                            "itemType": "command_lifecycle",
+                            "commandUuid": uuid,
+                            "command": cmd_name,
+                            "args": args,
+                            "state": state,
+                        }),
+                        updated_at_ms: ts,
+                    },
                 },
             );
         }
     }
 }
 
-fn parse_claude_tool_use(block: &Value) -> Option<ToolRecord> {
-    let id = block["id"].as_str().filter(|s| !s.is_empty())?.to_owned();
-    let name = block["name"].as_str().unwrap_or("tool").to_owned();
-    let kind = match name.as_str() {
-        "Bash" => "bash",
-        "Edit" | "Write" | "MultiEdit" => "edit_file",
-        "Read" => "view_file",
-        "WebSearch" | "WebFetch" => "search_web",
-        _ => "mcp",
-    }
-    .to_owned();
-    let command = block["input"]["command"]
+fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let req = &ev["request"];
+    let kind = req["subtype"]
         .as_str()
-        .or_else(|| block["input"]["file_path"].as_str())
-        .or_else(|| block["input"]["pattern"].as_str())
-        .map(str::to_owned);
-    Some(ToolRecord {
-        id,
-        kind,
-        name,
-        status: "RUNNING".to_owned(),
-        command,
-        output: String::new(),
-        exit_code: None,
-        meta: block["input"].clone(),
+        .unwrap_or("control_request")
+        .to_owned();
+    let title = req["tool_name"]
+        .as_str()
+        .or_else(|| req["title"].as_str())
+        .unwrap_or(&kind)
+        .to_owned();
+    store.apply_delta(
+        key,
+        SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: request_id.to_owned(),
+                title,
+                kind,
+                payload: req.clone(),
+            },
+        },
+    );
+}
+
+fn project_control_response(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let resp = &ev["response"];
+    if resp["subtype"].as_str() != Some("success") {
+        return;
+    }
+    let body = &resp["response"];
+    if !body.is_object() {
+        return;
+    }
+    let source = if body["applied"].is_object() {
+        &body["applied"]
+    } else {
+        body
+    };
+    let options = build_config_options(store, key, source);
+    if !options.is_empty() {
+        store.apply_delta(
+            key,
+            SessionDelta::ConfigUpdated {
+                config_options: options,
+            },
+        );
+    }
+    if let (Some(total), Some(max)) = (
+        body["totalTokens"].as_u64(),
+        body["maxTokens"].as_u64().filter(|m| *m > 0),
+    ) {
+        let pct = body["percentage"]
+            .as_f64()
+            .map(|p| p as f32)
+            .unwrap_or_else(|| (total as f32 / max as f32) * 100.0);
+        store.apply_delta(
+            key,
+            SessionDelta::ContextUpdated {
+                context_state: ContextWindowState {
+                    used_tokens: total,
+                    max_tokens: max,
+                    percent: Some(pct),
+                },
+            },
+        );
+    }
+}
+
+fn project_rate_limit(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let groups = compute_quota_groups(None, Some(ev));
+    let mut patch = json!({ "rateLimit": ev });
+    if !groups.is_empty() {
+        patch["quotaGroups"] = json!(groups);
+    }
+    store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
+}
+
+fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let is_error = ev["is_error"].as_bool().unwrap_or(false);
+    if let Some(usage) = ev["usage"].as_object() {
+        let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+        let output = usage
+            .get("output_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let cached = usage
+            .get("cache_read_input_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        store.apply_delta(
+            key,
+            SessionDelta::UsageUpdated {
+                usage: UsageSummary {
+                    input_tokens: input,
+                    output_tokens: output,
+                    cached_input_tokens: cached,
+                    total_tokens: input + output,
+                },
+            },
+        );
+    }
+    let options = build_config_options(store, key, ev);
+    if !options.is_empty() {
+        store.apply_delta(
+            key,
+            SessionDelta::ConfigUpdated {
+                config_options: options,
+            },
+        );
+    }
+    let run_state = if is_error {
+        let errors_joined = ev["errors"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .filter(|s| !s.is_empty());
+        let msg = errors_joined
+            .or_else(|| ev["result"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+            .or_else(|| ev["subtype"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+            .unwrap_or_else(|| "Claude error".to_owned());
+        let api_status = ev["api_error_status"].as_u64();
+        let (category, title) = classify_claude_error(
+            ev["error"].as_str(),
+            ev["subtype"].as_str(),
+            &msg,
+            api_status,
+        );
+        let mut ext = json!({
+            "errorCategory": category,
+            "lastError": {
+                "category": category,
+                "title": title,
+                "message": msg,
+                "apiStatus": api_status,
+                "subtype": ev["subtype"],
+            }
+        });
+        if category == "auth" {
+            ext["needsLogin"] = json!(true);
+        }
+        if category == "billing" {
+            ext["billingError"] = json!(true);
+        }
+        if category == "permission_denied" {
+            ext["permissionDenied"] = json!(true);
+        }
+        store.apply_delta(key, SessionDelta::NativeExtPatched { patch: ext });
+        RunState {
+            phase: RunPhase::Error,
+            active_turn_id: None,
+            status_text: Some(title.to_owned()),
+            error: Some(msg),
+        }
+    } else {
+        RunState::default()
+    };
+    store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
+}
+
+#[path = "claude_message_events.rs"]
+mod live;
+use live::*;
+
+fn build_config_options(store: &SessionStore, key: &SessionKey, ev: &Value) -> Vec<ConfigOption> {
+    let mut options = store
+        .snapshot(key)
+        .map(|s| s.config_options)
+        .unwrap_or_default();
+    let mut changed = false;
+
+    if let Some(model) = ev["model"].as_str().filter(|s| !s.is_empty()) {
+        let choices = ev["models"].as_array().cloned().unwrap_or_default();
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "model".to_owned(),
+                category: "model".to_owned(),
+                label: "Model".to_owned(),
+                value: json!(model),
+                choices,
+            },
+        );
+        changed = true;
+    }
+    if let Some(mode) = ev["permissionMode"]
+        .as_str()
+        .or_else(|| ev["current_permission_mode"].as_str())
+        .or_else(|| ev["mode"].as_str())
+        .filter(|s| !s.is_empty())
+    {
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "permission_mode".to_owned(),
+                category: "permission".to_owned(),
+                label: "Permission Mode".to_owned(),
+                value: json!(mode),
+                choices: PERMISSION_MODE_CHOICES.iter().map(|m| json!(m)).collect(),
+            },
+        );
+        changed = true;
+    }
+    if let Some(effort) = ev["effort"]
+        .as_str()
+        .or_else(|| ev["effortLevel"].as_str())
+        .filter(|s| !s.is_empty())
+    {
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "effort".to_owned(),
+                category: "thought_level".to_owned(),
+                label: "Effort".to_owned(),
+                value: json!(effort),
+                choices: vec![
+                    json!("default"),
+                    json!("low"),
+                    json!("medium"),
+                    json!("high"),
+                    json!("max"),
+                ],
+            },
+        );
+        changed = true;
+    }
+    if let Some(budget) = ev["max_thinking_tokens"]
+        .as_u64()
+        .or_else(|| ev["thinkingBudget"].as_u64())
+    {
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "thinking_budget".to_owned(),
+                category: "thought_level".to_owned(),
+                label: "Thinking Budget".to_owned(),
+                value: json!(budget),
+                choices: Vec::new(),
+            },
+        );
+        changed = true;
+    }
+    if let Some(style) = ev["output_style"].as_str().filter(|s| !s.is_empty()) {
+        let choices = ev["available_output_styles"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "output_style".to_owned(),
+                category: "style".to_owned(),
+                label: "Output Style".to_owned(),
+                value: json!(style),
+                choices,
+            },
+        );
+        changed = true;
+    }
+    if let Some(fast) = ev["fast_mode_state"].as_str().filter(|s| !s.is_empty()) {
+        upsert_config_option(
+            &mut options,
+            ConfigOption {
+                id: "fast_mode".to_owned(),
+                category: "speed".to_owned(),
+                label: "Fast Mode".to_owned(),
+                value: json!(fast),
+                choices: vec![json!("off"), json!("on")],
+            },
+        );
+        changed = true;
+    }
+
+    if changed {
+        options
+    } else {
+        Vec::new()
+    }
+}
+
+pub(crate) fn upsert_config_option(options: &mut Vec<ConfigOption>, next: ConfigOption) {
+    if let Some(existing) = options.iter_mut().find(|o| o.id == next.id) {
+        let prev_choices = std::mem::take(&mut existing.choices);
+        *existing = next;
+        if existing.choices.is_empty() && !prev_choices.is_empty() {
+            existing.choices = prev_choices;
+        }
+    } else {
+        options.push(next);
+    }
+}
+
+/// Computes Claude 5-hour and 7-day plan quota groups (including model-scoped weekly shares),
+/// matching `ClaudeQuotaGroups.kt`. Live `rate_limit_event` windows override cached usage.
+pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Option<&Value>) -> Vec<Value> {
+    let live_windows = live_rate_limit
+        .and_then(|v| {
+            v.get("rate_limit_info")
+                .or_else(|| v.get("rateLimitInfo"))
+                .and_then(|i| i.get("unifiedWindows"))
+                .and_then(Value::as_object)
+        });
+    let rl = usage.and_then(|u| u.get("rate_limits")).filter(|v| v.is_object());
+
+    let five = live_windows
+        .and_then(|w| w.get("five_hour"))
+        .map(|w| quota_window("5h", w["utilization"].as_f64().unwrap_or(0.0), w["resetsAt"].as_i64().map(iso_utc)))
+        .or_else(|| {
+            rl.and_then(|r| r.get("five_hour"))
+                .filter(|v| v.is_object())
+                .map(|w| {
+                    quota_window(
+                        "5h",
+                        w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                        w["resets_at"].as_str().map(str::to_owned),
+                    )
+                })
+        });
+    let week = live_windows
+        .and_then(|w| w.get("seven_day"))
+        .map(|w| quota_window("7d", w["utilization"].as_f64().unwrap_or(0.0), w["resetsAt"].as_i64().map(iso_utc)))
+        .or_else(|| {
+            rl.and_then(|r| r.get("seven_day"))
+                .filter(|v| v.is_object())
+                .map(|w| {
+                    quota_window(
+                        "7d",
+                        w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                        w["resets_at"].as_str().map(str::to_owned),
+                    )
+                })
+        });
+
+    let mut scoped: Vec<(String, f64, Option<String>)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_scoped = |name: &str, used: f64, resets_at: Option<String>| {
+        let key = name.to_ascii_lowercase();
+        if !name.is_empty() && seen.insert(key) {
+            scoped.push((name.to_owned(), used, resets_at));
+        }
+    };
+    if let Some(rl) = rl {
+        if let Some(limits) = rl["limits"].as_array() {
+            for e in limits {
+                if e["kind"].as_str() == Some("weekly_scoped") {
+                    if let Some(name) = e["scope"]["model"]["display_name"].as_str() {
+                        push_scoped(
+                            name,
+                            e["percent"].as_f64().unwrap_or(0.0) / 100.0,
+                            e["resets_at"].as_str().map(str::to_owned),
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(model_scoped) = rl["model_scoped"].as_array() {
+            for s in model_scoped {
+                if let Some(name) = s["display_name"].as_str() {
+                    push_scoped(
+                        name,
+                        s["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                        s["resets_at"].as_str().map(str::to_owned),
+                    );
+                }
+            }
+        }
+        for (field, label) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")] {
+            if let Some(w) = rl.get(field).filter(|v| v.is_object()) {
+                push_scoped(
+                    label,
+                    w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                    w["resets_at"].as_str().map(str::to_owned),
+                );
+            }
+        }
+    }
+
+    if five.is_none() && week.is_none() && scoped.is_empty() {
+        return Vec::new();
+    }
+
+    let mut groups = vec![json!({
+        "id": "all",
+        "title": "All models",
+        "fiveHour": five,
+        "weekly": week.iter().cloned().collect::<Vec<_>>(),
+    })];
+    for (name, used, resets_at) in scoped {
+        let mut weekly = vec![quota_window("7d", used, resets_at)];
+        if let Some(mut all_week) = week.clone() {
+            all_week["label"] = json!("7d all");
+            weekly.push(all_week);
+        }
+        groups.push(json!({
+            "id": format!("model:{}", name.to_ascii_lowercase()),
+            "title": name,
+            "fiveHour": five,
+            "weekly": weekly,
+        }));
+    }
+    groups
+}
+
+fn quota_window(label: &str, used: f64, resets_at: Option<String>) -> Value {
+    let remaining = (1.0 - used).clamp(0.0, 1.0);
+    json!({
+        "label": label,
+        "remaining": remaining,
+        "resetsAt": resets_at,
+    })
+}
+
+fn iso_utc(epoch_seconds: i64) -> String {
+    chrono::DateTime::from_timestamp(epoch_seconds, 0)
+        .map(|dt| dt.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        .unwrap_or_default()
+}
+
+fn classify_claude_error(
+    error_code: Option<&str>,
+    subtype: Option<&str>,
+    text: &str,
+    api_status: Option<u64>,
+) -> (&'static str, &'static str) {
+    let lower = text.to_ascii_lowercase();
+    if error_code == Some("authentication_failed")
+        || api_status == Some(401)
+        || lower.contains("/login")
+        || lower.contains("not logged in")
+        || lower.contains("authentication_error")
+        || lower.contains("failed to authenticate")
+        || lower.contains("oauth")
+        || lower.contains("invalid api key")
+        || lower.contains("invalid x-api-key")
+    {
+        return ("auth", "Sign-in Required");
+    }
+    if error_code == Some("billing_error")
+        || api_status == Some(402)
+        || lower.contains("credit balance")
+        || lower.contains("insufficient")
+        || lower.contains("billing")
+        || lower.contains("payment required")
+        || lower.contains("spending limit")
+    {
+        return ("billing", "Billing Error");
+    }
+    if error_code == Some("permission_denied")
+        || api_status == Some(403)
+        || lower.contains("permission_denied")
+        || lower.contains("permission denied")
+    {
+        return ("permission_denied", "Permission Denied");
+    }
+    if error_code == Some("rate_limit")
+        || api_status == Some(429)
+        || lower.contains("rate_limit")
+        || lower.contains("rate limit")
+        || lower.contains("too many requests")
+        || lower.contains("overloaded")
+    {
+        return ("rate_limit", "Usage Limit Reached");
+    }
+    if subtype == Some("error_max_turns") {
+        return ("max_turns", "Turn Limit Reached");
+    }
+    ("error", "Claude Error")
+}
+
+fn extract_parent_tool_use_id(ev: &Value) -> Option<&str> {
+    ev["parent_tool_use_id"]
+        .as_str()
+        .or_else(|| ev["parentToolUseId"].as_str())
+        .filter(|s| !s.is_empty())
+}
+
+fn ensure_meta_object(meta: &mut Value) -> &mut Map<String, Value> {
+    if !meta.is_object() {
+        *meta = json!({});
+    }
+    meta.as_object_mut().unwrap()
+}
+
+fn attach_parent_meta(meta: &mut Value, parent_id: Option<&str>) {
+    let Some(pid) = parent_id else {
+        return;
+    };
+    let obj = ensure_meta_object(meta);
+    obj.insert("parent_tool_use_id".to_owned(), json!(pid));
+    obj.insert("parentToolUseId".to_owned(), json!(pid));
+}
+
+fn attach_parent_to_message(store: &SessionStore, key: &SessionKey, msg_id: &str, parent_id: &str) {
+    let Some(snap) = store.snapshot(key) else {
+        return;
+    };
+    let Some(mut msg) = snap.messages.into_iter().find(|m| m.id == msg_id) else {
+        return;
+    };
+    if msg.meta.get("parent_tool_use_id").and_then(Value::as_str) == Some(parent_id) {
+        return;
+    }
+    attach_parent_meta(&mut msg.meta, Some(parent_id));
+    store.apply_delta(key, SessionDelta::MessageUpsert { message: msg });
+}
+
+fn find_tool_by_id(messages: &[SessionMessage], tool_id: &str) -> Option<(String, ToolRecord)> {
+    messages.iter().rev().find_map(|m| {
+        m.tool_calls
+            .iter()
+            .find(|t| t.id == tool_id)
+            .map(|t| (m.id.clone(), t.clone()))
     })
 }
 
@@ -307,3 +866,53 @@ fn extract_tool_result_text(content: &Value) -> String {
     }
     String::new()
 }
+
+fn extract_user_text(content: &Value) -> String {
+    if let Some(s) = content.as_str() {
+        return s.trim().to_owned();
+    }
+    if let Some(arr) = content.as_array() {
+        return arr
+            .iter()
+            .filter(|b| b["type"].as_str() == Some("text"))
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_owned();
+    }
+    String::new()
+}
+
+fn extract_user_attachments(content: &Value) -> Vec<Value> {
+    let Some(arr) = content.as_array() else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|b| match b["type"].as_str() {
+            Some("image") => Some(json!({
+                "type": "image",
+                "mediaType": b["source"]["media_type"],
+            })),
+            Some("document") => Some(json!({
+                "type": "document",
+                "title": b["title"],
+                "mediaType": b["source"]["media_type"],
+            })),
+            _ => None,
+        })
+        .collect()
+}
+
+fn strip_local_command_tags(raw: &str) -> String {
+    raw.replace("<local-command-stdout>", "")
+        .replace("</local-command-stdout>", "")
+        .replace("<local-command-stderr>", "")
+        .replace("</local-command-stderr>", "")
+        .trim()
+        .to_owned()
+}
+
+#[cfg(test)]
+#[path = "claude_projection_tests.rs"]
+mod tests;

@@ -1,91 +1,139 @@
-//! Minimal native Paseo ProviderDriver backed by Paseo daemon HTTP API & SessionStore.
+//! Paseo agent operations on the owned daemon's native WebSocket.
+#[path = "paseo_connection.rs"]
+mod connection;
 
-use super::stream_pump::spawn_line_stream_pump;
-use crate::session_runtime::{
-    driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
-    store::SessionStore,
-    types::{
-        now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionMessage,
-        SessionSnapshot, SessionSummary,
+use crate::{
+    paseo_host,
+    protocols::paseo::{self, PaseoAgentSettings, PaseoRequestSpec},
+    session_runtime::{
+        driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
+        store::SessionStore,
+        types::{
+            ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta, SessionKey,
+            SessionMessage, SessionSnapshot, SessionSummary, now_ms,
+        },
     },
 };
-use reqwest::Client;
-use serde_json::{json, Value};
+use connection::{Connection, REQUEST_TIMEOUT};
+use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
     time::Duration,
 };
+use tokio::sync::Mutex;
+
+type Connections = HashMap<(String, String, Option<SessionKey>), Arc<Connection>>;
 
 pub struct PaseoDriver {
+    host: paseo_host::Host,
     store: SessionStore,
-    client: Client,
-    attached_streams: Arc<Mutex<HashSet<(String, SessionKey)>>>,
+    connections: Mutex<Connections>,
 }
 
 impl PaseoDriver {
-    pub fn new(store: SessionStore) -> Self {
-        let client = Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
+    pub(crate) fn with_host(host: paseo_host::Host, store: SessionStore) -> Self {
         Self {
+            host,
             store,
-            client,
-            attached_streams: Arc::new(Mutex::new(HashSet::new())),
+            connections: Mutex::default(),
         }
     }
 
-    fn ensure_stream_pump(&self, key: &SessionKey, params: &Value) {
-        let Some(base_url) = params["paseoBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let default_path = format!("/api/agents/{}/events", key.conversation_id);
-        let stream_path = params["streamPath"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&default_path);
-        let url = format!("{}{}", base_url.trim_end_matches('/'), stream_path);
-        let mut req = self.client.get(&url).header("accept", "text/event-stream");
-        if let Some(token) = params["token"].as_str().filter(|s| !s.is_empty()) {
-            req = req.bearer_auth(token);
-        }
-        let store = self.store.clone();
-        let target_key = key.clone();
-        spawn_line_stream_pump(
-            self.attached_streams.clone(),
-            (url, key.clone()),
-            req,
-            move |ev| project_paseo_event(&store, &target_key, ev),
-        );
-    }
-
-    async fn post_paseo(
+    async fn connection(
         &self,
-        params: &Value,
-        path: &str,
-        body: Value,
-    ) -> Result<Option<Value>, DriverError> {
-        let Some(base_url) = params["paseoBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
-            return Ok(None);
-        };
-        let url = format!("{}{}", base_url.trim_end_matches('/'), path);
-        let mut req = self.client.post(url).json(&body);
-        if let Some(token) = params["token"].as_str().filter(|s| !s.is_empty()) {
-            req = req.bearer_auth(token);
-        }
-        let resp = req
-            .send()
+        ctx: &DriverContext,
+        key: Option<&SessionKey>,
+    ) -> Result<Arc<Connection>, DriverError> {
+        let endpoint = self
+            .host
+            .endpoint(ctx.instance_id.as_deref())
             .await
-            .map_err(|e| DriverError::unavailable(e.to_string()))?;
-        if !resp.status().is_success() {
-            return Err(DriverError::internal(format!(
-                "Paseo {path} HTTP {}",
-                resp.status()
-            )));
+            .map_err(|err| DriverError::unavailable(err.to_string()))?;
+        let slot = (
+            ctx.profile.clone(),
+            endpoint.runtime_id.clone(),
+            key.cloned(),
+        );
+        let mut connections = self.connections.lock().await;
+        connections.retain(|_, conn| conn.live());
+        if let Some(conn) = connections
+            .get(&slot)
+            .filter(|conn| conn.execution_id == endpoint.execution_id)
+        {
+            return Ok(conn.clone());
         }
-        Ok(Some(resp.json().await.unwrap_or_else(|_| json!({ "ok": true }))))
+        let conn = Arc::new(Connection::open(endpoint, self.store.clone(), key.cloned()).await?);
+        connections.insert(slot, conn.clone());
+        Ok(conn)
+    }
+
+    async fn subscribe(&self, conn: &Connection, key: &SessionKey) -> Result<(), DriverError> {
+        conn.call(
+            request(
+                "agent.timeline.set_subscription.request",
+                "agent.timeline.set_subscription.response",
+                json!({"agentIds":[key.conversation_id]}),
+            ),
+            REQUEST_TIMEOUT,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn agent_call(
+        &self,
+        ctx: &DriverContext,
+        key: &SessionKey,
+        kind: &str,
+        expected: &str,
+        mut fields: Value,
+    ) -> Result<Value, DriverError> {
+        fields["agentId"] = json!(key.conversation_id);
+        self.connection(ctx, Some(key))
+            .await?
+            .call(request(kind, expected, fields), REQUEST_TIMEOUT)
+            .await
+    }
+
+    async fn uploads(
+        &self,
+        conn: &Connection,
+        attachments: &[SessionAttachment],
+    ) -> Result<Vec<Value>, DriverError> {
+        let mut files = Vec::new();
+        for attachment in attachments {
+            files.push(conn.upload(attachment).await?);
+        }
+        Ok(files)
+    }
+}
+
+fn request(kind: &str, expected: &str, fields: Value) -> PaseoRequestSpec {
+    PaseoRequestSpec::new(
+        kind,
+        expected,
+        fields.as_object().cloned().unwrap_or_default(),
+    )
+}
+
+fn required<'a>(data: &'a Value, field: &str) -> Result<&'a str, DriverError> {
+    data[field]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| DriverError::bad_request(format!("Paseo requires {field}")))
+}
+
+fn settings(data: &Value, provider: &str) -> PaseoAgentSettings {
+    PaseoAgentSettings {
+        provider: provider.to_owned(),
+        model: data["modelId"]
+            .as_str()
+            .or_else(|| data["model"].as_str())
+            .map(str::to_owned),
+        mode_id: data["modeId"].as_str().map(str::to_owned),
+        thinking_option_id: data["thinkingOptionId"].as_str().map(str::to_owned),
+        features: data["options"].as_object().cloned().unwrap_or_default(),
     }
 }
 
@@ -99,24 +147,60 @@ impl ProviderDriver for PaseoDriver {
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
         Box::pin(async move {
-            let keys = self.store.list_keys_for(&ctx.profile, Some(ProviderId::Paseo));
-            Ok(keys
-                .into_iter()
-                .map(|key| {
-                    let phase = self
-                        .store
-                        .snapshot(&key)
-                        .map_or(RunPhase::Idle, |s| s.run_state.phase);
-                    SessionSummary {
-                        title: key.conversation_id.clone(),
-                        key,
-                        cwd: None,
-                        updated_at_ms: now_ms(),
-                        phase,
-                        native_ext: Value::Null,
+            let conn = self.connection(ctx, None).await?;
+            let mut sessions = Vec::new();
+            let mut cursor = Value::Null;
+            for _ in 0..100 {
+                let mut page = json!({"limit":200});
+                if !cursor.is_null() {
+                    page["cursor"] = cursor.clone();
+                }
+                let payload = conn.call(request("fetch_agents_request", "fetch_agents_response",
+                    json!({"includeBackground":true,"filter":{"includeArchived":true},"page":page})), REQUEST_TIMEOUT).await?;
+                let entries = payload["entries"].as_array().ok_or_else(|| {
+                    DriverError::internal("Paseo returned no agent directory entries")
+                })?;
+                for entry in entries {
+                    let agent = entry.get("agent").unwrap_or(entry);
+                    if agent["internal"] == true {
+                        continue;
                     }
-                })
-                .collect())
+                    let Some(id) = agent["id"].as_str() else {
+                        continue;
+                    };
+                    let Ok(key) =
+                        SessionKey::validated(&ctx.profile, ProviderId::Paseo, id.to_owned())
+                    else {
+                        continue;
+                    };
+                    sessions.push(SessionSummary {
+                        key,
+                        title: agent["title"]
+                            .as_str()
+                            .or_else(|| agent["name"].as_str())
+                            .unwrap_or(id)
+                            .into(),
+                        cwd: agent["cwd"].as_str().map(str::to_owned),
+                        updated_at_ms: agent["updatedAt"]
+                            .as_str()
+                            .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+                            .map_or(0, |at| at.timestamp_millis()),
+                        phase: native_phase(agent["status"].as_str()),
+                        native_ext: agent.clone(),
+                    });
+                }
+                let next = &payload["pageInfo"]["nextCursor"];
+                if payload["pageInfo"]["hasMore"] != true {
+                    return Ok(sessions);
+                }
+                if next.is_null() || next == &cursor {
+                    break;
+                }
+                cursor = next.clone();
+            }
+            Err(DriverError::internal(
+                "Paseo agent directory pagination did not complete",
+            ))
         })
     }
 
@@ -126,125 +210,418 @@ impl ProviderDriver for PaseoDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let id = if let Some(resp) = self.post_paseo(&params, "/api/agents", params.clone()).await? {
-                resp["id"]
-                    .as_str()
-                    .or_else(|| resp["agentId"].as_str())
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| DriverError::internal("Paseo returned no agent id"))?
-                    .to_owned()
-            } else {
-                params["agentId"]
-                    .as_str()
-                    .or_else(|| params["conversationId"].as_str())
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| DriverError::bad_request("Paseo create requires agentId or paseoBaseUrl"))?
-                    .to_owned()
-            };
-            let key = SessionKey::validated(&ctx.profile, ProviderId::Paseo, id)
+            let provider = required(&params, "provider")?;
+            let cwd = required(&params, "cwd")?;
+            let workspace = required(&params, "workspaceId")?;
+            let prompt = params["initialPrompt"].as_str().unwrap_or("");
+            let attachments: Vec<SessionAttachment> = params
+                .get("attachments")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| DriverError::bad_request("Invalid Paseo attachments"))?
+                .unwrap_or_default();
+            if prompt.trim().is_empty() && attachments.is_empty() {
+                return Err(DriverError::bad_request(
+                    "Paseo requires initialPrompt or attachments",
+                ));
+            }
+            let conn = self.connection(ctx, None).await?;
+            let files = self.uploads(&conn, &attachments).await?;
+            let labels = params
+                .get("labels")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| DriverError::bad_request("Invalid Paseo agent labels"))?
+                .unwrap_or_else(BTreeMap::new);
+            let mut spec = paseo::agent_create(
+                provider,
+                cwd,
+                params["title"].as_str().unwrap_or(""),
+                workspace,
+                prompt,
+                &settings(&params, provider),
+                labels,
+                files,
+                false,
+            );
+            for field in [
+                "clientMessageId",
+                "callerAgentId",
+                "idempotencyKey",
+                "background",
+            ] {
+                if let Some(value) = params.get(field) {
+                    spec.fields.insert(field.into(), value.clone());
+                }
+            }
+            let reply = conn.call(spec, REQUEST_TIMEOUT).await?;
+            let agent = reply
+                .get("agent")
+                .or_else(|| reply.get("snapshot"))
+                .unwrap_or(&reply);
+            let id = agent["id"]
+                .as_str()
+                .or_else(|| reply["agentId"].as_str())
+                .ok_or_else(|| DriverError::internal("Paseo did not return a created agent ID"))?;
+            let key = SessionKey::validated(&ctx.profile, ProviderId::Paseo, id.to_owned())
                 .map_err(DriverError::bad_request)?;
-            Ok(self.store.replace_snapshot(SessionSnapshot::empty(key)))
+            let mut snapshot = SessionSnapshot::empty(key.clone());
+            snapshot.native_ext = agent.clone();
+            snapshot.run_state.phase = native_phase(agent["status"].as_str());
+            let snapshot = self.store.replace_snapshot(snapshot);
+            // The create receipt remains authoritative even if timeline hydration fails.
+            Ok(self
+                .resume_session(ctx, &key, Value::Null)
+                .await
+                .unwrap_or(snapshot))
         })
     }
 
     fn resume_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
-        params: Value,
+        _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            self.ensure_stream_pump(key, &params);
+            let conn = self.connection(ctx, Some(key)).await?;
+            self.subscribe(&conn, key).await?;
+            let reply = conn.call(request("fetch_agent_timeline_request", "fetch_agent_timeline_response",
+                json!({"agentId":key.conversation_id,"direction":"tail","limit":0,"projection":"projected"})), REQUEST_TIMEOUT).await?;
+            for entry in reply["entries"].as_array().into_iter().flatten() {
+                project_timeline_row(
+                    &self.store,
+                    key,
+                    entry.get("item").unwrap_or(entry),
+                    entry["seqStart"].as_u64(),
+                );
+            }
             Ok(self.store.snapshot_or_empty(key))
         })
     }
 
     fn send_turn<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
-        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
+        attachments: Vec<SessionAttachment>,
         params: Value,
-        _timeout_ms: Option<u64>,
+        timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Running,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: None,
-                    },
-                },
-            );
-            self.ensure_stream_pump(key, &params);
-            let path = format!("/api/agents/{}/messages", key.conversation_id);
-            if let Some(resp) = self
-                .post_paseo(&params, &path, json!({ "input": input }))
-                .await?
-            {
-                return Ok(resp);
+            let text = input
+                .as_str()
+                .or_else(|| input["text"].as_str())
+                .unwrap_or("");
+            if text.trim().is_empty() && attachments.is_empty() {
+                return Err(DriverError::bad_request(
+                    "Paseo requires text or attachments",
+                ));
             }
-            Ok(json!({ "dispatched": true }))
+            let conn = self.connection(ctx, Some(key)).await?;
+            self.subscribe(&conn, key).await?;
+            let files = self.uploads(&conn, &attachments).await?;
+            conn.call(
+                paseo::send_prompt(
+                    &key.conversation_id,
+                    text,
+                    params["messageId"].as_str(),
+                    params["activeTurnBehavior"].as_str(),
+                    files,
+                ),
+                timeout_ms
+                    .map(|ms| Duration::from_millis(ms.clamp(1, 600_000)))
+                    .unwrap_or(REQUEST_TIMEOUT),
+            )
+            .await
         })
     }
 
     fn cancel_turn<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState::default(),
-                },
-            );
-            Ok(json!({ "stopped": true }))
-        })
+        Box::pin(self.agent_call(
+            ctx,
+            key,
+            "cancel_agent_request",
+            "cancel_agent_response",
+            json!({}),
+        ))
     }
 
     fn respond_approval<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         request_id: &'a str,
-        _result: Option<Value>,
-        _error: Option<Value>,
+        result: Option<Value>,
+        error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.store.apply_delta(
-                key,
-                SessionDelta::ApprovalResolved {
-                    request_id: request_id.to_owned(),
-                },
-            );
-            Ok(json!({ "resolved": request_id }))
+            let response = match (result, error) {
+                (Some(result), None) if result.is_object() => result,
+                (None, Some(_)) => json!({"behavior":"deny"}),
+                _ => {
+                    return Err(DriverError::bad_request(
+                        "Paseo requires a native permission response",
+                    ));
+                }
+            };
+            self.connection(ctx, Some(key))
+                .await?
+                .permission(&key.conversation_id, request_id, response)
+                .await
         })
     }
 
     fn set_config<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.store.apply_delta(
+            let provider = patch["expectedProvider"]
+                .as_str()
+                .or_else(|| patch["provider"].as_str())
+                .filter(|provider| !provider.is_empty())
+                .ok_or_else(|| DriverError::bad_request("Paseo requires the native provider ID"))?;
+            self.connection(ctx, Some(key))
+                .await?
+                .call(
+                    paseo::agent_config_apply(&key.conversation_id, &settings(&patch, provider)),
+                    REQUEST_TIMEOUT,
+                )
+                .await
+        })
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(self.agent_call(ctx, key, "delete_agent_request", "agent_deleted", json!({})))
+    }
+
+    fn rename_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        title: String,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(self.agent_call(
+            ctx,
+            key,
+            "update_agent_request",
+            "update_agent_response",
+            json!({"name":title}),
+        ))
+    }
+
+    fn archive_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            if !archived {
+                return Err(DriverError::not_implemented(
+                    "Paseo does not expose native unarchive",
+                ));
+            }
+            self.agent_call(
+                ctx,
                 key,
-                SessionDelta::NativeExtPatched {
-                    patch: json!({ "paseoConfig": patch }),
-                },
-            );
-            Ok(json!({ "updated": true }))
+                "archive_agent_request",
+                "agent_archived",
+                json!({}),
+            )
+            .await
+        })
+    }
+
+    fn native_action<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        action: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let spec = match action {
+                "listHosts" => paseo::host_list(false),
+                "listWorkspaces" => paseo::workspace_list(params["includeBackground"] == true),
+                "renameWorkspace" => paseo::workspace_rename(
+                    required(&params, "workspaceId")?,
+                    params["title"].as_str(),
+                ),
+                "promoteQueueItem" => {
+                    paseo::promote_queue_item(&key.conversation_id, required(&params, "messageId")?)
+                }
+                "withdrawQueueItem" => paseo::withdraw_queue_item(
+                    &key.conversation_id,
+                    required(&params, "messageId")?,
+                ),
+                _ => {
+                    return Err(DriverError::not_implemented(
+                        "Unsupported Paseo native action",
+                    ));
+                }
+            };
+            self.connection(ctx, Some(key))
+                .await?
+                .call(spec, REQUEST_TIMEOUT)
+                .await
         })
     }
 }
 
+fn native_phase(status: Option<&str>) -> RunPhase {
+    match status {
+        Some("initializing") => RunPhase::Starting,
+        Some("running") => RunPhase::Running,
+        Some("error" | "failed") => RunPhase::Error,
+        _ => RunPhase::Idle,
+    }
+}
+
+fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
+    let payload = &msg["payload"];
+    if msg["type"] == "agent_status" && payload["info"]["id"] == key.conversation_id {
+        let info = &payload["info"];
+        project_paseo_event(
+            store,
+            key,
+            &json!({"type":"agent_status", "status":if info["running"] == true {
+                Value::String("running".into())
+            } else {
+                info["status"].clone()
+            }}),
+        );
+        project_usage(store, key, &info["lastUsage"]);
+        return;
+    }
+    if msg["type"] != "agent_stream" || payload["agentId"] != key.conversation_id {
+        return;
+    }
+    let event = &payload["event"];
+    match event["type"].as_str() {
+        Some("timeline") => project_timeline_row(
+            store,
+            key,
+            &event["item"],
+            payload["seq"].as_u64().or_else(|| event["seq"].as_u64()),
+        ),
+        Some("permission_requested") => {
+            let mut request = event["request"].clone();
+            if let Some(fields) = request.as_object_mut() {
+                fields.insert("type".into(), json!("permission_request"));
+                project_paseo_event(store, key, &request);
+            }
+        }
+        Some("permission_resolved") => {
+            if let Some(id) = event["requestId"].as_str() {
+                store.apply_delta(
+                    key,
+                    SessionDelta::ApprovalResolved {
+                        request_id: id.into(),
+                    },
+                );
+            }
+        }
+        Some("turn_started" | "turn_completed" | "turn_failed" | "turn_canceled") => {
+            let phase = match event["type"].as_str() {
+                Some("turn_started") => RunPhase::Running,
+                Some("turn_failed") => RunPhase::Error,
+                _ => RunPhase::Idle,
+            };
+            store.apply_delta(
+                key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase,
+                        active_turn_id: event["turnId"].as_str().map(str::to_owned),
+                        status_text: None,
+                        error: event["error"].as_str().map(str::to_owned),
+                    },
+                },
+            );
+            if event["type"] == "turn_completed" {
+                project_usage(store, key, &event["usage"]);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn project_usage(store: &SessionStore, key: &SessionKey, usage: &Value) {
+    let tokens = |field: &str| usage[field].as_u64();
+    if !usage.is_object() {
+        return;
+    }
+    let snapshot = store.snapshot_or_empty(key);
+    if ["inputTokens", "outputTokens", "cachedInputTokens"]
+        .iter()
+        .any(|field| tokens(field).is_some())
+    {
+        let mut next = snapshot.usage;
+        next.input_tokens = tokens("inputTokens").unwrap_or(next.input_tokens);
+        next.output_tokens = tokens("outputTokens").unwrap_or(next.output_tokens);
+        next.cached_input_tokens = tokens("cachedInputTokens").unwrap_or(next.cached_input_tokens);
+        next.total_tokens = next.input_tokens.saturating_add(next.output_tokens);
+        store.apply_delta(key, SessionDelta::UsageUpdated { usage: next });
+    }
+    if let Some(used) = tokens("contextWindowUsedTokens") {
+        let mut next = snapshot.context_state;
+        next.used_tokens = used;
+        if let Some(max) = tokens("contextWindowMaxTokens").filter(|max| *max > 0) {
+            next.max_tokens = max;
+        }
+        next.percent = (next.max_tokens > 0).then(|| used as f32 / next.max_tokens as f32 * 100.0);
+        store.apply_delta(
+            key,
+            SessionDelta::ContextUpdated {
+                context_state: next,
+            },
+        );
+    }
+}
+
+fn project_timeline_row(store: &SessionStore, key: &SessionKey, item: &Value, seq: Option<u64>) {
+    let mut item = item.clone();
+    let Some(fields) = item.as_object_mut() else {
+        return;
+    };
+    let preferred_id = fields
+        .get("clientMessageId")
+        .filter(|_| {
+            fields
+                .get("type")
+                .is_some_and(|kind| kind == "user_message")
+        })
+        .or_else(|| fields.get("messageId"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    if let Some(id) = preferred_id {
+        fields.insert("id".into(), json!(id));
+    } else if let Some(seq) = seq {
+        fields
+            .entry("id")
+            .or_insert_with(|| json!(format!("paseo-{seq}")));
+    }
+    if let Some(id) = fields.get("id").cloned() {
+        fields.entry("messageId").or_insert(id);
+    }
+    project_paseo_event(store, key, &item);
+}
 /// Projects native Paseo timeline events into `SessionStore`
 /// (user/assistant messages, reasoning, tool_call, compaction, permission_request, status).
 pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
@@ -255,6 +632,12 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
             } else {
                 "assistant"
             };
+            let mut meta = ev["meta"].as_object().cloned().unwrap_or_default();
+            for field in ["attachments", "clientMessageId", "timestamp"] {
+                if let Some(value) = ev.get(field) {
+                    meta.insert(field.into(), value.clone());
+                }
+            }
             store.apply_delta(
                 key,
                 SessionDelta::MessageUpsert {
@@ -266,7 +649,7 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                         tool_calls: Vec::new(),
                         turn_id: None,
                         streaming: false,
-                        meta: ev["meta"].clone(),
+                        meta: Value::Object(meta),
                         updated_at_ms: now_ms(),
                     },
                 },
@@ -312,7 +695,10 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                     message: SessionMessage {
                         id: ev["id"].as_str().unwrap_or("paseo-compact").to_owned(),
                         role: "summary".to_owned(),
-                        text: ev["summary"].as_str().unwrap_or("Context compacted").to_owned(),
+                        text: ev["summary"]
+                            .as_str()
+                            .unwrap_or("Context compacted")
+                            .to_owned(),
                         thought: None,
                         tool_calls: Vec::new(),
                         turn_id: None,
@@ -331,7 +717,10 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                         approval: crate::session_runtime::types::ApprovalItem {
                             request_id: request_id.to_owned(),
                             kind: "paseo_permission".to_owned(),
-                            title: ev["title"].as_str().unwrap_or("Paseo Permission").to_owned(),
+                            title: ev["title"]
+                                .as_str()
+                                .unwrap_or("Paseo Permission")
+                                .to_owned(),
                             payload: ev.clone(),
                         },
                     },
@@ -339,11 +728,7 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
             }
         }
         Some("status") | Some("agent_status") => {
-            let phase = match ev["status"].as_str() {
-                Some("running") => RunPhase::Running,
-                Some("error") => RunPhase::Error,
-                _ => RunPhase::Idle,
-            };
+            let phase = native_phase(ev["status"].as_str());
             store.apply_delta(
                 key,
                 SessionDelta::RunStateChanged {

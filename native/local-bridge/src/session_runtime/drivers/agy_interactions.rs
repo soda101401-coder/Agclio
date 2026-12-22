@@ -1,0 +1,875 @@
+//! AGY Hub proto3 JSON request builders: cascade creation, prompts/media/steering,
+//! CascadeConfig, ConversationAnnotations, slash command resolution, and all
+//! HandleCascadeUserInteraction payloads.
+
+use super::config::SessionCascadeConfig;
+use crate::session_runtime::{
+    driver::DriverError,
+    types::{ApprovalItem, SessionAttachment},
+};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub(crate) const STEERING_TAG: &str = "agclio:steer";
+
+static ID_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Generates a valid RFC 4122 v4-formatted UUID string without extra crate dependencies.
+pub(crate) fn generate_uuid() -> String {
+    let seq = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut hasher = Sha256::new();
+    hasher.update(now.to_le_bytes());
+    hasher.update(std::process::id().to_le_bytes());
+    hasher.update(seq.to_le_bytes());
+    let digest = hasher.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+pub(crate) fn rfc3339_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+pub(crate) fn normalize_workspace_uri(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("file://") {
+        Some(trimmed.to_owned())
+    } else {
+        Some(format!("file://{trimmed}"))
+    }
+}
+
+pub(crate) fn build_start_cascade_request(params: &Value) -> (String, Value) {
+    let cascade_id = params["cascadeId"]
+        .as_str()
+        .or_else(|| params["conversationId"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(generate_uuid);
+
+    let is_side_question = params["sideQuestion"].as_bool().unwrap_or(false)
+        || params["trajectoryType"].as_str() == Some("CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION");
+    let parent_conversation_id = params["parentConversationId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let cloud_project_id = params["cloudProjectId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let environment_id = params["environmentId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut req = Map::new();
+    req.insert("cascadeId".to_owned(), json!(cascade_id));
+    req.insert(
+        "source".to_owned(),
+        json!(
+            params["source"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT")
+        ),
+    );
+    if is_side_question {
+        req.insert(
+            "trajectoryType".to_owned(),
+            json!("CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"),
+        );
+    } else if let Some(tt) = params["trajectoryType"].as_str().filter(|s| !s.is_empty()) {
+        req.insert("trajectoryType".to_owned(), json!(tt));
+    }
+    if let Some(parent) = parent_conversation_id {
+        req.insert("parentConversationId".to_owned(), json!(parent));
+    }
+    if let Some(model) = params["model"]
+        .as_str()
+        .or_else(|| params["modelEnum"].as_str())
+        .or_else(|| params["requestedModel"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        req.insert("requestedModel".to_owned(), json!(model));
+    }
+
+    let mut uris = Vec::new();
+    if cloud_project_id.is_none() {
+        if let Some(single) = params["workspaceUri"]
+            .as_str()
+            .or_else(|| params["cwd"].as_str())
+            .and_then(normalize_workspace_uri)
+        {
+            uris.push(single);
+        }
+        if let Some(arr) = params["workspaceUris"].as_array() {
+            for item in arr.iter().filter_map(Value::as_str) {
+                if let Some(norm) = normalize_workspace_uri(item) {
+                    if !uris.contains(&norm) {
+                        uris.push(norm);
+                    }
+                }
+            }
+        }
+    }
+    if !uris.is_empty() {
+        req.insert("workspaceUris".to_owned(), json!(uris));
+        req.insert("overrideWorkspaceUris".to_owned(), json!(uris));
+    }
+
+    if let Some(project_id) = cloud_project_id {
+        req.insert("backend".to_owned(), json!("BACKEND_TYPE_REMOTE_AICODE"));
+        let mut env_cfg = Map::new();
+        env_cfg.insert("projectId".to_owned(), json!(project_id));
+        if let Some(env_id) = environment_id {
+            env_cfg.insert("environmentId".to_owned(), json!(env_id));
+        } else {
+            env_cfg.insert("defaultProjectEnvironment".to_owned(), json!({}));
+        }
+        req.insert("projectEnvConfig".to_owned(), Value::Object(env_cfg));
+    } else if let Some(env_id) = environment_id {
+        req.insert(
+            "projectEnvConfig".to_owned(),
+            json!({ "environmentId": env_id }),
+        );
+    }
+
+    let is_interactive = params["isInteractive"]
+        .as_bool()
+        .unwrap_or(!is_side_question);
+    if !is_interactive {
+        req.insert(
+            "customAgentSpec".to_owned(),
+            json!({
+                "builtinAgent": {
+                    "defaultAgent": {
+                        "isGoogle": false,
+                        "isInteractive": false
+                    }
+                }
+            }),
+        );
+    }
+    if let Some(tags) = params["tags"].as_array().filter(|a| !a.is_empty()) {
+        req.insert("tags".to_owned(), Value::Array(tags.clone()));
+    }
+    if let Some(profile) = params["activeProfile"].as_str().filter(|s| !s.is_empty()) {
+        req.insert("activeProfile".to_owned(), json!(profile));
+    }
+    if let Some(cloud_opts) = params.get("cloudOptions").filter(|v| v.is_object()) {
+        req.insert("cloudOptions".to_owned(), cloud_opts.clone());
+    }
+    (cascade_id, Value::Object(req))
+}
+
+pub(crate) fn build_send_message_request(
+    cascade_id: &str,
+    input: &Value,
+    attachments: &[SessionAttachment],
+    params: &Value,
+    session_cfg: &SessionCascadeConfig,
+    override_items: Option<Vec<Value>>,
+) -> (String, Value) {
+    let mut effective_cfg = session_cfg.clone();
+    effective_cfg.merge_patch(params);
+    if effective_cfg.auto_execution_policy.is_none() {
+        effective_cfg.auto_execution_policy =
+            Some("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER".to_owned());
+    }
+
+    let items = if let Some(resolved) = override_items {
+        resolved
+    } else if let Some(arr) = params["items"].as_array().filter(|a| !a.is_empty()) {
+        arr.clone()
+    } else {
+        let prompt_text = extract_prompt_text(input, attachments, params);
+        vec![json!({ "text": prompt_text })]
+    };
+
+    let mut media_items = Vec::new();
+    for att in attachments {
+        if att.reference && att.base64.as_deref().unwrap_or("").is_empty() {
+            // Never pass a raw reference path in Media.uri (Hub moves files given via Media.uri).
+            continue;
+        }
+        let mime = att.mime_type.as_deref().unwrap_or(if att.is_image {
+            "image/jpeg"
+        } else if att.is_audio {
+            "audio/mp4"
+        } else {
+            "application/octet-stream"
+        });
+        let is_media = mime.starts_with("image/") || mime.starts_with("audio/");
+        let mut media = Map::new();
+        media.insert("mimeType".to_owned(), json!(mime));
+        if is_media {
+            if let Some(b64) = att.base64.as_deref().filter(|s| !s.is_empty()) {
+                media.insert("inlineData".to_owned(), json!(b64));
+            }
+        }
+        if !att.name.is_empty() {
+            media.insert("description".to_owned(), json!(att.name));
+        }
+        if let Some(uri) = att
+            .url
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .or_else(|| (!att.reference && !att.path.is_empty()).then_some(att.path.as_str()))
+        {
+            media.insert("uri".to_owned(), json!(uri));
+        }
+        media_items.push(Value::Object(media));
+    }
+    if let Some(extra_media) = params["media"].as_array() {
+        media_items.extend(extra_media.iter().cloned());
+    }
+
+    let client_message_id = params["clientMessageId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(generate_uuid);
+
+    let is_steer = params["steer"].as_bool().unwrap_or(false)
+        || params["isSupplement"].as_bool().unwrap_or(false);
+    let is_queued = params["queued"].as_bool().unwrap_or(false);
+    let delivery_strategy = params["deliveryStrategy"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if is_steer {
+            "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"
+        } else if is_queued {
+            "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
+        } else {
+            "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"
+        });
+
+    let mut tags: Vec<String> = vec![format!("client_msg:{client_message_id}")];
+    if is_steer {
+        tags.push(STEERING_TAG.to_owned());
+    }
+    if let Some(extra) = params["tags"].as_array() {
+        for tag in extra.iter().filter_map(Value::as_str) {
+            if !tag.is_empty() && !tags.iter().any(|t| t == tag) {
+                tags.push(tag.to_owned());
+            }
+        }
+    }
+
+    let mut req = Map::new();
+    req.insert("cascadeId".to_owned(), json!(cascade_id));
+    req.insert("items".to_owned(), Value::Array(items));
+    if !media_items.is_empty() {
+        req.insert("media".to_owned(), Value::Array(media_items));
+    }
+    req.insert("cascadeConfig".to_owned(), effective_cfg.to_proto_json());
+    req.insert(
+        "customAgentSpec".to_owned(),
+        json!({
+            "builtinAgent": {
+                "defaultAgent": {
+                    "isGoogle": false,
+                    "isInteractive": effective_cfg.is_interactive.unwrap_or(true)
+                }
+            }
+        }),
+    );
+    req.insert("deliveryStrategy".to_owned(), json!(delivery_strategy));
+    req.insert("tags".to_owned(), json!(tags));
+    req.insert("clientMessageId".to_owned(), json!(client_message_id));
+    if let Some(profile) = params["activeProfile"].as_str().filter(|s| !s.is_empty()) {
+        req.insert("activeProfile".to_owned(), json!(profile));
+    }
+    (client_message_id, Value::Object(req))
+}
+
+fn extract_prompt_text(input: &Value, attachments: &[SessionAttachment], params: &Value) -> String {
+    let base = input
+        .as_str()
+        .or_else(|| input["text"].as_str())
+        .or_else(|| input["prompt"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if attachments.iter().any(|a| a.is_audio) {
+                "Voice note".to_owned()
+            } else if attachments.iter().any(|a| a.is_image) {
+                "Image".to_owned()
+            } else if !attachments.is_empty() {
+                "Attachment".to_owned()
+            } else {
+                String::new()
+            }
+        });
+    if let Some(recalled) = params["recalledMemory"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if base.is_empty() {
+            recalled.to_owned()
+        } else {
+            format!("{recalled}\n\n{base}")
+        }
+    } else {
+        base
+    }
+}
+
+/// Validates and builds the native `/compact` slash-command `TextOrScopeItem`
+/// from the `GetSlashCommands` response, rejecting third-party skills named `compact`.
+pub(crate) fn resolve_native_compact_item(slash_resp: &Value) -> Result<Value, DriverError> {
+    let commands = slash_resp["commands"]
+        .as_array()
+        .ok_or_else(|| DriverError::conflict("AGY Hub returned no slash commands for /compact"))?;
+    let mut matched: Option<&Value> = None;
+    for cmd in commands {
+        let info = &cmd["info"];
+        let name = info["name"]
+            .as_str()
+            .map(|n| n.trim_start_matches('/'))
+            .unwrap_or("");
+        let cmd_type = info["type"].as_str().unwrap_or("");
+        let has_plugin = info["plugin"]["name"]
+            .as_str()
+            .is_some_and(|p| !p.trim().is_empty());
+        if name == "compact" && cmd_type == "SLASH_COMMAND_TYPE_SYSTEM" && !has_plugin {
+            if matched.is_some() {
+                return Err(DriverError::conflict(
+                    "Ambiguous native /compact command definitions on AGY Hub",
+                ));
+            }
+            matched = Some(info);
+        }
+    }
+    let info = matched.ok_or_else(|| {
+        DriverError::not_implemented("AGY Hub session does not expose native system /compact")
+    })?;
+    Ok(json!({
+        "item": {
+            "slashCommand": {
+                "info": info,
+                "argumentValues": {}
+            }
+        }
+    }))
+}
+
+pub(crate) fn normalize_permission_scope(raw: Option<&str>) -> &'static str {
+    match raw.unwrap_or("").trim().to_ascii_uppercase().as_str() {
+        "PERMISSION_SCOPE_CONVERSATION" | "CONVERSATION" => "PERMISSION_SCOPE_CONVERSATION",
+        "PERMISSION_SCOPE_WORKSPACE" => "PERMISSION_SCOPE_WORKSPACE",
+        "WORKSPACE" | "PERMISSION_SCOPE_PROJECT" | "PROJECT" => "PERMISSION_SCOPE_PROJECT",
+        "PERMISSION_SCOPE_GLOBAL" | "GLOBAL" | "PERMISSION_SCOPE_PERMANENT" => {
+            "PERMISSION_SCOPE_GLOBAL"
+        }
+        _ => "PERMISSION_SCOPE_ONCE",
+    }
+}
+
+pub(crate) enum ApprovalDispatch {
+    Single {
+        request_id: String,
+        rpc_body: Value,
+    },
+    Batch(Vec<(String, Value)>),
+    Terminate {
+        request_id: String,
+        step_indices: Vec<u32>,
+    },
+    TerminateAndContinue {
+        request_id: String,
+        step_indices: Vec<u32>,
+        continue_prompt: String,
+        params: Value,
+    },
+}
+
+/// Translates `respond_approval` parameters into exact AGY Hub RPC dispatch instructions,
+/// covering all interaction types, terminate / terminate-and-continue, and batch approvals.
+pub(crate) fn build_approval_dispatch(
+    cascade_id: &str,
+    request_id: &str,
+    result: Option<&Value>,
+    error: Option<&Value>,
+    pending_approval: Option<&ApprovalItem>,
+) -> Result<ApprovalDispatch, DriverError> {
+    let payload = result.filter(|v| v.is_object());
+
+    // Batch approval support (`batch` or `approvals` array)
+    if let Some(items) =
+        payload.and_then(|p| p["batch"].as_array().or_else(|| p["approvals"].as_array()))
+    {
+        if items.is_empty() {
+            return Err(DriverError::bad_request("Batch approval list is empty"));
+        }
+        let mut built = Vec::with_capacity(items.len());
+        for (idx, item) in items.iter().enumerate() {
+            let item_req_id = item["requestId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{request_id}:{idx}"));
+            let rpc_body =
+                build_single_interaction_body(cascade_id, &item_req_id, Some(item), error, None)?;
+            built.push((item_req_id, rpc_body));
+        }
+        return Ok(ApprovalDispatch::Batch(built));
+    }
+
+    let action = payload
+        .and_then(|p| {
+            p["action"]
+                .as_str()
+                .or_else(|| p["interactionType"].as_str())
+                .or_else(|| p["kind"].as_str())
+        })
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if matches!(
+        action.as_str(),
+        "terminate" | "terminate_terminal" | "cancel_step" | "cancel_steps"
+    ) {
+        let step_indices = extract_step_indices(payload, pending_approval, request_id)?;
+        return Ok(ApprovalDispatch::Terminate {
+            request_id: request_id.to_owned(),
+            step_indices,
+        });
+    }
+
+    if matches!(
+        action.as_str(),
+        "terminate_and_continue" | "terminateandcontinue" | "proceed_after_termination"
+    ) {
+        let step_indices = extract_step_indices(payload, pending_approval, request_id)?;
+        let p = payload.cloned().unwrap_or_else(|| json!({}));
+        let command = p["command"].as_str().unwrap_or("");
+        let output = p["output"]
+            .as_str()
+            .unwrap_or("(No output before termination)");
+        let user_instructions = p["userInstructions"]
+            .as_str()
+            .or_else(|| p["instructions"].as_str())
+            .or_else(|| p["text"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let continue_prompt = if let Some(explicit) = p["prompt"].as_str().filter(|s| !s.is_empty())
+        {
+            explicit.to_owned()
+        } else {
+            let feedback = user_instructions
+                .map(|s| format!("\nUser Feedback: {s}"))
+                .unwrap_or_default();
+            format!(
+                "[Terminal Command `{command}` was terminated by user]:\n```\n{output}\n```{feedback}"
+            )
+        };
+        return Ok(ApprovalDispatch::TerminateAndContinue {
+            request_id: request_id.to_owned(),
+            step_indices,
+            continue_prompt,
+            params: p,
+        });
+    }
+
+    let rpc_body =
+        build_single_interaction_body(cascade_id, request_id, payload, error, pending_approval)?;
+    Ok(ApprovalDispatch::Single {
+        request_id: request_id.to_owned(),
+        rpc_body,
+    })
+}
+
+fn extract_step_indices(
+    payload: Option<&Value>,
+    pending: Option<&ApprovalItem>,
+    request_id: &str,
+) -> Result<Vec<u32>, DriverError> {
+    if let Some(arr) = payload.and_then(|p| p["stepIndices"].as_array()) {
+        let parsed: Vec<u32> = arr
+            .iter()
+            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+            .collect();
+        if !parsed.is_empty() {
+            return Ok(parsed);
+        }
+    }
+    let idx = resolve_step_index(payload, pending, request_id)?;
+    Ok(vec![idx])
+}
+
+fn resolve_step_index(
+    payload: Option<&Value>,
+    pending: Option<&ApprovalItem>,
+    request_id: &str,
+) -> Result<u32, DriverError> {
+    if let Some(idx) = payload
+        .and_then(|p| {
+            p["stepIndex"]
+                .as_u64()
+                .or_else(|| p["interaction"]["stepIndex"].as_u64())
+        })
+        .and_then(|n| u32::try_from(n).ok())
+    {
+        return Ok(idx);
+    }
+    if let Some(idx) = pending
+        .and_then(|a| a.payload["stepIndex"].as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+    {
+        return Ok(idx);
+    }
+    if let Some(raw) = request_id.strip_prefix("step:") {
+        if let Ok(idx) = raw.parse::<u32>() {
+            return Ok(idx);
+        }
+    }
+    Err(DriverError::bad_request(
+        "AGY interaction requires stepIndex (in params, pending approval, or step:<idx> requestId)",
+    ))
+}
+
+fn build_single_interaction_body(
+    cascade_id: &str,
+    request_id: &str,
+    payload: Option<&Value>,
+    error: Option<&Value>,
+    pending: Option<&ApprovalItem>,
+) -> Result<Value, DriverError> {
+    // Allow callers that already built a full HandleCascadeUserInteractionRequest.interaction object.
+    if let Some(raw_interaction) = payload
+        .and_then(|p| p.get("interaction"))
+        .filter(|v| v.is_object())
+    {
+        return Ok(json!({
+            "cascadeId": cascade_id,
+            "interaction": raw_interaction
+        }));
+    }
+
+    let step_index = resolve_step_index(payload, pending, request_id)?;
+    let trajectory_id = payload
+        .and_then(|p| p["trajectoryId"].as_str())
+        .or_else(|| pending.and_then(|a| a.payload["trajectoryId"].as_str()))
+        .unwrap_or("");
+    let interaction_type = payload
+        .and_then(|p| {
+            p["interactionType"]
+                .as_str()
+                .or_else(|| p["kind"].as_str())
+                .or_else(|| p["type"].as_str())
+        })
+        .or_else(|| pending.map(|a| a.kind.as_str()))
+        .unwrap_or("permission")
+        .to_ascii_lowercase();
+
+    let allow = if error.is_some() {
+        false
+    } else {
+        payload
+            .and_then(|p| {
+                p["allow"]
+                    .as_bool()
+                    .or_else(|| p["confirm"].as_bool())
+                    .or_else(|| p["approved"].as_bool())
+            })
+            .unwrap_or(true)
+    };
+    let scope = if allow {
+        normalize_permission_scope(payload.and_then(|p| p["scope"].as_str()))
+    } else {
+        "PERMISSION_SCOPE_ONCE"
+    };
+    let deny_reason = error
+        .and_then(|e| e["message"].as_str().or_else(|| e.as_str()))
+        .or_else(|| {
+            payload.and_then(|p| {
+                p["userDenyInstruction"]
+                    .as_str()
+                    .or_else(|| p["reason"].as_str())
+            })
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or("User rejected this command.");
+
+    let mut interaction = Map::new();
+    if !trajectory_id.is_empty() {
+        interaction.insert("trajectoryId".to_owned(), json!(trajectory_id));
+    }
+    interaction.insert("stepIndex".to_owned(), json!(step_index));
+
+    match interaction_type.as_str() {
+        "ask_question" | "askquestion" => {
+            let cancelled = payload
+                .and_then(|p| p["cancelled"].as_bool())
+                .unwrap_or(error.is_some() || !allow);
+            let skip_all = payload
+                .and_then(|p| p["skipped"].as_bool().or_else(|| p["skip"].as_bool()))
+                .unwrap_or(false);
+            let responses = payload
+                .and_then(|p| p["responses"].as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|item| {
+                            let options: Vec<Value> = item["options"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|opt| {
+                                    let text = opt["text"]
+                                        .as_str()
+                                        .filter(|s| !s.is_empty())
+                                        .or_else(|| opt["label"].as_str())
+                                        .unwrap_or("");
+                                    json!({
+                                        "id": opt["id"].as_str().unwrap_or(""),
+                                        "text": text
+                                    })
+                                })
+                                .collect();
+                            let selected: Vec<String> = item["selectedOptionIds"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect();
+                            json!({
+                                "question": item["question"].as_str().unwrap_or(""),
+                                "options": options,
+                                "isMultiSelect": item["isMultiSelect"].as_bool().unwrap_or(selected.len() > 1),
+                                "selectedOptionIds": selected,
+                                "writeInResponse": item["writeInResponse"].as_str().unwrap_or(""),
+                                "skipped": item["skipped"].as_bool().unwrap_or(skip_all)
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            interaction.insert(
+                "askQuestion".to_owned(),
+                json!({
+                    "responses": responses,
+                    "cancelled": cancelled
+                }),
+            );
+        }
+        "run_command" | "runcommand" => {
+            let proposed = payload
+                .and_then(|p| p["proposedCommandLine"].as_str())
+                .unwrap_or("");
+            let submitted = payload
+                .and_then(|p| p["submittedCommandLine"].as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(proposed);
+            let sandbox_override = payload
+                .and_then(|p| p["sandboxOverride"].as_bool())
+                .unwrap_or(false);
+            interaction.insert(
+                "runCommand".to_owned(),
+                json!({
+                    "confirm": allow,
+                    "proposedCommandLine": proposed,
+                    "submittedCommandLine": submitted,
+                    "sandboxOverride": sandbox_override
+                }),
+            );
+        }
+        "send_command_input" | "sendcommandinput" => {
+            interaction.insert("sendCommandInput".to_owned(), json!({ "confirm": allow }));
+        }
+        "file_permission" | "filepermission" => {
+            let path_uri = payload
+                .and_then(|p| p["absolutePathUri"].as_str())
+                .unwrap_or("");
+            interaction.insert(
+                "filePermission".to_owned(),
+                json!({
+                    "allow": allow,
+                    "scope": scope,
+                    "absolutePathUri": path_uri
+                }),
+            );
+        }
+        "mcp" => {
+            interaction.insert("mcp".to_owned(), json!({ "confirm": allow }));
+        }
+        "approval_interaction" | "approvalinteraction" => {
+            interaction.insert(
+                "approvalInteraction".to_owned(),
+                json!({ "confirm": allow }),
+            );
+        }
+        "read_url_content" | "readurlcontent" => {
+            interaction.insert("readUrlContent".to_owned(), json!({ "confirm": allow }));
+        }
+        "elicitation" => {
+            let action = payload
+                .and_then(|p| {
+                    p["elicitationAction"]
+                        .as_str()
+                        .or_else(|| p["action"].as_str())
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or(if allow { "accept" } else { "decline" });
+            let content_json = payload
+                .and_then(|p| {
+                    p["elicitationContentJson"]
+                        .as_str()
+                        .or_else(|| p["contentJson"].as_str())
+                })
+                .unwrap_or("");
+            interaction.insert(
+                "elicitation".to_owned(),
+                json!({
+                    "action": action,
+                    "contentJson": content_json
+                }),
+            );
+        }
+        "deploy" => {
+            let mut dep = Map::new();
+            dep.insert("cancel".to_owned(), json!(!allow));
+            if let Some(target) = payload
+                .and_then(|p| p.get("deployTarget"))
+                .filter(|v| !v.is_null())
+            {
+                dep.insert("deployTarget".to_owned(), target.clone());
+            }
+            if let Some(sub) = payload
+                .and_then(|p| p["subdomain"].as_str())
+                .filter(|s| !s.is_empty())
+            {
+                dep.insert("subdomain".to_owned(), json!(sub));
+            }
+            interaction.insert("deploy".to_owned(), Value::Object(dep));
+        }
+        "browser_action" | "browseraction" => {
+            interaction.insert("browserAction".to_owned(), json!({ "confirm": allow }));
+        }
+        "open_browser_url" | "openbrowserurl" => {
+            interaction.insert("openBrowserUrl".to_owned(), json!({ "confirm": allow }));
+        }
+        "execute_browser_javascript" | "executebrowserjavascript" => {
+            interaction.insert(
+                "executeBrowserJavascript".to_owned(),
+                json!({ "confirm": allow }),
+            );
+        }
+        "capture_browser_screenshot" | "capturebrowserscreenshot" => {
+            interaction.insert(
+                "captureBrowserScreenshot".to_owned(),
+                json!({ "confirm": allow }),
+            );
+        }
+        "click_browser_pixel" | "clickbrowserpixel" => {
+            interaction.insert("clickBrowserPixel".to_owned(), json!({ "confirm": allow }));
+        }
+        "open_browser_setup" | "openbrowsersetup" => {
+            interaction.insert("openBrowserSetup".to_owned(), json!({ "confirm": allow }));
+        }
+        "confirm_browser_setup" | "confirmbrowsersetup" => {
+            interaction.insert(
+                "confirmBrowserSetup".to_owned(),
+                json!({ "confirm": allow }),
+            );
+        }
+        _ => {
+            let sandbox_override = payload
+                .and_then(|p| p["sandboxOverride"].as_bool())
+                .unwrap_or(false);
+            let mut perm = Map::new();
+            perm.insert("allow".to_owned(), json!(allow));
+            perm.insert("scope".to_owned(), json!(scope));
+            if sandbox_override {
+                perm.insert("sandboxOverride".to_owned(), json!(true));
+            }
+            if !allow {
+                perm.insert("userDenyInstruction".to_owned(), json!(deny_reason));
+            }
+            interaction.insert("permission".to_owned(), Value::Object(perm));
+        }
+    }
+
+    Ok(json!({
+        "cascadeId": cascade_id,
+        "interaction": Value::Object(interaction)
+    }))
+}
+
+/// Extracts `ConversationAnnotations` fields from a config patch, if any are present.
+pub(crate) fn extract_annotations_patch(patch: &Value) -> Option<(Value, bool)> {
+    if let Some(explicit) = patch.get("annotations").filter(|v| v.is_object()) {
+        let merge = patch["mergeAnnotations"].as_bool().unwrap_or(true);
+        return Some((explicit.clone(), merge));
+    }
+    let mut ann = Map::new();
+    let mut requires_whole = false;
+    for key in [
+        "title",
+        "tags",
+        "archived",
+        "pinned",
+        "starred",
+        "markedAsUnread",
+        "activeProfile",
+        "permissionPreset",
+        "groupId",
+        "conversationGroupId",
+        "lastUserViewTime",
+    ] {
+        if let Some(val) = patch.get(key) {
+            if matches!(key, "archived" | "pinned" | "starred" | "markedAsUnread")
+                && val.as_bool() == Some(false)
+            {
+                requires_whole = true;
+            }
+            ann.insert(key.to_owned(), val.clone());
+        }
+    }
+    if ann.contains_key("archived") && !ann.contains_key("archivalStatusTimestamp") {
+        ann.insert("archivalStatusTimestamp".to_owned(), json!(rfc3339_now()));
+    }
+    if ann.is_empty() {
+        None
+    } else {
+        let merge = patch["mergeAnnotations"]
+            .as_bool()
+            .unwrap_or(!requires_whole);
+        Some((Value::Object(ann), merge))
+    }
+}

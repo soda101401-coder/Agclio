@@ -1,0 +1,193 @@
+use super::*;
+
+#[test]
+fn projects_auto_approval_mcp_progress_file_patch_reroute_compacted_and_config() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-up").unwrap();
+
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/autoApprovalReview/started",
+                "params": {
+                    "threadId": "thr-up", "turnId": "t1",
+                    "reviewId": "rev-1", "targetItemId": "cmd-1",
+                    "action": { "command": "rm -rf build" }
+                }
+            }
+        }),
+    );
+    assert_eq!(
+        store.snapshot(&key).unwrap().native_ext["autoApprovalReviews"]["rev-1"]["status"],
+        "running"
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/autoApprovalReview/completed",
+                "params": {
+                    "threadId": "thr-up", "turnId": "t1",
+                    "reviewId": "rev-1", "decision": "approved"
+                }
+            }
+        }),
+    );
+    assert!(store.snapshot(&key).unwrap().native_ext["autoApprovalReviews"]
+        .get("rev-1")
+        .is_none());
+
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/mcpToolCall/progress",
+                "params": { "threadId": "thr-up", "turnId": "t1", "itemId": "mcp-1", "message": "Step 1" }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/mcpToolCall/progress",
+                "params": { "threadId": "thr-up", "turnId": "t1", "itemId": "mcp-1", "message": "Step 2" }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/fileChange/patchUpdated",
+                "params": {
+                    "threadId": "thr-up", "turnId": "t1", "itemId": "fc-1",
+                    "changes": [{ "path": "src/lib.rs" }],
+                    "diff": "+pub fn ok() {}"
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "thread/settings/updated",
+                "params": {
+                    "threadId": "thr-up",
+                    "threadSettings": {
+                        "model": "gpt-5-codex",
+                        "effort": "high",
+                        "approvalPolicy": "on-request",
+                        "sandboxPolicy": { "type": "workspaceWrite" }
+                    }
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "model/rerouted",
+                "params": {
+                    "threadId": "thr-up", "turnId": "t1",
+                    "fromModel": "gpt-5-codex", "toModel": "gpt-5-mini", "reason": "capacity"
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "thread/compacted",
+                "params": { "threadId": "thr-up", "turnId": "t1" }
+            }
+        }),
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    let turn_msg = snap.messages.iter().find(|m| m.id == "turn:t1").unwrap();
+    let mcp = turn_msg.tool_calls.iter().find(|t| t.id == "mcp-1").unwrap();
+    assert_eq!(mcp.output, "Step 1\nStep 2\n");
+    let fc = turn_msg.tool_calls.iter().find(|t| t.id == "fc-1").unwrap();
+    assert_eq!(fc.command.as_deref(), Some("src/lib.rs"));
+    assert_eq!(fc.output, "+pub fn ok() {}");
+    assert_eq!(
+        snap.config_options.iter().find(|c| c.id == "model").unwrap().value,
+        json!("gpt-5-mini")
+    );
+    assert_eq!(
+        snap.config_options.iter().find(|c| c.id == "effort").unwrap().value,
+        json!("high")
+    );
+    assert!(snap.messages.iter().any(|m| m.role == "summary"));
+}
+
+#[test]
+fn deduplicates_collab_and_subagent_activity_for_same_child_thread() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-parent").unwrap();
+
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/started",
+                "params": {
+                    "threadId": "thr-parent", "turnId": "t1",
+                    "item": {
+                        "id": "call-1", "type": "collabAgentToolCall", "tool": "spawnAgent",
+                        "status": "inProgress", "receiverThreadIds": ["child-42"],
+                        "prompt": "Audit auth"
+                    }
+                }
+            }
+        }),
+    );
+    project_codex_bridge_frame(
+        &store,
+        "default",
+        &json!({
+            "type": "bridge_line",
+            "payload": {
+                "method": "item/completed",
+                "params": {
+                    "threadId": "thr-parent", "turnId": "t1",
+                    "item": {
+                        "id": "act-9", "type": "subAgentActivity", "kind": "completed",
+                        "agentThreadId": "child-42", "agentRole": "reviewer", "result": "All good"
+                    }
+                }
+            }
+        }),
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    let turn_msg = snap.messages.iter().find(|m| m.id == "turn:t1").unwrap();
+    assert_eq!(turn_msg.tool_calls.len(), 1);
+    assert_eq!(turn_msg.tool_calls[0].id, "subagent:child-42");
+    assert_eq!(turn_msg.tool_calls[0].kind, "subagent");
+    assert_eq!(turn_msg.tool_calls[0].status, "SUCCESS");
+    assert_eq!(turn_msg.tool_calls[0].output, "All good");
+}

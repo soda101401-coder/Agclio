@@ -1,0 +1,959 @@
+use super::*;
+
+impl ProviderDriver for OpenCodeDriver {
+    fn id(&self) -> ProviderId {
+        ProviderId::Opencode
+    }
+
+    fn list_sessions<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let (status, body) = Self::request_json(
+                &client,
+                Method::GET,
+                format!("{base}/session"),
+                &password,
+                None,
+                Duration::from_secs(20),
+            )
+            .await?;
+            ensure_ok(status, &body, "list sessions")?;
+            let rows = body["data"]
+                .as_array()
+                .or_else(|| body.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let Some(id) = row["id"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Opencode, id) else {
+                    continue;
+                };
+                let title = row["title"].as_str().unwrap_or("OpenCode").to_owned();
+                let cwd = row["location"]["directory"]
+                    .as_str()
+                    .or_else(|| row["directory"].as_str())
+                    .map(str::to_owned);
+                let updated_at_ms = row["time"]["updated"]
+                    .as_i64()
+                    .or_else(|| row["time"]["created"].as_i64())
+                    .unwrap_or_else(now_ms);
+                let phase = self
+                    .store
+                    .snapshot(&key)
+                    .map_or(RunPhase::Idle, |s| s.run_state.phase);
+                out.push(SessionSummary {
+                    key,
+                    title,
+                    cwd,
+                    updated_at_ms,
+                    phase,
+                    native_ext: json!({
+                        "archived": row["time"]["archived"].is_number() || row["archived"].as_bool() == Some(true),
+                        "parentID": row["parentID"],
+                        "agent": row["agent"],
+                        "model": row["model"],
+                    }),
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        mut params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            if !params.is_object() {
+                params = json!({});
+            }
+            let dir = params["location"]["directory"]
+                .as_str()
+                .or_else(|| params["directory"].as_str())
+                .or_else(|| params["cwd"].as_str())
+                .map(str::to_owned);
+            if let Some(ref d) = dir {
+                if !params["location"].is_object() {
+                    params["location"] = json!({ "directory": d });
+                }
+            }
+            if let Some(mode) = params["permissionMode"].as_str() {
+                let agent = params["agent"].as_str().unwrap_or("");
+                if let Some(rules) = opencode_perms::session_rules(mode, agent) {
+                    params["permissions"] = json!(rules);
+                }
+            }
+            let url = append_directory_query(&format!("{base}/session"), dir.as_deref());
+            let (status, body) = Self::request_json(
+                &client,
+                Method::POST,
+                url,
+                &password,
+                Some(&params),
+                Duration::from_secs(30),
+            )
+            .await?;
+            ensure_ok(status, &body, "create session")?;
+            let created = unwrap_data(&body);
+            let id = created["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::internal("OpenCode returned no session id"))?;
+            let key = SessionKey::validated(&ctx.profile, ProviderId::Opencode, id)
+                .map_err(DriverError::internal)?;
+            let mut snap = SessionSnapshot::empty(key);
+            snap.native_ext = created.clone();
+            Ok(self.store.replace_snapshot(snap))
+        })
+    }
+
+    fn resume_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let (status, body) = Self::request_json(
+                &client,
+                Method::GET,
+                format!("{base}/session/{}/message", encode_seg(&key.conversation_id)),
+                &password,
+                None,
+                Duration::from_secs(30),
+            )
+            .await?;
+            ensure_ok(status, &body, "resume session")?;
+            let items = body["data"]
+                .as_array()
+                .or_else(|| body.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let snap = parse_opencode_messages(key, &items);
+            Ok(self.store.replace_snapshot(snap))
+        })
+    }
+
+    fn send_turn<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        input: Value,
+        attachments: Vec<SessionAttachment>,
+        params: Value,
+        timeout_ms: Option<u64>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let stored = self.stored_config(key);
+            let body = build_opencode_prompt_body(&input, &attachments, &params, stored.as_ref())?;
+            let dir = params["directory"]
+                .as_str()
+                .or_else(|| params["cwd"].as_str());
+            let url = append_directory_query(
+                &format!("{base}/session/{}/prompt", encode_seg(&key.conversation_id)),
+                dir,
+            );
+            self.store.apply_delta(
+                key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase: RunPhase::Running,
+                        active_turn_id: None,
+                        status_text: None,
+                        error: None,
+                    },
+                },
+            );
+            let limit = Duration::from_millis(timeout_ms.unwrap_or(60_000).clamp(1, 600_000));
+            let (status, resp_body) =
+                Self::request_json(&client, Method::POST, url, &password, Some(&body), limit)
+                    .await?;
+            if !status.is_success() {
+                self.store.apply_delta(
+                    key,
+                    SessionDelta::RunStateChanged {
+                        run_state: RunState {
+                            phase: RunPhase::Error,
+                            active_turn_id: None,
+                            status_text: None,
+                            error: Some(format!("OpenCode prompt HTTP {status}")),
+                        },
+                    },
+                );
+                return Err(error_from_status(status, &resp_body, "prompt"));
+            }
+            Ok(if resp_body.is_null() {
+                json!({ "accepted": true })
+            } else {
+                resp_body
+            })
+        })
+    }
+
+    fn cancel_turn<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let url = format!(
+                "{base}/session/{}/interrupt",
+                encode_seg(&key.conversation_id)
+            );
+            let (status, body) = Self::request_json(
+                &client,
+                Method::POST,
+                url,
+                &password,
+                Some(&json!({})),
+                Duration::from_secs(20),
+            )
+            .await?;
+            ensure_ok(status, &body, "interrupt")?;
+            self.store.apply_delta(
+                key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState::default(),
+                },
+            );
+            Ok(json!({ "interrupted": true }))
+        })
+    }
+
+    fn respond_approval<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        request_id: &'a str,
+        result: Option<Value>,
+        error: Option<Value>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let payload = normalize_permission_reply(result, error);
+            let sid = encode_seg(&key.conversation_id);
+            let rid = encode_seg(request_id);
+            let primary = format!("{base}/session/{sid}/permission/{rid}/reply");
+            let (mut status, mut body) = Self::request_json(
+                &client,
+                Method::POST,
+                primary,
+                &password,
+                Some(&payload),
+                Duration::from_secs(20),
+            )
+            .await?;
+            if status == StatusCode::NOT_FOUND {
+                let fallback = format!("{base}/permission/{rid}/reply");
+                (status, body) = Self::request_json(
+                    &client,
+                    Method::POST,
+                    fallback,
+                    &password,
+                    Some(&payload),
+                    Duration::from_secs(20),
+                )
+                .await?;
+            }
+            ensure_ok(status, &body, "permission reply")?;
+            self.store.apply_delta(
+                key,
+                SessionDelta::ApprovalResolved {
+                    request_id: request_id.to_owned(),
+                },
+            );
+            Ok(json!({ "resolved": request_id }))
+        })
+    }
+
+    fn set_config<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        patch: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let Some(obj) = patch.as_object() else {
+                return Err(DriverError::bad_request(
+                    "OpenCode config patch must be a JSON object",
+                ));
+            };
+            let (base, password, client) = self.upstream(ctx)?;
+            let sid = encode_seg(&key.conversation_id);
+            let mut cfg = self.stored_config(key).unwrap_or_default();
+            let mut handled_session_field = false;
+            let mut results = serde_json::Map::new();
+
+            if let Some(model_val) = obj.get("model") {
+                handled_session_field = true;
+                let variant = obj
+                    .get("variant")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| cfg.variant.clone());
+                let (model_ref, model_id_str) = build_model_ref(model_val, variant.as_deref())?;
+                cfg.model = Some(model_id_str);
+                cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
+                let (status, body) = Self::request_json(
+                    &client,
+                    Method::POST,
+                    format!("{base}/session/{sid}/model"),
+                    &password,
+                    Some(&json!({ "model": model_ref })),
+                    Duration::from_secs(20),
+                )
+                .await?;
+                ensure_ok(status, &body, "set model")?;
+                results.insert("model".to_owned(), body);
+            } else if let Some(variant_val) = obj.get("variant") {
+                handled_session_field = true;
+                cfg.variant = variant_val
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                if let Some(model) = cfg.model.clone() {
+                    let (model_ref, _) = build_model_ref(&json!(model), cfg.variant.as_deref())?;
+                    let (status, body) = Self::request_json(
+                        &client,
+                        Method::POST,
+                        format!("{base}/session/{sid}/model"),
+                        &password,
+                        Some(&json!({ "model": model_ref })),
+                        Duration::from_secs(20),
+                    )
+                    .await?;
+                    ensure_ok(status, &body, "set variant")?;
+                    results.insert("variant".to_owned(), body);
+                }
+            }
+
+            if let Some(agent) = obj.get("agent").and_then(Value::as_str) {
+                handled_session_field = true;
+                cfg.agent = Some(agent.to_owned());
+                let (status, body) = Self::request_json(
+                    &client,
+                    Method::POST,
+                    format!("{base}/session/{sid}/agent"),
+                    &password,
+                    Some(&json!({ "agent": agent })),
+                    Duration::from_secs(20),
+                )
+                .await?;
+                ensure_ok(status, &body, "set agent")?;
+                results.insert("agent".to_owned(), body);
+            }
+
+            if let Some(mode) = obj.get("permissionMode").and_then(Value::as_str) {
+                handled_session_field = true;
+                if !opencode_perms::is_valid_mode(mode) {
+                    return Err(DriverError::bad_request(format!(
+                        "Unknown OpenCode permission mode: {mode}"
+                    )));
+                }
+                cfg.permission_mode = Some(mode.to_owned());
+                let rules = opencode_perms::session_rules(mode, cfg.agent.as_deref().unwrap_or(""))
+                    .unwrap_or_default();
+                let (status, body) = Self::request_json(
+                    &client,
+                    Method::PATCH,
+                    format!("{base}/session/{sid}"),
+                    &password,
+                    Some(&json!({ "permissions": rules })),
+                    Duration::from_secs(20),
+                )
+                .await?;
+                ensure_ok(status, &body, "set permissions")?;
+                results.insert("permissions".to_owned(), body);
+            } else if let Some(perms) = obj.get("permissions") {
+                handled_session_field = true;
+                let (status, body) = Self::request_json(
+                    &client,
+                    Method::PATCH,
+                    format!("{base}/session/{sid}"),
+                    &password,
+                    Some(&json!({ "permissions": perms })),
+                    Duration::from_secs(20),
+                )
+                .await?;
+                ensure_ok(status, &body, "set permissions")?;
+                results.insert("permissions".to_owned(), body);
+            }
+
+            let runtime_patch = if let Some(rt) = obj.get("runtimeConfig").filter(|v| v.is_object())
+            {
+                Some(rt.clone())
+            } else if !handled_session_field {
+                Some(patch.clone())
+            } else {
+                None
+            };
+            if let Some(rt_patch) = runtime_patch {
+                let (status, body) = Self::request_json(
+                    &client,
+                    Method::PATCH,
+                    format!("{base}/config"),
+                    &password,
+                    Some(&rt_patch),
+                    Duration::from_secs(20),
+                )
+                .await?;
+                ensure_ok(status, &body, "config patch")?;
+                results.insert("config".to_owned(), body);
+                if obj.get("reload").and_then(Value::as_bool) == Some(true) {
+                    let _ = Self::request_json(
+                        &client,
+                        Method::POST,
+                        format!("{base}/location/reload"),
+                        &password,
+                        Some(&json!({})),
+                        Duration::from_secs(15),
+                    )
+                    .await;
+                }
+            }
+
+            self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
+            self.emit_config_options(key, &cfg);
+            Ok(json!({ "ok": true, "results": results }))
+        })
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
+            let (status, body) = Self::request_json(
+                &client,
+                Method::DELETE,
+                url,
+                &password,
+                None,
+                Duration::from_secs(20),
+            )
+            .await?;
+            ensure_ok(status, &body, "delete session")?;
+            self.configs.lock().unwrap().remove(key);
+            self.store.remove_session(key);
+            Ok(json!({ "deleted": true }))
+        })
+    }
+
+    fn rename_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        title: String,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
+            let (status, body) = Self::request_json(
+                &client,
+                Method::PATCH,
+                url,
+                &password,
+                Some(&json!({ "title": title })),
+                Duration::from_secs(20),
+            )
+            .await?;
+            ensure_ok(status, &body, "rename session")?;
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "title": title }),
+                },
+            );
+            Ok(if body.is_null() {
+                json!({ "title": title })
+            } else {
+                body
+            })
+        })
+    }
+
+    fn archive_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
+            let (status, body) = Self::request_json(
+                &client,
+                Method::PATCH,
+                url,
+                &password,
+                Some(&json!({ "archived": archived })),
+                Duration::from_secs(20),
+            )
+            .await?;
+            ensure_ok(status, &body, "archive session")?;
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "archived": archived }),
+                },
+            );
+            Ok(if body.is_null() {
+                json!({ "archived": archived })
+            } else {
+                body
+            })
+        })
+    }
+
+    fn fork_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let payload = if params.is_object() {
+                params
+            } else {
+                json!({})
+            };
+            let url = format!("{base}/session/{}/fork", encode_seg(&key.conversation_id));
+            let (status, body) = Self::request_json(
+                &client,
+                Method::POST,
+                url,
+                &password,
+                Some(&payload),
+                Duration::from_secs(30),
+            )
+            .await?;
+            ensure_ok(status, &body, "fork session")?;
+            let forked = unwrap_data(&body);
+            let new_id = forked["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::internal("OpenCode fork returned no session id"))?;
+            let new_key = SessionKey::validated(&ctx.profile, ProviderId::Opencode, new_id)
+                .map_err(DriverError::internal)?;
+            let mut snap = SessionSnapshot::empty(new_key);
+            snap.native_ext = forked.clone();
+            Ok(self.store.replace_snapshot(snap))
+        })
+    }
+
+    fn compact_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let sid = encode_seg(&key.conversation_id);
+            let prefer_summarize = params.get("providerID").is_some()
+                || params.get("modelID").is_some()
+                || params.get("useSummarize").and_then(Value::as_bool) == Some(true);
+
+            let (status, body) = if prefer_summarize {
+                let payload = if params.is_object() { params } else { json!({}) };
+                Self::request_json(
+                    &client,
+                    Method::POST,
+                    format!("{base}/session/{sid}/summarize"),
+                    &password,
+                    Some(&payload),
+                    Duration::from_secs(60),
+                )
+                .await?
+            } else {
+                let compact_payload = json!({
+                    "id": params["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("cmp_{}", now_ms())),
+                    "delivery": params["delivery"].as_str().unwrap_or("steer"),
+                });
+                let (st, bd) = Self::request_json(
+                    &client,
+                    Method::POST,
+                    format!("{base}/session/{sid}/compact"),
+                    &password,
+                    Some(&compact_payload),
+                    Duration::from_secs(60),
+                )
+                .await?;
+                if st == StatusCode::NOT_FOUND {
+                    let fallback = if params.is_object() { params } else { json!({}) };
+                    Self::request_json(
+                        &client,
+                        Method::POST,
+                        format!("{base}/session/{sid}/summarize"),
+                        &password,
+                        Some(&fallback),
+                        Duration::from_secs(60),
+                    )
+                    .await?
+                } else {
+                    (st, bd)
+                }
+            };
+            ensure_ok(status, &body, "compact session")?;
+            Ok(if body.is_null() {
+                json!({ "compacted": true })
+            } else {
+                body
+            })
+        })
+    }
+
+    fn revert_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let sid = encode_seg(&key.conversation_id);
+            let action = params["action"].as_str().unwrap_or("");
+            let cancel = params["unrevert"].as_bool() == Some(true)
+                || params["cancel"].as_bool() == Some(true)
+                || matches!(action, "unrevert" | "cancel");
+            let commit = params["commitOnly"].as_bool() == Some(true) || action == "commit";
+            let session_url = format!("{base}/session/{sid}");
+            let read_session = || async {
+                let (status, body) = Self::request_json(
+                    &client, Method::GET, session_url.clone(), &password, None, Duration::from_secs(30),
+                )
+                .await?;
+                ensure_ok(status, &body, "read revert state")?;
+                let session = unwrap_data(&body);
+                if session["id"].as_str() != Some(key.conversation_id.as_str()) {
+                    return Err(DriverError::conflict("OpenCode session changed during revert"));
+                }
+                Ok(session["revert"].clone())
+            };
+            let current = read_session().await?;
+
+            if cancel || commit {
+                let expected = &params["expectedRevert"];
+                if !expected.is_object() || current != *expected {
+                    return Err(DriverError::conflict("OpenCode revert changed; review it again"));
+                }
+                let (method, tail) = if cancel {
+                    (Method::DELETE, "revert")
+                } else {
+                    (Method::POST, "revert/commit")
+                };
+                let (status, body) = Self::request_json(
+                    &client, method, format!("{session_url}/{tail}"), &password, None,
+                    Duration::from_secs(30),
+                )
+                .await?;
+                ensure_ok(status, &body, "settle revert")?;
+                return Ok(body);
+            }
+
+            if !current.is_null() {
+                return Err(DriverError::conflict("OpenCode already has a staged revert"));
+            }
+            let message_id = params["messageID"]
+                .as_str()
+                .or_else(|| params["messageId"].as_str())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::bad_request("OpenCode revert requires messageID"))?;
+            let restore_files = params["files"]
+                .as_bool()
+                .or_else(|| params["restoreFiles"].as_bool())
+                .unwrap_or(false);
+            let stage_body = json!({ "messageID": message_id, "files": restore_files });
+            let (status, staged) = Self::request_json(
+                &client, Method::POST, format!("{session_url}/revert/stage"), &password,
+                Some(&stage_body), Duration::from_secs(30),
+            )
+            .await?;
+            ensure_ok(status, &staged, "stage revert")?;
+            let expected = unwrap_data(&staged);
+            if expected["messageID"].as_str() != Some(message_id) || read_session().await? != *expected {
+                return Err(DriverError::conflict("OpenCode did not confirm the staged revert"));
+            }
+            if params["stageOnly"].as_bool() == Some(true) || action == "stage" {
+                return Ok(staged);
+            }
+            let (status, body) = Self::request_json(
+                &client, Method::POST, format!("{session_url}/revert/commit"), &password, None,
+                Duration::from_secs(30),
+            )
+            .await?;
+            ensure_ok(status, &body, "commit revert")?;
+            Ok(body)
+        })
+    }
+
+    fn native_action<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        action: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let (base, password, client) = self.upstream(ctx)?;
+            let sid = encode_seg(&key.conversation_id);
+            let dir = params["directory"]
+                .as_str()
+                .or_else(|| params["cwd"].as_str());
+            let timeout = Duration::from_secs(30);
+
+            match action {
+                "form_reply" | "form.reply" => {
+                    let form_id = require_str(&params, &["formId", "formID", "id"])?;
+                    let body = if params.get("answer").is_some() {
+                        json!({ "answer": params["answer"] })
+                    } else {
+                        params.clone()
+                    };
+                    let url = format!("{base}/session/{sid}/form/{}/reply", encode_seg(form_id));
+                    let (mut status, mut resp) = Self::request_json(
+                        &client,
+                        Method::POST,
+                        url,
+                        &password,
+                        Some(&body),
+                        timeout,
+                    )
+                    .await?;
+                    if status == StatusCode::NOT_FOUND {
+                        let alt = format!("{base}/session/{sid}/form/{}", encode_seg(form_id));
+                        (status, resp) = Self::request_json(
+                            &client,
+                            Method::POST,
+                            alt,
+                            &password,
+                            Some(&body),
+                            timeout,
+                        )
+                        .await?;
+                    }
+                    ensure_ok(status, &resp, "form reply")?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: form_id.to_owned(),
+                        },
+                    );
+                    Ok(if resp.is_null() {
+                        json!({ "resolved": form_id })
+                    } else {
+                        resp
+                    })
+                }
+                "form_cancel" | "form.cancel" => {
+                    let form_id = require_str(&params, &["formId", "formID", "id"])?;
+                    let url = format!("{base}/session/{sid}/form/{}", encode_seg(form_id));
+                    let (status, resp) = Self::request_json(
+                        &client,
+                        Method::DELETE,
+                        url,
+                        &password,
+                        None,
+                        timeout,
+                    )
+                    .await?;
+                    ensure_ok(status, &resp, "form cancel")?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: form_id.to_owned(),
+                        },
+                    );
+                    Ok(json!({ "cancelled": form_id }))
+                }
+                "form_list" | "form.list" => {
+                    dispatch_simple(&client, Method::GET, format!("{base}/session/{sid}/form"), &password, None, "form list").await
+                }
+                "question_reply" | "question.reply" => {
+                    let qid = require_str(&params, &["questionId", "questionID", "requestId", "id"])?;
+                    let url = format!("{base}/question/{}/reply", encode_seg(qid));
+                    let (status, resp) = Self::request_json(
+                        &client,
+                        Method::POST,
+                        url,
+                        &password,
+                        Some(&params),
+                        timeout,
+                    )
+                    .await?;
+                    ensure_ok(status, &resp, "question reply")?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: qid.to_owned(),
+                        },
+                    );
+                    Ok(if resp.is_null() {
+                        json!({ "resolved": qid })
+                    } else {
+                        resp
+                    })
+                }
+                "question_reject" | "question.reject" => {
+                    let qid = require_str(&params, &["questionId", "questionID", "requestId", "id"])?;
+                    let url = format!("{base}/question/{}/reject", encode_seg(qid));
+                    let (status, resp) = Self::request_json(
+                        &client,
+                        Method::POST,
+                        url,
+                        &password,
+                        Some(&json!({})),
+                        timeout,
+                    )
+                    .await?;
+                    ensure_ok(status, &resp, "question reject")?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: qid.to_owned(),
+                        },
+                    );
+                    Ok(json!({ "rejected": qid }))
+                }
+                "inbox_list" | "inbox.list" => {
+                    dispatch_simple(&client, Method::GET, format!("{base}/session/{sid}/inbox"), &password, None, "inbox list").await
+                }
+                "inbox_update" | "inbox.update" | "inbox_steer" => {
+                    let item_id = require_str(&params, &["itemId", "inboxID", "id"])?;
+                    let delivery = params["delivery"].as_str().unwrap_or("steer");
+                    dispatch_simple(
+                        &client,
+                        Method::PATCH,
+                        format!("{base}/session/{sid}/inbox/{}", encode_seg(item_id)),
+                        &password,
+                        Some(&json!({ "delivery": delivery })),
+                        "inbox update",
+                    )
+                    .await
+                }
+                "inbox_delete" | "inbox.delete" | "inbox_cancel" => {
+                    let item_id = require_str(&params, &["itemId", "inboxID", "id"])?;
+                    dispatch_simple(
+                        &client,
+                        Method::DELETE,
+                        format!("{base}/session/{sid}/inbox/{}", encode_seg(item_id)),
+                        &password,
+                        None,
+                        "inbox delete",
+                    )
+                    .await
+                }
+                "move_session" | "session.move" => {
+                    let target_dir = require_str(&params, &["directory", "cwd"])?;
+                    let delivery = params["delivery"].as_str().unwrap_or("queue");
+                    dispatch_simple(
+                        &client,
+                        Method::POST,
+                        format!("{base}/session/{sid}/move"),
+                        &password,
+                        Some(&json!({ "directory": target_dir, "delivery": delivery })),
+                        "move session",
+                    )
+                    .await
+                }
+                "agents" | "agent_list" | "agent.list" => {
+                    dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/agent"), dir), &password, None, "agent list").await
+                }
+                "commands" | "command_list" | "command.list" => {
+                    dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/command"), dir), &password, None, "command list").await
+                }
+                "command_run" | "command.run" => {
+                    dispatch_simple(
+                        &client,
+                        Method::POST,
+                        append_directory_query(&format!("{base}/session/{sid}/command"), dir),
+                        &password,
+                        Some(&params),
+                        "command run",
+                    )
+                    .await
+                }
+                "skills" | "skill_list" | "skill.list" => {
+                    dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/skill"), dir), &password, None, "skill list").await
+                }
+                "mcp_resources" | "mcp.resource" => {
+                    dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/mcp/resource"), dir), &password, None, "mcp resources").await
+                }
+                "permission_list" | "permission.list" => {
+                    dispatch_simple(&client, Method::GET, format!("{base}/session/{sid}/permission"), &password, None, "permission list").await
+                }
+                "permission_saved_list" | "permission.saved.list" => {
+                    dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/permission/saved"), dir), &password, None, "saved permissions").await
+                }
+                "permission_saved_update" | "permission.saved.update" => {
+                    let perm_id = require_str(&params, &["id", "permissionId"])?;
+                    let act = require_str(&params, &["action"])?;
+                    let resource = params["resource"].as_str().unwrap_or("");
+                    dispatch_simple(
+                        &client,
+                        Method::PATCH,
+                        append_directory_query(&format!("{base}/permission/saved/{}", encode_seg(perm_id)), dir),
+                        &password,
+                        Some(&json!({ "action": act, "resource": resource })),
+                        "update saved permission",
+                    )
+                    .await
+                }
+                "permission_saved_delete" | "permission.saved.delete" => {
+                    let perm_id = require_str(&params, &["id", "permissionId"])?;
+                    dispatch_simple(
+                        &client,
+                        Method::DELETE,
+                        append_directory_query(&format!("{base}/permission/saved/{}", encode_seg(perm_id)), dir),
+                        &password,
+                        None,
+                        "delete saved permission",
+                    )
+                    .await
+                }
+                "share" | "session.share" => {
+                    dispatch_simple(&client, Method::POST, format!("{base}/session/{sid}/share"), &password, Some(&json!({})), "share session").await
+                }
+                "unshare" | "session.unshare" => {
+                    dispatch_simple(&client, Method::DELETE, format!("{base}/session/{sid}/share"), &password, None, "unshare session").await
+                }
+                "context" | "session.context" => {
+                    dispatch_simple(&client, Method::GET, format!("{base}/session/{sid}/context"), &password, None, "session context").await
+                }
+                "active" | "session.active" => {
+                    dispatch_simple(&client, Method::GET, format!("{base}/session/active"), &password, None, "active sessions").await
+                }
+                "export" | "session.export" => {
+                    let sanitize = params["sanitize"].as_bool().unwrap_or(false);
+                    dispatch_simple(
+                        &client,
+                        Method::GET,
+                        format!("{base}/experimental/session/{sid}/export?sanitize={sanitize}"),
+                        &password,
+                        None,
+                        "export session",
+                    )
+                    .await
+                }
+                _ => Err(DriverError::not_implemented(format!(
+                    "OpenCode native action '{action}' is not supported"
+                ))),
+            }
+        })
+    }
+}

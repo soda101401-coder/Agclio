@@ -24,6 +24,14 @@ struct LaunchEndpoint {
     launch_url: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActiveEndpoint {
+    pub(crate) runtime_id: String,
+    pub(crate) port: u16,
+    pub(crate) base_url: String,
+    pub(crate) launch_url: String,
+}
+
 impl DaemonMetadata for LaunchEndpoint {
     fn port(&self) -> Option<u16> {
         Some(self.port)
@@ -116,8 +124,288 @@ impl Host {
         self.inner.snapshot().await
     }
 
+    pub(crate) async fn active_endpoint(&self, runtime_id: Option<&str>) -> Option<ActiveEndpoint> {
+        if let Some(id) = runtime_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let bound = self.inner.status(id).await?;
+            return Some(ActiveEndpoint {
+                runtime_id: bound.runtime_id.clone(),
+                port: bound.port,
+                base_url: resolve_base_url(&bound),
+                launch_url: bound.metadata.launch_url,
+            });
+        }
+        let snap = self.inner.snapshot().await;
+        let instances = snap["instances"].as_array()?;
+        for row in instances {
+            if row["running"].as_bool() != Some(true) {
+                continue;
+            }
+            if let Some(id) = row["runtimeId"].as_str().filter(|s| !s.is_empty()) {
+                if let Some(bound) = self.inner.status(id).await {
+                    return Some(ActiveEndpoint {
+                        runtime_id: bound.runtime_id.clone(),
+                        port: bound.port,
+                        base_url: resolve_base_url(&bound),
+                        launch_url: bound.metadata.launch_url,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) async fn active_base_url(&self, runtime_id: Option<&str>) -> Option<String> {
+        self.active_endpoint(runtime_id).await.map(|ep| ep.base_url)
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         self.inner.stop_all().await
+    }
+}
+
+/// Minimal zero-extra-dependency RFC 6455 WebSocket client over loopback TCP
+/// (used by DSH `/api/remote.mux` and Paseo `/ws` daemon connections).
+pub(crate) mod ws_client {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    use sha1::{Digest, Sha1};
+    use std::io;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf},
+        net::TcpStream,
+    };
+
+    const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    const MAX_FRAME_LEN: usize = 32 * 1024 * 1024;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum WsMessage {
+        Text(String),
+        Binary(Vec<u8>),
+        Ping(Vec<u8>),
+    }
+
+    pub(crate) struct WsWriter {
+        inner: WriteHalf<TcpStream>,
+        mask_seed: u32,
+    }
+
+    pub(crate) struct WsReader {
+        inner: ReadHalf<TcpStream>,
+        buf: Vec<u8>,
+    }
+
+    pub(crate) async fn connect(
+        ws_url: &str,
+        extra_headers: &[(&str, &str)],
+    ) -> io::Result<(WsWriter, WsReader)> {
+        let parsed = url::Url::parse(ws_url)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("Invalid ws URL: {e}")))?;
+        if parsed.scheme() != "ws" {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("Unsupported WebSocket scheme '{}' (expected ws://)", parsed.scheme()),
+            ));
+        }
+        let host = parsed.host_str().ok_or_else(|| io::Error::other("Missing WebSocket host"))?;
+        let port = parsed.port_or_known_default().unwrap_or(80);
+        let authority = match parsed.port() {
+            Some(p) => format!("{host}:{p}"),
+            None => host.to_owned(),
+        };
+        let path_and_query = match parsed.query() {
+            Some(q) => format!("{}?{q}", parsed.path()),
+            None => parsed.path().to_owned(),
+        };
+        let mut stream = TcpStream::connect((host, port)).await?;
+        let _ = stream.set_nodelay(true);
+
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let key_bytes = now_ns.to_le_bytes();
+        let ws_key = BASE64.encode(key_bytes);
+
+        let mut req = format!(
+            "GET {path_and_query} HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\n"
+        );
+        for (name, val) in extra_headers {
+            req.push_str(name);
+            req.push_str(": ");
+            req.push_str(val);
+            req.push_str("\r\n");
+        }
+        req.push_str("\r\n");
+        stream.write_all(req.as_bytes()).await?;
+        stream.flush().await?;
+
+        let mut hdr_buf = Vec::with_capacity(1024);
+        let mut tmp = [0u8; 1024];
+        let hdr_end = loop {
+            if let Some(pos) = hdr_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos + 4;
+            }
+            if hdr_buf.len() > 16_384 {
+                return Err(io::Error::other("WebSocket upgrade response headers too large"));
+            }
+            let n = stream.read(&mut tmp).await?;
+            if n == 0 {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF during WebSocket handshake"));
+            }
+            hdr_buf.extend_from_slice(&tmp[..n]);
+        };
+
+        let header_str = String::from_utf8_lossy(&hdr_buf[..hdr_end]);
+        let mut lines = header_str.split("\r\n");
+        let status_line = lines.next().unwrap_or("");
+        if !status_line.contains(" 101 ") {
+            return Err(io::Error::other(format!("WebSocket upgrade rejected: {status_line}")));
+        }
+        let mut accept_digest = Sha1::new();
+        accept_digest.update(ws_key.as_bytes());
+        accept_digest.update(WS_GUID.as_bytes());
+        let expected_accept = BASE64.encode(accept_digest.finalize());
+        let accept_ok = lines.any(|line| {
+            line.split_once(':')
+                .is_some_and(|(k, v)| k.eq_ignore_ascii_case("sec-websocket-accept") && v.trim() == expected_accept)
+        });
+        if !accept_ok {
+            return Err(io::Error::other("Invalid Sec-WebSocket-Accept header"));
+        }
+
+        let leftover = hdr_buf[hdr_end..].to_vec();
+        let (read_half, write_half) = tokio::io::split(stream);
+        let mask_seed = (now_ns as u32) ^ 0x9e37_79b9;
+        Ok((
+            WsWriter { inner: write_half, mask_seed },
+            WsReader { inner: read_half, buf: leftover },
+        ))
+    }
+
+    impl WsWriter {
+        pub(crate) async fn send_text(&mut self, text: &str) -> io::Result<()> {
+            self.send_frame(0x1, text.as_bytes()).await
+        }
+
+        pub(crate) async fn send_binary(&mut self, data: &[u8]) -> io::Result<()> {
+            self.send_frame(0x2, data).await
+        }
+
+        pub(crate) async fn send_pong(&mut self, data: &[u8]) -> io::Result<()> {
+            self.send_frame(0xA, data).await
+        }
+
+        #[allow(dead_code)]
+        pub(crate) async fn send_close(&mut self) -> io::Result<()> {
+            self.send_frame(0x8, &[]).await
+        }
+
+        async fn send_frame(&mut self, opcode: u8, payload: &[u8]) -> io::Result<()> {
+            self.mask_seed = self.mask_seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let mask = self.mask_seed.to_be_bytes();
+            let mut frame = Vec::with_capacity(14 + payload.len());
+            frame.push(0x80 | (opcode & 0x0f));
+            let len = payload.len();
+            if len < 126 {
+                frame.push(0x80 | (len as u8));
+            } else if len <= 65_535 {
+                frame.push(0x80 | 126);
+                frame.extend_from_slice(&(len as u16).to_be_bytes());
+            } else {
+                frame.push(0x80 | 127);
+                frame.extend_from_slice(&(len as u64).to_be_bytes());
+            }
+            frame.extend_from_slice(&mask);
+            for (i, &b) in payload.iter().enumerate() {
+                frame.push(b ^ mask[i & 3]);
+            }
+            self.inner.write_all(&frame).await?;
+            self.inner.flush().await
+        }
+    }
+
+    impl WsReader {
+        async fn read_exact_buffered(&mut self, n: usize) -> io::Result<Vec<u8>> {
+            while self.buf.len() < n {
+                let mut tmp = [0u8; 4096];
+                let count = self.inner.read(&mut tmp).await?;
+                if count == 0 {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "WebSocket closed"));
+                }
+                self.buf.extend_from_slice(&tmp[..count]);
+            }
+            Ok(self.buf.drain(..n).collect())
+        }
+
+        pub(crate) async fn next_message(&mut self) -> io::Result<Option<WsMessage>> {
+            let mut frag_opcode: Option<u8> = None;
+            let mut frag_buf: Vec<u8> = Vec::new();
+            loop {
+                let hdr = match self.read_exact_buffered(2).await {
+                    Ok(h) => h,
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+                    Err(e) => return Err(e),
+                };
+                let fin = (hdr[0] & 0x80) != 0;
+                let opcode = hdr[0] & 0x0f;
+                let masked = (hdr[1] & 0x80) != 0;
+                let len7 = (hdr[1] & 0x7f) as u64;
+                let payload_len = match len7 {
+                    126 => {
+                        let b = self.read_exact_buffered(2).await?;
+                        u16::from_be_bytes([b[0], b[1]]) as usize
+                    }
+                    127 => {
+                        let b = self.read_exact_buffered(8).await?;
+                        u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as usize
+                    }
+                    n => n as usize,
+                };
+                if payload_len > MAX_FRAME_LEN {
+                    return Err(io::Error::other("WebSocket frame exceeds limit"));
+                }
+                let mask = if masked { Some(self.read_exact_buffered(4).await?) } else { None };
+                let mut payload = if payload_len > 0 {
+                    self.read_exact_buffered(payload_len).await?
+                } else {
+                    Vec::new()
+                };
+                if let Some(m) = mask {
+                    for (i, b) in payload.iter_mut().enumerate() {
+                        *b ^= m[i & 3];
+                    }
+                }
+                match opcode {
+                    0x8 => return Ok(None),
+                    0x9 => return Ok(Some(WsMessage::Ping(payload))),
+                    0xA => continue,
+                    0x0 => {
+                        frag_buf.extend_from_slice(&payload);
+                        if fin {
+                            let op = frag_opcode.take().unwrap_or(0x1);
+                            let data = std::mem::take(&mut frag_buf);
+                            return if op == 0x1 {
+                                Ok(Some(WsMessage::Text(String::from_utf8_lossy(&data).into_owned())))
+                            } else {
+                                Ok(Some(WsMessage::Binary(data)))
+                            };
+                        }
+                    }
+                    0x1 | 0x2 => {
+                        if fin {
+                            return if opcode == 0x1 {
+                                Ok(Some(WsMessage::Text(String::from_utf8_lossy(&payload).into_owned())))
+                            } else {
+                                Ok(Some(WsMessage::Binary(payload)))
+                            };
+                        }
+                        frag_opcode = Some(opcode);
+                        frag_buf = payload;
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 }
 

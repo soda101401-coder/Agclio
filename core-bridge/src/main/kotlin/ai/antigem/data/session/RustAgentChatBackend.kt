@@ -8,6 +8,7 @@ import ai.antigem.data.agent.AgentContextUsage
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentMessageDeliveryBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -16,6 +17,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,10 +53,13 @@ class RustAgentChatBackend(
     parentScope: CoroutineScope? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
-    private val scope: CoroutineScope = parentScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        (parentScope?.coroutineContext ?: Dispatchers.IO) + SupervisorJob(parentScope?.coroutineContext?.get(Job))
+    )
 
     override val kind: AgentKind = provider.toAgentKind()
-    override val conversations: StateFlow<List<Conversation>> = store.conversations.asStateFlow()
+    private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
+    override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
     override val messages: StateFlow<List<ChatMessage>> = store.messages.asStateFlow()
     override val conversationError: StateFlow<String?> = store.conversationError.asStateFlow()
@@ -95,6 +100,7 @@ class RustAgentChatBackend(
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
     private var activeKey: SessionKey? = null
+    private var draftId: String? = null
     private var lastSnapshot: SessionSnapshot? = null
 
     fun refreshSessions() {
@@ -102,7 +108,7 @@ class RustAgentChatBackend(
             val profile = profileProvider()
             client.listSessions(profile = profile, provider = provider, extraHeaders = extraHeadersProvider())
                 .onSuccess { rows ->
-                    store.conversations.value = rows.map { it.toConversation() }
+                    if (profile == profileProvider()) _conversations.value = rows.map { it.toConversation() }
                 }
         }
     }
@@ -132,37 +138,43 @@ class RustAgentChatBackend(
     }
 
     override fun startNewChat() {
-        val draftId = "${provider.wire}-new-${UUID.randomUUID()}"
+        detach()
+        val id = "${provider.wire}-new-${UUID.randomUUID()}"
+        draftId = id
         val draft = Conversation(
-            id = draftId,
+            id = id,
             title = "New Chat",
             modelId = _selectedModelId.value,
-            sessionId = draftId,
+            sessionId = id,
             agent = kind,
             paseo = provider == ProviderId.PASEO,
             acpProvider = if (provider == ProviderId.ACP) "acp" else null,
         )
         activeKey = null
-        lastSnapshot = null
         store.currentConversation.value = draft
-        store.messages.value = emptyList()
+        clearProjection()
+        _isLoadingConversation.value = false
         store.conversationError.value = null
-        _isStreaming.value = false
-        _runState.value = AgentRunSnapshot.IDLE
-        _contextState.value = ContextWindowState.EMPTY
-        _sessionUsage.value = SessionUsageSummary.EMPTY
-        _pendingApprovals.value = emptyList()
-        _configOptions.value = emptyList()
-        _nativeExt.value = JsonNull
+    }
+
+    fun isDraft(id: String): Boolean = id == draftId
+
+    fun selectDraftWorkspace(id: String, workspace: String): Boolean {
+        if (!isDraft(id) || currentConversation.value?.id != id) return false
+        store.currentConversation.updateFocusedConversation(id) {
+            it.copy(workspaceUri = workspace, workingDirectory = workspace.removePrefix("file://"))
+        }
+        return true
     }
 
     override fun selectConversation(id: String) {
         val profile = profileProvider()
         val key = SessionKey(profile = profile, provider = provider, conversationId = id)
+        if (activeKey != key) clearProjection()
         activeKey = key
         _isLoadingConversation.value = true
         store.conversationError.value = null
-        store.currentConversation.value = store.conversations.value.firstOrNull { it.id == id }
+        store.currentConversation.value = conversations.value.firstOrNull { it.id == id }
             ?: Conversation(
                 id = id,
                 title = provider.wire,
@@ -205,24 +217,39 @@ class RustAgentChatBackend(
     ): Boolean {
         val text = content.trim()
         if (text.isEmpty() && attachments.isEmpty()) return false
+        val profile = profileProvider()
+        val focused = currentConversation.value?.takeIf { it.toProviderId() == provider }
+        val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
+        if (conversationId.isNullOrBlank() && currentKey == null &&
+            focused?.id?.let(::isDraft) != true) return false
         scope.launch {
-            val profile = profileProvider()
+            if (profile != profileProvider()) {
+                onNotSent("The active storage profile changed")
+                return@launch
+            }
             val headers = extraHeadersProvider()
             val explicitKey = conversationId?.takeIf { it.isNotBlank() }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
-            val key = explicitKey ?: activeKey ?: run {
+            val key = explicitKey ?: currentKey ?: run {
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
                     params = buildJsonObject {
                         if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
+                        (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
+                            ?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
                     },
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     onNotSent(err.message ?: "Failed to create session")
                     return@launch
                 }
+                if (currentConversation.value?.id != focused?.id || profile != profileProvider()) {
+                    onNotSent("The active conversation changed before sending")
+                    return@launch
+                }
+                draftId = null
                 activeKey = created.key
                 store.currentConversation.value = Conversation(
                     id = created.key.conversationId,
@@ -230,6 +257,8 @@ class RustAgentChatBackend(
                     modelId = _selectedModelId.value,
                     sessionId = created.key.conversationId,
                     agent = kind,
+                    workspaceUri = focused?.workspaceUri.orEmpty(),
+                    workingDirectory = focused?.workingDirectory,
                     paseo = provider == ProviderId.PASEO,
                     acpProvider = if (provider == ProviderId.ACP) "acp" else null,
                 )
@@ -249,9 +278,10 @@ class RustAgentChatBackend(
             ).onSuccess {
                 onAccepted(key.conversationId)
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 val msg = err.message ?: "Failed to send message"
-                store.conversationError.value = msg
-                onNotSent(msg)
+                if (activeKey == key) store.conversationError.value = msg
+                if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg)
             }
         }
         return true
@@ -296,6 +326,9 @@ class RustAgentChatBackend(
     }
 
     override fun detach() {
+        activeKey = null
+        draftId = null
+        lastSnapshot = null
         collectorJob?.cancel()
         collectorJob = null
         stream?.close()
@@ -307,7 +340,7 @@ class RustAgentChatBackend(
         scope.launch {
             client.deleteSession(key, extraHeaders = extraHeadersProvider())
                 .onSuccess {
-                    store.conversations.value = store.conversations.value.filterNot { it.id == id }
+                    _conversations.value = _conversations.value.filterNot { it.id == id }
                     if (activeKey?.conversationId == id) startNewChat()
                 }
                 .onFailure { err ->
@@ -337,7 +370,7 @@ class RustAgentChatBackend(
         scope.launch {
             client.renameSession(key, title = title, extraHeaders = extraHeadersProvider())
                 .onSuccess {
-                    store.conversations.value = store.conversations.value.map { row ->
+                    _conversations.value = _conversations.value.map { row ->
                         if (row.id == id) row.copy(title = title) else row
                     }
                     if (store.currentConversation.value?.id == id) {
@@ -355,7 +388,7 @@ class RustAgentChatBackend(
         scope.launch {
             client.archiveSession(key, archived = archived, extraHeaders = extraHeadersProvider())
                 .onSuccess {
-                    store.conversations.value = store.conversations.value.map { row ->
+                    _conversations.value = _conversations.value.map { row ->
                         if (row.id == id) row.copy(archived = archived) else row
                     }
                 }
@@ -391,7 +424,7 @@ class RustAgentChatBackend(
 
     override fun retryConnections() {
         val key = activeKey ?: return
-        detach()
+        stream?.close()
         attachStream(key)
     }
 
@@ -410,7 +443,7 @@ class RustAgentChatBackend(
         val connection = when {
             stream?.connected?.value == true -> AgentConnection.READY
             _isLoadingConversation.value -> AgentConnection.CONNECTING
-            else -> AgentConnection.READY
+            else -> AgentConnection.DISCONNECTED
         }
         val commands = ((snap.nativeExt as? JsonObject)?.get("slashCommands") as? JsonArray)
             ?.mapNotNull { elem ->
@@ -499,22 +532,28 @@ class RustAgentChatBackend(
 
     private fun attachStream(key: SessionKey) {
         val existing = stream
-        val sinceRev = lastSnapshot?.takeIf { it.key == key }?.revision
-        val sinceEpoch = lastSnapshot?.takeIf { it.key == key }?.bridgeEpoch?.takeIf { it > 0L }
-        if (existing != null && existing.connected.value) {
-            existing.switch(key, sinceRevision = sinceRev, sinceEpoch = sinceEpoch)
-            return
-        }
+        if (existing != null && existing.connected.value && existing.activeKey.profile == key.profile &&
+            existing.switch(key)) return
         collectorJob?.cancel()
         existing?.close()
-        val next = client.openStream(
-            initialKey = key,
-            sinceRevision = sinceRev,
-            sinceEpoch = sinceEpoch,
-            extraHeaders = extraHeadersProvider(),
-        )
-        stream = next
+        stream = null
         collectorJob = scope.launch {
+            val next = try {
+                client.openStream(
+                    initialKey = key,
+                    extraHeaders = extraHeadersProvider(),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (activeKey == key) store.conversationError.value = error.message
+                return@launch
+            }
+            if (activeKey != key) {
+                next.close()
+                return@launch
+            }
+            stream = next
             next.snapshot.collect { snap ->
                 if (snap != null && snap.key == activeKey) {
                     applySnapshot(snap)
@@ -524,6 +563,9 @@ class RustAgentChatBackend(
     }
 
     private fun applySnapshot(snap: SessionSnapshot) {
+        val previous = lastSnapshot
+        if (previous?.key == snap.key && previous.bridgeEpoch == snap.bridgeEpoch &&
+            previous.revision > snap.revision) return
         lastSnapshot = snap
         store.messages.value = snap.messages.map { it.toChatMessage(snap.key.conversationId) }
         val run = snap.toAgentRunSnapshot()
@@ -538,6 +580,18 @@ class RustAgentChatBackend(
         if (snap.runState.error != null) {
             store.conversationError.value = snap.runState.error
         }
+    }
+
+    private fun clearProjection() {
+        lastSnapshot = null
+        store.messages.value = emptyList()
+        _isStreaming.value = false
+        _runState.value = AgentRunSnapshot.IDLE
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
+        _pendingApprovals.value = emptyList()
+        _configOptions.value = emptyList()
+        _nativeExt.value = JsonNull
     }
 
     private fun extractModels(snap: SessionSnapshot) {

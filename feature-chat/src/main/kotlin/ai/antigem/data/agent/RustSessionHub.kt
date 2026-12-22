@@ -35,7 +35,6 @@ class RustSessionHub(
                 AgclioSessionClient.CAPABILITY,
             )
         },
-        wsRequestAuthorizer = { req -> RustPublicServices.route(req) ?: req },
     )
 
     val teamControl: TeamControlClient = TeamControlClient(

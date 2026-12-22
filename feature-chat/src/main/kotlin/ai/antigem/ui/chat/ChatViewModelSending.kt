@@ -484,7 +484,9 @@ internal fun ChatViewModel.sendNow(
             if (chatId.isNullOrBlank()) rememberCopies(acceptedId, refs, origin, batchAttachments)
             accepted(acceptedId)
         }
-        return if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
+        return if (this is ai.antigem.data.session.RustAgentChatBackend) {
+            sendMessageWithAttachments(prompt, batchAttachments, onNotSent = recoverUnsent, onAccepted = receipt)
+        } else if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
         } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
     }

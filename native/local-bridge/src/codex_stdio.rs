@@ -282,6 +282,7 @@ fn unknown_outcome(message: &str) -> Value {
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
     pub(crate) fn execution_id(&self) -> Option<&str> { self.binding.execution_id.as_deref() }
+    pub(crate) fn rollout_paths(&self) -> Option<RolloutPaths> { self.binding.rollout.clone() }
     pub(crate) fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation(),
             "execution_id": self.execution_id(), "executable": self.binding.label,

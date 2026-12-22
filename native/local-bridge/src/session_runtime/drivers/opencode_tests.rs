@@ -1,0 +1,145 @@
+use super::*;
+use axum::{
+    extract::Request,
+    routing::any,
+    Json, Router,
+};
+use tokio::net::TcpListener;
+
+async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String, Value)>>>) {
+    let recorded: Arc<Mutex<Vec<(String, String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+    let rec = recorded.clone();
+    let app = Router::new().fallback(any(move |req: Request| {
+        let rec = rec.clone();
+        async move {
+            let method = req.method().as_str().to_owned();
+            let path = req
+                .uri()
+                .path_and_query()
+                .map(|p| p.as_str().to_owned())
+                .unwrap_or_default();
+            let bytes = axum::body::to_bytes(req.into_body(), 1024 * 1024)
+                .await
+                .unwrap_or_default();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            rec.lock().unwrap().push((method.clone(), path.clone(), body));
+            if path.ends_with("/event") {
+                return (StatusCode::OK, Json(json!({})));
+            }
+            if path.ends_with("/revert/stage") {
+                return (StatusCode::OK, Json(json!({ "data": { "messageID": "m1" } })));
+            }
+            if method == "GET" && path == "/api/session/ses-1" {
+                let calls = rec.lock().unwrap();
+                let staged = calls.iter().any(|(_, path, _)| path.ends_with("/revert/stage"));
+                let revert = if staged { json!({ "messageID": "m1" }) } else { Value::Null };
+                return (StatusCode::OK, Json(json!({ "data": { "id": "ses-1", "revert": revert } })));
+            }
+            if path.ends_with("/fork") {
+                return (StatusCode::OK, Json(json!({ "data": { "id": "ses-forked" } })));
+            }
+            (StatusCode::OK, Json(json!({ "data": { "ok": true } })))
+        }
+    }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let proxy = OpenCodeProxy::managed().unwrap();
+    proxy.publish(port, "secret", "gen-1").unwrap();
+    let driver = OpenCodeDriver::new(proxy, SessionStore::new());
+    (driver, recorded)
+}
+
+#[tokio::test]
+async fn uses_fixed_opencode_paths_attachments_lifecycle_and_native_actions() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+
+    driver
+        .set_config(&ctx, &key, json!({ "model": "openai/gpt-5", "variant": "high", "agent": "code" }))
+        .await
+        .unwrap();
+    driver
+        .send_turn(
+            &ctx,
+            &key,
+            json!("Check image"),
+            vec![SessionAttachment {
+                name: "shot.png".to_owned(),
+                mime_type: Some("image/png".to_owned()),
+                base64: Some("AAAA".to_owned()),
+                is_image: true,
+                ..Default::default()
+            }],
+            json!({}),
+            None,
+        )
+        .await
+        .unwrap();
+    driver.cancel_turn(&ctx, &key).await.unwrap();
+    driver
+        .respond_approval(&ctx, &key, "perm-1", Some(json!({ "decision": "once" })), None)
+        .await
+        .unwrap();
+    driver.rename_session(&ctx, &key, "Renamed".to_owned()).await.unwrap();
+    driver.archive_session(&ctx, &key, true).await.unwrap();
+    let forked = driver.fork_session(&ctx, &key, json!({})).await.unwrap();
+    assert_eq!(forked.key.conversation_id, "ses-forked");
+    driver.compact_session(&ctx, &key, json!({})).await.unwrap();
+    driver.revert_session(&ctx, &key, json!({ "messageID": "m1", "files": true })).await.unwrap();
+    assert!(driver.revert_session(&ctx, &key, json!({ "unrevert": true, "expectedRevert": { "messageID": "changed" } })).await.is_err());
+    driver.revert_session(&ctx, &key, json!({ "unrevert": true, "expectedRevert": { "messageID": "m1" } })).await.unwrap();
+    driver.native_action(&ctx, &key, "form_reply", json!({ "formId": "f1", "answer": { "ok": true } })).await.unwrap();
+    driver.native_action(&ctx, &key, "question_reply", json!({ "questionId": "q1", "answers": [["yes"]] })).await.unwrap();
+    driver.native_action(&ctx, &key, "inbox_steer", json!({ "itemId": "inb-1" })).await.unwrap();
+    driver.native_action(&ctx, &key, "move_session", json!({ "directory": "/tmp/work" })).await.unwrap();
+    driver.native_action(&ctx, &key, "agents", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "commands", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "skills", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "mcp_resources", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "permission_saved_list", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "share", json!({})).await.unwrap();
+    driver.native_action(&ctx, &key, "unshare", json!({})).await.unwrap();
+    driver.delete_session(&ctx, &key).await.unwrap();
+
+    let calls = recorded.lock().unwrap().clone();
+    let routes: Vec<(String, String)> = calls.iter().map(|(m, p, _)| (m.clone(), p.clone())).collect();
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/prompt".into())));
+    assert!(!routes.iter().any(|(_, p)| p.contains("prompt_async")));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/interrupt".into())));
+    assert!(!routes.iter().any(|(_, p)| p.contains("/abort")));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/permission/perm-1/reply".into())));
+    assert!(routes.contains(&("PATCH".into(), "/api/session/ses-1".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/fork".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/compact".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/revert/stage".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/revert/commit".into())));
+    assert!(routes.contains(&("DELETE".into(), "/api/session/ses-1/revert".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/form/f1/reply".into())));
+    assert!(routes.contains(&("POST".into(), "/api/question/q1/reply".into())));
+    assert!(routes.contains(&("PATCH".into(), "/api/session/ses-1/inbox/inb-1".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/move".into())));
+    assert!(routes.contains(&("GET".into(), "/api/agent".into())));
+    assert!(routes.contains(&("GET".into(), "/api/command".into())));
+    assert!(routes.contains(&("GET".into(), "/api/skill".into())));
+    assert!(routes.contains(&("GET".into(), "/api/mcp/resource".into())));
+    assert!(routes.contains(&("GET".into(), "/api/permission/saved".into())));
+    assert!(routes.contains(&("POST".into(), "/api/session/ses-1/share".into())));
+    assert!(routes.contains(&("DELETE".into(), "/api/session/ses-1/share".into())));
+    assert!(routes.contains(&("DELETE".into(), "/api/session/ses-1".into())));
+
+    let prompt_call = calls.iter().find(|(_, p, _)| p == "/api/session/ses-1/prompt").unwrap();
+    assert_eq!(prompt_call.2["text"], "Check image");
+    assert_eq!(prompt_call.2["files"][0]["uri"], "data:image/png;base64,AAAA");
+    assert_eq!(prompt_call.2["model"]["providerID"], "openai");
+    assert_eq!(prompt_call.2["model"]["id"], "gpt-5");
+    assert_eq!(prompt_call.2["model"]["variant"], "high");
+    assert_eq!(prompt_call.2["agent"], "code");
+}

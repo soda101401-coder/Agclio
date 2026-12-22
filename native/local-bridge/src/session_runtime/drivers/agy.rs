@@ -1,390 +1,370 @@
-//! Minimal native AGY Hub ProviderDriver (ConnectRPC direct call + SessionStore projection).
+//! Native AGY Hub ProviderDriver using real framed gRPC-Web JSON RPCs
+//! (`application/grpc-web+json`) and dynamic rotating `x-ag<12>_9qx` headers.
 
-use super::stream_pump::spawn_line_stream_pump;
-use crate::session_runtime::{
-    driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
-    store::SessionStore,
-    types::{
-        now_ms, ApprovalItem, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta,
-        SessionKey, SessionMessage, SessionSnapshot, SessionSummary, UsageSummary,
+#[path = "agy_actions.rs"]
+mod actions;
+#[path = "agy_config.rs"]
+mod config;
+#[path = "agy_interactions.rs"]
+mod interactions;
+#[path = "agy_projection.rs"]
+mod projection;
+#[path = "agy_session.rs"]
+mod session;
+
+#[cfg(test)]
+#[path = "agy_tests.rs"]
+mod tests;
+
+use super::stream_pump::{ReconnectPolicy, spawn_grpc_web_stream_pump, stop_keyed_stream};
+use crate::{
+    agy_hub_host, agy_hub_rpc,
+    session_runtime::{
+        driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
+        store::SessionStore,
+        types::{
+            ConfigOption, ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta,
+            SessionKey, SessionSnapshot, SessionSummary,
+        },
     },
 };
-use reqwest::Client;
-use serde_json::{json, Value};
+use config::SessionCascadeConfig;
+use interactions::{
+    ApprovalDispatch, build_approval_dispatch, build_send_message_request,
+    build_start_cascade_request, extract_annotations_patch, generate_uuid,
+    resolve_native_compact_item, rfc3339_now,
+};
+use projection::{project_agy_event_inner, project_summaries, snapshot_from_steps};
+use reqwest::header::HeaderName;
+use serde_json::{Map, Value, json};
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tokio::sync::watch;
+
+const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const STREAM_FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Resolved live AGY Hub connection target with dynamic rotating framed header.
+#[derive(Clone, Debug)]
+pub struct AgyHubTarget {
+    pub base_url: String,
+    pub csrf: String,
+    pub framed_header: HeaderName,
+    pub runtime_binding: Option<(String, u64)>,
+}
+
+/// Pluggable live Hub endpoint resolver (injected by `main.rs` or tests).
+pub trait AgyHubResolver: Send + Sync {
+    fn resolve<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        params: &'a Value,
+    ) -> BoxFuture<'a, Result<AgyHubTarget, DriverError>>;
+}
+
+fn target_from_live(ep: agy_hub_host::LiveHubEndpoint) -> AgyHubTarget {
+    AgyHubTarget {
+        base_url: ep.base_url,
+        csrf: ep.csrf,
+        framed_header: ep.framed_header,
+        runtime_binding: Some((ep.runtime_id, ep.generation)),
+    }
+}
+
+/// Resolves connection credentials from the Hub instances owned by this process.
+pub struct DefaultAgyHubResolver;
+
+impl AgyHubResolver for DefaultAgyHubResolver {
+    fn resolve<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        params: &'a Value,
+    ) -> BoxFuture<'a, Result<AgyHubTarget, DriverError>> {
+        Box::pin(async move {
+            let runtime_id = params["runtimeId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or(ctx.instance_id.as_deref());
+            let generation = params["generation"].as_u64();
+            agy_hub_host::live_endpoint(runtime_id, generation)
+                .await
+                .map(target_from_live)
+                .ok_or_else(|| {
+                    DriverError::unavailable(
+                        "AGY Hub is not ready or its CSRF/framed header is unavailable",
+                    )
+                })
+        })
+    }
+}
 
 pub struct AgyDriver {
     store: SessionStore,
-    client: Client,
-    attached_streams: Arc<Mutex<HashSet<(String, SessionKey)>>>,
+    resolver: Arc<dyn AgyHubResolver>,
+    active_streams: Arc<Mutex<HashMap<SessionKey, watch::Sender<bool>>>>,
+    session_configs: Arc<Mutex<HashMap<SessionKey, SessionCascadeConfig>>>,
+    cached_annotations: Arc<Mutex<HashMap<SessionKey, Value>>>,
 }
 
 impl AgyDriver {
     pub fn new(store: SessionStore) -> Self {
-        let client = Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(60))
-            .build()
-            .unwrap_or_default();
+        Self::with_resolver(store, Arc::new(DefaultAgyHubResolver))
+    }
+
+    pub fn with_resolver(store: SessionStore, resolver: Arc<dyn AgyHubResolver>) -> Self {
         Self {
             store,
-            client,
-            attached_streams: Arc::new(Mutex::new(HashSet::new())),
+            resolver,
+            active_streams: Arc::new(Mutex::new(HashMap::new())),
+            session_configs: Arc::new(Mutex::new(HashMap::new())),
+            cached_annotations: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
-    fn ensure_stream_pump(&self, key: &SessionKey, params: &Value) {
-        let Some(base_url) = params["hubBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let stream_path = params["streamPath"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("/api/agy/events");
-        let url = format!("{}{}", base_url.trim_end_matches('/'), stream_path);
-        let mut req = self.client.get(&url).header("accept", "text/event-stream");
-        if let Some(csrf) = params["csrfToken"].as_str().filter(|s| !s.is_empty()) {
-            req = req.header("x-codeium-csrf-token", csrf);
-        }
+    async fn resolve_target(
+        &self,
+        ctx: &DriverContext,
+        params: &Value,
+    ) -> Result<AgyHubTarget, DriverError> {
+        self.resolver.resolve(ctx, params).await
+    }
+
+    async fn rpc(
+        &self,
+        target: &AgyHubTarget,
+        method: &str,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<Value, DriverError> {
+        agy_hub_rpc::unary_rpc(
+            &target.base_url,
+            target.framed_header.clone(),
+            &target.csrf,
+            method,
+            body,
+            timeout,
+        )
+        .await
+        .map_err(map_rpc_error)
+    }
+
+    fn ensure_state_stream(&self, ctx: &DriverContext, key: &SessionKey, target: &AgyHubTarget) {
+        let resolver = self.resolver.clone();
+        let ctx_cloned = ctx.clone();
+        let binding = target.runtime_binding.clone();
+        let reconnect_params = binding.map_or_else(
+            || json!({}),
+            |(runtime, generation)| json!({ "runtimeId": runtime, "generation": generation }),
+        );
         let store = self.store.clone();
         let target_key = key.clone();
-        spawn_line_stream_pump(
-            self.attached_streams.clone(),
-            (url, key.clone()),
-            req,
-            move |ev| project_agy_event(&store, &target_key, ev),
-        );
-    }
+        let cascade_id = key.conversation_id.clone();
 
-    async fn call_hub(
-        &self,
-        params: &Value,
-        method: &str,
-        body: Value,
-    ) -> Result<Option<Value>, DriverError> {
-        let Some(base_url) = params["hubBaseUrl"].as_str().filter(|s| !s.is_empty()) else {
-            return Ok(None);
-        };
-        let url = format!(
-            "{}/exa.language_server_pb.LanguageServerService/{method}",
-            base_url.trim_end_matches('/')
-        );
-        let mut req = self.client.post(url).json(&body);
-        if let Some(csrf) = params["csrfToken"].as_str().filter(|s| !s.is_empty()) {
-            req = req.header("x-codeium-csrf-token", csrf);
-        }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| DriverError::unavailable(e.to_string()))?;
-        if !resp.status().is_success() {
-            return Err(DriverError::internal(format!(
-                "AGY Hub {method} HTTP {}",
-                resp.status()
-            )));
-        }
-        Ok(Some(resp.json().await.unwrap_or_else(|_| json!({}))))
-    }
-}
-
-impl ProviderDriver for AgyDriver {
-    fn id(&self) -> ProviderId {
-        ProviderId::Agy
-    }
-
-    fn list_sessions<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
-        Box::pin(async move {
-            let keys = self.store.list_keys_for(&ctx.profile, Some(ProviderId::Agy));
-            Ok(keys
-                .into_iter()
-                .map(|key| {
-                    let phase = self
-                        .store
-                        .snapshot(&key)
-                        .map_or(RunPhase::Idle, |s| s.run_state.phase);
-                    SessionSummary {
-                        title: key.conversation_id.clone(),
-                        key,
-                        cwd: None,
-                        updated_at_ms: now_ms(),
-                        phase,
-                        native_ext: Value::Null,
-                    }
+        spawn_grpc_web_stream_pump(
+            self.active_streams.clone(),
+            key.clone(),
+            ReconnectPolicy::default(),
+            move |_cursor| {
+                let resolver = resolver.clone();
+                let ctx = ctx_cloned.clone();
+                let params = reconnect_params.clone();
+                let cascade_id = cascade_id.clone();
+                Box::pin(async move {
+                    let target = resolver
+                        .resolve(&ctx, &params)
+                        .await
+                        .map_err(|e| e.message)?;
+                    let body = json!({
+                        "conversationId": cascade_id,
+                        "subscriberId": generate_uuid(),
+                        "trajectoryVerbosity": "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI"
+                    });
+                    agy_hub_rpc::open_stream_rpc(
+                        &target.base_url,
+                        target.framed_header,
+                        &target.csrf,
+                        "StreamAgentStateUpdates",
+                        &body,
+                    )
+                    .await
                 })
-                .collect())
-        })
+            },
+            move |frame| project_agy_event_inner(&store, &target_key, frame),
+        );
     }
 
-    fn create_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            let id = if let Some(resp) = self.call_hub(&params, "StartCascade", params.clone()).await? {
-                resp["cascadeId"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| DriverError::internal("AGY StartCascade returned no cascadeId"))?
-                    .to_owned()
-            } else {
-                params["cascadeId"]
-                    .as_str()
-                    .or_else(|| params["conversationId"].as_str())
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| DriverError::bad_request("AGY create requires cascadeId or hubBaseUrl"))?
-                    .to_owned()
-            };
-            let key = SessionKey::validated(&ctx.profile, ProviderId::Agy, id)
-                .map_err(DriverError::bad_request)?;
-            Ok(self.store.replace_snapshot(SessionSnapshot::empty(key)))
-        })
+    fn session_config(&self, key: &SessionKey) -> SessionCascadeConfig {
+        let config = self
+            .session_configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned();
+        config.unwrap_or_else(|| self.saved_session_config(key))
     }
 
-    fn resume_session<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            self.ensure_stream_pump(key, &params);
-            Ok(self.store.snapshot_or_empty(key))
-        })
+    fn saved_session_config(&self, key: &SessionKey) -> SessionCascadeConfig {
+        let mut config = SessionCascadeConfig::default();
+        if let Some(snapshot) = self.store.snapshot(key) {
+            config.merge_patch(&snapshot.native_ext["config"]);
+        }
+        config
     }
 
-    fn send_turn<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        input: Value,
-        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
-        mut params: Value,
-        _timeout_ms: Option<u64>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            if !params.is_object() {
-                params = json!({});
-            }
-            params["cascadeId"] = json!(key.conversation_id);
-            if !input.is_null() && params.get("items").is_none() {
-                if let Some(text) = input.as_str() {
-                    params["items"] = json!([{ "text": text }]);
-                } else {
-                    params["items"] = input;
+    fn update_session_config(&self, key: &SessionKey, patch: &Value) -> SessionCascadeConfig {
+        let mut guard = self
+            .session_configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let cfg = guard
+            .entry(key.clone())
+            .or_insert_with(|| self.saved_session_config(key));
+        cfg.merge_patch(patch);
+        cfg.clone()
+    }
+
+    fn cache_annotations_patch(&self, key: &SessionKey, patch: &Value, replace: bool) {
+        let mut cache = self
+            .cached_annotations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if replace {
+            cache.insert(key.clone(), patch.clone());
+        } else if let (Some(base), Some(fields)) = (
+            cache.get_mut(key).and_then(Value::as_object_mut),
+            patch.as_object(),
+        ) {
+            base.extend(fields.clone());
+        }
+    }
+
+    async fn update_annotations(
+        &self,
+        target: &AgyHubTarget,
+        key: &SessionKey,
+        patch: &Value,
+        merge: bool,
+    ) -> Result<Value, DriverError> {
+        let annotations = if merge {
+            patch.clone()
+        } else {
+            let cached = self
+                .cached_annotations
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+                .and_then(Value::as_object)
+                .cloned();
+            let mut current = match cached {
+                Some(current) => current,
+                None => {
+                    let frame = agy_hub_rpc::first_stream_frame(
+                        &target.base_url,
+                        target.framed_header.clone(),
+                        &target.csrf,
+                        "JetboxSubscribeToSummaries",
+                        &json!({}),
+                        STREAM_FIRST_FRAME_TIMEOUT,
+                    )
+                    .await
+                    .map_err(map_rpc_error)?;
+                    let summary = frame["updates"].get(&key.conversation_id).ok_or_else(|| {
+                        DriverError::conflict(
+                            "AGY could not confirm existing conversation annotations",
+                        )
+                    })?;
+                    summary["annotations"]
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default()
                 }
+            };
+            if let Some(fields) = patch.as_object() {
+                current.extend(fields.clone());
             }
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Running,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: None,
-                    },
-                },
-            );
-            self.ensure_stream_pump(key, &params);
-            if let Some(resp) = self
-                .call_hub(&params, "SendUserCascadeMessage", params.clone())
-                .await?
-            {
-                return Ok(resp);
-            }
-            Ok(json!({ "dispatched": true }))
-        })
-    }
-
-    fn cancel_turn<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState::default(),
-                },
-            );
-            Ok(json!({ "cancelled": true }))
-        })
-    }
-
-    fn respond_approval<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        request_id: &'a str,
-        result: Option<Value>,
-        _error: Option<Value>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            if let Some(params) = result.as_ref().filter(|v| v.is_object()) {
-                let _ = self
-                    .call_hub(params, "HandleCascadeUserInteraction", params.clone())
-                    .await?;
-            }
-            self.store.apply_delta(
-                key,
-                SessionDelta::ApprovalResolved {
-                    request_id: request_id.to_owned(),
-                },
-            );
-            Ok(json!({ "resolved": request_id }))
-        })
-    }
-
-    fn set_config<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        patch: Value,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            self.store.apply_delta(
-                key,
-                SessionDelta::NativeExtPatched {
-                    patch: json!({ "config": patch }),
-                },
-            );
-            Ok(json!({ "updated": true }))
-        })
+            Value::Object(current)
+        };
+        let response = self
+            .rpc(
+                target,
+                "UpdateConversationAnnotations",
+                &json!({
+                    "cascadeIds": [key.conversation_id],
+                    "annotations": annotations,
+                    "mergeAnnotations": merge,
+                }),
+                DEFAULT_RPC_TIMEOUT,
+            )
+            .await?;
+        self.cache_annotations_patch(key, &annotations, !merge);
+        Ok(response)
     }
 }
 
-/// Projects an AGY trajectory/step event directly into `SessionStore`.
-pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    match ev["type"].as_str() {
-        Some("message_delta") => {
-            if let Some(delta) = ev["delta"].as_str() {
-                store.apply_delta(
-                    key,
-                    SessionDelta::MessageAppend {
-                        message_id: ev["id"].as_str().unwrap_or("agy-live").to_owned(),
-                        role: ev["role"].as_str().unwrap_or("assistant").to_owned(),
-                        turn_id: ev["turnId"].as_str().map(str::to_owned),
-                        delta: delta.to_owned(),
-                    },
-                );
-            }
-        }
-        Some("thinking_delta") => {
-            if let Some(delta) = ev["delta"].as_str() {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ThoughtAppend {
-                        message_id: ev["id"].as_str().unwrap_or("agy-live").to_owned(),
-                        turn_id: ev["turnId"].as_str().map(str::to_owned),
-                        delta: delta.to_owned(),
-                    },
-                );
-            }
-        }
-        Some("tool_call") => {
-            if let Some(tool_id) = ev["toolId"].as_str().or_else(|| ev["id"].as_str()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ToolRecordUpsert {
-                        message_id: ev["messageId"].as_str().unwrap_or("agy-live").to_owned(),
-                        turn_id: ev["turnId"].as_str().map(str::to_owned),
-                        tool: crate::session_runtime::types::ToolRecord {
-                            id: tool_id.to_owned(),
-                            kind: ev["kind"].as_str().unwrap_or("mcp").to_owned(),
-                            name: ev["name"].as_str().unwrap_or("tool").to_owned(),
-                            status: ev["status"].as_str().unwrap_or("RUNNING").to_owned(),
-                            command: ev["command"].as_str().map(str::to_owned),
-                            output: ev["output"].as_str().unwrap_or("").to_owned(),
-                            exit_code: ev["exitCode"].as_i64().map(|v| v as i32),
-                            meta: ev["meta"].clone(),
-                        },
-                    },
-                );
-            }
-        }
-        Some("message") => {
-            let id = ev["id"].as_str().unwrap_or("agy-msg").to_owned();
-            let role = ev["role"].as_str().unwrap_or("assistant").to_owned();
-            let text = ev["text"].as_str().unwrap_or("").to_owned();
-            store.apply_delta(
-                key,
-                SessionDelta::MessageUpsert {
-                    message: SessionMessage {
-                        id,
-                        role,
-                        text,
-                        thought: ev["thought"].as_str().map(str::to_owned),
-                        tool_calls: Vec::new(),
-                        turn_id: ev["turnId"].as_str().map(str::to_owned),
-                        streaming: ev["streaming"].as_bool().unwrap_or(false),
-                        meta: ev["meta"].clone(),
-                        updated_at_ms: now_ms(),
-                    },
-                },
-            );
-        }
-        Some("approval") => {
-            if let Some(request_id) = ev["requestId"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: ev["kind"].as_str().unwrap_or("agy_interaction").to_owned(),
-                            title: ev["title"].as_str().unwrap_or("Approval").to_owned(),
-                            payload: ev["payload"].clone(),
-                        },
-                    },
-                );
-            }
-        }
-        Some("approval_resolved") => {
-            if let Some(request_id) = ev["requestId"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalResolved {
-                        request_id: request_id.to_owned(),
-                    },
-                );
-            }
-        }
-        Some("usage") => {
-            let input = ev["inputTokens"].as_u64().unwrap_or(0);
-            let output = ev["outputTokens"].as_u64().unwrap_or(0);
-            let cached = ev["cachedInputTokens"].as_u64().unwrap_or(0);
-            let total = ev["totalTokens"].as_u64().unwrap_or(input + output);
-            store.apply_delta(
-                key,
-                SessionDelta::UsageUpdated {
-                    usage: UsageSummary {
-                        input_tokens: input,
-                        output_tokens: output,
-                        cached_input_tokens: cached,
-                        total_tokens: total,
-                    },
-                },
-            );
-            if let Some(max_tokens) = ev["maxTokens"].as_u64().filter(|&m| m > 0) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ContextUpdated {
-                        context_state: ContextWindowState {
-                            used_tokens: total,
-                            max_tokens,
-                            percent: Some(((total as f64 / max_tokens as f64) * 100.0) as f32),
-                        },
-                    },
-                );
-            }
-        }
-        _ => {}
+fn map_rpc_error(err: String) -> DriverError {
+    if err.contains("transport error")
+        || err.contains("stream connect error")
+        || err.contains("HTTP 503")
+        || err.contains("HTTP 502")
+    {
+        DriverError::unavailable(err)
+    } else if err.contains("gRPC status 3") || err.contains("HTTP 400") {
+        DriverError::bad_request(err)
+    } else if err.contains("gRPC status 12") {
+        DriverError::not_implemented(err)
+    } else if err.contains("gRPC status 9") || err.contains("gRPC status 6") {
+        DriverError::conflict(err)
+    } else {
+        DriverError::internal(err)
     }
+}
+
+fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
+    let mut opts = Vec::new();
+    if let Some(model) = &cfg.model {
+        opts.push(ConfigOption {
+            id: "model".to_owned(),
+            category: "model".to_owned(),
+            label: "Model".to_owned(),
+            value: json!(model),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(plan) = cfg.planning_mode {
+        opts.push(ConfigOption {
+            id: "planningMode".to_owned(),
+            category: "mode".to_owned(),
+            label: "Planning Mode".to_owned(),
+            value: json!(plan),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(thinking) = cfg.thinking_enabled {
+        opts.push(ConfigOption {
+            id: "thinking".to_owned(),
+            category: "reasoning".to_owned(),
+            label: "Thinking".to_owned(),
+            value: json!(thinking),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(policy) = &cfg.auto_execution_policy {
+        opts.push(ConfigOption {
+            id: "autoExecutionPolicy".to_owned(),
+            category: "permission".to_owned(),
+            label: "Auto Execution Policy".to_owned(),
+            value: json!(policy),
+            choices: Vec::new(),
+        });
+    }
+    opts
+}
+
+/// Projects an AGY trajectory/step event (either native `StreamAgentStateUpdatesResponse`
+/// or legacy synthetic event) directly into `SessionStore`.
+pub fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    let _ = project_agy_event_inner(store, key, ev);
 }

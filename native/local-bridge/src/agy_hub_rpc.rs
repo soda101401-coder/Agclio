@@ -1,13 +1,301 @@
 //! AGY Hub exposes its native protobuf methods as framed gRPC-Web JSON.
+use futures_util::StreamExt;
 use reqwest::{header::HeaderName, Client};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{io, sync::OnceLock, time::Duration};
 
 const BODY_LIMIT: usize = 1024 * 1024;
+const GENERIC_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
     HeaderName::from_bytes(&crate::agy_hub::framed_header(token)?).map_err(io::Error::other)
+}
+
+pub(crate) fn client() -> Result<&'static Client, String> {
+    static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
+    CLIENT
+        .get_or_init(crate::loopback_proxy::loopback_client)
+        .as_ref()
+        .map_err(|e| format!("AGY HTTP client unavailable: {e}"))
+}
+
+pub(crate) fn encode_grpc_web_frame(json_bytes: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(5 + json_bytes.len());
+    frame.push(0);
+    frame.extend_from_slice(&(json_bytes.len() as u32).to_be_bytes());
+    frame.extend_from_slice(json_bytes);
+    frame
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum GrpcWebFrame {
+    Data(Value),
+    Trailer {
+        status: Option<i32>,
+        message: Option<String>,
+        raw: String,
+    },
+}
+
+pub(crate) struct GrpcWebFrameDecoder {
+    buf: Vec<u8>,
+    max_frame_bytes: usize,
+}
+
+impl GrpcWebFrameDecoder {
+    pub(crate) fn new(max_frame_bytes: usize) -> Self {
+        Self {
+            buf: Vec::new(),
+            max_frame_bytes,
+        }
+    }
+
+    pub(crate) fn push(&mut self, chunk: &[u8]) -> Result<(), String> {
+        if self.buf.len().saturating_add(chunk.len()) > self.max_frame_bytes.saturating_add(5) {
+            return Err("AGY gRPC-Web frame buffer exceeded limit".to_owned());
+        }
+        self.buf.extend_from_slice(chunk);
+        Ok(())
+    }
+
+    pub(crate) fn next_frame(&mut self) -> Result<Option<GrpcWebFrame>, String> {
+        let Some(header) = self.buf.get(..5) else {
+            return Ok(None);
+        };
+        let flag = header[0];
+        let size = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
+        if size > self.max_frame_bytes {
+            return Err(format!("AGY gRPC-Web frame size {size} exceeds limit"));
+        }
+        let total = 5usize
+            .checked_add(size)
+            .ok_or_else(|| "AGY gRPC-Web frame length overflow".to_owned())?;
+        if self.buf.len() < total {
+            return Ok(None);
+        }
+        let payload = self.buf[5..total].to_vec();
+        self.buf.drain(..total);
+        match flag {
+            0x00 => {
+                let value = if payload.is_empty() {
+                    json!({})
+                } else {
+                    serde_json::from_slice(&payload)
+                        .map_err(|e| format!("Invalid AGY gRPC-Web JSON payload: {e}"))?
+                };
+                Ok(Some(GrpcWebFrame::Data(value)))
+            }
+            0x80 => {
+                let raw = String::from_utf8(payload)
+                    .map_err(|e| format!("Invalid AGY gRPC-Web trailer UTF-8: {e}"))?;
+                let (status, message) = parse_trailers(&raw);
+                Ok(Some(GrpcWebFrame::Trailer {
+                    status,
+                    message,
+                    raw,
+                }))
+            }
+            other => Err(format!("Unsupported AGY gRPC-Web frame flag: 0x{other:02x}")),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+}
+
+fn parse_trailers(raw: &str) -> (Option<i32>, Option<String>) {
+    let mut status = None;
+    let mut message = None;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let Some((name, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = name.trim();
+        let val = value.trim();
+        if key.eq_ignore_ascii_case("grpc-status") {
+            status = val.parse::<i32>().ok();
+        } else if key.eq_ignore_ascii_case("grpc-message") && !val.is_empty() {
+            message = Some(val.to_owned());
+        }
+    }
+    (status, message)
+}
+
+fn header_grpc_status(headers: &reqwest::header::HeaderMap) -> (Option<i32>, Option<String>) {
+    let status = headers
+        .get("grpc-status")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<i32>().ok());
+    let message = headers
+        .get("grpc-message")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (status, message)
+}
+
+pub(crate) async fn unary_rpc(
+    base_url: &str,
+    framed: HeaderName,
+    csrf: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let client = client()?;
+    let json_bytes =
+        serde_json::to_vec(body).map_err(|e| format!("AGY {method} request encode failed: {e}"))?;
+    let frame = encode_grpc_web_frame(&json_bytes);
+    let url = format!(
+        "{}/exa.language_server_pb.LanguageServerService/{method}",
+        base_url.trim_end_matches('/')
+    );
+    let mut response = client
+        .post(&url)
+        .header("content-type", "application/grpc-web+json")
+        .header("x-grpc-web", "1")
+        .header("user-agent", "antiGem-Android-Native")
+        .header(framed, csrf)
+        .timeout(timeout)
+        .body(frame)
+        .send()
+        .await
+        .map_err(|e| format!("AGY {method} transport error: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("AGY {method} HTTP {}", status.as_u16()));
+    }
+    let (hdr_status, hdr_msg) = header_grpc_status(response.headers());
+    let mut decoder = GrpcWebFrameDecoder::new(GENERIC_BODY_LIMIT);
+    let mut total_bytes = 0usize;
+    let mut data: Option<Value> = None;
+    let mut trailer_status: Option<i32> = None;
+    let mut trailer_msg: Option<String> = None;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("AGY {method} body read error: {e}"))?
+    {
+        total_bytes = total_bytes.saturating_add(chunk.len());
+        if total_bytes > GENERIC_BODY_LIMIT {
+            return Err(format!("AGY {method} response exceeded size limit"));
+        }
+        decoder.push(&chunk)?;
+        while let Some(frame) = decoder.next_frame()? {
+            match frame {
+                GrpcWebFrame::Data(val) => {
+                    if data.is_none() {
+                        data = Some(val);
+                    }
+                }
+                GrpcWebFrame::Trailer {
+                    status, message, ..
+                } => {
+                    trailer_status = status;
+                    if message.is_some() {
+                        trailer_msg = message;
+                    }
+                }
+            }
+        }
+    }
+    if !decoder.is_empty() {
+        return Err(format!("AGY {method} truncated gRPC-Web frame"));
+    }
+    let final_status = trailer_status.or(hdr_status);
+    let final_msg = trailer_msg.or(hdr_msg);
+    match final_status {
+        Some(0) => Ok(data.unwrap_or_else(|| json!({}))),
+        Some(code) => Err(match final_msg {
+            Some(msg) => format!("AGY {method} gRPC status {code}: {msg}"),
+            None => format!("AGY {method} gRPC status {code}"),
+        }),
+        None => Err(format!("AGY {method} missing grpc-status trailer")),
+    }
+}
+
+pub(crate) async fn open_stream_rpc(
+    base_url: &str,
+    framed: HeaderName,
+    csrf: &str,
+    method: &str,
+    body: &Value,
+) -> Result<reqwest::Response, String> {
+    let client = client()?;
+    let json_bytes =
+        serde_json::to_vec(body).map_err(|e| format!("AGY {method} request encode failed: {e}"))?;
+    let frame = encode_grpc_web_frame(&json_bytes);
+    let url = format!(
+        "{}/exa.language_server_pb.LanguageServerService/{method}",
+        base_url.trim_end_matches('/')
+    );
+    let response = client
+        .post(&url)
+        .header("content-type", "application/grpc-web+json")
+        .header("x-grpc-web", "1")
+        .header("user-agent", "antiGem-Android-Native")
+        .header(framed, csrf)
+        .body(frame)
+        .send()
+        .await
+        .map_err(|e| format!("AGY {method} stream connect error: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("AGY {method} stream HTTP {}", status.as_u16()));
+    }
+    let (hdr_status, hdr_msg) = header_grpc_status(response.headers());
+    if let Some(code) = hdr_status.filter(|&c| c != 0) {
+        return Err(match hdr_msg {
+            Some(msg) => format!("AGY {method} stream gRPC status {code}: {msg}"),
+            None => format!("AGY {method} stream gRPC status {code}"),
+        });
+    }
+    Ok(response)
+}
+
+pub(crate) async fn first_stream_frame(
+    base_url: &str,
+    framed: HeaderName,
+    csrf: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let resp = tokio::time::timeout(timeout, open_stream_rpc(base_url, framed, csrf, method, body))
+        .await
+        .map_err(|_| format!("AGY {method} stream connect timed out"))??;
+    let mut stream = resp.bytes_stream();
+    let mut decoder = GrpcWebFrameDecoder::new(GENERIC_BODY_LIMIT);
+    tokio::time::timeout(timeout, async {
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("AGY {method} stream read error: {e}"))?;
+            decoder.push(&chunk)?;
+            while let Some(frame) = decoder.next_frame()? {
+                match frame {
+                    GrpcWebFrame::Data(val) => return Ok(val),
+                    GrpcWebFrame::Trailer {
+                        status, message, ..
+                    } => {
+                        return match status {
+                            Some(0) => Ok(json!({})),
+                            Some(code) => Err(match message {
+                                Some(msg) => format!("AGY {method} gRPC status {code}: {msg}"),
+                                None => format!("AGY {method} gRPC status {code}"),
+                            }),
+                            None => Err(format!("AGY {method} stream closed without data")),
+                        };
+                    }
+                }
+            }
+        }
+        Err(format!("AGY {method} stream ended before first frame"))
+    })
+    .await
+    .map_err(|_| format!("AGY {method} first frame timed out"))?
 }
 
 pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)

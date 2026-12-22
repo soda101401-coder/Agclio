@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import android.app.Application
 import android.content.Context
@@ -45,7 +46,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     internal val store = ai.antigem.data.agent.ChatSessionStore()
-    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(store, viewModelScope)
+    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(store, viewModelScope) {
+        if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(application)
+    }
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {
             ai.antigem.ui.components.ToolCallExpansionCache.setChat(conversationId)
@@ -641,17 +644,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal val _conversations = store.conversations
     /** Every conversation of the enabled agents. */
-    private val baseProviderConversations = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, codexBackend.conversations, enabledAgents) { agy, claude, openCode, codex, enabled ->
-        // a disabled agent's chats stay on disk but are not listed
-        buildList {
-            if (AgentKind.AGY in enabled) addAll(agy)
-            if (AgentKind.CLAUDE in enabled) addAll(claude)
-            if (AgentKind.OPENCODE in enabled) addAll(openCode)
-            if (AgentKind.CODEX in enabled) addAll(codex)
+    private val providerConversations = enabledAgents.flatMapLatest { enabled ->
+        if (enabled.isEmpty()) flowOf(emptyList())
+        else combine(enabled.map { backendRegistry.backendOf(it).conversations }) { catalogs ->
+            catalogs.flatMap { it }
         }
-    }
-    private val providerConversations = combine(baseProviderConversations, dshBackend.conversations, enabledAgents) { base, dsh, enabled ->
-        if (AgentKind.DSH in enabled) base + dsh else base
     }.distinctUntilChanged()
     override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpConversationSummaries) { providers, paseo, acp ->
         ArrayList<Conversation>(providers.size + paseo.size + acp.size).apply {

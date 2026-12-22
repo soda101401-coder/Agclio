@@ -559,6 +559,109 @@ async fn remote_mutation(State(host):State<Host>,axum::Extension(config):axum::E
         title:req.title,before:req.before,new_id:req.new_id},true).await
 }
 
+pub(crate) async fn list_sessions(host:&Host,dir:PathBuf)->io::Result<(Vec<Value>,String)> {
+    let root=config_dir(&dir)?;
+    let work=root.clone();
+    let (mut rows,revision)=tokio::task::spawn_blocking(move||scan(&work)).await
+        .map_err(|_|invalid("Claude history scan stopped"))??;
+    let sessions=host.sessions.lock().await;
+    for row in &mut rows {
+        if row["subagent"]==true {continue;}
+        if let (Some(id),Some(project))=(row["id"].as_str(),row["project"].as_str()) {
+            if let Some(instance)=sessions.get(id).filter(|i|i.history.as_ref().is_some_and(|h|h.dir==root.join("projects").join(project))) {
+                let s=instance.stream.lock().await;
+                row["live"]=json!(s.live);
+                row["busy"]=json!(s.pending_turns()>0);
+            }
+        }
+    }
+    Ok((rows,revision))
+}
+
+pub(crate) async fn read_session_entries(host:&Host,dir:PathBuf,session:String,full:bool)->io::Result<(Vec<Value>,String)> {
+    if !valid_session(&session) { return Err(invalid("Invalid Claude session id")); }
+    let instance = host.sessions.lock().await.get(&session).cloned();
+    if let Some(instance) = instance {
+        if let Some(history) = instance.history.clone() {
+            let limit = {
+                let s = instance.stream.lock().await;
+                let live = s.live || !*instance.reaped.borrow();
+                if live && !full { Some(history.offset) } else { None }
+            };
+            let id = session.clone();
+            let model_ref = history.dir.parent().and_then(FsPath::parent)
+                .and_then(|root| native_storage::session_model(root, &id).ok())
+                .unwrap_or_default();
+            let entries = tokio::task::spawn_blocking(move || history.read(limit)).await
+                .map_err(|_| invalid("Claude transcript read stopped"))??;
+            return Ok((entries, model_ref));
+        }
+    }
+    tokio::task::spawn_blocking(move || {
+        let root = config_dir(&dir)?;
+        let entries = if let Some(path) = locate(&root, &session)? {
+            let cut = pending_point(&root, &session)?.map(|(_, at)| at);
+            read_transcript_cut(open_regular(&path)?, None, false, cut.as_deref())?
+        } else {
+            Vec::new()
+        };
+        let model_ref = native_storage::session_model(&root, &session)?;
+        Ok::<_, io::Error>((entries, model_ref))
+    }).await.map_err(|_| invalid("Claude history read stopped"))?
+}
+
+pub(crate) async fn archive_session(host:&Host,dir:PathBuf,session:String,archived:bool)->io::Result<Value> {
+    remote_identity(&session)?;
+    let _guard = host.sessions.lock().await;
+    if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire) {
+        return Err(invalid("Claude owner unavailable"));
+    }
+    tokio::task::spawn_blocking(move || {
+        let root = config_dir(&dir)?;
+        let source = locate(&root, &session)?.ok_or_else(|| invalid("Claude transcript missing"))?;
+        let project = source.parent().and_then(FsPath::file_name).and_then(|v| v.to_str())
+            .ok_or_else(|| invalid("Invalid Claude project"))?.to_owned();
+        let (_, expected_revision) = archive_read(&root)?;
+        archive_write(Archive { config_dir: root, project, session, archived, expected_revision })
+    }).await.map_err(|_| invalid("Archive update interrupted"))?
+}
+
+pub(crate) async fn mutate_session(
+    host:&Host,
+    dir:PathBuf,
+    action:&str,
+    session:String,
+    title:Option<String>,
+    before:Option<String>,
+    new_id:Option<String>,
+)->io::Result<Value> {
+    let root = config_dir(&dir)?;
+    remote_identity(&session)?;
+    let mut sessions = host.sessions.lock().await;
+    if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire) {
+        return Err(invalid("Claude owner unavailable or cleanup unconfirmed"));
+    }
+    if action == "fork" && sessions.get(&session).is_some_and(|i| !*i.reaped.borrow()) {
+        return Err(invalid("Stop source Claude before forking"));
+    }
+    if matches!(action, "rewind" | "delete") {
+        if let Some(instance) = sessions.get(&session) {
+            instance.stop().await?;
+        }
+    }
+    if action == "fork" && new_id.as_ref().is_some_and(|id| sessions.contains_key(id)) {
+        return Err(invalid("Claude fork destination already bound"));
+    }
+    let id = session.clone();
+    let forget = matches!(action, "rewind" | "delete");
+    let action_owned = action.to_owned();
+    let req = Mutation { config_dir: root.clone(), session, title, before, new_id };
+    let out = tokio::task::spawn_blocking(move || mutate(&root, &action_owned, req, true)).await
+        .map_err(|_| invalid("Claude history mutation stopped"))??;
+    if forget { sessions.remove(&id); }
+    Ok(out)
+}
+
 pub(super) fn remote_routes(config:super::remote::Config)->Router<Host> {
     Router::new()
         .route("/api/claude/sessions",get(remote_list))

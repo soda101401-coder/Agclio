@@ -1,0 +1,697 @@
+//! AGY session lifecycle and interaction commands.
+
+use super::*;
+
+impl ProviderDriver for AgyDriver {
+    fn id(&self) -> ProviderId {
+        ProviderId::Agy
+    }
+
+    fn list_sessions<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
+        Box::pin(async move {
+            let empty = json!({});
+            let target = self.resolve_target(ctx, &empty).await?;
+            let resp = agy_hub_rpc::first_stream_frame(
+                &target.base_url,
+                target.framed_header,
+                &target.csrf,
+                "JetboxSubscribeToSummaries",
+                &empty,
+                STREAM_FIRST_FRAME_TIMEOUT,
+            )
+            .await
+            .map_err(map_rpc_error)?;
+            let summaries = project_summaries(&ctx.profile, &resp);
+            for s in &summaries {
+                let annotations = s.native_ext["annotations"]
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                self.cache_annotations_patch(&s.key, &Value::Object(annotations), true);
+            }
+            Ok(summaries)
+        })
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_target(ctx, &params).await?;
+            let (requested_id, req_body) = build_start_cascade_request(&params);
+            let resp = self
+                .rpc(&target, "StartCascade", &req_body, DEFAULT_RPC_TIMEOUT)
+                .await?;
+            let cascade_id = resp["cascadeId"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or(requested_id);
+            let key = SessionKey::validated(&ctx.profile, ProviderId::Agy, cascade_id)
+                .map_err(DriverError::bad_request)?;
+            let cfg = self.update_session_config(&key, &params);
+            let mut snap = SessionSnapshot::empty(key.clone());
+            snap.config_options = build_config_options(&cfg);
+            snap.native_ext = json!({
+                "workspaceUris": req_body.get("workspaceUris").cloned().unwrap_or(Value::Null),
+                "parentConversationId": req_body.get("parentConversationId").cloned().unwrap_or(Value::Null),
+                "trajectoryType": req_body.get("trajectoryType").cloned().unwrap_or(Value::Null),
+                "projectEnvInfo": resp.get("projectEnvInfo").cloned().unwrap_or(Value::Null),
+                "config": cfg.to_config_summary(),
+            });
+            let stored = self.store.replace_snapshot(snap);
+            if params["startStream"].as_bool().unwrap_or(false) {
+                self.ensure_state_stream(ctx, &key, &target);
+            }
+            Ok(stored)
+        })
+    }
+
+    fn resume_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_target(ctx, &params).await?;
+            let mut req = Map::new();
+            req.insert("cascadeId".to_owned(), json!(key.conversation_id));
+            req.insert(
+                "trajectoryVerbosity".to_owned(),
+                json!(
+                    params["trajectoryVerbosity"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+                ),
+            );
+            if let Some(dr) = params["disableRehydration"].as_bool() {
+                req.insert("disableRehydration".to_owned(), json!(dr));
+            }
+            let resp = self
+                .rpc(
+                    &target,
+                    "GetCascadeTrajectorySteps",
+                    &Value::Object(req),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            let steps = resp["steps"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let existing = self.store.snapshot(key);
+            let snapshot = snapshot_from_steps(key, steps, existing.as_ref());
+            let stored = self.store.replace_snapshot(snapshot);
+            if params["attachStream"].as_bool().unwrap_or(true) {
+                self.ensure_state_stream(ctx, key, &target);
+            }
+            Ok(stored)
+        })
+    }
+
+    fn send_turn<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        input: Value,
+        attachments: Vec<SessionAttachment>,
+        params: Value,
+        timeout_ms: Option<u64>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_target(ctx, &params).await?;
+            let cfg = self.session_config(key);
+            let (client_message_id, req_body) = build_send_message_request(
+                &key.conversation_id,
+                &input,
+                &attachments,
+                &params,
+                &cfg,
+                None,
+            );
+            let timeout = timeout_ms
+                .map(Duration::from_millis)
+                .unwrap_or(DEFAULT_RPC_TIMEOUT);
+            let resp = self
+                .rpc(&target, "SendUserCascadeMessage", &req_body, timeout)
+                .await?;
+            let is_queued = params["queued"].as_bool().unwrap_or(false);
+            if !is_queued {
+                self.store.apply_delta(
+                    key,
+                    SessionDelta::RunStateChanged {
+                        run_state: RunState {
+                            phase: RunPhase::Running,
+                            active_turn_id: Some(client_message_id.clone()),
+                            status_text: Some("CASCADE_RUN_STATUS_RUNNING".to_owned()),
+                            error: None,
+                        },
+                    },
+                );
+            }
+            if params["attachStream"].as_bool().unwrap_or(true) {
+                self.ensure_state_stream(ctx, key, &target);
+            }
+            Ok(json!({
+                "cascadeId": key.conversation_id,
+                "clientMessageId": client_message_id,
+                "response": resp,
+            }))
+        })
+    }
+
+    fn cancel_turn<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let empty = json!({});
+            let target = self.resolve_target(ctx, &empty).await?;
+            let body = json!({
+                "cascadeId": key.conversation_id,
+                "killBackgroundTasks": true
+            });
+            let resp = self
+                .rpc(
+                    &target,
+                    "CancelCascadeInvocation",
+                    &body,
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            Ok(json!({
+                "cascadeId": key.conversation_id,
+                "cancelRequested": true,
+                "response": resp,
+            }))
+        })
+    }
+
+    fn respond_approval<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        request_id: &'a str,
+        result: Option<Value>,
+        error: Option<Value>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let params_ref = result.as_ref().filter(|v| v.is_object());
+            let fallback_empty = json!({});
+            let target = self
+                .resolve_target(ctx, params_ref.unwrap_or(&fallback_empty))
+                .await?;
+            let pending = self.store.snapshot(key).and_then(|snap| {
+                snap.pending_approvals
+                    .into_iter()
+                    .find(|a| a.request_id == request_id)
+            });
+            let dispatch = build_approval_dispatch(
+                &key.conversation_id,
+                request_id,
+                result.as_ref(),
+                error.as_ref(),
+                pending.as_ref(),
+            )?;
+
+            match dispatch {
+                ApprovalDispatch::Single {
+                    request_id: rid,
+                    rpc_body,
+                } => {
+                    let resp = self
+                        .rpc(
+                            &target,
+                            "HandleCascadeUserInteraction",
+                            &rpc_body,
+                            DEFAULT_RPC_TIMEOUT,
+                        )
+                        .await?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: rid.clone(),
+                        },
+                    );
+                    Ok(json!({ "resolved": rid, "response": resp }))
+                }
+                ApprovalDispatch::Batch(items) => {
+                    let mut resolved = Vec::with_capacity(items.len());
+                    for (rid, rpc_body) in items {
+                        let resp = self
+                            .rpc(
+                                &target,
+                                "HandleCascadeUserInteraction",
+                                &rpc_body,
+                                DEFAULT_RPC_TIMEOUT,
+                            )
+                            .await?;
+                        self.store.apply_delta(
+                            key,
+                            SessionDelta::ApprovalResolved {
+                                request_id: rid.clone(),
+                            },
+                        );
+                        resolved.push(json!({ "requestId": rid, "response": resp }));
+                    }
+                    Ok(json!({ "batch": true, "resolved": resolved }))
+                }
+                ApprovalDispatch::Terminate {
+                    request_id: rid,
+                    step_indices,
+                } => {
+                    let body = json!({
+                        "cascadeId": key.conversation_id,
+                        "stepIndices": step_indices
+                    });
+                    let resp = self
+                        .rpc(&target, "CancelCascadeSteps", &body, DEFAULT_RPC_TIMEOUT)
+                        .await?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: rid.clone(),
+                        },
+                    );
+                    Ok(json!({
+                        "terminated": true,
+                        "stepIndices": step_indices,
+                        "response": resp
+                    }))
+                }
+                ApprovalDispatch::TerminateAndContinue {
+                    request_id: rid,
+                    step_indices,
+                    continue_prompt,
+                    params,
+                } => {
+                    let cancel_body = json!({
+                        "cascadeId": key.conversation_id,
+                        "stepIndices": step_indices
+                    });
+                    let cancel_resp = self
+                        .rpc(
+                            &target,
+                            "CancelCascadeSteps",
+                            &cancel_body,
+                            DEFAULT_RPC_TIMEOUT,
+                        )
+                        .await?;
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::ApprovalResolved {
+                            request_id: rid.clone(),
+                        },
+                    );
+                    let cfg = self.session_config(key);
+                    let (client_message_id, send_body) = build_send_message_request(
+                        &key.conversation_id,
+                        &json!(continue_prompt),
+                        &[],
+                        &params,
+                        &cfg,
+                        None,
+                    );
+                    let send_resp = self
+                        .rpc(
+                            &target,
+                            "SendUserCascadeMessage",
+                            &send_body,
+                            DEFAULT_RPC_TIMEOUT,
+                        )
+                        .await?;
+                    Ok(json!({
+                        "terminated": true,
+                        "continued": true,
+                        "stepIndices": step_indices,
+                        "clientMessageId": client_message_id,
+                        "cancelResponse": cancel_resp,
+                        "sendResponse": send_resp
+                    }))
+                }
+            }
+        })
+    }
+
+    fn set_config<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        patch: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let mut annotations_response = Value::Null;
+            if let Some((ann_patch, merge)) = extract_annotations_patch(&patch) {
+                let target = self.resolve_target(ctx, &patch).await?;
+                annotations_response = self
+                    .update_annotations(&target, key, &ann_patch, merge)
+                    .await?;
+            }
+            let cfg = self.update_session_config(key, &patch);
+            let options = build_config_options(&cfg);
+            if !options.is_empty() {
+                self.store.apply_delta(
+                    key,
+                    SessionDelta::ConfigUpdated {
+                        config_options: options,
+                    },
+                );
+            }
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "config": cfg.to_config_summary() }),
+                },
+            );
+
+            Ok(json!({
+                "config": cfg.to_config_summary(),
+                "configAppliesOnNextTurn": true,
+                "annotationsResponse": annotations_response
+            }))
+        })
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let empty = json!({});
+            let target = self.resolve_target(ctx, &empty).await?;
+            let resp = self
+                .rpc(
+                    &target,
+                    "DeleteCascadeTrajectory",
+                    &json!({ "cascadeId": key.conversation_id }),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            stop_keyed_stream(&self.active_streams, key);
+            self.session_configs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(key);
+            self.cached_annotations
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(key);
+            Ok(json!({ "deleted": true, "cascadeId": key.conversation_id, "response": resp }))
+        })
+    }
+
+    fn rename_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        title: String,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let empty = json!({});
+            let target = self.resolve_target(ctx, &empty).await?;
+            let ann = json!({ "title": title });
+            let body = json!({
+                "cascadeId": key.conversation_id,
+                "cascadeIds": [key.conversation_id],
+                "annotations": ann,
+                "mergeAnnotations": true
+            });
+            let resp = self
+                .rpc(
+                    &target,
+                    "UpdateConversationAnnotations",
+                    &body,
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            self.cache_annotations_patch(key, &ann, false);
+            Ok(json!({ "renamed": true, "title": title, "response": resp }))
+        })
+    }
+
+    fn archive_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let empty = json!({});
+            let target = self.resolve_target(ctx, &empty).await?;
+            let patch = json!({
+                "archived": archived,
+                "archivalStatusTimestamp": rfc3339_now()
+            });
+            let resp = self.update_annotations(&target, key, &patch, false).await?;
+            Ok(json!({ "archived": archived, "response": resp }))
+        })
+    }
+
+    fn fork_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_target(ctx, &params).await?;
+            let target_step = if let Some(step) = params["forkAtStepIndex"]
+                .as_i64()
+                .or_else(|| params["stepIndex"].as_i64())
+            {
+                if step < 0 {
+                    return Err(DriverError::bad_request("forkAtStepIndex must be >= 0"));
+                }
+                step as i32
+            } else {
+                let steps_resp = self
+                    .rpc(
+                        &target,
+                        "GetCascadeTrajectorySteps",
+                        &json!({
+                            "cascadeId": key.conversation_id,
+                            "trajectoryVerbosity": "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED"
+                        }),
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await?;
+                let count = steps_resp["steps"].as_array().map(Vec::len).unwrap_or(0);
+                if count == 0 {
+                    return Err(DriverError::conflict(
+                        "Cannot fork AGY conversation with zero trajectory steps",
+                    ));
+                }
+                (count - 1) as i32
+            };
+
+            let mut req = Map::new();
+            req.insert("sourceCascadeId".to_owned(), json!(key.conversation_id));
+            req.insert("forkAtStepIndex".to_owned(), json!(target_step));
+            if let Some(ws_target) = params["targetForkWorkspace"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+            {
+                req.insert("targetForkWorkspace".to_owned(), json!(ws_target));
+            }
+            if let Some(uris) = params["sourceWorkspaceUris"]
+                .as_array()
+                .filter(|a| !a.is_empty())
+            {
+                req.insert("sourceWorkspaceUris".to_owned(), Value::Array(uris.clone()));
+            }
+            let resp = self
+                .rpc(
+                    &target,
+                    "ForkConversation",
+                    &Value::Object(req),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            let new_id = resp["newCascadeId"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    DriverError::internal("AGY ForkConversation returned no newCascadeId")
+                })?
+                .to_owned();
+            let new_key = SessionKey::validated(&ctx.profile, ProviderId::Agy, new_id)
+                .map_err(DriverError::bad_request)?;
+            let mut snap = SessionSnapshot::empty(new_key);
+            snap.native_ext = json!({
+                "forkedFrom": key.conversation_id,
+                "forkedAtStepIndex": resp["forkedAtStepIndex"].as_i64().unwrap_or(target_step as i64),
+                "newWorkspaceUri": resp["newWorkspaceUri"],
+                "warnings": resp["warnings"],
+            });
+            Ok(self.store.replace_snapshot(snap))
+        })
+    }
+
+    fn revert_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_target(ctx, &params).await?;
+            let target_step: i32 = if let Some(idx) = params["stepIndex"].as_i64() {
+                if idx < 0 {
+                    return Err(DriverError::bad_request("stepIndex must be >= 0"));
+                }
+                idx as i32
+            } else {
+                let steps_resp = self
+                    .rpc(
+                        &target,
+                        "GetCascadeTrajectorySteps",
+                        &json!({
+                            "cascadeId": key.conversation_id,
+                            "trajectoryVerbosity": "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED"
+                        }),
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await?;
+                let steps = steps_resp["steps"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let user_idx = steps.iter().rposition(|s| {
+                    s["type"].as_str() == Some("CORTEX_STEP_TYPE_USER_INPUT")
+                        || s.get("userInput").is_some()
+                });
+                let Some(user_step) = user_idx else {
+                    return Err(DriverError::conflict(
+                        "No user input step found to revert in AGY trajectory",
+                    ));
+                };
+                if user_step == 0 {
+                    let resp = self
+                        .rpc(
+                            &target,
+                            "DeleteCascadeTrajectory",
+                            &json!({ "cascadeId": key.conversation_id }),
+                            DEFAULT_RPC_TIMEOUT,
+                        )
+                        .await?;
+                    return Ok(json!({
+                        "revertedToStep": -1,
+                        "deleted": true,
+                        "response": resp
+                    }));
+                }
+                (user_step - 1) as i32
+            };
+
+            let conversation_only = params["conversationOnly"].as_bool().unwrap_or(true);
+            let mut req = Map::new();
+            req.insert("cascadeId".to_owned(), json!(key.conversation_id));
+            req.insert("stepIndex".to_owned(), json!(target_step));
+            req.insert("conversationOnly".to_owned(), json!(conversation_only));
+            if let Some(model) = params["model"]
+                .as_str()
+                .or_else(|| params["modelEnum"].as_str())
+                .filter(|s| !s.is_empty())
+            {
+                req.insert(
+                    "overrideConfig".to_owned(),
+                    json!({ "plannerConfig": { "requestedModel": { "model": model } } }),
+                );
+            }
+            let resp = self
+                .rpc(
+                    &target,
+                    "RevertToCascadeStep",
+                    &Value::Object(req),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            Ok(json!({ "revertedToStep": target_step, "response": resp }))
+        })
+    }
+
+    fn compact_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let force = params["force"].as_bool().unwrap_or(false);
+            if !force {
+                if let Some(snap) = self.store.snapshot(key) {
+                    if matches!(
+                        snap.run_state.phase,
+                        RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                    ) {
+                        return Err(DriverError::conflict(
+                            "Cannot compact AGY session while turn is active or awaiting approval",
+                        ));
+                    }
+                }
+            }
+            let target = self.resolve_target(ctx, &params).await?;
+            let mut slash_req = Map::new();
+            slash_req.insert("cascadeId".to_owned(), json!(key.conversation_id));
+            slash_req.insert("enablePersonal".to_owned(), json!(true));
+            if let Some(uris) = params["workspaceUris"].as_array().filter(|a| !a.is_empty()) {
+                slash_req.insert("workspaceUris".to_owned(), Value::Array(uris.clone()));
+            } else if let Some(uri) = params["workspaceUri"].as_str().filter(|s| !s.is_empty()) {
+                slash_req.insert("workspaceUris".to_owned(), json!([uri]));
+            }
+            if let Some(project_id) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
+                slash_req.insert("projectId".to_owned(), json!(project_id));
+            }
+            let slash_resp = self
+                .rpc(
+                    &target,
+                    "GetSlashCommands",
+                    &Value::Object(slash_req),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            let compact_item = resolve_native_compact_item(&slash_resp)?;
+            let cfg = self.session_config(key);
+            let (client_message_id, send_body) = build_send_message_request(
+                &key.conversation_id,
+                &json!("/compact"),
+                &[],
+                &params,
+                &cfg,
+                Some(vec![compact_item]),
+            );
+            let resp = self
+                .rpc(
+                    &target,
+                    "SendUserCascadeMessage",
+                    &send_body,
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
+            Ok(json!({
+                "compacted": true,
+                "cascadeId": key.conversation_id,
+                "clientMessageId": client_message_id,
+                "response": resp
+            }))
+        })
+    }
+
+    fn native_action<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        action: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        self.execute_native_action(ctx, key, action, params)
+    }
+}

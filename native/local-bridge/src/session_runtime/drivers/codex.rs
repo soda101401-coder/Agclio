@@ -1,18 +1,23 @@
 //! Codex ProviderDriver backed directly by the native Rust Codex stdio host.
 
-use super::codex_projection::{build_codex_snapshot, project_codex_bridge_frame};
+use super::codex_projection::{
+    build_codex_snapshot, extract_config_options, merge_config_options, project_codex_bridge_frame,
+};
 use crate::{
-    codex_host,
+    codex_attachment, codex_host,
     codex_stdio::{self, Codex},
+    codex_turn_meta::RolloutPaths,
+    permissions::codex as codex_perms,
     session_runtime::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
-            SessionSummary,
+            now_ms, ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta, SessionKey,
+            SessionSnapshot, SessionSummary,
         },
     },
 };
+use base64::Engine as _;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -21,10 +26,18 @@ use std::{
 };
 use tokio::time::Instant;
 
+const INLINE_IMAGE_BUDGET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_INLINE_TEXT_BYTES: usize = 512 * 1024;
+
+#[cfg(test)]
+type MockRpcFn = Arc<dyn Fn(&str, Value) -> Value + Send + Sync>;
+
 #[derive(Clone)]
 pub enum CodexSource {
     Direct(Codex),
     Hosted(codex_host::Host),
+    #[cfg(test)]
+    Mock(MockRpcFn, Option<RolloutPaths>),
 }
 
 pub struct CodexDriver {
@@ -54,9 +67,36 @@ impl CodexDriver {
                         DriverError::unavailable(err.to_string())
                     }
                 })?,
+            #[cfg(test)]
+            CodexSource::Mock(_, _) => {
+                return Err(DriverError::unavailable("Mock Codex does not expose stdio handle"));
+            }
         };
         self.ensure_event_bridge(&codex, &ctx.profile);
         Ok(codex)
+    }
+
+    fn rollout_paths(&self, ctx: &DriverContext) -> Option<RolloutPaths> {
+        match &self.source {
+            #[cfg(test)]
+            CodexSource::Mock(_, rollout) => rollout.clone(),
+            _ => self.resolve_codex(ctx).ok().and_then(|c| c.rollout_paths()),
+        }
+    }
+
+    async fn rpc(
+        &self,
+        ctx: &DriverContext,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> Result<Value, DriverError> {
+        #[cfg(test)]
+        if let CodexSource::Mock(handler, _) = &self.source {
+            return Ok(handler(method, params));
+        }
+        let codex = self.resolve_codex(ctx)?;
+        Ok(codex.dispatch(method.to_owned(), params, limit).await)
     }
 
     /// Spawns at most one background event projector per (Codex generation, profile).
@@ -89,277 +129,411 @@ impl CodexDriver {
     }
 }
 
-impl ProviderDriver for CodexDriver {
-    fn id(&self) -> ProviderId {
-        ProviderId::Codex
-    }
+#[path = "codex_commands.rs"]
+mod commands;
 
-    fn list_sessions<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            let reply = codex
-                .dispatch("thread/list".to_owned(), json!({}), Duration::from_secs(30))
-                .await;
-            let result = extract_rpc_result(&reply)?;
-            let rows = result["data"]
-                .as_array()
-                .or_else(|| result["threads"].as_array())
-                .cloned()
-                .unwrap_or_default();
-            let mut summaries = Vec::with_capacity(rows.len());
-            for row in rows {
-                let Some(id) = row["id"].as_str().filter(|s| !s.is_empty()) else {
-                    continue;
-                };
-                let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Codex, id) else {
-                    continue;
-                };
-                let title = row["preview"]
-                    .as_str()
-                    .or_else(|| row["title"].as_str())
-                    .unwrap_or("Codex")
-                    .to_owned();
-                let cwd = row["cwd"].as_str().map(str::to_owned);
-                let updated_at_ms = row["updatedAt"]
-                    .as_i64()
-                    .or_else(|| row["createdAt"].as_i64())
-                    .unwrap_or_else(now_ms);
-                let phase = self
-                    .store
-                    .snapshot(&key)
-                    .map_or(RunPhase::Idle, |s| s.run_state.phase);
-                summaries.push(SessionSummary {
-                    key,
-                    title,
-                    cwd,
-                    updated_at_ms,
-                    phase,
-                    native_ext: Value::Null,
-                });
-            }
-            Ok(summaries)
-        })
-    }
+fn resolve_codex_native_action(
+    action: &str,
+    thread_id: &str,
+    params: Value,
+) -> Result<(&'static str, Value, Duration), DriverError> {
+    let mut obj = params.as_object().cloned().unwrap_or_default();
+    let short = Duration::from_secs(30);
+    let long = Duration::from_secs(60);
 
-    fn create_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            let params = if params.is_object() { params } else { json!({}) };
-            let reply = codex
-                .dispatch("thread/start".to_owned(), params, Duration::from_secs(60))
-                .await;
-            let result = extract_rpc_result(&reply)?;
-            let thread_id = result["thread"]["id"]
-                .as_str()
-                .or_else(|| result["threadId"].as_str())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| DriverError::internal("Codex thread/start returned no thread id"))?;
-            let key = SessionKey::validated(&ctx.profile, ProviderId::Codex, thread_id)
-                .map_err(DriverError::internal)?;
-            let mut snapshot = SessionSnapshot::empty(key);
-            snapshot.native_ext = json!({ "thread": result["thread"] });
-            Ok(self.store.replace_snapshot(snapshot))
-        })
-    }
-
-    fn resume_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        mut params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            if !params.is_object() {
-                params = json!({});
-            }
-            params["threadId"] = json!(key.conversation_id);
-            let reply = codex
-                .dispatch("thread/resume".to_owned(), params, Duration::from_secs(60))
-                .await;
-            let result = extract_rpc_result(&reply)?;
-            let pending = codex.pending_requests().await;
-            let snapshot = build_codex_snapshot(key, &result, &pending);
-            Ok(self.store.replace_snapshot(snapshot))
-        })
-    }
-
-    fn send_turn<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        input: Value,
-        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
-        mut params: Value,
-        timeout_ms: Option<u64>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            if !params.is_object() {
-                params = json!({});
-            }
-            params["threadId"] = json!(key.conversation_id);
-            if !input.is_null() {
-                params["input"] = input;
-            }
-            let has_input = params["input"]
-                .as_array()
-                .is_some_and(|items| !items.is_empty());
-            if !has_input {
-                return Err(DriverError::bad_request(
-                    "Codex send requires non-empty input array",
-                ));
-            }
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Starting,
-                        active_turn_id: None,
-                        status_text: Some("Starting turn".to_owned()),
-                        error: None,
-                    },
-                },
-            );
-            let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-            let reply = codex
-                .dispatch("turn/start".to_owned(), params, limit)
-                .await;
-            if reply["success"] != true {
-                let err_msg = reply["error"]
-                    .as_str()
-                    .unwrap_or("Codex turn/start failed")
-                    .to_owned();
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState {
-                            phase: RunPhase::Error,
-                            active_turn_id: None,
-                            status_text: None,
-                            error: Some(err_msg.clone()),
-                        },
-                    },
-                );
-                return Err(DriverError::internal(err_msg));
-            }
-            Ok(reply)
-        })
-    }
-
-    fn cancel_turn<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Cancelling,
-                        active_turn_id: self
-                            .store
-                            .snapshot(key)
-                            .and_then(|s| s.run_state.active_turn_id),
-                        status_text: Some("Cancelling".to_owned()),
-                        error: None,
-                    },
-                },
-            );
-            let deadline = Instant::now() + Duration::from_secs(30);
-            let reply = codex_stdio::session_routes::cancel_turn(
-                &codex,
-                &key.conversation_id,
-                deadline,
-            )
-            .await;
-            if reply["success"] != true {
-                return Err(DriverError::internal(
-                    reply["error"]
-                        .as_str()
-                        .unwrap_or("Codex cancel failed"),
-                ));
-            }
-            if reply["result"]["status"].as_str() == Some("alreadyIdle") {
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState::default(),
-                    },
+    match action {
+        "account/read" | "account.read" | "account_read" => {
+            obj.entry("refreshToken".to_owned())
+                .or_insert_with(|| json!(false));
+            Ok(("account/read", Value::Object(obj), short))
+        }
+        "account/login/start" | "account.login.start" | "login_start" => {
+            if !obj.contains_key("type") {
+                let device = obj
+                    .remove("deviceCode")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                obj.insert(
+                    "type".to_owned(),
+                    json!(if device {
+                        "chatgptDeviceCode"
+                    } else {
+                        "chatgpt"
+                    }),
                 );
             }
-            Ok(reply)
-        })
-    }
-
-    fn respond_approval<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        request_id: &'a str,
-        result: Option<Value>,
-        error: Option<Value>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            let reply = codex
-                .reply_request(request_id.to_owned(), result, error)
-                .await;
-            if reply["success"] != true {
+            Ok(("account/login/start", Value::Object(obj), long))
+        }
+        "account/login/cancel" | "account.login.cancel" | "login_cancel" => {
+            Ok(("account/login/cancel", Value::Object(obj), short))
+        }
+        "account/logout" | "account.logout" | "logout" => {
+            Ok(("account/logout", Value::Object(obj), short))
+        }
+        "account/rateLimits/read" | "account.rateLimits.read" | "rate_limits" => {
+            Ok(("account/rateLimits/read", Value::Object(obj), short))
+        }
+        "model/list" | "model.list" | "models" => {
+            obj.entry("limit".to_owned()).or_insert_with(|| json!(100));
+            Ok(("model/list", Value::Object(obj), short))
+        }
+        "collaborationMode/list" | "collaboration_modes" => {
+            Ok(("collaborationMode/list", Value::Object(obj), short))
+        }
+        "thread/queue/add" | "queue_add" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/queue/add", Value::Object(obj), short))
+        }
+        "thread/queue/list" | "queue_list" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/queue/list", Value::Object(obj), short))
+        }
+        "thread/queue/start" | "queue_start" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/queue/start", Value::Object(obj), short))
+        }
+        "thread/queue/delete" | "queue_delete" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/queue/delete", Value::Object(obj), short))
+        }
+        "review/start" | "review_start" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            if !obj.contains_key("target") {
+                let target = match obj
+                    .remove("instructions")
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    Some(inst) => json!({ "type": "custom", "instructions": inst }),
+                    None => json!({ "type": "uncommittedChanges" }),
+                };
+                obj.insert("target".to_owned(), target);
+            }
+            Ok(("review/start", Value::Object(obj), long))
+        }
+        "hooks/list" | "hooks_list" => {
+            normalize_cwds(&mut obj);
+            Ok(("hooks/list", Value::Object(obj), short))
+        }
+        "thread/goal/get" | "goal_get" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/goal/get", Value::Object(obj), short))
+        }
+        "thread/goal/set" | "goal_set" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            obj.entry("origin".to_owned())
+                .or_insert_with(|| json!("user"));
+            Ok(("thread/goal/set", Value::Object(obj), short))
+        }
+        "thread/goal/clear" | "goal_clear" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            obj.entry("origin".to_owned())
+                .or_insert_with(|| json!("user"));
+            Ok(("thread/goal/clear", Value::Object(obj), short))
+        }
+        "thread/memory/read" | "memory_read" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/memory/read", Value::Object(obj), short))
+        }
+        "mcpServer/oauth/login" | "mcp_oauth_login" => {
+            if !obj.contains_key("name") {
                 return Err(DriverError::bad_request(
-                    reply["error"]
-                        .as_str()
-                        .unwrap_or("Codex approval reply rejected"),
+                    "mcpServer/oauth/login requires 'name'",
                 ));
             }
-            self.store.apply_delta(
-                key,
-                SessionDelta::ApprovalResolved {
-                    request_id: request_id.to_owned(),
-                },
-            );
-            Ok(reply)
-        })
+            obj.entry("threadId".to_owned())
+                .or_insert_with(|| json!(thread_id));
+            Ok(("mcpServer/oauth/login", Value::Object(obj), long))
+        }
+        "mcpServerStatus/list" | "mcp_status" => {
+            obj.entry("detail".to_owned())
+                .or_insert_with(|| json!("toolsAndAuthOnly"));
+            Ok(("mcpServerStatus/list", Value::Object(obj), long))
+        }
+        "skills/list" | "skills_list" => {
+            normalize_cwds(&mut obj);
+            Ok(("skills/list", Value::Object(obj), short))
+        }
+        "turn/steer" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("turn/steer", Value::Object(obj), short))
+        }
+        "thread/read" => {
+            obj.insert("threadId".to_owned(), json!(thread_id));
+            Ok(("thread/read", Value::Object(obj), short))
+        }
+        _ => Err(DriverError::not_implemented(format!(
+            "Codex native action '{action}' is not supported"
+        ))),
+    }
+}
+
+fn normalize_cwds(obj: &mut serde_json::Map<String, Value>) {
+    if !obj.contains_key("cwds") {
+        if let Some(cwd) = obj
+            .remove("cwd")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .filter(|s| !s.is_empty())
+        {
+            obj.insert("cwds".to_owned(), json!([cwd]));
+        }
+    }
+}
+
+fn normalize_codex_config_patch(patch: &Value) -> Result<Value, DriverError> {
+    let Some(src) = patch.as_object() else {
+        return Err(DriverError::bad_request(
+            "Config patch must be a JSON object",
+        ));
+    };
+    let mut out = src.clone();
+
+    if let Some(mode) = out
+        .remove("permissionMode")
+        .or_else(|| out.remove("mode"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .filter(|s| !s.is_empty())
+    {
+        let model = out.get("model").and_then(Value::as_str).map(str::to_owned);
+        let effort = out
+            .get("effort")
+            .or_else(|| out.get("reasoningEffort"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let plan_mode = out
+            .remove("planMode")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let built = codex_perms::build_params(
+            &mode,
+            true,
+            model.as_deref(),
+            effort.as_deref(),
+            plan_mode,
+        )
+        .map_err(DriverError::bad_request)?;
+        if let Some(p) = built["params"].as_object() {
+            for (k, v) in p {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        if !built["collaborationMode"].is_null() && !out.contains_key("collaborationMode") {
+            out.insert("collaborationMode".to_owned(), built["collaborationMode"].clone());
+        }
+    } else if let Some(plan_mode) = out.remove("planMode").and_then(|v| v.as_bool()) {
+        let model = out.get("model").and_then(Value::as_str);
+        let effort = out
+            .get("effort")
+            .or_else(|| out.get("reasoningEffort"))
+            .and_then(Value::as_str);
+        let collab = codex_perms::build_collaboration_mode(model, effort, plan_mode);
+        if !collab.is_null() && !out.contains_key("collaborationMode") {
+            out.insert("collaborationMode".to_owned(), collab);
+        }
     }
 
-    fn set_config<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        mut patch: Value,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let codex = self.resolve_codex(ctx)?;
-            if !patch.is_object() {
-                return Err(DriverError::bad_request("Config patch must be a JSON object"));
+    if let Some(sandbox_mode) = out
+        .remove("sandboxMode")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .filter(|s| !s.is_empty())
+    {
+        let normalized_mode = match sandbox_mode.as_str() {
+            "read-only" | "readOnly" => "read-only",
+            "danger-full-access" | "dangerFullAccess" | "full" => "full",
+            "workspace-write" | "workspaceWrite" | "auto" => "auto",
+            other => {
+                return Err(DriverError::bad_request(format!(
+                    "Unknown Codex sandboxMode: {other}"
+                )));
             }
-            patch["threadId"] = json!(key.conversation_id);
-            let reply = codex
-                .dispatch(
-                    "thread/settings/update".to_owned(),
-                    patch,
-                    Duration::from_secs(30),
-                )
-                .await;
-            if reply["success"] != true {
-                return Err(DriverError::internal(
-                    reply["error"]
-                        .as_str()
-                        .unwrap_or("Codex config update failed"),
-                ));
-            }
-            Ok(reply)
-        })
+        };
+        if !out.contains_key("sandboxPolicy") {
+            out.insert(
+                "sandboxPolicy".to_owned(),
+                codex_perms::sandbox_policy(normalized_mode),
+            );
+        }
     }
+
+    if let Some(approval) = out.get("approvalPolicy").and_then(Value::as_str) {
+        if !matches!(
+            approval,
+            "untrusted" | "on-request" | "never" | "on-failure"
+        ) {
+            return Err(DriverError::bad_request(format!(
+                "Unknown Codex approvalPolicy: {approval}"
+            )));
+        }
+    }
+
+    Ok(Value::Object(out))
+}
+
+fn apply_permission_overrides(params: &mut Value, for_turn: bool) -> Result<(), DriverError> {
+    let has_mode = params.get("permissionMode").is_some()
+        || params.get("mode").is_some()
+        || params.get("sandboxMode").is_some()
+        || params.get("planMode").is_some();
+    if !has_mode {
+        return Ok(());
+    }
+    if for_turn {
+        *params = normalize_codex_config_patch(params)?;
+    }
+    Ok(())
+}
+
+async fn build_codex_turn_inputs(
+    input: &Value,
+    attachments: &[SessionAttachment],
+    params: &Value,
+    rollout: Option<RolloutPaths>,
+) -> Result<Vec<Value>, DriverError> {
+    let mut items = Vec::new();
+    let mut notes = Vec::new();
+
+    if let Some(arr) = input.as_array() {
+        items.extend(arr.iter().cloned());
+    } else if let Some(text) = input.as_str() {
+        if !text.trim().is_empty() {
+            items.push(json!({ "type": "text", "text": text }));
+        }
+    } else if let Some(obj) = input.as_object() {
+        if let Some(text) = obj.get("text").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            items.push(json!({ "type": "text", "text": text }));
+        }
+    } else if input.is_null() {
+        if let Some(arr) = params.get("input").and_then(Value::as_array) {
+            items.extend(arr.iter().cloned());
+        }
+    }
+
+    let mut inline_used = 0usize;
+    for att in attachments {
+        append_codex_attachment(att, &rollout, &mut inline_used, &mut items, &mut notes).await?;
+    }
+
+    if !notes.is_empty() {
+        let joined = notes.join("\n\n");
+        if let Some(first_text) = items
+            .iter_mut()
+            .find(|item| item["type"].as_str() == Some("text") && item["text"].is_string())
+        {
+            let existing = first_text["text"].as_str().unwrap_or("");
+            first_text["text"] = json!(format!("{existing}\n\n{joined}"));
+        } else {
+            items.insert(0, json!({ "type": "text", "text": joined }));
+        }
+    }
+
+    Ok(items)
+}
+
+async fn append_codex_attachment(
+    att: &SessionAttachment,
+    rollout: &Option<RolloutPaths>,
+    inline_used: &mut usize,
+    items: &mut Vec<Value>,
+    notes: &mut Vec<String>,
+) -> Result<(), DriverError> {
+    let b64 = att.base64.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if att.reference && b64.is_none() && !att.path.is_empty() {
+        return Ok(());
+    }
+    let name = if att.name.is_empty() {
+        att.path
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("attachment")
+            .to_owned()
+    } else {
+        att.name.clone()
+    };
+    let mime = att.mime_type.as_deref().unwrap_or("");
+    let is_image = att.is_image || mime.starts_with("image/");
+    let is_audio = att.is_audio || mime.starts_with("audio/");
+
+    let Some(raw_b64) = b64 else {
+        if let Some(url) = att.url.as_deref().filter(|s| !s.is_empty()) {
+            if is_image {
+                items.push(json!({ "type": "image", "url": url }));
+            } else {
+                notes.push(format!("Attached file: {url}"));
+            }
+            return Ok(());
+        }
+        if att.path.starts_with('/') {
+            if is_image {
+                items.push(json!({ "type": "localImage", "path": att.path }));
+            } else if is_audio {
+                items.push(json!({ "type": "localAudio", "path": att.path }));
+            } else {
+                notes.push(format!("Attached file: {}", att.path));
+            }
+        }
+        return Ok(());
+    };
+
+    let clean_b64 = raw_b64
+        .split_once(";base64,")
+        .map(|(_, data)| data)
+        .unwrap_or(raw_b64);
+
+    if is_image && clean_b64.len() <= INLINE_IMAGE_BUDGET_BYTES.saturating_sub(*inline_used) {
+        let img_mime = if mime.is_empty() { "image/png" } else { mime };
+        let url = format!("data:{img_mime};base64,{clean_b64}");
+        *inline_used = inline_used.saturating_add(url.len());
+        items.push(json!({ "type": "image", "url": url }));
+        return Ok(());
+    }
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean_b64.as_bytes())
+        .map_err(|_| DriverError::bad_request(format!("Invalid base64 in attachment '{name}'")))?;
+
+    if !is_image && !is_audio && bytes.len() <= MAX_INLINE_TEXT_BYTES && !bytes.contains(&0) {
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            items.push(json!({
+                "type": "text",
+                "text": format!("Attached file: {name}\n{text}")
+            }));
+            return Ok(());
+        }
+    }
+
+    if let Some(home) = rollout.clone() {
+        let save_name = name.clone();
+        let saved = tokio::task::spawn_blocking(move || codex_attachment::save(&home, &save_name, &bytes))
+            .await
+            .map_err(|e| DriverError::internal(e.to_string()))?
+            .map_err(|e| DriverError::internal(format!("Failed to save Codex attachment: {e}")))?;
+        let path_str = saved.to_string_lossy().into_owned();
+        if is_image {
+            items.push(json!({ "type": "localImage", "path": path_str }));
+        } else if is_audio {
+            items.push(json!({ "type": "localAudio", "path": path_str }));
+        } else {
+            notes.push(format!("Attached file `{name}` (saved at {path_str})"));
+        }
+    } else if is_image {
+        let img_mime = if mime.is_empty() { "image/png" } else { mime };
+        items.push(json!({ "type": "image", "url": format!("data:{img_mime};base64,{clean_b64}") }));
+    } else {
+        notes.push(format!("Attached file `{name}`"));
+    }
+    Ok(())
+}
+
+fn is_method_not_found(reply: &Value) -> bool {
+    let code = reply["code"]
+        .as_i64()
+        .or_else(|| reply["errorCode"].as_i64());
+    if code == Some(-32601) {
+        return true;
+    }
+    let msg = reply["error"].as_str().unwrap_or("").to_ascii_lowercase();
+    msg.contains("method not found") || msg.contains("unknown method") || msg.contains("-32601")
 }
 
 fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
@@ -371,3 +545,7 @@ fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "codex_tests.rs"]
+mod tests;

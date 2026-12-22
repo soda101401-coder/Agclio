@@ -1,0 +1,272 @@
+use super::*;
+use tokio::sync::watch;
+
+#[test]
+fn builds_image_document_text_and_path_attachment_blocks() {
+    let img_b64 = base64::engine::general_purpose::STANDARD.encode(b"\x89PNGfake");
+    let txt_b64 = base64::engine::general_purpose::STANDARD.encode(b"fn main() {}");
+    let pdf_b64 = base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.4");
+    let atts = vec![
+        SessionAttachment {
+            name: "shot.png".into(),
+            mime_type: Some("image/png".into()),
+            base64: Some(img_b64.clone()),
+            is_image: true,
+            ..Default::default()
+        },
+        SessionAttachment {
+            name: "spec.pdf".into(),
+            mime_type: Some("application/pdf".into()),
+            base64: Some(pdf_b64.clone()),
+            ..Default::default()
+        },
+        SessionAttachment {
+            name: "main.rs".into(),
+            mime_type: Some("text/plain".into()),
+            base64: Some(txt_b64),
+            ..Default::default()
+        },
+        SessionAttachment {
+            name: "notes.md".into(),
+            path: "/workspace/notes.md".into(),
+            reference: true,
+            ..Default::default()
+        },
+    ];
+    let blocks = build_user_content_blocks("Inspect these", &atts, None);
+    assert_eq!(blocks[0]["type"], "image");
+    assert_eq!(blocks[0]["source"]["media_type"], "image/png");
+    assert_eq!(blocks[0]["source"]["data"], img_b64);
+    assert_eq!(blocks[1]["type"], "document");
+    assert_eq!(blocks[1]["source"]["data"], pdf_b64);
+    assert_eq!(blocks[2]["type"], "text");
+    assert!(blocks[2]["text"].as_str().unwrap().contains("fn main() {}"));
+    assert!(blocks[3]["text"].as_str().unwrap().contains("/workspace/notes.md"));
+    assert!(blocks[3]["text"].as_str().unwrap().contains("Inspect these"));
+}
+
+#[test]
+fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
+    // 1. Plan approval with mode switch
+    let plan_item = ApprovalItem {
+        request_id: "req-plan".into(),
+        kind: "can_use_tool".into(),
+        title: "ExitPlanMode".into(),
+        payload: json!({
+            "subtype": "can_use_tool",
+            "tool_name": "ExitPlanMode",
+            "tool_use_id": "tu-plan",
+            "input": { "plan": "Do X" }
+        }),
+    };
+    let (resp, mode_req, mode) = build_approval_frames(
+        Some(&plan_item),
+        "req-plan",
+        Some(json!({ "nextMode": "acceptEdits" })),
+        None,
+    )
+    .unwrap();
+    assert_eq!(resp["response"]["response"]["behavior"], "allow");
+    assert_eq!(resp["response"]["response"]["updatedPermissions"][0]["type"], "setMode");
+    assert_eq!(resp["response"]["response"]["updatedPermissions"][0]["mode"], "acceptEdits");
+    assert_eq!(mode_req.unwrap()["request"]["subtype"], "set_permission_mode");
+    assert_eq!(mode.as_deref(), Some("acceptEdits"));
+
+    // 2. Always-Allow suggestion update
+    let bash_item = ApprovalItem {
+        request_id: "req-bash".into(),
+        kind: "can_use_tool".into(),
+        title: "Bash".into(),
+        payload: json!({
+            "subtype": "can_use_tool",
+            "tool_name": "Bash",
+            "tool_use_id": "tu-bash",
+            "input": { "command": "cargo test" },
+            "permission_suggestions": [
+                { "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "cargo test:*" }], "behavior": "allow", "destination": "session" }
+            ]
+        }),
+    };
+    let (always_resp, _, _) = build_approval_frames(
+        Some(&bash_item),
+        "req-bash",
+        Some(json!({ "alwaysAllow": true, "suggestionIndex": 0 })),
+        None,
+    )
+    .unwrap();
+    assert_eq!(always_resp["response"]["response"]["updatedPermissions"][0]["type"], "addRules");
+
+    // 3. AskUserQuestion structured answers
+    let ask_item = ApprovalItem {
+        request_id: "req-ask".into(),
+        kind: "can_use_tool".into(),
+        title: "AskUserQuestion".into(),
+        payload: json!({
+            "subtype": "can_use_tool",
+            "tool_name": "AskUserQuestion",
+            "tool_use_id": "tu-ask",
+            "input": {
+                "questions": [
+                    {
+                        "question": "Pick target",
+                        "multiSelect": false,
+                        "options": [{ "id": "o1", "label": "Android" }, { "id": "o2", "label": "Linux" }]
+                    }
+                ]
+            }
+        }),
+    };
+    let (ask_resp, _, _) = build_approval_frames(
+        Some(&ask_item),
+        "req-ask",
+        Some(json!({
+            "responses": [{
+                "question": "Pick target",
+                "selectedOptionIds": ["o1"],
+                "writeInResponse": "ARM64 only"
+            }]
+        })),
+        None,
+    )
+    .unwrap();
+    let updated = &ask_resp["response"]["response"]["updatedInput"];
+    assert_eq!(updated["answers"]["Pick target"], "Android");
+    assert_eq!(updated["annotations"]["Pick target"]["notes"], "ARM64 only");
+}
+
+#[tokio::test]
+async fn history_lifecycle_list_resume_rename_archive_fork_rewind_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config_dir = tmp.path().join(".claude");
+    let project_dir = config_dir.join("projects").join("-workspace");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let sid = "11111111-1111-4111-8111-111111111111";
+    let u1 = "22222222-2222-4222-8222-222222222222";
+    let a1 = "33333333-3333-4333-8333-333333333333";
+    let u2 = "44444444-4444-4444-8444-444444444444";
+    let transcript = format!(
+        "{}\n{}\n{}\n",
+        json!({"uuid": u1, "type": "user", "cwd": "/workspace", "sessionId": sid, "message": {"role": "user", "content": "First prompt"}}),
+        json!({"uuid": a1, "parentUuid": u1, "type": "assistant", "sessionId": sid, "message": {"id": a1, "role": "assistant", "content": [{"type": "text", "text": "First reply"}]}}),
+        json!({"uuid": u2, "parentUuid": a1, "type": "user", "sessionId": sid, "message": {"role": "user", "content": "Second prompt"}}),
+    );
+    std::fs::write(project_dir.join(format!("{sid}.jsonl")), transcript).unwrap();
+
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::with_config_dir(host, config_dir.clone(), store.clone());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+
+    // List & Resume
+    let listed = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].title, "First prompt");
+    let resumed = driver.resume_session(&ctx, &key, json!({})).await.unwrap();
+    assert_eq!(resumed.messages.len(), 3);
+
+    // Rename & Archive
+    driver.rename_session(&ctx, &key, "Renamed Chat".into()).await.unwrap();
+    driver.archive_session(&ctx, &key, true).await.unwrap();
+    let listed_after = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(listed_after[0].title, "Renamed Chat");
+    assert_eq!(listed_after[0].native_ext["archived"], true);
+
+    // Fork
+    let fork_id = "55555555-5555-4555-8555-555555555555";
+    let forked = driver
+        .fork_session(&ctx, &key, json!({ "newId": fork_id, "title": "Forked Chat" }))
+        .await
+        .unwrap();
+    assert_eq!(forked.key.conversation_id, fork_id);
+    assert_eq!(forked.messages.len(), 3);
+
+    // Revert (rewind before u2 -> keeps u1 and a1)
+    driver.revert_session(&ctx, &key, json!({ "before": u2 })).await.unwrap();
+    let after_rewind = store.snapshot(&key).unwrap();
+    assert_eq!(after_rewind.messages.len(), 2);
+
+    // Delete
+    driver.delete_session(&ctx, &key).await.unwrap();
+    assert!(!project_dir.join(format!("{sid}.jsonl")).exists());
+}
+
+#[tokio::test]
+async fn dispatches_config_compact_and_live_approval_over_host() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "66666666-6666-4666-8666-666666666666";
+    let (mut written_rx, inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::new(host, store.clone());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+
+    // set_config dispatches set_model, set_permission_mode, set_max_thinking_tokens
+    driver
+        .set_config(
+            &ctx,
+            &key,
+            json!({ "model": "claude-opus-4-6", "permissionMode": "plan", "thinkingBudget": 16000 }),
+        )
+        .await
+        .unwrap();
+    let f1 = written_rx.recv().await.unwrap();
+    let f2 = written_rx.recv().await.unwrap();
+    let f3 = written_rx.recv().await.unwrap();
+    assert_eq!(f1["request"]["subtype"], "set_model");
+    assert_eq!(f2["request"]["subtype"], "set_permission_mode");
+    assert_eq!(f3["request"]["subtype"], "set_max_thinking_tokens");
+    assert_eq!(f3["request"]["max_thinking_tokens"], 16000);
+
+    // compact_session dispatches /compact
+    driver
+        .compact_session(&ctx, &key, json!({ "instructions": "keep tests" }))
+        .await
+        .unwrap();
+    let cmp = written_rx.recv().await.unwrap();
+    assert_eq!(cmp["type"], "user");
+    assert_eq!(cmp["message"]["content"], "/compact keep tests");
+
+    // Live Plan approval dispatches control_response + set_permission_mode
+    let req_ev = json!({
+        "type": "control_request",
+        "request_id": "req-live-1",
+        "request": { "subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "tu-1", "input": {} }
+    });
+    inject_tx.send(req_ev.clone()).await.unwrap();
+    project_claude_stream_event(&store, &key, &req_ev);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    driver
+        .respond_approval(&ctx, &key, "req-live-1", Some(json!({ "nextMode": "acceptEdits" })), None)
+        .await
+        .unwrap();
+    let approval_resp = written_rx.recv().await.unwrap();
+    let mode_ctrl = written_rx.recv().await.unwrap();
+    assert_eq!(approval_resp["type"], "control_response");
+    assert_eq!(approval_resp["response"]["response"]["updatedPermissions"][0]["mode"], "acceptEdits");
+    assert_eq!(mode_ctrl["request"]["subtype"], "set_permission_mode");
+    assert_eq!(mode_ctrl["request"]["mode"], "acceptEdits");
+
+    // Usage quota groups computation via native_action
+    let quota = driver
+        .native_action(
+            &ctx,
+            &key,
+            "usage",
+            json!({
+                "usage": {
+                    "rate_limits": {
+                        "five_hour": { "utilization": 25.0, "resets_at": "2026-12-23T00:00:00Z" },
+                        "seven_day": { "utilization": 40.0, "resets_at": "2026-12-29T00:00:00Z" },
+                        "seven_day_opus": { "utilization": 60.0, "resets_at": "2026-12-29T00:00:00Z" }
+                    }
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(quota["quotaGroups"][0]["id"], "all");
+    assert_eq!(quota["quotaGroups"][1]["id"], "model:opus");
+}

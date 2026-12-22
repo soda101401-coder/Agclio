@@ -1,0 +1,202 @@
+use super::*;
+use crate::session_runtime::types::ProviderId;
+
+#[test]
+fn preserves_parent_tool_use_id_on_messages_and_tools() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "subagent-link").unwrap();
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "child-m1",
+            "parent_tool_use_id": "agent-tu-1",
+            "event": {
+                "type": "content_block_delta",
+                "delta": { "type": "text_delta", "text": "Subagent working" }
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "parent_tool_use_id": "agent-tu-1",
+            "message": {
+                "id": "child-m1",
+                "content": [
+                    { "type": "text", "text": "Subagent working" },
+                    { "type": "tool_use", "id": "child-tu-2", "name": "Read", "input": { "file_path": "/a.rs" } }
+                ]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let msg = snap.messages.iter().find(|m| m.id == "child-m1").unwrap();
+    assert_eq!(msg.meta["parent_tool_use_id"], "agent-tu-1");
+    assert_eq!(msg.meta["parentToolUseId"], "agent-tu-1");
+    assert_eq!(msg.tool_calls[0].meta["parent_tool_use_id"], "agent-tu-1");
+    assert_eq!(msg.tool_calls[0].meta["parentToolUseId"], "agent-tu-1");
+}
+
+#[test]
+fn accumulates_input_json_delta_into_input_raw() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "delta-json").unwrap();
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "m-delta",
+            "event": {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": { "type": "tool_use", "id": "tu-bash", "name": "Bash", "input": {} }
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "m-delta",
+            "event": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": { "type": "input_json_delta", "partial_json": "{\"command\":" }
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "m-delta",
+            "event": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": { "type": "input_json_delta", "partial_json": "\"cargo test\"}" }
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let tool = &snap.messages[0].tool_calls[0];
+    assert_eq!(tool.meta["inputRaw"], "{\"command\":\"cargo test\"}");
+    assert_eq!(tool.command.as_deref(), Some("cargo test"));
+}
+
+#[test]
+fn detects_permission_denied_and_auth_and_billing_errors() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "errs").unwrap();
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "content": [{ "type": "tool_use", "id": "tu-deny", "name": "Bash", "input": { "command": "rm -rf /" } }]
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "system",
+            "subtype": "permission_denied",
+            "tool_name": "Bash",
+            "tool_use_id": "tu-deny",
+            "message": "Command blocked by policy IMPORTANT: do not retry"
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.native_ext["permissionDenied"], true);
+    assert_eq!(snap.native_ext["lastPermissionDenied"]["message"], "Command blocked by policy");
+    assert_eq!(snap.messages[0].tool_calls[0].status, "REJECTED");
+
+    let auth_key = SessionKey::validated("default", ProviderId::Claude, "auth-err").unwrap();
+    project_claude_stream_event(
+        &store,
+        &auth_key,
+        &json!({
+            "type": "result",
+            "is_error": true,
+            "api_error_status": 401,
+            "result": "Not logged in · Please run /login"
+        }),
+    );
+    let auth_snap = store.snapshot(&auth_key).unwrap();
+    assert_eq!(auth_snap.run_state.phase, RunPhase::Error);
+    assert_eq!(auth_snap.native_ext["needsLogin"], true);
+    assert_eq!(auth_snap.native_ext["errorCategory"], "auth");
+
+    let bill_key = SessionKey::validated("default", ProviderId::Claude, "bill-err").unwrap();
+    project_claude_stream_event(
+        &store,
+        &bill_key,
+        &json!({
+            "type": "result",
+            "is_error": true,
+            "api_error_status": 402,
+            "result": "Your credit balance is too low"
+        }),
+    );
+    let bill_snap = store.snapshot(&bill_key).unwrap();
+    assert_eq!(bill_snap.native_ext["billingError"], true);
+    assert_eq!(bill_snap.native_ext["errorCategory"], "billing");
+}
+
+#[test]
+fn projects_command_lifecycle_and_config_options() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "cmd-cfg").unwrap();
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "system",
+            "subtype": "init",
+            "model": "claude-sonnet-4-5",
+            "permissionMode": "acceptEdits",
+            "output_style": "default",
+            "fast_mode_state": "off",
+            "slash_commands": ["compact", "review"]
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "command_lifecycle",
+            "command_uuid": "c-1",
+            "state": "queued",
+            "command": "/compact"
+        }),
+    );
+    let queued_snap = store.snapshot(&key).unwrap();
+    assert!(queued_snap.config_options.iter().any(|c| c.id == "model" && c.value == "claude-sonnet-4-5"));
+    assert!(queued_snap.config_options.iter().any(|c| c.id == "permission_mode" && c.value == "acceptEdits"));
+    assert_eq!(queued_snap.native_ext["queuedMessages"]["c-1"]["state"], "queued");
+
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "command_lifecycle",
+            "command_uuid": "c-1",
+            "state": "completed",
+            "command": "/compact",
+            "output": "Compacted successfully"
+        }),
+    );
+    let done_snap = store.snapshot(&key).unwrap();
+    assert!(done_snap.native_ext["queuedMessages"].get("c-1").is_none());
+    assert!(done_snap.messages.iter().any(|m| m.id == "cmd-c-1" && m.text == "Compacted successfully"));
+}

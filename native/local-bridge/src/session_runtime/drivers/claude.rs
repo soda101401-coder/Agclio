@@ -1,40 +1,192 @@
-//! Minimal Claude ProviderDriver backed directly by `claude_stdio::Host`.
+//! Unified Claude ProviderDriver supporting both local and remote `--claude-stdio` modes.
+//! Wires `claude_stdio::Host`, `claude_remote::RemoteHandle`, `claude_history`, and
+//! `claude_control` directly into `SessionRuntime`.
 
-use super::claude_projection::project_claude_stream_event;
+use super::claude_projection::{
+    compute_quota_groups, project_claude_stream_event, upsert_config_option,
+};
 use crate::{
     claude_stdio,
     session_runtime::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
-            SessionSummary,
+            now_ms, ApprovalItem, ConfigOption, ContextWindowState, ProviderId, RunPhase, RunState,
+            SessionAttachment, SessionDelta, SessionKey, SessionSnapshot, SessionSummary,
         },
     },
 };
-use serde_json::{json, Value};
+use base64::Engine;
+use serde_json::{json, Map, Value};
 use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
 };
 
+const INLINE_IMAGE_BYTES: usize = 3_500_000;
+const INLINE_TEXT_BYTES: usize = 256 * 1024;
+const VALID_PERMISSION_MODES: &[&str] = &[
+    "default",
+    "manual",
+    "acceptEdits",
+    "plan",
+    "auto",
+    "dontAsk",
+];
+static UUID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone)]
+pub enum ClaudeSource {
+    Local {
+        host: claude_stdio::Host,
+        config_dir: Option<PathBuf>,
+    },
+    Remote(claude_stdio::RemoteHandle),
+}
+
 pub struct ClaudeDriver {
-    host: claude_stdio::Host,
+    source: ClaudeSource,
     store: SessionStore,
     attached: Arc<Mutex<HashSet<(u64, SessionKey)>>>,
 }
 
 impl ClaudeDriver {
     pub fn new(host: claude_stdio::Host, store: SessionStore) -> Self {
+        let config_dir = default_local_config_dir(&store);
+        Self::from_source(ClaudeSource::Local { host, config_dir }, store)
+    }
+
+    pub fn from_source(source: ClaudeSource, store: SessionStore) -> Self {
         Self {
-            host,
+            source,
             store,
             attached: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
+    #[allow(dead_code)]
+    pub fn with_config_dir(
+        host: claude_stdio::Host,
+        config_dir: PathBuf,
+        store: SessionStore,
+    ) -> Self {
+        Self::from_source(
+            ClaudeSource::Local {
+                host,
+                config_dir: Some(config_dir),
+            },
+            store,
+        )
+    }
+
+    fn host(&self) -> &claude_stdio::Host {
+        match &self.source {
+            ClaudeSource::Local { host, .. } => host,
+            ClaudeSource::Remote(remote) => &remote.host,
+        }
+    }
+
+    async fn resolve_config_dir(
+        &self,
+        session_id: Option<&str>,
+        params: Option<&Value>,
+    ) -> Result<PathBuf, DriverError> {
+        match &self.source {
+            ClaudeSource::Remote(remote) => Ok(remote.config_dir().clone()),
+            ClaudeSource::Local { host, config_dir } => {
+                if let Some(p) = params
+                    .and_then(|v| v["configDir"].as_str().or_else(|| v["config_dir"].as_str()))
+                    .filter(|s| !s.is_empty())
+                {
+                    return Ok(PathBuf::from(p));
+                }
+                if let Some(dir) = config_dir {
+                    return Ok(dir.clone());
+                }
+                if let Some(id) = session_id {
+                    if let Some(dir) = host.session_config_dir(id).await {
+                        return Ok(dir);
+                    }
+                }
+                default_local_config_dir(&self.store).ok_or_else(|| {
+                    DriverError::unavailable("Claude configuration directory unavailable")
+                })
+            }
+        }
+    }
+
+    fn resolve_control_plan(&self, params: &Value) -> Result<claude_stdio::ControlPlan, DriverError> {
+        match &self.source {
+            ClaudeSource::Remote(remote) => {
+                let cwd = params["cwd"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from);
+                remote.control_plan(cwd).map_err(map_io_err)
+            }
+            ClaudeSource::Local { .. } => {
+                if params["plan"].is_object() {
+                    return claude_stdio::ControlPlan::from_value(&params["plan"])
+                        .map_err(DriverError::bad_request_io);
+                }
+                let binary = params["binary"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(find_claude_binary)
+                    .ok_or_else(|| {
+                        DriverError::bad_request("Claude control action requires plan or binary")
+                    })?;
+                let cwd = params["cwd"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_else(|| PathBuf::from("/"));
+                let env: BTreeMap<String, String> = std::env::vars_os()
+                    .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                    .collect();
+                Ok(claude_stdio::ControlPlan::new(vec![binary], cwd, env))
+            }
+        }
+    }
+
+    async fn ensure_remote_prepared(&self, id: &str, params: &Value) -> Result<(), DriverError> {
+        if let ClaudeSource::Remote(remote) = &self.source {
+            if !remote.host.has_live_session(id).await {
+                let opts = if params.is_object() {
+                    json!({
+                        "cwd": params.get("cwd"),
+                        "model": params.get("model"),
+                        "permission_mode": params.get("permissionMode").or_else(|| params.get("permission_mode")),
+                        "effort": params.get("effort"),
+                        "thinking": params.get("thinking"),
+                        "fork_from": params.get("forkFrom").or_else(|| params.get("fork_from")),
+                        "resume_session_at": params.get("resumeSessionAt").or_else(|| params.get("resume_session_at")),
+                        "system_prompt": params.get("systemPrompt").or_else(|| params.get("system_prompt")),
+                        "disallowed_tools": params.get("disallowedTools").cloned().unwrap_or_else(|| json!([])),
+                        "disable_slash_commands": params.get("disableSlashCommands").and_then(Value::as_bool).unwrap_or(false),
+                        "setting_sources": params.get("settingSources").or_else(|| params.get("setting_sources")),
+                    })
+                } else {
+                    json!({})
+                };
+                remote
+                    .prepare_session(id, opts)
+                    .await
+                    .map_err(map_io_err)?;
+            }
+        }
+        Ok(())
+    }
+
     async fn ensure_event_bridge(&self, key: &SessionKey) {
-        let Ok((generation, mut rx)) = self.host.watch_events(&key.conversation_id).await else {
+        let Ok((generation, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
             return;
         };
         let guard_key = (generation, key.clone());
@@ -54,216 +206,438 @@ impl ClaudeDriver {
             attached.lock().unwrap().remove(&guard_key);
         });
     }
+
+    async fn hydrate_from_history_and_live(
+        &self,
+        key: &SessionKey,
+        params: Option<&Value>,
+        full: bool,
+    ) -> SessionSnapshot {
+        let mut history_entries = Vec::new();
+        let mut model_ref = String::new();
+        if let Ok(dir) = self
+            .resolve_config_dir(Some(&key.conversation_id), params)
+            .await
+        {
+            if let Ok((entries, mref)) = claude_stdio::history::read_session_entries(
+                self.host(),
+                dir,
+                key.conversation_id.clone(),
+                full,
+            )
+            .await
+            {
+                history_entries = entries;
+                model_ref = mref;
+            }
+        }
+        let live_events = self
+            .host()
+            .snapshot_events(&key.conversation_id)
+            .await
+            .unwrap_or_default();
+
+        if history_entries.is_empty() && live_events.is_empty() {
+            return self.store.snapshot_or_empty(key);
+        }
+
+        let staging = SessionStore::new();
+        for entry in &history_entries {
+            project_claude_stream_event(&staging, key, entry);
+        }
+        for ev in &live_events {
+            project_claude_stream_event(&staging, key, ev);
+        }
+        let mut snap = staging.snapshot_or_empty(key);
+        if !model_ref.is_empty() {
+            if !snap.native_ext.is_object() {
+                snap.native_ext = json!({});
+            }
+            snap.native_ext["modelRef"] = json!(model_ref);
+        }
+        self.store.replace_snapshot(snap)
+    }
 }
 
-impl ProviderDriver for ClaudeDriver {
-    fn id(&self) -> ProviderId {
-        ProviderId::Claude
-    }
+#[path = "claude_commands.rs"]
+mod commands;
 
-    fn list_sessions<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-    ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
-        Box::pin(async move {
-            let ids = self.host.session_ids().await;
-            let mut out = Vec::with_capacity(ids.len());
-            for id in ids {
-                let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Claude, &id) else {
-                    continue;
-                };
-                let phase = self
-                    .store
-                    .snapshot(&key)
-                    .map_or(RunPhase::Idle, |s| s.run_state.phase);
-                out.push(SessionSummary {
-                    title: id.clone(),
-                    key,
-                    cwd: None,
-                    updated_at_ms: now_ms(),
-                    phase,
-                    native_ext: Value::Null,
-                });
+pub(crate) fn build_user_content_blocks(
+    text: &str,
+    attachments: &[SessionAttachment],
+    recalled_memory: Option<&str>,
+) -> Vec<Value> {
+    let mut blocks = Vec::new();
+    let mut path_refs = Vec::new();
+    let mut notes = Vec::new();
+
+    for att in attachments {
+        let label = if !att.name.is_empty() {
+            att.name.as_str()
+        } else if !att.path.is_empty() {
+            att.path.as_str()
+        } else {
+            "attachment"
+        };
+        let b64 = att.base64.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let mime = resolve_mime(att);
+
+        if att.reference && b64.is_none() {
+            if !att.path.is_empty() {
+                path_refs.push(format!("- {label} ({})", att.path));
+            } else if let Some(url) = att.url.as_deref().filter(|s| !s.is_empty()) {
+                path_refs.push(format!("- {label} ({url})"));
             }
-            Ok(out)
-        })
+            continue;
+        }
+
+        if let Some(data) = b64 {
+            let approx_bytes = data.len() * 3 / 4;
+            if is_supported_image_mime(&mime) && approx_bytes <= INLINE_IMAGE_BYTES {
+                blocks.push(json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime,
+                        "data": data,
+                    }
+                }));
+                continue;
+            }
+            if mime == "application/pdf" && approx_bytes <= INLINE_IMAGE_BYTES {
+                blocks.push(json!({
+                    "type": "document",
+                    "title": label,
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime,
+                        "data": data,
+                    }
+                }));
+                continue;
+            }
+            if approx_bytes <= INLINE_TEXT_BYTES {
+                if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(data) {
+                    if let Ok(utf8) = String::from_utf8(decoded) {
+                        blocks.push(json!({
+                            "type": "text",
+                            "text": format!("Attached file: {label}\n{utf8}"),
+                        }));
+                        continue;
+                    }
+                }
+            }
+            notes.push(format!("[Attachment {label} could not be sent]"));
+            continue;
+        }
+
+        if !att.path.is_empty() {
+            path_refs.push(format!("- {label} ({})", att.path));
+        } else if let Some(url) = att.url.as_deref().filter(|s| !s.is_empty()) {
+            path_refs.push(format!("- {label} ({url})"));
+        } else {
+            notes.push(format!("[Attachment {label} could not be read]"));
+        }
     }
 
-    fn create_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            let id = params["conversationId"]
+    let mut sections = Vec::new();
+    if let Some(mem) = recalled_memory.map(str::trim).filter(|s| !s.is_empty()) {
+        sections.push(mem.to_owned());
+    }
+    if !path_refs.is_empty() {
+        sections.push(format!(
+            "<attached-files>\n{}\n</attached-files>",
+            path_refs.join("\n")
+        ));
+    }
+    sections.extend(notes);
+    if !text.trim().is_empty() {
+        sections.push(text.trim().to_owned());
+    }
+    let full_text = sections.join("\n\n");
+    if !full_text.is_empty() || blocks.is_empty() {
+        blocks.push(json!({
+            "type": "text",
+            "text": if full_text.is_empty() { " " } else { &full_text }
+        }));
+    }
+    blocks
+}
+
+fn build_user_turn_frame(
+    uuid: &str,
+    input: Value,
+    attachments: &[SessionAttachment],
+    params: &Value,
+    recalled_memory: Option<&str>,
+) -> Result<Value, DriverError> {
+    if input.is_object() && input["type"].as_str() == Some("user") {
+        let mut frame = input;
+        if frame.get("uuid").and_then(Value::as_str).is_none_or(str::is_empty) {
+            frame["uuid"] = json!(uuid);
+        }
+        if !attachments.is_empty() {
+            let existing_text = frame["message"]["content"]
                 .as_str()
-                .or_else(|| params["id"].as_str())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| DriverError::bad_request("Claude create requires conversationId"))?;
-            let key = SessionKey::validated(&ctx.profile, ProviderId::Claude, id)
-                .map_err(DriverError::bad_request)?;
-            Ok(self.store.replace_snapshot(SessionSnapshot::empty(key)))
-        })
-    }
-
-    fn resume_session<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        _params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            if let Ok(events) = self.host.snapshot_events(&key.conversation_id).await {
-                for ev in &events {
-                    project_claude_stream_event(&self.store, key, ev);
-                }
-            }
-            self.ensure_event_bridge(key).await;
-            Ok(self.store.snapshot_or_empty(key))
-        })
-    }
-
-    fn send_turn<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        input: Value,
-        _attachments: Vec<crate::session_runtime::types::SessionAttachment>,
-        params: Value,
-        _timeout_ms: Option<u64>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let frame = if input.is_object() && input["type"].as_str() == Some("user") {
-                input
-            } else if let Some(text) = input.as_str().filter(|s| !s.is_empty()) {
-                json!({
-                    "type": "user",
-                    "message": { "role": "user", "content": text }
-                })
-            } else if params.is_object() && params["type"].as_str() == Some("user") {
-                params
+                .unwrap_or("")
+                .to_owned();
+            let mut blocks = build_user_content_blocks(&existing_text, attachments, recalled_memory);
+            if let Some(existing_arr) = frame["message"]["content"].as_array() {
+                let mut combined = existing_arr.clone();
+                combined.append(&mut blocks);
+                frame["message"]["content"] = Value::Array(combined);
             } else {
-                return Err(DriverError::bad_request(
-                    "Claude send requires text input or native user frame",
-                ));
-            };
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Running,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: None,
-                    },
-                },
-            );
-            self.ensure_event_bridge(key).await;
-            self.host
-                .send_frame(&key.conversation_id, frame)
-                .await
-                .map_err(map_io_err)?;
-            Ok(json!({ "dispatched": true }))
-        })
-    }
-
-    fn cancel_turn<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let interrupt = json!({
-                "type": "control_request",
-                "request_id": format!("interrupt-{}", now_ms()),
-                "request": { "subtype": "interrupt" }
-            });
-            self.host
-                .send_frame(&key.conversation_id, interrupt)
-                .await
-                .map_err(map_io_err)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Cancelling,
-                        active_turn_id: None,
-                        status_text: Some("Interrupting".to_owned()),
-                        error: None,
-                    },
-                },
-            );
-            Ok(json!({ "interrupted": true }))
-        })
-    }
-
-    fn respond_approval<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        request_id: &'a str,
-        result: Option<Value>,
-        error: Option<Value>,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let response = match (result, error) {
-                (Some(res), None) => json!({
-                    "subtype": "success",
-                    "request_id": request_id,
-                    "response": res
-                }),
-                (_, Some(err)) => json!({
-                    "subtype": "error",
-                    "request_id": request_id,
-                    "error": err.as_str().unwrap_or("denied")
-                }),
-                (None, None) => {
-                    return Err(DriverError::bad_request(
-                        "Claude approval requires result or error",
-                    ))
-                }
-            };
-            let frame = json!({
-                "type": "control_response",
-                "response": response
-            });
-            self.ensure_event_bridge(key).await;
-            self.host
-                .send_frame(&key.conversation_id, frame)
-                .await
-                .map_err(map_io_err)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::ApprovalResolved {
-                    request_id: request_id.to_owned(),
-                },
-            );
-            Ok(json!({ "resolved": request_id }))
-        })
-    }
-
-    fn set_config<'a>(
-        &'a self,
-        _ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        patch: Value,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            if !patch.is_object() {
-                return Err(DriverError::bad_request("Claude config patch must be a JSON object"));
+                frame["message"]["content"] = Value::Array(blocks);
             }
-            let frame = json!({
-                "type": "control_request",
-                "request_id": format!("cfg-{}", now_ms()),
-                "request": patch
-            });
-            self.ensure_event_bridge(key).await;
-            self.host
-                .send_frame(&key.conversation_id, frame)
-                .await
-                .map_err(map_io_err)?;
-            Ok(json!({ "dispatched": true }))
-        })
+        }
+        return Ok(frame);
+    }
+    if params.is_object() && params["type"].as_str() == Some("user") && attachments.is_empty() {
+        let mut frame = params.clone();
+        if frame.get("uuid").and_then(Value::as_str).is_none_or(str::is_empty) {
+            frame["uuid"] = json!(uuid);
+        }
+        return Ok(frame);
+    }
+
+    let text = input
+        .as_str()
+        .or_else(|| input.get("text").and_then(Value::as_str))
+        .unwrap_or("");
+    if text.trim().is_empty() && attachments.is_empty() {
+        return Err(DriverError::bad_request(
+            "Claude send requires text input, attachments, or native user frame",
+        ));
+    }
+    let blocks = build_user_content_blocks(text, attachments, recalled_memory);
+    Ok(json!({
+        "type": "user",
+        "uuid": uuid,
+        "message": { "role": "user", "content": blocks }
+    }))
+}
+
+#[path = "claude_approvals.rs"]
+mod approvals;
+use approvals::build_approval_frames;
+
+pub(crate) fn build_config_control_requests(patch: &Value) -> Result<Vec<Value>, DriverError> {
+    let Some(obj) = patch.as_object() else {
+        return Err(DriverError::bad_request(
+            "Claude config patch must be a JSON object",
+        ));
+    };
+    if obj.get("subtype").and_then(Value::as_str).is_some() {
+        let mut clean = obj.clone();
+        clean.remove("awaitResponse");
+        return Ok(vec![Value::Object(clean)]);
+    }
+    let mut requests = Vec::new();
+    if let Some(model) = obj.get("model").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        requests.push(json!({ "subtype": "set_model", "model": model }));
+    }
+    if let Some(mode) = obj
+        .get("permissionMode")
+        .or_else(|| obj.get("permission_mode"))
+        .or_else(|| obj.get("mode"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        if !VALID_PERMISSION_MODES.contains(&mode) {
+            return Err(DriverError::bad_request(format!(
+                "Unsupported Claude permission mode '{mode}'"
+            )));
+        }
+        requests.push(json!({ "subtype": "set_permission_mode", "mode": mode }));
+    }
+    let thinking_budget = obj
+        .get("max_thinking_tokens")
+        .or_else(|| obj.get("thinkingBudget"))
+        .or_else(|| obj.get("thinking_budget"))
+        .and_then(Value::as_u64)
+        .or_else(|| match obj.get("thinking") {
+            Some(Value::Bool(false)) => Some(0),
+            Some(Value::Bool(true)) => Some(10_000),
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("off") => Some(0),
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("on") => Some(10_000),
+            _ => None,
+        });
+    if let Some(budget) = thinking_budget {
+        let display = obj
+            .get("thinking_display")
+            .or_else(|| obj.get("thinkingDisplay"))
+            .and_then(Value::as_str)
+            .unwrap_or("summarized");
+        requests.push(json!({
+            "subtype": "set_max_thinking_tokens",
+            "max_thinking_tokens": budget,
+            "thinking_display": display,
+        }));
+    }
+    let mut flags = Map::new();
+    if let Some(effort) = obj.get("effort").or_else(|| obj.get("effortLevel")) {
+        if effort.is_null() || effort.as_str() == Some("default") {
+            flags.insert("effortLevel".to_owned(), Value::Null);
+        } else if let Some(level) = effort.as_str() {
+            flags.insert("effortLevel".to_owned(), json!(level));
+        }
+    }
+    if let Some(fast) = obj
+        .get("fastMode")
+        .or_else(|| obj.get("speed"))
+        .and_then(Value::as_bool)
+    {
+        flags.insert("fastMode".to_owned(), json!(fast));
+    }
+    if let Some(ultra) = obj.get("ultracode").and_then(Value::as_bool) {
+        flags.insert("ultracode".to_owned(), json!(ultra));
+    }
+    if !flags.is_empty() {
+        requests.push(json!({
+            "subtype": "apply_flag_settings",
+            "settings": Value::Object(flags),
+        }));
+    }
+    if requests.is_empty() {
+        return Err(DriverError::bad_request(
+            "Claude config patch contains no supported settings",
+        ));
+    }
+    Ok(requests)
+}
+
+fn apply_config_patch_to_store(store: &SessionStore, key: &SessionKey, requests: &[Value]) {
+    let mut opts = store
+        .snapshot(key)
+        .map(|s| s.config_options)
+        .unwrap_or_default();
+    let mut changed = false;
+    for req in requests {
+        match req["subtype"].as_str() {
+            Some("set_model") => {
+                if let Some(m) = req["model"].as_str() {
+                    upsert_config_option(
+                        &mut opts,
+                        ConfigOption {
+                            id: "model".to_owned(),
+                            category: "model".to_owned(),
+                            label: "Model".to_owned(),
+                            value: json!(m),
+                            choices: Vec::new(),
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            Some("set_permission_mode") => {
+                if let Some(mode) = req["mode"].as_str() {
+                    upsert_config_option(
+                        &mut opts,
+                        ConfigOption {
+                            id: "permission_mode".to_owned(),
+                            category: "permission".to_owned(),
+                            label: "Permission Mode".to_owned(),
+                            value: json!(mode),
+                            choices: VALID_PERMISSION_MODES.iter().map(|m| json!(m)).collect(),
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            Some("set_max_thinking_tokens") => {
+                if let Some(budget) = req["max_thinking_tokens"].as_u64() {
+                    upsert_config_option(
+                        &mut opts,
+                        ConfigOption {
+                            id: "thinking_budget".to_owned(),
+                            category: "thought_level".to_owned(),
+                            label: "Thinking Budget".to_owned(),
+                            value: json!(budget),
+                            choices: Vec::new(),
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if changed {
+        store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: opts });
+    }
+}
+
+fn default_local_config_dir(store: &SessionStore) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(sync) = store.sync() {
+        return Some(sync.home_dir().join(".claude"));
+    }
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"))
+}
+
+fn find_claude_binary() -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join("claude");
+        if candidate.is_file() {
+            return candidate.to_str().map(str::to_owned);
+        }
+    }
+    None
+}
+
+fn resolve_mime(att: &SessionAttachment) -> String {
+    if let Some(m) = att.mime_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return m.to_ascii_lowercase();
+    }
+    let probe = if !att.name.is_empty() { &att.name } else { &att.path };
+    let ext = probe.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg".to_owned(),
+        "png" => "image/png".to_owned(),
+        "gif" => "image/gif".to_owned(),
+        "webp" => "image/webp".to_owned(),
+        "pdf" => "application/pdf".to_owned(),
+        _ if att.is_image => "image/png".to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn is_supported_image_mime(mime: &str) -> bool {
+    matches!(mime, "image/jpeg" | "image/png" | "image/gif" | "image/webp")
+}
+
+fn new_uuid_v4() -> String {
+    let mut bytes = [0u8; 16];
+    let filled = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes))
+        .is_ok();
+    if !filled {
+        use sha2::{Digest, Sha256};
+        let seq = UUID_SEQ.fetch_add(1, Ordering::Relaxed);
+        let digest = Sha256::digest(format!("{}-{}-{}", now_ms(), std::process::id(), seq));
+        bytes.copy_from_slice(&digest[..16]);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16]),
+    )
+}
+
+trait BadRequestIo {
+    fn bad_request_io(err: std::io::Error) -> Self;
+}
+impl BadRequestIo for DriverError {
+    fn bad_request_io(err: std::io::Error) -> Self {
+        DriverError::bad_request(err.to_string())
     }
 }
 
@@ -274,3 +648,15 @@ fn map_io_err(err: std::io::Error) -> DriverError {
         DriverError::internal(err.to_string())
     }
 }
+
+fn map_history_err(err: std::io::Error) -> DriverError {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        DriverError::conflict(err.to_string())
+    } else {
+        DriverError::conflict(err.to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "claude_tests.rs"]
+mod tests;

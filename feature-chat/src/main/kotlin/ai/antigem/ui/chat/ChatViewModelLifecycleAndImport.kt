@@ -200,6 +200,7 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
     if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) openCodeBackend.onAppForegrounded()
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
+    backendRegistry.refreshRustSessions(enabledAgents.value)
     if (ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground || forceReconnect) {
         store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
             ?.id?.let(acpBackend::ensureConnected)

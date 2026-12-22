@@ -1,13 +1,15 @@
 //! Complete native Codex event & history projector into `SessionStore`.
 //! Covers all Codex app-server item types (messages, reasoning, commandExecution,
-//! fileChange, mcpToolCall, webSearch, dynamicToolCall, plan, review, compaction)
-//! and turn-level native events (hooks, autoApprovalReview, goals, queue, diff, usage).
+//! fileChange, mcpToolCall, webSearch, dynamicToolCall, collabAgentToolCall,
+//! subAgentActivity, plan, review, compaction) and turn/thread native events
+//! (hooks, autoApprovalReview, mcpToolCall/progress, fileChange/patchUpdated,
+//! model/rerouted, thread/compacted, settings -> ConfigUpdated, goals, queue, diff, usage).
 
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta,
-        SessionKey, SessionMessage, SessionSnapshot, ToolRecord, UsageSummary,
+        now_ms, ApprovalItem, ConfigOption, ContextWindowState, ProviderId, RunPhase, RunState,
+        SessionDelta, SessionKey, SessionMessage, SessionSnapshot, ToolRecord, UsageSummary,
     },
 };
 use serde_json::{json, Value};
@@ -44,7 +46,7 @@ pub(crate) fn build_codex_snapshot(
                         let target = turn_msg.get_or_insert_with(|| {
                             empty_turn_message(turn_id.as_deref().unwrap_or("codex-turn"))
                         });
-                        target.tool_calls.push(tool);
+                        upsert_tool_dedup(&mut target.tool_calls, tool);
                     } else if item["type"].as_str() == Some("reasoning") {
                         let thought = extract_reasoning_text(item);
                         if !thought.is_empty() {
@@ -72,7 +74,33 @@ pub(crate) fn build_codex_snapshot(
     if !snapshot.pending_approvals.is_empty() {
         snapshot.run_state.phase = RunPhase::WaitingApproval;
     }
+    let settings_src = if result["thread"].is_object() {
+        &result["thread"]
+    } else {
+        result
+    };
+    let mut cfg = extract_config_options(settings_src);
+    if cfg.is_empty() {
+        cfg = extract_config_options(result);
+    }
+    snapshot.config_options = cfg;
     snapshot
+}
+
+fn upsert_tool_dedup(tools: &mut Vec<ToolRecord>, incoming: ToolRecord) {
+    if let Some(existing) = tools.iter_mut().find(|t| t.id == incoming.id) {
+        let prev_output = std::mem::take(&mut existing.output);
+        let prev_cmd = existing.command.clone();
+        *existing = incoming;
+        if existing.output.is_empty() && !prev_output.is_empty() {
+            existing.output = prev_output;
+        }
+        if existing.command.is_none() {
+            existing.command = prev_cmd;
+        }
+    } else {
+        tools.push(incoming);
+    }
 }
 
 fn empty_turn_message(turn_id: &str) -> SessionMessage {
@@ -109,6 +137,30 @@ fn extract_reasoning_text(item: &Value) -> String {
         }
     }
     item["text"].as_str().unwrap_or("").to_owned()
+}
+
+pub(crate) fn extract_subagent_child_id(item: &Value) -> Option<String> {
+    let sender = item["senderThreadId"].as_str();
+    let candidate = match item["type"].as_str()? {
+        "subAgentActivity" => item["agentThreadId"]
+            .as_str()
+            .or_else(|| item["childThreadId"].as_str())
+            .or_else(|| item["subAgentThreadId"].as_str())
+            .or_else(|| item["threadId"].as_str()),
+        "collabAgentToolCall" | "collabToolCall" => item["receiverThreadIds"]
+            .as_array()
+            .and_then(|arr| arr.iter().find_map(|v| v.as_str().filter(|s| !s.is_empty())))
+            .or_else(|| {
+                item["receiverAgents"].as_array().and_then(|arr| {
+                    arr.iter()
+                        .find_map(|a| a["threadId"].as_str().filter(|s| !s.is_empty()))
+                })
+            })
+            .or_else(|| item["childThreadId"].as_str())
+            .or_else(|| item["subAgentThreadId"].as_str()),
+        _ => None,
+    }?;
+    (!candidate.is_empty() && Some(candidate) != sender).then(|| candidate.to_owned())
 }
 
 pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Option<SessionMessage> {
@@ -173,11 +225,11 @@ pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Opti
 
 pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
     let item_type = item["type"].as_str()?;
-    let id = item["id"].as_str().filter(|s| !s.is_empty())?.to_owned();
+    let raw_id = item["id"].as_str().filter(|s| !s.is_empty());
     let status = normalize_status(item["status"].as_str());
     match item_type {
         "commandExecution" => Some(ToolRecord {
-            id,
+            id: raw_id?.to_owned(),
             kind: "bash".to_owned(),
             name: "commandExecution".to_owned(),
             status,
@@ -187,16 +239,9 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
             meta: json!({ "cwd": item["cwd"] }),
         }),
         "fileChange" => {
-            let paths: Vec<String> = item["changes"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|c| c["path"].as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let paths = extract_file_change_paths(&item["changes"]);
             Some(ToolRecord {
-                id,
+                id: raw_id?.to_owned(),
                 kind: "edit_file".to_owned(),
                 name: "fileChange".to_owned(),
                 status,
@@ -206,7 +251,81 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
                 meta: json!({ "paths": paths, "changes": item["changes"] }),
             })
         }
-        "mcpToolCall" | "dynamicToolCall" | "collabToolCall" => {
+        "subAgentActivity" | "collabAgentToolCall" | "collabToolCall" => {
+            if let Some(child_id) = extract_subagent_child_id(item) {
+                let sub_status = if item_type == "subAgentActivity" {
+                    match item["kind"].as_str() {
+                        Some("completed") => "SUCCESS".to_owned(),
+                        Some("interrupted" | "cancelled") => "TERMINATED".to_owned(),
+                        Some("failed" | "error") => "FAILED".to_owned(),
+                        _ => "RUNNING".to_owned(),
+                    }
+                } else {
+                    item["agentsStates"]
+                        .get(&child_id)
+                        .and_then(|st| st["status"].as_str())
+                        .map(|s| match s {
+                            "errored" => "FAILED".to_owned(),
+                            "shutdown" => "TERMINATED".to_owned(),
+                            other => normalize_status(Some(other)),
+                        })
+                        .unwrap_or(status)
+                };
+                let role = item["agentNickname"]
+                    .as_str()
+                    .or_else(|| item["agentRole"].as_str())
+                    .or_else(|| item["agentPath"].as_str())
+                    .or_else(|| item["receiverAgents"][0]["agentNickname"].as_str())
+                    .or_else(|| item["receiverAgents"][0]["agentRole"].as_str())
+                    .unwrap_or("subagent")
+                    .to_owned();
+                let output = item["result"]
+                    .as_str()
+                    .or_else(|| item["summary"].as_str())
+                    .or_else(|| {
+                        item["agentsStates"]
+                            .get(&child_id)
+                            .and_then(|st| st["message"].as_str())
+                    })
+                    .unwrap_or("")
+                    .to_owned();
+                return Some(ToolRecord {
+                    id: format!("subagent:{child_id}"),
+                    kind: "subagent".to_owned(),
+                    name: role,
+                    status: sub_status,
+                    command: item["prompt"].as_str().map(str::to_owned),
+                    output,
+                    exit_code: None,
+                    meta: json!({
+                        "childThreadId": child_id,
+                        "itemType": item_type,
+                        "nativeItemId": raw_id,
+                        "kind": item["kind"],
+                    }),
+                });
+            }
+            let id = raw_id?.to_owned();
+            let tool = item["tool"].as_str().unwrap_or(item_type).to_owned();
+            Some(ToolRecord {
+                id,
+                kind: "mcp".to_owned(),
+                name: tool,
+                status,
+                command: item["prompt"]
+                    .as_str()
+                    .or_else(|| item["arguments"].as_str())
+                    .map(str::to_owned),
+                output: item["result"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| (!item["result"].is_null()).then(|| item["result"].to_string()))
+                    .unwrap_or_default(),
+                exit_code: None,
+                meta: json!({ "itemType": item_type, "arguments": item["arguments"] }),
+            })
+        }
+        "mcpToolCall" | "dynamicToolCall" => {
             let server = item["server"].as_str().unwrap_or("");
             let tool = item["tool"].as_str().unwrap_or(item_type);
             let name = if server.is_empty() {
@@ -215,7 +334,7 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
                 format!("{server}/{tool}")
             };
             Some(ToolRecord {
-                id,
+                id: raw_id?.to_owned(),
                 kind: "mcp".to_owned(),
                 name,
                 status,
@@ -230,7 +349,7 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
             })
         }
         "webSearch" => Some(ToolRecord {
-            id,
+            id: raw_id?.to_owned(),
             kind: "search_web".to_owned(),
             name: "webSearch".to_owned(),
             status,
@@ -240,7 +359,7 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
             meta: item.clone(),
         }),
         "imageView" => Some(ToolRecord {
-            id,
+            id: raw_id?.to_owned(),
             kind: "view_file".to_owned(),
             name: "imageView".to_owned(),
             status,
@@ -253,13 +372,151 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
     }
 }
 
+fn extract_file_change_paths(changes: &Value) -> Vec<String> {
+    changes
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| c["path"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn normalize_status(raw: Option<&str>) -> String {
     match raw {
-        Some("completed" | "success" | "succeeded") => "SUCCESS".to_owned(),
-        Some("failed" | "error") => "FAILED".to_owned(),
-        Some("declined" | "interrupted" | "cancelled") => "TERMINATED".to_owned(),
+        Some("completed" | "success" | "succeeded" | "approved" | "allow") => "SUCCESS".to_owned(),
+        Some("failed" | "error" | "errored" | "denied" | "reject") => "FAILED".to_owned(),
+        Some("declined" | "interrupted" | "cancelled" | "canceled" | "shutdown") => {
+            "TERMINATED".to_owned()
+        }
         _ => "RUNNING".to_owned(),
     }
+}
+
+pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
+    let Some(obj) = settings.as_object() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(model) = obj.get("model").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        out.push(ConfigOption {
+            id: "model".to_owned(),
+            category: "model".to_owned(),
+            label: "Model".to_owned(),
+            value: json!(model),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(effort) = obj
+        .get("effort")
+        .or_else(|| obj.get("reasoningEffort"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.push(ConfigOption {
+            id: "effort".to_owned(),
+            category: "thought_level".to_owned(),
+            label: "Reasoning Effort".to_owned(),
+            value: json!(effort),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(approval) = obj.get("approvalPolicy").filter(|v| !v.is_null()) {
+        let val = match approval {
+            Value::String(s) => json!(s),
+            Value::Object(_) => json!("granular"),
+            other => other.clone(),
+        };
+        out.push(ConfigOption {
+            id: "approvalPolicy".to_owned(),
+            category: "permission".to_owned(),
+            label: "Approval Policy".to_owned(),
+            value: val,
+            choices: Vec::new(),
+        });
+    }
+    if let Some(sandbox) = obj
+        .get("sandboxPolicy")
+        .or_else(|| obj.get("sandbox"))
+        .or_else(|| obj.get("sandboxMode"))
+        .filter(|v| !v.is_null())
+    {
+        let val = sandbox
+            .get("type")
+            .and_then(Value::as_str)
+            .map(|t| json!(t))
+            .unwrap_or_else(|| sandbox.clone());
+        out.push(ConfigOption {
+            id: "sandboxMode".to_owned(),
+            category: "permission".to_owned(),
+            label: "Sandbox".to_owned(),
+            value: val,
+            choices: Vec::new(),
+        });
+    }
+    if let Some(profile) = obj
+        .get("activePermissionProfile")
+        .and_then(|p| p.get("id"))
+        .or_else(|| obj.get("permissions"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.push(ConfigOption {
+            id: "permissionProfile".to_owned(),
+            category: "permission".to_owned(),
+            label: "Permission Profile".to_owned(),
+            value: json!(profile),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(mode) = obj
+        .get("collaborationMode")
+        .and_then(|c| c.get("mode"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.push(ConfigOption {
+            id: "collaborationMode".to_owned(),
+            category: "mode".to_owned(),
+            label: "Mode".to_owned(),
+            value: json!(mode),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(tier) = obj.get("serviceTier").filter(|v| !v.is_null()) {
+        out.push(ConfigOption {
+            id: "serviceTier".to_owned(),
+            category: "speed".to_owned(),
+            label: "Service Tier".to_owned(),
+            value: tier.clone(),
+            choices: Vec::new(),
+        });
+    }
+    out
+}
+
+pub(crate) fn merge_config_options(store: &SessionStore, key: &SessionKey, updates: Vec<ConfigOption>) {
+    if updates.is_empty() {
+        return;
+    }
+    let mut merged = store
+        .snapshot(key)
+        .map(|s| s.config_options)
+        .unwrap_or_default();
+    for opt in updates {
+        if let Some(existing) = merged.iter_mut().find(|c| c.id == opt.id) {
+            *existing = opt;
+        } else {
+            merged.push(opt);
+        }
+    }
+    store.apply_delta(
+        key,
+        SessionDelta::ConfigUpdated {
+            config_options: merged,
+        },
+    );
 }
 
 pub(crate) fn parse_pending_approval(frame: &Value) -> Option<ApprovalItem> {
@@ -273,264 +530,10 @@ pub(crate) fn parse_pending_approval(frame: &Value) -> Option<ApprovalItem> {
     })
 }
 
-/// Projects a raw `bridge_line` frame from `codex_stdio` directly into `SessionStore`.
-pub(crate) fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &Value) {
-    if frame["type"].as_str() != Some("bridge_line") {
-        return;
-    }
-    let payload = &frame["payload"];
-    let Some(method) = payload["method"].as_str() else {
-        return;
-    };
-    let params = &payload["params"];
-    let Some(thread_id) = params["threadId"]
-        .as_str()
-        .or_else(|| params["thread"]["id"].as_str())
-        .filter(|s| !s.is_empty())
-    else {
-        return;
-    };
-    let Ok(key) = SessionKey::validated(profile, ProviderId::Codex, thread_id) else {
-        return;
-    };
+#[path = "codex_live_events.rs"]
+mod live;
+pub(crate) use live::project_codex_bridge_frame;
 
-    if let Some(approval) = parse_pending_approval(frame) {
-        store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
-        return;
-    }
-
-    match method {
-        "turn/started" => {
-            let turn_id = params["turn"]["id"]
-                .as_str()
-                .or_else(|| params["turnId"].as_str())
-                .map(str::to_owned);
-            store.apply_delta(
-                &key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Running,
-                        active_turn_id: turn_id,
-                        status_text: None,
-                        error: None,
-                    },
-                },
-            );
-        }
-        "turn/completed" => {
-            let status = params["turn"]["status"]
-                .as_str()
-                .or_else(|| params["status"].as_str())
-                .unwrap_or("completed");
-            let run_state = if status == "failed" {
-                RunState {
-                    phase: RunPhase::Error,
-                    active_turn_id: None,
-                    status_text: None,
-                    error: params["turn"]["error"]["message"]
-                        .as_str()
-                        .or_else(|| params["error"]["message"].as_str())
-                        .map(str::to_owned),
-                }
-            } else {
-                RunState::default()
-            };
-            store.apply_delta(&key, SessionDelta::RunStateChanged { run_state });
-        }
-        "item/agentMessage/delta" | "item/plan/delta" => {
-            let Some(delta) = params["delta"].as_str() else {
-                return;
-            };
-            let message_id = params["itemId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("assistant-live")
-                .to_owned();
-            let turn_id = params["turnId"].as_str().map(str::to_owned);
-            store.apply_delta(
-                &key,
-                SessionDelta::MessageAppend {
-                    message_id,
-                    role: "assistant".to_owned(),
-                    turn_id,
-                    delta: delta.to_owned(),
-                },
-            );
-        }
-        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-            let Some(delta) = params["delta"].as_str() else {
-                return;
-            };
-            store.apply_delta(
-                &key,
-                SessionDelta::ThoughtAppend {
-                    message_id: turn_message_id(params),
-                    turn_id: params["turnId"].as_str().map(str::to_owned),
-                    delta: delta.to_owned(),
-                },
-            );
-        }
-        "item/started" => {
-            let item = &params["item"];
-            if let Some(tool) = parse_codex_tool_item(item) {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ToolRecordUpsert {
-                        message_id: turn_message_id(params),
-                        turn_id: params["turnId"].as_str().map(str::to_owned),
-                        tool,
-                    },
-                );
-            }
-        }
-        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
-            let Some(tool_id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
-                return;
-            };
-            let Some(delta) = params["delta"].as_str() else {
-                return;
-            };
-            store.apply_delta(
-                &key,
-                SessionDelta::ToolOutputAppend {
-                    message_id: turn_message_id(params),
-                    tool_id: tool_id.to_owned(),
-                    delta: delta.to_owned(),
-                },
-            );
-        }
-        "item/completed" => {
-            let item = &params["item"];
-            let turn_id = params["turnId"].as_str();
-            if let Some(msg) = parse_codex_text_item(item, turn_id) {
-                store.apply_delta(&key, SessionDelta::MessageUpsert { message: msg });
-            } else if let Some(tool) = parse_codex_tool_item(item) {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ToolRecordUpsert {
-                        message_id: turn_message_id(params),
-                        turn_id: turn_id.map(str::to_owned),
-                        tool,
-                    },
-                );
-            } else if let Some(id) = item["id"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::MessageFinish {
-                        message_id: id.to_owned(),
-                        final_text: item["text"].as_str().map(str::to_owned),
-                    },
-                );
-            }
-        }
-        "hook/started" | "hook/completed" => {
-            let hook_id = params["hookId"]
-                .as_str()
-                .or_else(|| params["id"].as_str())
-                .unwrap_or("codex-hook")
-                .to_owned();
-            let status = if method == "hook/started" {
-                "RUNNING".to_owned()
-            } else {
-                normalize_status(params["status"].as_str().or(Some("completed")))
-            };
-            store.apply_delta(
-                &key,
-                SessionDelta::ToolRecordUpsert {
-                    message_id: turn_message_id(params),
-                    turn_id: params["turnId"].as_str().map(str::to_owned),
-                    tool: ToolRecord {
-                        id: format!("hook:{hook_id}"),
-                        kind: "hook".to_owned(),
-                        name: params["hookName"]
-                            .as_str()
-                            .or_else(|| params["event"].as_str())
-                            .unwrap_or("Hook")
-                            .to_owned(),
-                        status,
-                        command: params["command"].as_str().map(str::to_owned),
-                        output: params["output"]
-                            .as_str()
-                            .or_else(|| params["message"].as_str())
-                            .unwrap_or("")
-                            .to_owned(),
-                        exit_code: params["exitCode"].as_i64().map(|v| v as i32),
-                        meta: params.clone(),
-                    },
-                },
-            );
-        }
-        "serverRequest/resolved" => {
-            if let Some(request_id) = params["requestKey"]
-                .as_str()
-                .or_else(|| params["requestId"].as_str())
-            {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ApprovalResolved {
-                        request_id: request_id.to_owned(),
-                    },
-                );
-            }
-        }
-        "thread/goal/updated" | "thread/goal/cleared" => {
-            let patch = if method == "thread/goal/cleared" {
-                json!({ "goal": Value::Null })
-            } else {
-                json!({ "goal": params })
-            };
-            store.apply_delta(&key, SessionDelta::NativeExtPatched { patch });
-        }
-        "turn/diff/updated" | "turn/plan/updated" | "thread/queue/changed" | "thread/settings/updated" => {
-            store.apply_delta(
-                &key,
-                SessionDelta::NativeExtPatched {
-                    patch: json!({ method: params }),
-                },
-            );
-        }
-        "thread/tokenUsage/updated" => {
-            let info = &params["tokenUsage"];
-            let input_tokens = info["last"]["inputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["inputTokens"].as_u64())
-                .unwrap_or(0);
-            let output_tokens = info["last"]["outputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["outputTokens"].as_u64())
-                .unwrap_or(0);
-            let cached_input_tokens = info["last"]["cachedInputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["cachedInputTokens"].as_u64())
-                .unwrap_or(0);
-            let total_tokens = info["total"]["totalTokens"]
-                .as_u64()
-                .unwrap_or(input_tokens + output_tokens);
-            store.apply_delta(
-                &key,
-                SessionDelta::UsageUpdated {
-                    usage: UsageSummary {
-                        input_tokens,
-                        output_tokens,
-                        cached_input_tokens,
-                        total_tokens,
-                    },
-                },
-            );
-            if let Some(max_tokens) = info["modelContextWindow"].as_u64().filter(|&v| v > 0) {
-                let used = info["last"]["totalTokens"].as_u64().unwrap_or(total_tokens);
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ContextUpdated {
-                        context_state: ContextWindowState {
-                            used_tokens: used,
-                            max_tokens,
-                            percent: Some(((used as f64 / max_tokens as f64) * 100.0) as f32),
-                        },
-                    },
-                );
-            }
-        }
-        _ => {}
-    }
-}
+#[cfg(test)]
+#[path = "codex_projection_tests.rs"]
+mod tests;

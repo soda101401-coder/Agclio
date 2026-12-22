@@ -66,6 +66,12 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
     val conversation = store.currentConversation.value ?: return false
     val desired = projectPath.removePrefix("file://").trimEnd('/')
     val owner = backendRegistry.ownerOf(conversation)
+    if (owner == AgentBackendRegistry.Owner.NATIVE) {
+        val backend = backendRegistry.backendOf(conversation.agent)
+        if (backend is ai.antigem.data.session.RustAgentChatBackend && backend.isDraft(conversation.id)) {
+            return backend.selectDraftWorkspace(conversation.id, projectPath)
+        }
+    }
     val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
         (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
     fun matches(): Boolean = store.currentConversation.value?.let {
@@ -437,7 +443,8 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
 
 internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
     val target = conversationFor(conversationId) ?: return
-    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY) {
+    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY &&
+        backendRegistry.backendOf(target.agent) === agyBackend) {
         agyBackend.startPersistentStream(conversationId)
     }
 }

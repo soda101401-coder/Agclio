@@ -246,6 +246,160 @@ fn read(home: &Path, request: &Request) -> io::Result<Value> {
         "truncated": truncated, "skipped": skipped}))
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct LocalAcpSession {
+    pub(crate) session_id: String,
+    pub(crate) title: String,
+    pub(crate) updated_at_ms: i64,
+    pub(crate) archived: bool,
+}
+
+fn meta_store_path(home_dir: &Path, profile: &str) -> PathBuf {
+    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
+    home_dir
+        .join("agent-data")
+        .join("profiles")
+        .join(safe_profile)
+        .join("acp-session-meta.json")
+}
+
+fn load_meta_map(home_dir: &Path, profile: &str) -> serde_json::Map<String, Value> {
+    let path = meta_store_path(home_dir, profile);
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn save_meta_map(
+    home_dir: &Path,
+    profile: &str,
+    map: &serde_json::Map<String, Value>,
+) -> io::Result<()> {
+    let path = meta_store_path(home_dir, profile);
+    crate::services::storage::write_json_atomic(&path, &Value::Object(map.clone()))
+        .map_err(io::Error::other)
+}
+
+pub(crate) fn update_session_meta(
+    home_dir: &Path,
+    profile: &str,
+    session_id: &str,
+    title: Option<&str>,
+    archived: Option<bool>,
+) -> io::Result<()> {
+    let mut map = load_meta_map(home_dir, profile);
+    let entry = map
+        .entry(session_id.to_owned())
+        .or_insert_with(|| json!({}));
+    if !entry.is_object() {
+        *entry = json!({});
+    }
+    if let Some(obj) = entry.as_object_mut() {
+        if let Some(t) = title {
+            obj.insert("title".to_owned(), Value::String(t.to_owned()));
+        }
+        if let Some(a) = archived {
+            obj.insert("archived".to_owned(), Value::Bool(a));
+        }
+        obj.insert("updatedAtMs".to_owned(), json!(chrono::Utc::now().timestamp_millis()));
+    }
+    save_meta_map(home_dir, profile, &map)
+}
+
+pub(crate) fn delete_session_meta(
+    home_dir: &Path,
+    profile: &str,
+    session_id: &str,
+) -> io::Result<()> {
+    let mut map = load_meta_map(home_dir, profile);
+    if map.remove(session_id).is_some() {
+        save_meta_map(home_dir, profile, &map)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn list_local_sessions(home_dir: &Path, profile: &str) -> Vec<LocalAcpSession> {
+    let meta = load_meta_map(home_dir, profile);
+    let mut seen = std::collections::BTreeMap::<String, LocalAcpSession>::new();
+    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
+    let homes = [persistent_agy_home(home_dir, safe_profile), home_dir.to_path_buf()];
+    for root in homes {
+        let data = root.join(".gemini");
+        if !directory(&data).unwrap_or(false) {
+            continue;
+        }
+        for variant in ["antigravity-acp", "antigravity-cli"] {
+            let brain = data.join(variant).join("brain");
+            if !directory(&brain).unwrap_or(false) {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(&brain) else { continue };
+            for entry in entries.flatten() {
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+                if !native_id(&name) || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    continue;
+                }
+                let mtime_ms = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let row_meta = meta.get(&name).and_then(Value::as_object);
+                let title = row_meta
+                    .and_then(|m| m.get("title"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&name)
+                    .to_owned();
+                let archived = row_meta
+                    .and_then(|m| m.get("archived"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                seen.entry(name.clone())
+                    .and_modify(|existing| {
+                        if mtime_ms > existing.updated_at_ms {
+                            existing.updated_at_ms = mtime_ms;
+                        }
+                    })
+                    .or_insert(LocalAcpSession {
+                        session_id: name,
+                        title,
+                        updated_at_ms: mtime_ms,
+                        archived,
+                    });
+            }
+        }
+    }
+    let mut rows: Vec<_> = seen.into_values().collect();
+    rows.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+    rows
+}
+
+pub(crate) fn read_session_transcript(
+    home_dir: &Path,
+    profile: &str,
+    session_id: &str,
+) -> Option<Vec<Value>> {
+    if !native_id(session_id) {
+        return None;
+    }
+    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
+    let homes = [persistent_agy_home(home_dir, safe_profile), home_dir.to_path_buf()];
+    for root in homes {
+        if let Ok(brain) = root_dir(&root, session_id) {
+            let parent = brain.join(session_id).join(".system_generated");
+            if let Ok((Some(records), _, _)) = log(&parent, true) {
+                return Some(records);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

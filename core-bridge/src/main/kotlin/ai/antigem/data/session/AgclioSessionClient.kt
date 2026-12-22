@@ -2,6 +2,7 @@ package ai.antigem.data.session
 
 import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +27,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.Closeable
+import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -39,7 +41,6 @@ class AgclioSessionClient(
     private val baseUrlProvider: () -> String,
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
     private val requestAuthorizer: (suspend (Request) -> Request)? = null,
-    private val wsRequestAuthorizer: ((Request) -> Request)? = null,
     httpClient: OkHttpClient? = null,
 ) {
     companion object {
@@ -350,7 +351,7 @@ class AgclioSessionClient(
      * Opens a single hot-switchable WebSocket subscription bound to [initialKey].
      * Foreign-key or stale-revision frames are discarded strictly on receipt.
      */
-    fun openStream(
+    suspend fun openStream(
         initialKey: SessionKey,
         sinceRevision: Long? = null,
         sinceEpoch: Long? = null,
@@ -371,7 +372,7 @@ class AgclioSessionClient(
         val rawReq = Request.Builder().url(url)
             .applyHeaders(initialKey.profile, extraHeaders)
             .build()
-        val req = wsRequestAuthorizer?.invoke(rawReq) ?: rawReq
+        val req = withContext(Dispatchers.IO) { requestAuthorizer?.invoke(rawReq) ?: rawReq }
         val socket = wsHttp.newWebSocket(req, stream.listener)
         stream.attach(socket)
         return stream
@@ -392,18 +393,30 @@ class AgclioSessionClient(
     }
 
     private suspend fun executeJson(request: Request): JsonObject {
-        val routed = requestAuthorizer?.invoke(request) ?: request
+        val routed = try {
+            requestAuthorizer?.invoke(request) ?: request
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            throw SessionCommandFailure(error.message ?: "SessionRuntime unavailable", "notDispatched", error)
+        }
         http.newCall(routed).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful || obj?.get("success")?.jsonPrimitive?.booleanOrNull != true) {
                 val msg = obj?.get("error")?.jsonPrimitive?.contentOrNull
                     ?: "SessionRuntime HTTP ${response.code}"
-                throw IllegalStateException(msg)
+                val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
+                throw SessionCommandFailure(msg, outcome)
             }
             return obj
         }
     }
+}
+
+internal class SessionCommandFailure(message: String, outcome: String?, cause: Throwable? = null) :
+    IOException(message, cause) {
+    val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
 }
 
 /**

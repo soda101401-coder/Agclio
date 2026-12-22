@@ -1,0 +1,534 @@
+use super::*;
+
+/// Projects a raw `bridge_line` frame from `codex_stdio` directly into `SessionStore`.
+pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &Value) {
+    if frame["type"].as_str() != Some("bridge_line") {
+        return;
+    }
+    let payload = &frame["payload"];
+    let Some(method) = payload["method"].as_str() else {
+        return;
+    };
+    let params = &payload["params"];
+    let Some(thread_id) = params["threadId"]
+        .as_str()
+        .or_else(|| params["thread"]["id"].as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    let Ok(key) = SessionKey::validated(profile, ProviderId::Codex, thread_id) else {
+        return;
+    };
+
+    if let Some(approval) = parse_pending_approval(frame) {
+        store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
+        return;
+    }
+
+    match method {
+        "turn/started" => {
+            let turn_id = params["turn"]["id"]
+                .as_str()
+                .or_else(|| params["turnId"].as_str())
+                .map(str::to_owned);
+            store.apply_delta(
+                &key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase: RunPhase::Running,
+                        active_turn_id: turn_id,
+                        status_text: None,
+                        error: None,
+                    },
+                },
+            );
+        }
+        "turn/completed" => {
+            let status = params["turn"]["status"]
+                .as_str()
+                .or_else(|| params["status"].as_str())
+                .unwrap_or("completed");
+            let run_state = if status == "failed" {
+                RunState {
+                    phase: RunPhase::Error,
+                    active_turn_id: None,
+                    status_text: None,
+                    error: params["turn"]["error"]["message"]
+                        .as_str()
+                        .or_else(|| params["error"]["message"].as_str())
+                        .map(str::to_owned),
+                }
+            } else {
+                RunState::default()
+            };
+            store.apply_delta(&key, SessionDelta::RunStateChanged { run_state });
+        }
+        "error" => {
+            if params["willRetry"].as_bool() == Some(true)
+                || params["willRetry"].as_str() == Some("true")
+            {
+                return;
+            }
+            let msg = params["error"]["message"]
+                .as_str()
+                .or_else(|| params["message"].as_str())
+                .map(str::to_owned);
+            store.apply_delta(
+                &key,
+                SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase: RunPhase::Error,
+                        active_turn_id: None,
+                        status_text: None,
+                        error: msg,
+                    },
+                },
+            );
+        }
+        "item/agentMessage/delta" | "item/plan/delta" => {
+            let Some(delta) = params["delta"].as_str() else {
+                return;
+            };
+            let message_id = params["itemId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("assistant-live")
+                .to_owned();
+            let turn_id = params["turnId"].as_str().map(str::to_owned);
+            store.apply_delta(
+                &key,
+                SessionDelta::MessageAppend {
+                    message_id,
+                    role: "assistant".to_owned(),
+                    turn_id,
+                    delta: delta.to_owned(),
+                },
+            );
+        }
+        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+            let Some(delta) = params["delta"].as_str() else {
+                return;
+            };
+            store.apply_delta(
+                &key,
+                SessionDelta::ThoughtAppend {
+                    message_id: turn_message_id(params),
+                    turn_id: params["turnId"].as_str().map(str::to_owned),
+                    delta: delta.to_owned(),
+                },
+            );
+        }
+        "item/started" => {
+            let item = &params["item"];
+            if item["type"].as_str() == Some("contextCompaction") {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "compacting": true }),
+                    },
+                );
+            }
+            if let Some(tool) = parse_codex_tool_item(item) {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id: turn_message_id(params),
+                        turn_id: params["turnId"].as_str().map(str::to_owned),
+                        tool,
+                    },
+                );
+            }
+        }
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+            let Some(tool_id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+                return;
+            };
+            let Some(delta) = params["delta"].as_str() else {
+                return;
+            };
+            store.apply_delta(
+                &key,
+                SessionDelta::ToolOutputAppend {
+                    message_id: turn_message_id(params),
+                    tool_id: tool_id.to_owned(),
+                    delta: delta.to_owned(),
+                },
+            );
+        }
+        "item/mcpToolCall/progress" => {
+            let Some(tool_id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+                return;
+            };
+            let Some(msg) = params["message"].as_str().filter(|s| !s.trim().is_empty()) else {
+                return;
+            };
+            let message_id = turn_message_id(params);
+            let exists = store.snapshot(&key).is_some_and(|snap| {
+                snap.messages
+                    .iter()
+                    .find(|m| m.id == message_id)
+                    .is_some_and(|m| m.tool_calls.iter().any(|t| t.id == tool_id))
+            });
+            let line = format!("{msg}\n");
+            if exists {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ToolOutputAppend {
+                        message_id,
+                        tool_id: tool_id.to_owned(),
+                        delta: line,
+                    },
+                );
+            } else {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id,
+                        turn_id: params["turnId"].as_str().map(str::to_owned),
+                        tool: ToolRecord {
+                            id: tool_id.to_owned(),
+                            kind: "mcp".to_owned(),
+                            name: params["tool"].as_str().unwrap_or("mcpToolCall").to_owned(),
+                            status: "RUNNING".to_owned(),
+                            command: None,
+                            output: line,
+                            exit_code: None,
+                            meta: json!({ "itemType": "mcpToolCall" }),
+                        },
+                    },
+                );
+            }
+        }
+        "item/fileChange/patchUpdated" => {
+            let Some(tool_id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+                return;
+            };
+            let paths = extract_file_change_paths(&params["changes"]);
+            store.apply_delta(
+                &key,
+                SessionDelta::ToolRecordUpsert {
+                    message_id: turn_message_id(params),
+                    turn_id: params["turnId"].as_str().map(str::to_owned),
+                    tool: ToolRecord {
+                        id: tool_id.to_owned(),
+                        kind: "edit_file".to_owned(),
+                        name: "fileChange".to_owned(),
+                        status: "RUNNING".to_owned(),
+                        command: paths.first().cloned(),
+                        output: params["diff"].as_str().unwrap_or("").to_owned(),
+                        exit_code: None,
+                        meta: json!({ "paths": paths, "changes": params["changes"] }),
+                    },
+                },
+            );
+        }
+        "item/autoApprovalReview/started" | "item/autoApprovalReview/completed" => {
+            let review_id = params["reviewId"]
+                .as_str()
+                .or_else(|| params["targetItemId"].as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("review")
+                .to_owned();
+            let action = &params["action"];
+            let action_desc = action["command"]
+                .as_str()
+                .or_else(|| action["toolName"].as_str())
+                .or_else(|| action["host"].as_str())
+                .or_else(|| action["type"].as_str())
+                .unwrap_or("action");
+            let started = method == "item/autoApprovalReview/started";
+            let patch = if started {
+                json!({
+                    "autoApprovalReviews": {
+                        &review_id: {
+                            "reviewId": &review_id,
+                            "targetItemId": params["targetItemId"],
+                            "action": action,
+                            "status": "running",
+                            "label": format!("Auto-approval review: {action_desc}"),
+                        }
+                    }
+                })
+            } else {
+                json!({ "autoApprovalReviews": { &review_id: Value::Null } })
+            };
+            store.apply_delta(&key, SessionDelta::NativeExtPatched { patch });
+            let status = if started {
+                "RUNNING".to_owned()
+            } else {
+                normalize_status(
+                    params["decision"]
+                        .as_str()
+                        .or_else(|| params["status"].as_str())
+                        .or(Some("completed")),
+                )
+            };
+            store.apply_delta(
+                &key,
+                SessionDelta::ToolRecordUpsert {
+                    message_id: turn_message_id(params),
+                    turn_id: params["turnId"].as_str().map(str::to_owned),
+                    tool: ToolRecord {
+                        id: format!("review:{review_id}"),
+                        kind: "auto_approval_review".to_owned(),
+                        name: "autoApprovalReview".to_owned(),
+                        status,
+                        command: Some(action_desc.to_owned()),
+                        output: params["reason"]
+                            .as_str()
+                            .or_else(|| params["decision"].as_str())
+                            .unwrap_or("")
+                            .to_owned(),
+                        exit_code: None,
+                        meta: params.clone(),
+                    },
+                },
+            );
+        }
+        "item/completed" => {
+            let item = &params["item"];
+            let turn_id = params["turnId"].as_str();
+            if item["type"].as_str() == Some("contextCompaction") {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "compacting": false }),
+                    },
+                );
+            }
+            if let Some(msg) = parse_codex_text_item(item, turn_id) {
+                store.apply_delta(&key, SessionDelta::MessageUpsert { message: msg });
+            } else if let Some(tool) = parse_codex_tool_item(item) {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id: turn_message_id(params),
+                        turn_id: turn_id.map(str::to_owned),
+                        tool,
+                    },
+                );
+            } else if let Some(id) = item["id"].as_str().filter(|s| !s.is_empty()) {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::MessageFinish {
+                        message_id: id.to_owned(),
+                        final_text: item["text"].as_str().map(str::to_owned),
+                    },
+                );
+            }
+        }
+        "model/rerouted" => {
+            let Some(to_model) = params["toModel"].as_str().filter(|s| !s.is_empty()) else {
+                return;
+            };
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({
+                        "modelReroute": {
+                            "turnId": params["turnId"],
+                            "fromModel": params["fromModel"],
+                            "toModel": to_model,
+                            "reason": params["reason"],
+                        },
+                        "activeModel": to_model,
+                    }),
+                },
+            );
+            merge_config_options(
+                store,
+                &key,
+                vec![ConfigOption {
+                    id: "model".to_owned(),
+                    category: "model".to_owned(),
+                    label: "Model".to_owned(),
+                    value: json!(to_model),
+                    choices: Vec::new(),
+                }],
+            );
+        }
+        "thread/compacted" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::MessageUpsert {
+                    message: SessionMessage {
+                        id: format!("codex-compact-{}", now_ms()),
+                        role: "summary".to_owned(),
+                        text: params["summary"]
+                            .as_str()
+                            .unwrap_or("Context compacted")
+                            .to_owned(),
+                        thought: None,
+                        tool_calls: Vec::new(),
+                        turn_id: params["turnId"].as_str().map(str::to_owned),
+                        streaming: false,
+                        meta: json!({ "itemType": "contextCompaction", "params": params }),
+                        updated_at_ms: now_ms(),
+                    },
+                },
+            );
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "compacting": false }),
+                },
+            );
+            if store
+                .snapshot(&key)
+                .is_some_and(|s| s.run_state.phase == RunPhase::Running && s.run_state.active_turn_id.is_none())
+            {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::RunStateChanged {
+                        run_state: RunState::default(),
+                    },
+                );
+            }
+        }
+        "hook/started" | "hook/completed" => {
+            let hook_id = params["hookId"]
+                .as_str()
+                .or_else(|| params["id"].as_str())
+                .unwrap_or("codex-hook")
+                .to_owned();
+            let status = if method == "hook/started" {
+                "RUNNING".to_owned()
+            } else {
+                normalize_status(params["status"].as_str().or(Some("completed")))
+            };
+            store.apply_delta(
+                &key,
+                SessionDelta::ToolRecordUpsert {
+                    message_id: turn_message_id(params),
+                    turn_id: params["turnId"].as_str().map(str::to_owned),
+                    tool: ToolRecord {
+                        id: format!("hook:{hook_id}"),
+                        kind: "hook".to_owned(),
+                        name: params["hookName"]
+                            .as_str()
+                            .or_else(|| params["event"].as_str())
+                            .unwrap_or("Hook")
+                            .to_owned(),
+                        status,
+                        command: params["command"].as_str().map(str::to_owned),
+                        output: params["output"]
+                            .as_str()
+                            .or_else(|| params["message"].as_str())
+                            .unwrap_or("")
+                            .to_owned(),
+                        exit_code: params["exitCode"].as_i64().map(|v| v as i32),
+                        meta: params.clone(),
+                    },
+                },
+            );
+        }
+        "serverRequest/resolved" => {
+            if let Some(request_id) = params["requestKey"]
+                .as_str()
+                .or_else(|| params["requestId"].as_str())
+            {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ApprovalResolved {
+                        request_id: request_id.to_owned(),
+                    },
+                );
+            }
+        }
+        "thread/goal/updated" | "thread/goal/cleared" => {
+            let patch = if method == "thread/goal/cleared" {
+                json!({ "goal": Value::Null })
+            } else {
+                json!({ "goal": params })
+            };
+            store.apply_delta(&key, SessionDelta::NativeExtPatched { patch });
+        }
+        "thread/settings/updated" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ method: params }),
+                },
+            );
+            let settings = if params["threadSettings"].is_object() {
+                &params["threadSettings"]
+            } else {
+                params
+            };
+            merge_config_options(store, &key, extract_config_options(settings));
+        }
+        "thread/name/updated" => {
+            if let Some(name) = params["threadName"].as_str().or_else(|| params["name"].as_str()) {
+                store.apply_delta(
+                    &key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "title": name }),
+                    },
+                );
+            }
+        }
+        "thread/archived" | "thread/unarchived" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "archived": method == "thread/archived" }),
+                },
+            );
+        }
+        "turn/diff/updated"
+        | "turn/plan/updated"
+        | "thread/queue/changed"
+        | "model/safetyBuffering/updated" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ method: params }),
+                },
+            );
+        }
+        "thread/tokenUsage/updated" => {
+            let info = &params["tokenUsage"];
+            let input_tokens = info["last"]["inputTokens"]
+                .as_u64()
+                .or_else(|| info["total"]["inputTokens"].as_u64())
+                .unwrap_or(0);
+            let output_tokens = info["last"]["outputTokens"]
+                .as_u64()
+                .or_else(|| info["total"]["outputTokens"].as_u64())
+                .unwrap_or(0);
+            let cached_input_tokens = info["last"]["cachedInputTokens"]
+                .as_u64()
+                .or_else(|| info["total"]["cachedInputTokens"].as_u64())
+                .unwrap_or(0);
+            let total_tokens = info["total"]["totalTokens"]
+                .as_u64()
+                .unwrap_or(input_tokens + output_tokens);
+            store.apply_delta(
+                &key,
+                SessionDelta::UsageUpdated {
+                    usage: UsageSummary {
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        total_tokens,
+                    },
+                },
+            );
+            if let Some(max_tokens) = info["modelContextWindow"].as_u64().filter(|&v| v > 0) {
+                let used = info["last"]["totalTokens"].as_u64().unwrap_or(total_tokens);
+                store.apply_delta(
+                    &key,
+                    SessionDelta::ContextUpdated {
+                        context_state: ContextWindowState {
+                            used_tokens: used,
+                            max_tokens,
+                            percent: Some(((used as f64 / max_tokens as f64) * 100.0) as f32),
+                        },
+                    },
+                );
+            }
+        }
+        _ => {}
+    }
+}

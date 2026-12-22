@@ -20,6 +20,64 @@ use serde_json::{json, Value};
 use std::{io, path::PathBuf, sync::Arc, time::{Duration, Instant}};
 use tokio::sync::{watch, Mutex};
 
+#[derive(Clone, Debug)]
+pub(crate) struct LiveHubEndpoint {
+    pub(crate) base_url: String,
+    pub(crate) csrf: String,
+    pub(crate) framed_header: HeaderName,
+    pub(crate) generation: u64,
+    pub(crate) runtime_id: String,
+}
+
+static ACTIVE_HOSTS: std::sync::OnceLock<std::sync::RwLock<Vec<Host>>> = std::sync::OnceLock::new();
+
+fn register_active_hosts(hosts: Vec<Host>) {
+    let slot = ACTIVE_HOSTS.get_or_init(|| std::sync::RwLock::new(Vec::new()));
+    if let Ok(mut guard) = slot.write() {
+        *guard = hosts;
+    }
+}
+
+/// Queries any live Hub host managed by this process (local inventory or remote deployment)
+/// for its active loopback endpoint, verified CSRF token, and rotating framed header.
+pub(crate) async fn live_endpoint(
+    runtime_id: Option<&str>,
+    generation: Option<u64>,
+) -> Option<LiveHubEndpoint> {
+    let hosts = ACTIVE_HOSTS
+        .get()
+        .and_then(|slot| slot.read().ok().map(|g| g.clone()))
+        .unwrap_or_default();
+    resolve_live_from_hosts(&hosts, runtime_id, generation).await
+}
+
+async fn resolve_live_from_hosts(
+    hosts: &[Host],
+    runtime_id: Option<&str>,
+    generation: Option<u64>,
+) -> Option<LiveHubEndpoint> {
+    let mut endpoint = None;
+    for host in hosts {
+        let host_runtime_id = host
+            .guest_scope
+            .as_ref()
+            .map(|id| format!("app:linux:{id}"))
+            .unwrap_or_else(|| "app:termux".to_owned());
+        if let Some(wanted) = runtime_id.filter(|s| !s.is_empty()) {
+            if host_runtime_id != wanted {
+                continue;
+            }
+        }
+        if let Some(candidate) = host.live_endpoint(generation).await {
+            if endpoint.is_some() {
+                return None;
+            }
+            endpoint = Some(candidate);
+        }
+    }
+    endpoint
+}
+
 #[derive(Clone)]
 struct Host {
     manager: Arc<HubManager>,
@@ -127,6 +185,38 @@ async fn status(State(host): State<Host>) -> Response {
 }
 
 impl Host {
+    async fn live_endpoint(&self, expected_generation: Option<u64>) -> Option<LiveHubEndpoint> {
+        let status = self.manager.status().await?;
+        if status.phase != HubPhase::Starting {
+            return None;
+        }
+        if let Some(wanted) = expected_generation {
+            if status.generation != wanted {
+                return None;
+            }
+        }
+        let framed_header = self
+            .account_scope
+            .lock()
+            .await
+            .as_ref()
+            .filter(|(id, _, _)| *id == status.generation)
+            .map(|(_, _, framed)| framed.clone())?;
+        let (csrf, _) = self.manager.probe(status.generation).await.ok().flatten()?;
+        let runtime_id = self
+            .guest_scope
+            .as_ref()
+            .map(|id| format!("app:linux:{id}"))
+            .unwrap_or_else(|| "app:termux".to_owned());
+        Some(LiveHubEndpoint {
+            base_url: format!("http://127.0.0.1:{}", status.port),
+            csrf,
+            framed_header,
+            generation: status.generation,
+            runtime_id,
+        })
+    }
+
     async fn bind(&self, request: Bind) -> io::Result<(HubStatus, u64, String)> {
         let _operation = self.operations.lock().await;
         if *self.shutdown.borrow() {
@@ -1056,6 +1146,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     let (lease,image)=deployment.prepare().await?;
     if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
     deployment.start(&host,lease,image).await?;
+    register_active_hosts(vec![host.clone()]);
     let stopping=host.clone();
     let cleanup=tokio::spawn(async move {
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
@@ -1156,6 +1247,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         hosts.push(host);
     }
     let inventory = LocalInventory { hosts };
+    register_active_hosts(inventory.hosts.clone());
     router = router.merge(Router::new()
         .route("/api/local/agy/hub/stop-all", post(stop_all))
         .with_state(inventory.clone()));

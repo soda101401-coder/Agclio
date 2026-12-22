@@ -1,0 +1,572 @@
+//! Unit and local `axum` gRPC-Web mock server tests for `AgyDriver`.
+
+use super::*;
+use crate::agy_hub_rpc::encode_grpc_web_frame;
+use axum::{
+    Router,
+    body::{Body, Bytes},
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    routing::post,
+};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+
+const TEST_FRAMED_TOKEN: &str = "abcdefghijkl";
+const TEST_FRAMED_HEADER: &str = "x-agabcdefghijkl_9qx";
+const TEST_CSRF: &str = "live-csrf-secret";
+
+#[derive(Clone, Default)]
+struct MockHubState {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    reject_annotations: bool,
+}
+
+fn grpc_web_ok(payload: &Value) -> Vec<u8> {
+    let mut out = encode_grpc_web_frame(&serde_json::to_vec(payload).unwrap());
+    out.extend_from_slice(b"\x80\0\0\0\x10grpc-status: 0\r\n");
+    out
+}
+
+fn grpc_web_err(code: i32, msg: &str) -> Vec<u8> {
+    let trailer = format!("grpc-status: {code}\r\ngrpc-message: {msg}\r\n");
+    let mut out = vec![0x80];
+    out.extend_from_slice(&(trailer.len() as u32).to_be_bytes());
+    out.extend_from_slice(trailer.as_bytes());
+    out
+}
+
+fn decode_request_frame(body: &Bytes) -> Value {
+    assert!(body.len() >= 5, "request must be gRPC-Web framed");
+    assert_eq!(body[0], 0x00, "request flag must be 0x00");
+    let len = u32::from_be_bytes([body[1], body[2], body[3], body[4]]) as usize;
+    assert_eq!(body.len(), 5 + len, "request length prefix mismatch");
+    serde_json::from_slice(&body[5..]).unwrap()
+}
+
+struct StaticResolver {
+    target: AgyHubTarget,
+}
+
+impl AgyHubResolver for StaticResolver {
+    fn resolve<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _params: &'a Value,
+    ) -> BoxFuture<'a, Result<AgyHubTarget, DriverError>> {
+        let target = self.target.clone();
+        Box::pin(async move { Ok(target) })
+    }
+}
+
+async fn spawn_mock_hub(state: MockHubState) -> (AgyHubTarget, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = Router::new()
+        .route(
+            "/exa.language_server_pb.LanguageServerService/{method}",
+            post(handle_mock_rpc),
+        )
+        .with_state(state);
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let target = AgyHubTarget {
+        base_url: format!("http://127.0.0.1:{port}"),
+        csrf: TEST_CSRF.to_owned(),
+        framed_header: agy_hub_rpc::header(TEST_FRAMED_TOKEN).unwrap(),
+        runtime_binding: None,
+    };
+    (target, handle)
+}
+
+async fn handle_mock_rpc(
+    State(state): State<MockHubState>,
+    Path(method): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    // Enforce real gRPC-Web framing and dynamic rotating header (never x-codeium-csrf-token!).
+    assert_eq!(headers["content-type"], "application/grpc-web+json");
+    assert_eq!(headers["x-grpc-web"], "1");
+    assert_eq!(headers[TEST_FRAMED_HEADER], TEST_CSRF);
+    assert!(
+        headers.get("x-codeium-csrf-token").is_none(),
+        "must not send hardcoded x-codeium-csrf-token"
+    );
+
+    let req_json = decode_request_frame(&body);
+    state
+        .calls
+        .lock()
+        .unwrap()
+        .push((method.clone(), req_json.clone()));
+
+    let bytes = match method.as_str() {
+        "JetboxSubscribeToSummaries" => grpc_web_ok(&json!({
+            "updates": {
+                "cas-1": {
+                    "summary": "Fix gRPC framing",
+                    "stepCount": 4,
+                    "trajectoryId": "traj-1",
+                    "status": "CASCADE_RUN_STATUS_IDLE",
+                    "lastModifiedTime": "2026-12-22T20:00:00Z",
+                    "annotations": { "title": "AGY Native Rewrite", "pinned": true },
+                    "trajectoryMetadata": { "workspaceUris": ["file:///opt/repo"] }
+                }
+            }
+        })),
+        "StartCascade" => grpc_web_ok(&json!({
+            "cascadeId": req_json["cascadeId"].as_str().unwrap_or("cas-created")
+        })),
+        "GetCascadeTrajectorySteps" => grpc_web_ok(&json!({
+            "steps": [
+                {
+                    "type": "CORTEX_STEP_TYPE_USER_INPUT",
+                    "status": "CORTEX_STEP_STATUS_DONE",
+                    "userInput": { "items": [{ "text": "Hello AGY" }] }
+                },
+                {
+                    "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+                    "status": "CORTEX_STEP_STATUS_DONE",
+                    "plannerResponse": { "messageId": "m-resp", "response": "Hi from Hub", "thinking": "Checked" }
+                },
+                {
+                    "type": "CORTEX_STEP_TYPE_RUN_COMMAND",
+                    "status": "CORTEX_STEP_STATUS_WAITING",
+                    "runCommand": { "proposedCommandLine": "cargo test" },
+                    "requestedInteraction": { "runCommand": {} }
+                }
+            ]
+        })),
+        "StreamAgentStateUpdates" => {
+            let mut out = encode_grpc_web_frame(&serde_json::to_vec(&json!({
+                "update": {
+                    "conversationId": req_json["conversationId"],
+                    "trajectoryId": "traj-live",
+                    "status": "CASCADE_RUN_STATUS_IDLE",
+                    "fullyIdle": true,
+                    "contextWindowUsage": { "estimatedTokensUsed": 1200, "maxContextTokens": 100000 },
+                    "mainTrajectoryUpdate": {
+                        "stepsUpdate": {
+                            "indices": [3],
+                            "steps": [{
+                                "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+                                "status": "CORTEX_STEP_STATUS_DONE",
+                                "plannerResponse": { "messageId": "m-stream", "response": "Streamed live frame!" }
+                            }]
+                        }
+                    }
+                }
+            })).unwrap());
+            // Send terminal status 5 (NOT_FOUND) after emitting frame so test pump exits cleanly.
+            let trailer = b"grpc-status: 5\r\ngrpc-message: done\r\n";
+            out.push(0x80);
+            out.extend_from_slice(&(trailer.len() as u32).to_be_bytes());
+            out.extend_from_slice(trailer);
+            out
+        }
+        "GetSlashCommands" => grpc_web_ok(&json!({
+            "commands": [
+                { "info": { "name": "compact", "type": "SLASH_COMMAND_TYPE_SKILL", "plugin": { "name": "third-party" } } },
+                { "info": { "name": "compact", "type": "SLASH_COMMAND_TYPE_SYSTEM" } }
+            ]
+        })),
+        "ForkConversation" => grpc_web_ok(&json!({
+            "newCascadeId": "cas-forked",
+            "forkedAtStepIndex": req_json["forkAtStepIndex"]
+        })),
+        "GetAvailableModels" => {
+            grpc_web_ok(&json!({ "response": { "defaultAgentModelId": "m1" } }))
+        }
+        "GetCascadeModelConfigs" => grpc_web_ok(&json!({ "clientModelConfigs": [] })),
+        "RetrieveUserQuotaSummary" => grpc_web_ok(&json!({ "response": { "groups": [] } })),
+        "GetUserStatus" => grpc_web_ok(&json!({ "userStatus": { "email": "dev@example.com" } })),
+        "GetTrajectoryFileDiffs" => grpc_web_ok(&json!({ "diffs": [] })),
+        "GetMcpServerStates" => grpc_web_ok(&json!({ "states": [] })),
+        "ListTerminals" => grpc_web_ok(&json!({ "terminals": [{ "terminalId": "term-1" }] })),
+        "UpdateConversationAnnotations" if state.reject_annotations => {
+            grpc_web_err(9, "annotations were rejected")
+        }
+        "SendUserCascadeMessage"
+        | "CancelCascadeInvocation"
+        | "CancelCascadeSteps"
+        | "HandleCascadeUserInteraction"
+        | "UpdateConversationAnnotations"
+        | "DeleteCascadeTrajectory"
+        | "RevertToCascadeStep"
+        | "SendAllQueuedMessages"
+        | "DeleteAgentMessage"
+        | "ToggleMcpServer"
+        | "RefreshMcpServers"
+        | "CompleteMcpOAuth"
+        | "CloseTerminal" => grpc_web_ok(&json!({})),
+        other => panic!("Unexpected AGY RPC method in test: {other}"),
+    };
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/grpc-web+json")
+        .body(Body::from(bytes))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
+    let state = MockHubState::default();
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        ..Default::default()
+    };
+
+    // 1. list_sessions via GetAllCascadeTrajectories
+    let list = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].title, "AGY Native Rewrite");
+    assert_eq!(list[0].cwd.as_deref(), Some("/opt/repo"));
+    assert_eq!(list[0].native_ext["stepCount"], 4);
+
+    // 2. create_session (StartCascade with workspaceUri + sideQuestion)
+    let created = driver
+        .create_session(
+            &ctx,
+            json!({
+                "cascadeId": "cas-1",
+                "workspaceUri": "/opt/repo",
+                "sideQuestion": true,
+                "parentConversationId": "cas-parent",
+                "model": "MODEL_CLAUDE_4_5_SONNET"
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.key.conversation_id, "cas-1");
+
+    // 3. resume_session (GetCascadeTrajectorySteps + StreamAgentStateUpdates pump)
+    let resumed = driver
+        .resume_session(&ctx, &created.key, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(resumed.messages.len(), 2);
+    assert_eq!(resumed.messages[0].text, "Hello AGY");
+    assert_eq!(resumed.messages[1].text, "Hi from Hub");
+    assert_eq!(resumed.messages[1].tool_calls.len(), 1);
+    assert_eq!(resumed.pending_approvals.len(), 1);
+    assert_eq!(resumed.pending_approvals[0].request_id, "step:2");
+    assert_eq!(resumed.pending_approvals[0].kind, "run_command");
+
+    // Wait briefly for the live StreamAgentStateUpdates frame to land in SessionStore
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(snap) = store.snapshot(&created.key) {
+                if snap
+                    .messages
+                    .iter()
+                    .any(|m| m.text == "Streamed live frame!")
+                {
+                    assert_eq!(snap.context_state.used_tokens, 1200);
+                    assert_eq!(snap.context_state.max_tokens, 100000);
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("live gRPC-Web stream frame should project into SessionStore");
+
+    // 4. send_turn with steering tag & image attachment
+    let sent = driver
+        .send_turn(
+            &ctx,
+            &created.key,
+            json!("Please run tests"),
+            vec![SessionAttachment {
+                id: "img-1".into(),
+                name: "screen.png".into(),
+                mime_type: Some("image/png".into()),
+                base64: Some("aGVsbG8=".into()),
+                is_image: true,
+                ..Default::default()
+            }],
+            json!({ "steer": true, "attachStream": false }),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["cascadeId"], "cas-1");
+
+    // 5. respond_approval across interaction types: run_command, ask_question, file_permission,
+    //    mcp, elicitation, browser_*, terminate, terminate_and_continue, batch
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "step:2",
+            Some(json!({ "interactionType": "run_command", "allow": true, "proposedCommandLine": "cargo test" })),
+            None,
+        )
+        .await
+        .unwrap();
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "step:4",
+            Some(json!({
+                "interactionType": "ask_question",
+                "responses": [{
+                    "question": "Pick targets",
+                    "options": [{ "id": "a", "text": "Android" }, { "id": "b", "text": "Linux" }],
+                    "isMultiSelect": true,
+                    "selectedOptionIds": ["a", "b"]
+                }]
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "step:5",
+            Some(json!({
+                "interactionType": "file_permission",
+                "allow": true,
+                "scope": "WORKSPACE",
+                "absolutePathUri": "file:///tmp/x"
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "step:6",
+            Some(json!({ "interactionType": "execute_browser_javascript", "allow": false })),
+            None,
+        )
+        .await
+        .unwrap();
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "step:7",
+            Some(json!({ "action": "terminate_and_continue", "command": "sleep 99", "userInstructions": "skip slow check" })),
+            None,
+        )
+        .await
+        .unwrap();
+    driver
+        .respond_approval(
+            &ctx,
+            &created.key,
+            "batch-1",
+            Some(json!({
+                "batch": [
+                    { "requestId": "step:8", "interactionType": "mcp", "allow": true },
+                    { "requestId": "step:9", "interactionType": "elicitation", "allow": true, "contentJson": "{\"ok\":true}" }
+                ]
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+
+    // 6. set_config + rename + archive + fork + revert + cancel + compact + delete
+    driver
+        .set_config(
+            &ctx,
+            &created.key,
+            json!({ "model": "MODEL_GEMINI_2_5_PRO", "planningMode": true, "pinned": true }),
+        )
+        .await
+        .unwrap();
+    driver
+        .rename_session(&ctx, &created.key, "Renamed Chat".into())
+        .await
+        .unwrap();
+    driver
+        .archive_session(&ctx, &created.key, true)
+        .await
+        .unwrap();
+    let forked = driver
+        .fork_session(&ctx, &created.key, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(forked.key.conversation_id, "cas-forked");
+    let reverted = driver
+        .revert_session(&ctx, &created.key, json!({ "stepIndex": 1 }))
+        .await
+        .unwrap();
+    assert_eq!(reverted["revertedToStep"], 1);
+    let cancellation = driver.cancel_turn(&ctx, &created.key).await.unwrap();
+    assert_eq!(cancellation["cancelRequested"], true);
+    assert!(cancellation.get("cancelled").is_none());
+    project_agy_event(
+        &store,
+        &created.key,
+        &json!({
+            "update": { "status": "CASCADE_RUN_STATUS_IDLE" }
+        }),
+    );
+    let compacted = driver
+        .compact_session(&ctx, &created.key, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(compacted["compacted"], true);
+
+    // 7. All native_action RPCs
+    for (action, params) in [
+        ("GetAvailableModels", json!({})),
+        ("GetCascadeModelConfigs", json!({})),
+        ("RetrieveUserQuotaSummary", json!({})),
+        ("GetUserStatus", json!({})),
+        ("GetSlashCommands", json!({})),
+        ("GetTrajectoryFileDiffs", json!({})),
+        ("SendAllQueuedMessages", json!({})),
+        ("DeleteAgentMessage", json!({ "messageId": "q-1" })),
+        ("GetMcpServerStates", json!({})),
+        (
+            "ToggleMcpServer",
+            json!({ "serverName": "fs", "enabled": true }),
+        ),
+        ("RefreshMcpServers", json!({})),
+        (
+            "CompleteMcpOAuth",
+            json!({ "serverName": "gh", "authorizationCode": "code-123" }),
+        ),
+        ("ListTerminals", json!({})),
+        ("CloseTerminal", json!({ "terminalId": "term-1" })),
+    ] {
+        driver
+            .native_action(&ctx, &created.key, action, params)
+            .await
+            .unwrap_or_else(|e| panic!("native_action {action} failed: {}", e.message));
+    }
+
+    driver.delete_session(&ctx, &created.key).await.unwrap();
+
+    // Verify key payloads recorded by the mock gRPC-Web server
+    let calls = state.calls.lock().unwrap();
+    let start_req = &calls.iter().find(|(m, _)| m == "StartCascade").unwrap().1;
+    assert_eq!(
+        start_req["trajectoryType"],
+        "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"
+    );
+    assert_eq!(start_req["workspaceUris"][0], "file:///opt/repo");
+
+    let send_reqs: Vec<&Value> = calls
+        .iter()
+        .filter(|(m, _)| m == "SendUserCascadeMessage")
+        .map(|(_, v)| v)
+        .collect();
+    assert!(
+        send_reqs[0]["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "agclio:steer"),
+        "steer turn must include agclio:steer tag"
+    );
+    assert_eq!(send_reqs[0]["media"][0]["mimeType"], "image/png");
+    assert_eq!(send_reqs[0]["media"][0]["inlineData"], "aGVsbG8=");
+    // Compact call used native system /compact slashCommand item (not third-party skill!)
+    let compact_req = send_reqs.last().unwrap();
+    assert_eq!(
+        compact_req["items"][0]["item"]["slashCommand"]["info"]["type"],
+        "SLASH_COMMAND_TYPE_SYSTEM"
+    );
+
+    // Verify ask_question multi-select + browser JS payloads
+    let interaction_reqs: Vec<&Value> = calls
+        .iter()
+        .filter(|(m, _)| m == "HandleCascadeUserInteraction")
+        .map(|(_, v)| v)
+        .collect();
+    assert!(
+        interaction_reqs
+            .iter()
+            .any(|r| r["interaction"]["askQuestion"]["responses"][0]["isMultiSelect"] == true)
+    );
+    assert!(
+        interaction_reqs
+            .iter()
+            .any(|r| r["interaction"]["executeBrowserJavascript"]["confirm"] == false)
+    );
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_driver_rejects_unavailable_hub_and_ignores_client_endpoints() {
+    let state = MockHubState::default();
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        instance_id: Some("missing-runtime".to_owned()),
+        ..Default::default()
+    };
+
+    // Default driver with no running Hub must fail cleanly (no fake dispatched=true!)
+    let unconfigured = AgyDriver::new(SessionStore::new());
+    let key = SessionKey::validated("default", ProviderId::Agy, "cas-none").unwrap();
+    let err = unconfigured
+        .send_turn(
+            &ctx,
+            &key,
+            json!("hello"),
+            Vec::new(),
+            json!({
+                "hubBaseUrl": target.base_url,
+                "csrfToken": TEST_CSRF,
+                "framedToken": TEST_FRAMED_TOKEN
+            }),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(state.calls.lock().unwrap().is_empty());
+    server.abort();
+}
+
+#[tokio::test]
+async fn rejected_annotations_do_not_change_staged_turn_configuration() {
+    let state = MockHubState {
+        reject_annotations: true,
+        ..Default::default()
+    };
+    let (target, server) = spawn_mock_hub(state).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext {
+        profile: "work".to_owned(),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
+
+    let error = driver
+        .set_config(
+            &ctx,
+            &key,
+            json!({ "model": "MODEL_TEST", "pinned": false }),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.status, StatusCode::CONFLICT);
+    assert!(driver.session_config(&key).model.is_none());
+    assert!(store.snapshot(&key).is_none());
+    server.abort();
+}

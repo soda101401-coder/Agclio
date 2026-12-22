@@ -536,15 +536,20 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             agy_hub_cleanup=Some(cleanup);
             capabilities.push("agy-hub-remote-v1");
         }
+        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone());
         if let Some((core, binary)) = claude_stdio_arg {
-            let (routes, cleanup) = claude_stdio::remote_routes(
+            let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),
             )?;
+            let driver = session_runtime::drivers::claude::ClaudeDriver::from_source(
+                session_runtime::drivers::claude::ClaudeSource::Remote(host),
+                session_builder.store(),
+            );
+            session_builder = session_builder.register_driver(Arc::new(driver));
             protected = protected.merge(routes);
             remote_claude_cleanup = Some(cleanup);
             capabilities.push("claude-remote-v1");
         }
-        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone());
         if let Some(opencode_proxy) = opencode_for_runtime {
             let oc_driver = Arc::new(session_runtime::drivers::opencode::OpenCodeDriver::new(
                 opencode_proxy,
@@ -552,15 +557,15 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             ));
             session_builder = session_builder.register_driver(oc_driver);
         }
-        let acp_store = session_builder.store();
-        let agy_store = session_builder.store();
-        let dsh_store = session_builder.store();
-        let paseo_store = session_builder.store();
-        session_builder = session_builder
-            .register_driver(Arc::new(session_runtime::drivers::acp::AcpDriver::new(acp_store)))
-            .register_driver(Arc::new(session_runtime::drivers::agy::AgyDriver::new(agy_store)))
-            .register_driver(Arc::new(session_runtime::drivers::dsh::DshDriver::new(dsh_store)))
-            .register_driver(Arc::new(session_runtime::drivers::paseo::PaseoDriver::new(paseo_store)));
+        let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store());
+        session_builder = session_builder.register_driver(Arc::new(agy_driver));
+        if host_core.is_none() {
+            let acp_driver = session_runtime::drivers::acp::AcpDriver::new(session_builder.store());
+            let dsh_driver = session_runtime::drivers::dsh::DshDriver::new(session_builder.store());
+            session_builder = session_builder
+                .register_driver(Arc::new(acp_driver))
+                .register_driver(Arc::new(dsh_driver));
+        }
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -596,6 +601,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
             let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
+            let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::with_host(
+                paseo.clone(), session_builder.store(),
+            );
+            session_builder = session_builder.register_driver(Arc::new(paseo_driver));
             protected = protected.merge(paseo.clone().routes());
             paseo_cleanup = Some(paseo.clone());
             let dsh = dsh_host::Host::new(core.clone(), shutdown_requested.subscribe());
@@ -603,6 +612,15 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             dsh_cleanup = Some(dsh.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             acp.attach_session_store(session_builder.store());
+            let acp_driver = session_runtime::drivers::acp::AcpDriver::with_host(
+                acp.clone(), session_builder.store(),
+            );
+            let dsh_driver = session_runtime::drivers::dsh::DshDriver::with_host(
+                dsh.clone(), session_builder.store(),
+            );
+            session_builder = session_builder
+                .register_driver(Arc::new(acp_driver))
+                .register_driver(Arc::new(dsh_driver));
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;

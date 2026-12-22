@@ -3,14 +3,18 @@
 #[path = "claude_control.rs"]
 mod control;
 #[path = "claude_history.rs"]
-mod native_history;
+pub(crate) mod native_history;
 #[path = "claude_feedback.rs"]
 mod feedback;
 #[path = "claude_storage.rs"]
 mod native_storage;
 #[path = "claude_remote.rs"]
 mod remote;
-pub(crate) use remote::routes as remote_routes;
+pub(crate) use control::Plan as ControlPlan;
+pub(crate) use native_history as history;
+pub(crate) use remote::{
+    routes as remote_routes, routes_with_handle as remote_routes_with_handle, RemoteHandle,
+};
 use crate::runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate};
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
@@ -573,6 +577,7 @@ impl Instance {
 #[derive(Clone)]
 pub(crate) struct Host {
     core: Arc<PathBuf>,
+    control: control::ControlHost,
     sessions: Arc<Mutex<BTreeMap<String, Instance>>>,
     starting: Arc<Mutex<std::collections::BTreeSet<String>>>,
     sealed: Arc<AtomicBool>,
@@ -597,14 +602,106 @@ fn fail(status: StatusCode, message: &str) -> Response {
 }
 impl Host {
     fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
+        let control = control::ControlHost::new(core.clone(), shutdown.clone());
         Self {
             core: Arc::new(core),
+            control,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             starting: Arc::new(Mutex::new(std::collections::BTreeSet::new())),
             sealed: Arc::new(AtomicBool::new(false)),
             cleanup_unknown: Arc::new(AtomicBool::new(false)),
             shutdown,
         }
+    }
+
+    pub(crate) fn control(&self) -> &control::ControlHost {
+        &self.control
+    }
+
+    pub(crate) async fn session_control(&self, id: &str, request: Value, duration: Duration) -> io::Result<Value> {
+        let instance = self
+            .sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        control::session_request(&instance, request, duration).await
+    }
+
+    pub(crate) async fn session_config_dir(&self, id: &str) -> Option<PathBuf> {
+        self.sessions
+            .lock()
+            .await
+            .get(id)
+            .and_then(|inst| inst.history.as_ref())
+            .and_then(|h| h.dir.parent().and_then(FsPath::parent).map(PathBuf::from))
+    }
+
+    pub(crate) async fn has_live_session(&self, id: &str) -> bool {
+        let Some(instance) = self.sessions.lock().await.get(id).cloned() else {
+            return false;
+        };
+        let live = instance.stream.lock().await.live;
+        live && !*instance.reaped.borrow()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(shutdown: watch::Receiver<bool>) -> Self {
+        Self::new(PathBuf::from("/bin/true"), shutdown)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn insert_test_session(
+        &self,
+        id: &str,
+    ) -> io::Result<(tokio::sync::mpsc::Receiver<Value>, tokio::sync::mpsc::Sender<Value>)> {
+        use std::process::Stdio;
+        let mut child = tokio::process::Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take().ok_or_else(|| invalid("missing test stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| invalid("missing test stdout"))?;
+        let (stop, _) = watch::channel(false);
+        let (_done, reaped) = watch::channel(false);
+        let (changed, _) = watch::channel(0);
+        let mut stream = Stream::new();
+        stream.session_id = Some(id.to_owned());
+        let instance = Instance {
+            generation: generation(),
+            stream: Arc::new(Mutex::new(stream)),
+            writer: Arc::new(Mutex::new(Some(stdin))),
+            stop,
+            reaped,
+            changed,
+            history: None,
+        };
+        let (written_tx, written_rx) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(async move {
+            let mut reader = tokio::io::BufReader::new(stdout);
+            let mut line = String::new();
+            while let Ok(n) = reader.read_line(&mut line).await {
+                if n == 0 { break; }
+                if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
+                    let _ = written_tx.send(v).await;
+                }
+                line.clear();
+            }
+            let _ = child.kill().await;
+        });
+        let (inject_tx, mut inject_rx) = tokio::sync::mpsc::channel::<Value>(64);
+        let owner = instance.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = inject_rx.recv().await {
+                let len = ev.to_string().len();
+                let _ = owner.stream.lock().await.receive(ev, len);
+                owner.notify();
+            }
+        });
+        self.sessions.lock().await.insert(id.to_owned(), instance);
+        Ok((written_rx, inject_tx))
     }
 
     async fn instance(&self, id: &str, generation: u64) -> Option<Instance> {
@@ -954,8 +1051,8 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
 ) -> io::Result<(Router<S>, Host)> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
-    let controls = control::routes(core.clone(),shutdown.clone());
     let host = Host::new(core, shutdown);
+    let controls = control::routes_with_host(host.control().clone());
     let router = Router::new()
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/binding",get(binding))

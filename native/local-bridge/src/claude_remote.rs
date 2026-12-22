@@ -4,12 +4,37 @@ use super::*;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 #[derive(Clone)]
-pub(super) struct Config {
+pub(crate) struct Config {
     pub(super) binary: PathBuf,
     home: PathBuf,
     uploads: PathBuf,
-    pub(super) config_dir: PathBuf,
+    pub(crate) config_dir: PathBuf,
     pub(super) env: BTreeMap<String, String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct RemoteHandle {
+    pub(crate) host: Host,
+    pub(crate) config: Config,
+}
+
+impl RemoteHandle {
+    pub(crate) fn config_dir(&self) -> &PathBuf {
+        &self.config.config_dir
+    }
+
+    pub(crate) fn control_plan(&self, cwd: Option<PathBuf>) -> io::Result<control::Plan> {
+        control::remote_plan(&self.config, cwd)
+    }
+
+    pub(crate) async fn prepare_session(&self, id: &str, options: Value) -> io::Result<Value> {
+        let parsed: Options = if options.is_null() {
+            serde_json::from_value(json!({}))?
+        } else {
+            serde_json::from_value(options).map_err(|_| invalid("Invalid Claude prepare options"))?
+        };
+        prepare_impl(self.host.clone(), self.config.clone(), id.to_owned(), parsed).await
+    }
 }
 
 fn direct_dir(path: &FsPath) -> io::Result<PathBuf> {
@@ -101,33 +126,35 @@ struct Options {
     #[serde(default)] setting_sources: Option<String>,
 }
 
+async fn prepare_impl(host:Host, config:Config, id:String, options:Options) -> io::Result<Value> {
+    if !valid_session(&id) { return Err(invalid("Invalid Claude session id")); }
+    if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire) {
+        return Err(invalid("Remote Claude owner unavailable or cleanup unconfirmed"));
+    }
+    let current = host.sessions.lock().await.get(&id).cloned();
+    if let Some(instance) = current {
+        if !*instance.reaped.borrow() {
+            let s = instance.stream.lock().await;
+            if !s.live || *instance.stop.borrow() { return Err(invalid("Claude previous process not reaped")); }
+            // The existing generation owns its launch options. Model changes
+            // use its native controls or an explicit idle restart.
+            let mut snapshot=s.snapshot(instance.generation,false);
+            snapshot["success"]=json!(true);
+            snapshot["newGeneration"]=json!(false);
+            return Ok(snapshot);
+        }
+    }
+    let session = id.clone();
+    let plan = tokio::task::spawn_blocking(move || config.plan(&session,options)).await
+        .map_err(|_|invalid("Claude plan stopped"))??;
+    let mut snapshot = host.bind(id,plan).await?;
+    snapshot["newGeneration"]=json!(true);
+    Ok(snapshot)
+}
+
 async fn prepare(State(host):State<Host>, axum::Extension(config):axum::Extension<Config>,
     Path(id):Path<String>, Json(options):Json<Options>) -> Response {
-    let result = tokio::spawn(async move {
-        if !valid_session(&id) { return Err(invalid("Invalid Claude session id")); }
-        if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire) {
-            return Err(invalid("Remote Claude owner unavailable or cleanup unconfirmed"));
-        }
-        let current = host.sessions.lock().await.get(&id).cloned();
-        if let Some(instance) = current {
-            if !*instance.reaped.borrow() {
-                let s = instance.stream.lock().await;
-                if !s.live || *instance.stop.borrow() { return Err(invalid("Claude previous process not reaped")); }
-                // The existing generation owns its launch options. Model changes
-                // use its native controls or an explicit idle restart.
-                let mut snapshot=s.snapshot(instance.generation,false);
-                snapshot["success"]=json!(true);
-                snapshot["newGeneration"]=json!(false);
-                return Ok(snapshot);
-            }
-        }
-        let session = id.clone();
-        let plan = tokio::task::spawn_blocking(move || config.plan(&session,options)).await
-            .map_err(|_|invalid("Claude plan stopped"))??;
-        let mut snapshot = host.bind(id,plan).await?;
-        snapshot["newGeneration"]=json!(true);
-        Ok::<_,io::Error>(snapshot)
-    }).await;
+    let result = tokio::spawn(prepare_impl(host, config, id, options)).await;
     match result {
         Ok(Ok(snapshot)) => response(StatusCode::OK,snapshot),
         Ok(Err(error)) => fail(StatusCode::CONFLICT,&error.to_string()),
@@ -137,10 +164,17 @@ async fn prepare(State(host):State<Host>, axum::Extension(config):axum::Extensio
 
 pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home:PathBuf,projects:PathBuf,shutdown:watch::Receiver<bool>)
     -> io::Result<(Router<S>,tokio::task::JoinHandle<io::Result<()>>)> {
+    let (router, _handle, cleanup) = routes_with_handle(core, binary, home, projects, shutdown)?;
+    Ok((router, cleanup))
+}
+
+pub(crate) fn routes_with_handle<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home:PathBuf,projects:PathBuf,shutdown:watch::Receiver<bool>)
+    -> io::Result<(Router<S>,RemoteHandle,tokio::task::JoinHandle<io::Result<()>>)> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let config=Config::new(binary,home,projects)?;
-    let (controls,gate)=control::remote_routes(core.clone(),shutdown.clone(),config.clone());
     let host=Host::new(core,shutdown.clone());
+    let (controls,gate)=control::remote_routes_with_host(host.control().clone(),config.clone());
+    let handle=RemoteHandle { host: host.clone(), config: config.clone() };
     let owner=host.clone();
     let cleanup=tokio::spawn(async move {
         crate::wait_for_shutdown(shutdown).await;
@@ -170,7 +204,7 @@ pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home
         .merge(native_storage::remote_routes(config))
         .with_state(host)
         .merge(controls);
-    Ok((router,cleanup))
+    Ok((router,handle,cleanup))
 }
 
 #[cfg(test)]

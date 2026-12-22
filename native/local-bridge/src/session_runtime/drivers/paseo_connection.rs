@@ -1,0 +1,351 @@
+use crate::{
+    dsh_host::ws_client::{self, WsMessage, WsReader, WsWriter},
+    paseo_host::DaemonEndpoint,
+    protocols::paseo::{self, PaseoRequestSpec},
+    session_runtime::{
+        driver::DriverError,
+        store::SessionStore,
+        types::{SessionAttachment, SessionKey},
+    },
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
+
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+type PendingRequests =
+    Arc<Mutex<HashMap<String, (String, Option<oneshot::Sender<Result<Value, DriverError>>>)>>>;
+
+pub(super) struct Connection {
+    writer: Arc<AsyncMutex<WsWriter>>,
+    pending: PendingRequests,
+    reader_task: tokio::task::JoinHandle<()>,
+    pub(super) execution_id: String,
+    pub(super) binary_upload: bool,
+}
+
+fn operation_id() -> String {
+    format!(
+        "agclio-{}-{}-{}",
+        std::process::id(),
+        crate::session_runtime::types::now_ms(),
+        NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn unknown() -> DriverError {
+    DriverError {
+        outcome: Some("unknown"),
+        ..DriverError::unavailable(
+            "Paseo disconnected or timed out before acknowledging the request",
+        )
+    }
+}
+
+async fn read_json(
+    reader: &mut WsReader,
+    writer: &AsyncMutex<WsWriter>,
+) -> std::io::Result<Option<Value>> {
+    loop {
+        match reader.next_message().await? {
+            Some(WsMessage::Text(text)) => {
+                if let Ok(msg) = serde_json::from_str(&text) {
+                    return Ok(Some(msg));
+                }
+            }
+            Some(WsMessage::Ping(bytes)) => writer.lock().await.send_pong(&bytes).await?,
+            Some(WsMessage::Binary(_)) => (),
+            None => return Ok(None),
+        }
+    }
+}
+
+impl Connection {
+    pub(super) async fn open(
+        endpoint: DaemonEndpoint,
+        store: SessionStore,
+        key: Option<SessionKey>,
+    ) -> Result<Self, DriverError> {
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, async move {
+            let (writer, mut reader) = ws_client::connect(&endpoint.url, &[]).await
+                .map_err(|_| DriverError::unavailable("Could not connect to the owned Paseo daemon"))?;
+            let writer = Arc::new(AsyncMutex::new(writer));
+            let hello = json!({
+                "type": "hello", "clientId": operation_id(), "clientType": "mobile", "protocolVersion": 1,
+                "capabilities": {"hello_rejection": true, "explicit_event_subscriptions": true, "selective_agent_timeline": true, "all_providers": true},
+                "auth": {"kind": "localCredential", "token": endpoint.credential},
+            });
+            writer.lock().await.send_text(&hello.to_string()).await
+                .map_err(|_| DriverError::unavailable("Paseo handshake could not be sent"))?;
+            let binary_upload = loop {
+                let packet = read_json(&mut reader, &writer).await.ok().flatten()
+                    .ok_or_else(|| DriverError::unavailable("Paseo closed before completing the handshake"))?;
+                if packet["type"] == "hello.rejected" {
+                    return Err(DriverError::unavailable("Paseo rejected the local handshake"));
+                }
+                let msg = &packet["message"];
+                if packet["type"] == "session" && msg["type"] == "status" && msg["payload"]["status"] == "server_info" {
+                    break msg["payload"]["features"]["binaryChunkingV1"] == true;
+                }
+            };
+            let pending: PendingRequests = Arc::default();
+            let reader_pending = pending.clone();
+            let reader_writer = writer.clone();
+            let reader_task = tokio::spawn(async move {
+                while let Ok(Some(packet)) = read_json(&mut reader, &reader_writer).await {
+                    if packet["type"] != "session" { continue; }
+                    let msg = &packet["message"];
+                    if let Some(key) = &key {
+                        super::project_daemon_message(&store, key, msg);
+                    }
+                    complete_request(&reader_pending, msg);
+                }
+                reader_pending.lock().unwrap().clear();
+            });
+            Ok(Self { writer, pending, reader_task, execution_id: endpoint.execution_id, binary_upload })
+        }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))
+    }
+
+    pub(super) fn live(&self) -> bool {
+        !self.reader_task.is_finished()
+    }
+
+    pub(super) async fn call(
+        &self,
+        spec: PaseoRequestSpec,
+        timeout: Duration,
+    ) -> Result<Value, DriverError> {
+        self.exchange(spec, operation_id(), None, timeout).await
+    }
+
+    pub(super) async fn permission(
+        &self,
+        agent: &str,
+        request_id: &str,
+        response: Value,
+    ) -> Result<Value, DriverError> {
+        self.exchange(
+            PaseoRequestSpec::new(
+                "agent_permission_response",
+                "permission_resolved",
+                json!({"agentId":agent,"response": response})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            request_id.to_owned(),
+            None,
+            REQUEST_TIMEOUT,
+        )
+        .await
+    }
+
+    pub(super) async fn upload(
+        &self,
+        attachment: &SessionAttachment,
+    ) -> Result<Value, DriverError> {
+        if !self.binary_upload {
+            return Err(DriverError::not_implemented(
+                "Paseo daemon does not support binary file uploads",
+            ));
+        }
+        let data = STANDARD
+            .decode(attachment.base64.as_deref().ok_or_else(|| {
+                DriverError::bad_request("Paseo upload requires attachment content")
+            })?)
+            .map_err(|_| DriverError::bad_request("Invalid Paseo attachment content"))?;
+        if data.len() > 50 * 1024 * 1024 {
+            return Err(DriverError::bad_request("Paseo attachment exceeds 50 MiB"));
+        }
+        let id = operation_id();
+        let mime = attachment
+            .mime_type
+            .as_deref()
+            .unwrap_or("application/octet-stream");
+        let modified = chrono::Utc::now().to_rfc3339();
+        let header = json!({"fileName": attachment.name, "mime": mime, "size": data.len(), "modifiedAt": modified, "encoding": "binary"});
+        let spec = PaseoRequestSpec::new("file.upload.request", "file.upload.response",
+            json!({"fileName": attachment.name, "mimeType": mime, "size": data.len(), "modifiedAt": modified}).as_object().unwrap().clone());
+        let reply = self
+            .exchange(spec, id, Some((header, data)), Duration::from_secs(120))
+            .await?;
+        let file = &reply["file"];
+        if file["type"] != "uploaded_file"
+            || !file["path"].as_str().is_some_and(|path| !path.is_empty())
+        {
+            return Err(DriverError::internal(
+                "Paseo returned an invalid upload reference",
+            ));
+        }
+        Ok(file.clone())
+    }
+
+    async fn exchange(
+        &self,
+        spec: PaseoRequestSpec,
+        id: String,
+        binary: Option<(Value, Vec<u8>)>,
+        timeout: Duration,
+    ) -> Result<Value, DriverError> {
+        let pending = &self.pending;
+        let mut fields = spec.fields;
+        fields.insert("type".into(), json!(spec.request_type));
+        fields.insert("requestId".into(), json!(id));
+        let (reply, response) = oneshot::channel();
+        {
+            let mut pending = pending.lock().unwrap();
+            if pending.contains_key(&id) {
+                return Err(DriverError::conflict("Paseo request is already pending"));
+            }
+            pending.insert(id.clone(), (spec.expected_response_type, Some(reply)));
+        }
+        let _guard = PendingGuard(pending, &id);
+        tokio::time::timeout(timeout, async {
+            let mut writer = self.writer.lock().await;
+            if !self.live() {
+                return Err(DriverError::unavailable("Paseo connection is closed"));
+            }
+            writer
+                .send_text(&json!({"type":"session","message":fields}).to_string())
+                .await
+                .map_err(|_| unknown())?;
+            if let Some((header, data)) = binary {
+                let frame = |opcode, bytes: &[u8]| protocol_frame(opcode, &id, bytes);
+                writer
+                    .send_binary(&frame(0x10, header.to_string().as_bytes())?)
+                    .await
+                    .map_err(|_| unknown())?;
+                for chunk in data.chunks(128 * 1024) {
+                    writer
+                        .send_binary(&frame(0x11, chunk)?)
+                        .await
+                        .map_err(|_| unknown())?;
+                }
+                writer
+                    .send_binary(&frame(0x12, &[])?)
+                    .await
+                    .map_err(|_| unknown())?;
+            }
+            drop(writer);
+            response.await.map_err(|_| unknown())?
+        })
+        .await
+        .unwrap_or_else(|_| Err(unknown()))
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.reader_task.abort();
+    }
+}
+
+struct PendingGuard<'a>(&'a PendingRequests, &'a str);
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().remove(self.1);
+    }
+}
+
+fn protocol_frame(opcode: u8, id: &str, bytes: &[u8]) -> Result<Vec<u8>, DriverError> {
+    paseo::encode_file_frame(opcode, id, bytes)
+        .map_err(|error| DriverError::bad_request(error.to_string()))
+}
+
+fn complete_request(pending: &PendingRequests, msg: &Value) {
+    let payload = msg.get("payload").unwrap_or(msg);
+    let kind = msg["type"].as_str().unwrap_or("");
+    let event = &payload["event"];
+    let (kind, payload) = if kind == "agent_stream" && event["type"] == "permission_resolved" {
+        ("permission_resolved", event)
+    } else {
+        (kind, payload)
+    };
+    let Some(id) = payload["requestId"].as_str() else {
+        return;
+    };
+    let mut pending = pending.lock().unwrap();
+    if !pending
+        .get(id)
+        .is_some_and(|(expected, _)| kind == expected || kind == "rpc_error")
+    {
+        return;
+    }
+    let Some(sender) = pending.get_mut(id).and_then(|(_, sender)| sender.take()) else {
+        return;
+    };
+    let result = if kind == "rpc_error"
+        || !payload["error"].is_null()
+        || payload["success"] == false
+        || payload["ok"] == false
+    {
+        Err(DriverError {
+            outcome: Some("rejected"),
+            ..DriverError::conflict("Paseo rejected the native request")
+        })
+    } else {
+        Ok(payload.clone())
+    };
+    let _ = sender.send(result);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paseo_permission_is_confirmed_by_the_native_resolution_event() {
+        let pending: PendingRequests = Arc::default();
+        let (reply, mut response) = oneshot::channel();
+        pending.lock().unwrap().insert(
+            "permission-1".into(),
+            ("permission_resolved".into(), Some(reply)),
+        );
+        complete_request(
+            &pending,
+            &json!({"type":"unknown", "payload":{"requestId":"permission-1"}}),
+        );
+        assert!(matches!(
+            response.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        complete_request(
+            &pending,
+            &json!({"type":"agent_stream","payload":{"event":{"type":"permission_resolved","requestId":"permission-1"}}}),
+        );
+        assert_eq!(
+            response.try_recv().unwrap().unwrap()["requestId"],
+            "permission-1"
+        );
+    }
+
+    #[test]
+    fn paseo_remote_rejection_is_not_a_successful_dispatch() {
+        let pending: PendingRequests = Arc::default();
+        let (reply, mut response) = oneshot::channel();
+        pending.lock().unwrap().insert(
+            "send-1".into(),
+            ("send_agent_message_response".into(), Some(reply)),
+        );
+        complete_request(
+            &pending,
+            &json!({"type":"rpc_error","payload":{"requestId":"send-1","error":{"message":"denied"}}}),
+        );
+        assert_eq!(
+            response.try_recv().unwrap().unwrap_err().outcome,
+            Some("rejected")
+        );
+    }
+}

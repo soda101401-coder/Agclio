@@ -215,10 +215,24 @@ mod tests {
 
         let builder = SessionRuntime::builder();
         let acp_store = builder.store();
-        let rt = builder
-            .register_driver(Arc::new(AcpDriver::new(acp_store)))
-            .build();
+        let (_shutdown, shutdown) = tokio::sync::watch::channel(false);
+        let host = crate::acp_host::Host::new("runtime-core".into(), shutdown);
+        host.attach_session_store(acp_store.clone());
+        let mut stdin = host.attach_test_channel("worker-exec", "team-a", Some("worker-1"));
+        let driver = AcpDriver::with_host(host.clone(), acp_store);
+        let rt = builder.register_driver(Arc::new(driver)).build();
         plane.attach_session_runtime(rt.clone());
+        let responder = tokio::spawn(async move {
+            let prompt: Value = serde_json::from_str(&stdin.recv().await.unwrap()).unwrap();
+            assert_eq!(prompt["method"], "session/prompt");
+            assert_eq!(prompt["params"]["sessionId"], "worker-1");
+            assert!(host.inject_stdout_for_test("worker-exec", "team-a", &json!({
+                "jsonrpc": "2.0", "id": prompt["id"], "result": { "stopReason": "end_turn" },
+            }).to_string()));
+            let cancel: Value = serde_json::from_str(&stdin.recv().await.unwrap()).unwrap();
+            assert_eq!(cancel["method"], "session/cancel");
+            assert_eq!(cancel["params"]["sessionId"], "worker-1");
+        });
 
         let send_resp = handle_dispatch(
             State(plane.clone()),
@@ -235,7 +249,7 @@ mod tests {
         assert_eq!(send_resp.status(), StatusCode::OK);
 
         let key = SessionKey::validated("team-a", ProviderId::Acp, "worker-1").unwrap();
-        assert_eq!(rt.store().snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
+        assert_eq!(rt.store().snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
 
         let cancel_resp = handle_dispatch(
             State(plane.clone()),
@@ -247,6 +261,7 @@ mod tests {
         )
         .await;
         assert_eq!(cancel_resp.status(), StatusCode::OK);
+        responder.await.unwrap();
         assert_eq!(rt.store().snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
     }
 }

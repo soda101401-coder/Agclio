@@ -151,6 +151,10 @@ class AgentBackendRegistry(
         }
     }
 
+    fun refreshRustSessions(agents: Set<AgentKind>) {
+        agents.forEach { agent -> rustBackend(providerOf(agent))?.onAppForegrounded() }
+    }
+
     /** Detaches UI display focus from every backend except [keep] (or keeps Paseo when [keep] is null). */
     fun detachAllExcept(keep: AgentKind? = null) {
         for (backend in legacyBackends) {

@@ -50,7 +50,7 @@ pub struct PaseoRequestSpec {
 }
 
 impl PaseoRequestSpec {
-    fn new(request_type: &str, expected_response_type: &str, fields: Map<String, Value>) -> Self {
+    pub(crate) fn new(request_type: &str, expected_response_type: &str, fields: Map<String, Value>) -> Self {
         Self {
             request_type: request_type.to_owned(),
             expected_response_type: expected_response_type.to_owned(),

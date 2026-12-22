@@ -11,13 +11,19 @@ const LOGIN_TIMEOUT: Duration=Duration::from_secs(900);
 
 #[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Plan {
+pub(crate) struct Plan {
     argv_prefix:Vec<String>,
     cwd:PathBuf,
     env:BTreeMap<String,String>,
     execution_id:Option<String>,
 }
 impl Plan {
+    pub(crate) fn from_value(value:&Value)->io::Result<Self> {
+        serde_json::from_value(value.clone()).map_err(|_|invalid("Invalid Claude management plan"))
+    }
+    pub(crate) fn new(argv_prefix:Vec<String>,cwd:PathBuf,env:BTreeMap<String,String>)->Self {
+        Self { argv_prefix, cwd, env, execution_id: None }
+    }
     fn record(&self)->io::Result<Option<PathBuf>>{self.execution_id.as_deref().map(execution_record).transpose()}
     fn frame(&self,args:&[&str])->io::Result<Vec<u8>> {
         if !self.cwd.is_absolute()
@@ -91,20 +97,66 @@ async fn managed_request(proc:&Instance,shutdown:watch::Receiver<bool>,body:Valu
 }
 
 #[derive(Clone)]
-struct ControlHost {
+pub(crate) struct ControlHost {
     core:Arc<PathBuf>,
     shutdown:watch::Receiver<bool>,
     // Account mutations (login/logout) serialize on `gate`.
-    gate:Arc<Semaphore>,
+    pub(super) gate:Arc<Semaphore>,
     // Read-only management queries (info/usage/mcp/status) use a separate gate
     // so a pending OAuth login (up to 15m) does not block read-only probes.
     query_gate:Arc<Semaphore>,
     login:Arc<Mutex<Option<Login>>>,
 }
 impl ControlHost {
+    pub(crate) fn new(core:PathBuf,shutdown:watch::Receiver<bool>)->Self {
+        Self {
+            core:Arc::new(core),
+            shutdown,
+            gate:Arc::new(Semaphore::new(1)),
+            query_gate:Arc::new(Semaphore::new(2)),
+            login:Arc::new(Mutex::new(None)),
+        }
+    }
     fn fail_closed(&self) {
         self.gate.close();
         self.query_gate.close();
+    }
+    pub(crate) async fn query_kind(&self,plan:Plan,kind:&str)->io::Result<Value> {
+        query(self.clone(),plan,kind).await
+    }
+    pub(crate) async fn status(&self,plan:Plan)->io::Result<Value> {
+        status_query(self.clone(),plan).await
+    }
+    pub(crate) async fn logout(&self,plan:Plan)->io::Result<Value> {
+        let _permit=self.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        if *self.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        let (code,_)=cli(self,&plan,&["auth","logout"],Duration::from_secs(30)).await?;
+        if code!=0{return Err(invalid("Native Claude logout failed"));}
+        Ok(json!({"success":true}))
+    }
+    pub(crate) async fn start_login_flow(&self,plan:Plan,method:String)->io::Result<Value> {
+        start_login(self.clone(),LoginStart{plan,method}).await
+    }
+    pub(crate) async fn login_status(&self,id:Option<u64>)->io::Result<Value> {
+        let state=self.login.lock().await;
+        match state.as_ref().filter(|v|id.is_none_or(|wanted|v.id==wanted)) {
+            Some(v)=>Ok(json!({"success":true,"login":v.value()})),
+            None=>Err(invalid("Unknown Claude login")),
+        }
+    }
+    pub(crate) async fn submit_login_code(&self,id:u64,code:String)->io::Result<Value> {
+        submit_code(self.clone(),id,code).await
+    }
+    pub(crate) async fn cancel_login_flow(&self,id:Option<u64>)->io::Result<Value> {
+        let proc={
+            let mut login=self.login.lock().await;
+            let entry=login.as_mut().filter(|v|id.is_none_or(|wanted|v.id==wanted)&&v.state=="pending")
+                .ok_or_else(||invalid("Claude login is not pending"))?;
+            entry.state="cancelled";entry.manual.clear();entry.automatic.clear();
+            entry.proc.clone().ok_or_else(||invalid("Claude login process missing"))?
+        };
+        proc.stop().await?;
+        Ok(json!({"success":true}))
     }
 }
 
@@ -385,7 +437,7 @@ async fn abandon_record(State(host):State<ControlHost>,Json(req):Json<Unstarted>
 #[derive(Deserialize)]
 struct RemoteQuery { cwd: Option<PathBuf> }
 
-fn remote_plan(config: &super::remote::Config, cwd: Option<PathBuf>) -> io::Result<Plan> {
+pub(super) fn remote_plan(config: &super::remote::Config, cwd: Option<PathBuf>) -> io::Result<Plan> {
     Ok(Plan {
         argv_prefix: vec![config.binary.to_str().ok_or_else(||invalid("Invalid Claude executable path"))?.into()],
         cwd: config.directory(cwd.as_deref())?,
@@ -431,9 +483,8 @@ async fn remote_login_start(State(host):State<ControlHost>, axum::Extension(conf
     login_start(State(host), Json(LoginStart {plan, method:req.method})).await
 }
 
-pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>,config:super::remote::Config)
+pub(super) fn remote_routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHost,config:super::remote::Config)
     -> (Router<S>, Arc<Semaphore>) {
-    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),query_gate:Arc::new(Semaphore::new(2)),login:Arc::new(Mutex::new(None))};
     let gate = host.gate.clone();
     let router = Router::new()
         .route("/api/claude/status",get(remote_status))
@@ -449,8 +500,7 @@ pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:wat
     (router, gate)
 }
 
-pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
-    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),query_gate:Arc::new(Semaphore::new(2)),login:Arc::new(Mutex::new(None))};
+pub(super) fn routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHost)->Router<S> {
     Router::new()
         .route("/api/local/claude/control/query/{kind}",post(query_route))
         .route("/api/local/claude/control/abandon-record",post(abandon_record))
