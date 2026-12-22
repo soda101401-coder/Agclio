@@ -362,10 +362,19 @@ private fun TrajectoryRecordRow(
         else -> stringResource(R.string.agclio_dsh_trajectory_event) to DsStatusTone.NEUTRAL
     }
 
+    val disclosure = if (record.detail.isNotBlank() || !record.thinking.isNullOrBlank()) {
+        Modifier.clickable(
+            onClickLabel = stringResource(
+                if (expanded) R.string.notice_collapse_details else R.string.notice_expand_details
+            ),
+            onClick = onClick,
+        )
+    } else Modifier
+
     DsSpacedColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(disclosure)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
         verticalSpacing = 6.dp
     ) {

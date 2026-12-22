@@ -11,4 +11,23 @@
     <string name="diff_review_reviewed">Reviewed</string>
     <string name="diff_review_changed">Changed · mark reviewed</string>
     <string name="diff_review_mark">Mark reviewed</string>
+    <string name="agclio_agy_review_failed">Could not load native session changes. This Hub version may not support them.</string>
+    <string name="agclio_agy_review_files">Files: %1$d</string>
+    <string name="agclio_agy_review_matches">Files: %1$d / %2$d</string>
+    <string name="agclio_agy_review_group_count">Files: %1$d · Groups: %2$d</string>
+    <string name="agclio_agy_review_title">Review session changes</string>
+    <string name="agclio_agy_review_search">Search changes (f:, -f:)</string>
+    <string name="agclio_agy_review_clear_search">Clear search</string>
+    <string name="agclio_agy_review_all">All changes</string>
+    <string name="agclio_agy_review_by_turn">By turn</string>
+    <string name="agclio_agy_review_loading">Loading native changes…</string>
+    <string name="agclio_agy_review_empty_title">No previewable files</string>
+    <string name="agclio_agy_review_empty_detail">The workspace may still contain changes.</string>
+    <string name="agclio_agy_review_no_match_title">No matching changes</string>
+    <string name="agclio_agy_review_no_match_detail">Try other keywords, f: to include paths, or -f: to exclude them.</string>
+    <string name="agclio_agy_review_omitted">Could not preview %1$d items: too large, missing, or duplicated.</string>
+    <string name="agclio_agy_review_unavailable">The Hub did not provide these files:\n%1$s</string>
+    <string name="agclio_agy_review_footer">Read-only before-and-after preview from the current Hub trajectory. It may not include all workspace changes and does not restore files.</string>
+    <string name="agclio_agy_review_turn">Turn %1$d</string>
+    <string name="agclio_agy_review_other">Other changes</string>
 </resources>

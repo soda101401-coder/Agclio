@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,8 +93,8 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     var trajectorySteps by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
         mutableStateOf<List<Step>>(emptyList())
     }
-    var error by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
-        mutableStateOf<String?>(null)
+    var failed by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
+        mutableStateOf(false)
     }
     var searchQuery by remember(conversationId) { mutableStateOf("") }
     var viewMode by remember(conversationId) { mutableStateOf(AgyDiffViewMode.ALL) }
@@ -100,7 +102,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     LaunchedEffect(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
         result = null
         trajectorySteps = emptyList()
-        error = null
+        failed = false
         try {
             coroutineScope {
                 val reviewDeferred = async { AgyTrajectoryReview.read(conversationId, endpoint) }
@@ -115,11 +117,11 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = "未能读取原生会话变更。此版本可能不支持该接口。"
+            failed = true
         }
     }
 
-    val loading = result == null && error == null
+    val loading = result == null && !failed
     val filter = remember(searchQuery) { parseAgyDiffSearchFilter(searchQuery) }
     val allEntries = result?.block?.entries.orEmpty()
     val allTurnGroups = remember(allEntries, trajectorySteps) {
@@ -143,9 +145,9 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
         val total = snapshot.block.entries.size
         when {
             total == 0 -> null
-            filter.isActive -> "${filteredEntries.size} / $total 个文件"
-            activeViewMode == AgyDiffViewMode.BY_TURN && hasTurnMetadata -> "$total 个文件 · ${allTurnGroups.size} 组"
-            else -> "$total 个文件"
+            filter.isActive -> stringResource(R.string.agclio_agy_review_matches, filteredEntries.size, total)
+            activeViewMode == AgyDiffViewMode.BY_TURN && hasTurnMetadata -> stringResource(R.string.agclio_agy_review_group_count, total, allTurnGroups.size)
+            else -> stringResource(R.string.agclio_agy_review_files, total)
         }
     }
     val reducedMotion = AgclioDesign.reducedMotion
@@ -160,7 +162,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             DsSheetHeader(
-                title = "会话变更审阅",
+                title = stringResource(R.string.agclio_agy_review_title),
                 subtitle = subtitle
             )
             if (!loading && allEntries.isNotEmpty()) {
@@ -168,15 +170,15 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                     DsSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = "搜索改动，支持 f:包含路径 -f:排除路径",
-                        clearDescription = "清除筛选",
+                        placeholder = stringResource(R.string.agclio_agy_review_search),
+                        clearDescription = stringResource(R.string.agclio_agy_review_clear_search),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (hasTurnMetadata) {
                         DsSlidingSelector(
                             options = listOf(
-                                DsSegmentOption(AgyDiffViewMode.ALL, "全部变更"),
-                                DsSegmentOption(AgyDiffViewMode.BY_TURN, "按轮次"),
+                                DsSegmentOption(AgyDiffViewMode.ALL, stringResource(R.string.agclio_agy_review_all)),
+                                DsSegmentOption(AgyDiffViewMode.BY_TURN, stringResource(R.string.agclio_agy_review_by_turn)),
                             ),
                             selected = activeViewMode,
                             onSelect = { viewMode = it },
@@ -194,12 +196,12 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                if (loading) DsLoadingRow(label = "读取原生变更…")
-                error?.let {
+                if (loading) DsLoadingRow(label = stringResource(R.string.agclio_agy_review_loading))
+                if (failed) {
                     DsHintBanner(
-                        text = it,
+                        text = stringResource(R.string.agclio_agy_review_failed),
                         tone = DsStatusTone.DANGER,
-                        actionLabel = "重试",
+                        actionLabel = stringResource(R.string.agclio_chat_shell_retry),
                         onAction = { retryNonce++ }
                     )
                 }
@@ -207,15 +209,15 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                     if (snapshot.block.entries.isEmpty()) {
                         DsEmptyState(
                             icon = DsRoundedIcons.Diff,
-                            title = "未返回可预览的文件",
-                            subtitle = "不代表工作区无变更。",
+                            title = stringResource(R.string.agclio_agy_review_empty_title),
+                            subtitle = stringResource(R.string.agclio_agy_review_empty_detail),
                             kind = DsEmptyStateKind.INLINE
                         )
                     } else if (filteredEntries.isEmpty()) {
                         DsEmptyState(
                             icon = DsRoundedIcons.SearchOff,
-                            title = "没有匹配的变更",
-                            subtitle = "可调整关键词或 f:/-f: 路径过滤条件。",
+                            title = stringResource(R.string.agclio_agy_review_no_match_title),
+                            subtitle = stringResource(R.string.agclio_agy_review_no_match_detail),
                             kind = DsEmptyStateKind.INLINE
                         )
                     } else {
@@ -260,18 +262,18 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                     }
                     if (snapshot.omitted > 0) {
                         DsHintBanner(
-                            text = "另有 ${snapshot.omitted} 项无法安全预览（内容超限、缺失或重复）。",
+                            text = stringResource(R.string.agclio_agy_review_omitted, snapshot.omitted),
                             tone = DsStatusTone.WARNING
                         )
                     }
                     if (snapshot.unavailable.isNotEmpty()) {
                         DsHintBanner(
-                            text = "部分文件未由 Hub 提供：\n" + snapshot.unavailable.joinToString("\n"),
+                            text = stringResource(R.string.agclio_agy_review_unavailable, snapshot.unavailable.joinToString("\n")),
                             tone = DsStatusTone.WARNING
                         )
                     }
                 }
-                DsSectionFooter(text = "来源：当前 Hub 原生轨迹。只读前后内容预览，不代表当前工作区全部改动，也不执行文件恢复。")
+                DsSectionFooter(text = stringResource(R.string.agclio_agy_review_footer))
             }
         }
     }
@@ -288,7 +290,8 @@ private fun AgyDiffTurnHeader(group: AgyDiffTurnGroup) {
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         Text(
-            text = group.title,
+            text = group.turnNumber?.let { stringResource(R.string.agclio_agy_review_turn, it) }
+                ?: stringResource(R.string.agclio_agy_review_other),
             style = AgclioDesign.typography.rowSubtitle,
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
@@ -305,7 +308,7 @@ private fun AgyDiffTurnHeader(group: AgyDiffTurnGroup) {
             )
         } ?: Spacer(Modifier.weight(1f))
         Text(
-            text = "${group.entries.size} 个文件",
+            text = stringResource(R.string.agclio_agy_review_files, group.entries.size),
             style = AgclioDesign.typography.rowSubtitle,
             color = scheme.onSurfaceVariant,
             maxLines = 1

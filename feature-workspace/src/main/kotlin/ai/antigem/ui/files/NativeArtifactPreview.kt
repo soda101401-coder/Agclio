@@ -16,9 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,9 +36,6 @@ internal data class NativeArtifactPreview(val file: File, val name: String, val 
 @Composable
 internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val density = LocalDensity.current
-    var footerHeightPx by remember { mutableIntStateOf(0) }
-    val footerHeight = with(density) { footerHeightPx.toDp() }
 
     DsFullScreenDialog(onDismissRequest = onDismiss) {
         DsPageFrame(
@@ -59,7 +54,6 @@ internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismi
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onSizeChanged { footerHeightPx = it.height }
                         .dsEdgeMaterial(
                             base = MaterialTheme.colorScheme.background,
                             edge = DsEdge.Bottom,
@@ -86,6 +80,7 @@ internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismi
             }
         ) {
             val headerHeight = LocalPageHeaderHeight.current
+            val footerHeight = LocalPageFooterHeight.current
             if (preview.kind == FileKind.PDF) {
                 PdfArtifactContent(
                     file = preview.file,
