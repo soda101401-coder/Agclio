@@ -211,9 +211,9 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader("设备（${state.devices.size}）")
+            DsSectionHeader(stringResource(R.string.adb_connect_ui_device_count, state.devices.size))
             if (state.devices.isEmpty()) {
-                SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无连接设备") }
+                SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = stringResource(R.string.adb_connect_ui_no_devices)) }
             } else DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
                 val device = state.devices[index]
                 DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
@@ -284,13 +284,13 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 }
                 AdbConnectPage.WIRELESS -> {
         // Step 2: Wireless debugging
-        StepCard(stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg) {
+        StepCard(stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) stringResource(R.string.adb_connect_screen_wireless_on) else null, cardBg) {
             if (!AdbConnectManager.isWirelessDebuggingSupported()) {
                 Hint(stringResource(R.string.adb_connect_screen_wireless_debugging_needs_android_11_or_newer))
                 return@StepCard
             }
-            CheckRow("开发者选项", devOptionsOn)
-            CheckRow("无线调试", wirelessOn)
+            CheckRow(stringResource(R.string.adb_connect_ui_developer_options), devOptionsOn)
+            CheckRow(stringResource(R.string.adb_connect_screen_wireless), wirelessOn)
             if (!devOptionsOn || !wirelessOn) {
                 Hint(
                     if (!devOptionsOn) stringResource(R.string.adb_connect_screen_open_about_phone_and_tap_build_number)
@@ -387,12 +387,12 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
     val connected = state.connectedDevice
     val busy = state.busy
     val (tint, title, subtitle) = when {
-        state.adbBroken != null -> Triple(MaterialTheme.colorScheme.error, "ADB 无法启动", "点下方「修复 ADB」")
-        state.adbInstalled == false -> Triple(Amber, "未安装 ADB", "在下方安装即可开始")
-        connected != null -> Triple(QuotaGreen, "已连接", connected.serial)
-        busy != null -> Triple(MaterialTheme.colorScheme.onSurfaceVariant, "连接中…", busy)
-        else -> Triple(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
-            if (state.pairedOnce) "打开无线调试即可连接" else "配对一次，之后即可连接")
+        state.adbBroken != null -> Triple(MaterialTheme.colorScheme.error, stringResource(R.string.adb_connect_ui_status_start_failed), stringResource(R.string.adb_connect_ui_repair_in_tools))
+        state.adbInstalled == false -> Triple(Amber, stringResource(R.string.adb_connect_ui_status_not_installed), stringResource(R.string.adb_connect_ui_install_in_tools))
+        connected != null -> Triple(QuotaGreen, stringResource(R.string.connection_status_connected), connected.serial)
+        busy != null -> Triple(MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.adb_connect_ui_status_connecting), busy)
+        else -> Triple(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), stringResource(R.string.adb_connect_ui_status_disconnected),
+            if (state.pairedOnce) stringResource(R.string.adb_connect_ui_enable_wireless) else stringResource(R.string.adb_connect_ui_pair_once))
     }
     ai.antigem.ui.designsystem.DsSettingsGroup(1, containerColor = cardBg) {
         DsSettingsRow(title = "ADB", subtitle = subtitle, icon = DsRoundedIcons.Device,
@@ -429,13 +429,13 @@ internal fun StepCard(
 private fun PairingSteps() {
     var expanded by remember { mutableStateOf(false) }
     DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.xs) {
-        DsDisclosureHeader(title = "配对步骤", expanded = expanded, onToggle = { expanded = !expanded }, compact = true)
+        DsDisclosureHeader(title = stringResource(R.string.adb_connect_ui_pairing_steps), expanded = expanded, onToggle = { expanded = !expanded }, compact = true)
         DsExpandableContent(expanded = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 listOf(
-                    "点「开始配对」。会出现一条通知，并打开无线调试。",
-                    "点「使用配对码配对设备」。",
-                    "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
+                    stringResource(R.string.adb_connect_ui_pairing_step_start),
+                    stringResource(R.string.adb_connect_ui_pairing_step_use_code),
+                    stringResource(R.string.adb_connect_ui_pairing_step_notification),
                 ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
                 Hint(stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this))
             }
@@ -447,10 +447,10 @@ private fun PairingSteps() {
 private fun PairingStatus(pairing: Pairing) {
     when (pairing) {
         Pairing.Idle -> return
-        Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
-        is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
+        Pairing.Searching -> DsLoadingRow(stringResource(R.string.adb_connect_ui_pairing_waiting))
+        is Pairing.Ready -> DsHintBanner(text = stringResource(R.string.adb_connect_ui_pairing_ready, pairing.port), icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow(stringResource(R.string.settings_form_adb_pairing_port, pairing.port))
-        Pairing.Paired -> ai.antigem.ui.designsystem.DsStatusPill(label = "已配对 · 本机无需重复配对", tone = DsStatusTone.SUCCESS)
+        Pairing.Paired -> ai.antigem.ui.designsystem.DsStatusPill(label = stringResource(R.string.adb_connect_ui_pairing_completed), tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
     }
 }
@@ -574,7 +574,7 @@ internal fun CheckRow(label: String, on: Boolean) {
         )
         Spacer(Modifier.width(AgclioDesign.spacing.sm))
         Text(label, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), style = AgclioDesign.typography.rowSubtitle, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (on) stringResource(R.string.adb_connect_screen_wireless_on) else stringResource(R.string.adb_connect_screen_off), style = AgclioDesign.typography.rowSubtitle, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

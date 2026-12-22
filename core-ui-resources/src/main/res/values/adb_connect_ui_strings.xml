@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adb_connect_ui_device_count">Devices (%1$d)</string>
+    <string name="adb_connect_ui_no_devices">No connected devices</string>
+    <string name="adb_connect_ui_developer_options">Developer options</string>
+    <string name="adb_connect_ui_status_start_failed">ADB failed to start</string>
+    <string name="adb_connect_ui_repair_in_tools">Open ADB tools to repair it</string>
+    <string name="adb_connect_ui_status_not_installed">ADB not installed</string>
+    <string name="adb_connect_ui_install_in_tools">Open ADB tools to install it</string>
+    <string name="adb_connect_ui_status_connecting">Connecting…</string>
+    <string name="adb_connect_ui_status_disconnected">Not connected</string>
+    <string name="adb_connect_ui_enable_wireless">Turn on Wireless debugging to connect</string>
+    <string name="adb_connect_ui_pair_once">Pair once to connect</string>
+    <string name="adb_connect_ui_pairing_steps">Pairing steps</string>
+    <string name="adb_connect_ui_pairing_step_start">Tap Start pairing. Agclio posts a notification and opens Wireless debugging.</string>
+    <string name="adb_connect_ui_pairing_step_use_code">Tap Pair device with pairing code.</string>
+    <string name="adb_connect_ui_pairing_step_notification">Pull down the notification shade and enter the six-digit code in the Agclio notification.</string>
+    <string name="adb_connect_ui_pairing_waiting">Waiting for the pairing prompt…</string>
+    <string name="adb_connect_ui_pairing_ready">Pairing prompt found on port %1$d. Enter the pairing code in the notification.</string>
+    <string name="adb_connect_ui_pairing_completed">Paired · No need to pair this device again</string>
+</resources>

@@ -370,7 +370,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     session.phase != RuntimeHostPhase.STOPPING && session.generation == status?.generation) {
                     DsSettingsGroup(1, containerColor = cardBg) {
                         DsSettingsRow(title = stringResource(R.string.runtime_host_stop_one),
-                            icon = DsRoundedIcons.Stop, destructive = true, onClick = { detailId = null; stoppingSession = session })
+                            icon = DsRoundedIcons.Stop, destructive = true, onClick = { stoppingSession = session })
                     }
                 }
             } else Hint(stringResource(R.string.runtime_host_unknown))
@@ -385,6 +385,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 status.sessions.any { it.requestId == session.requestId && it.phase.active && it.packageAction == null },
             onDismiss = { stoppingSession = null }, onConfirm = {
                 stoppingSession = null
+                detailId = null
                 control(R.string.runtime_host_stop_error) { RuntimeHostClient.stop(app, session.requestId, session.generation) }
             })
     }

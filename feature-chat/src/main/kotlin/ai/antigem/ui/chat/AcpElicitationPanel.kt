@@ -330,6 +330,7 @@ internal fun NativeElicitationFormPanel(
                                                     else field.choices.filter { it.value in next }.map { it.value }
                                                     values[field.id] = JsonArray(ordered.map { JsonPrimitive(it) })
                                                 } else {
+                                                    textStates.remove(field.id)
                                                     values[field.id] = JsonPrimitive(choice.value)
                                                 }
                                             }
@@ -387,7 +388,7 @@ internal fun NativeElicitationFormPanel(
                                 }
                             }
                             if (field.custom) {
-                                val raw = if (multiple) textStates[field.id].orEmpty() else extra.firstOrNull().orEmpty()
+                                val raw = textStates[field.id] ?: if (multiple) "" else extra.firstOrNull().orEmpty()
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -399,9 +400,15 @@ internal fun NativeElicitationFormPanel(
                                         placeholder = field.placeholder ?: stringResource(R.string.agclio_ui_custom),
                                         modifier = Modifier.weight(1f),
                                         onValueChange = { next ->
-                                            if (multiple) textStates[field.id] = next
-                                            else if (next.isEmpty()) values.remove(field.id)
-                                            else values[field.id] = JsonPrimitive(next)
+                                            if (multiple) {
+                                                textStates[field.id] = next
+                                            } else if (next.isEmpty()) {
+                                                textStates.remove(field.id)
+                                                values.remove(field.id)
+                                            } else {
+                                                textStates[field.id] = next
+                                                values[field.id] = JsonPrimitive(next)
+                                            }
                                         }
                                     )
                                     if (multiple) {

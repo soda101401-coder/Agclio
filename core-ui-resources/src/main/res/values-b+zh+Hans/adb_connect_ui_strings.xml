@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adb_connect_ui_device_count">设备（%1$d）</string>
+    <string name="adb_connect_ui_no_devices">暂无连接设备</string>
+    <string name="adb_connect_ui_developer_options">开发者选项</string>
+    <string name="adb_connect_ui_status_start_failed">ADB 无法启动</string>
+    <string name="adb_connect_ui_repair_in_tools">在「ADB 工具」中修复</string>
+    <string name="adb_connect_ui_status_not_installed">未安装 ADB</string>
+    <string name="adb_connect_ui_install_in_tools">在「ADB 工具」中安装</string>
+    <string name="adb_connect_ui_status_connecting">连接中…</string>
+    <string name="adb_connect_ui_status_disconnected">未连接</string>
+    <string name="adb_connect_ui_enable_wireless">打开无线调试即可连接</string>
+    <string name="adb_connect_ui_pair_once">配对一次，之后即可连接</string>
+    <string name="adb_connect_ui_pairing_steps">配对步骤</string>
+    <string name="adb_connect_ui_pairing_step_start">点「开始配对」。会出现一条通知，并打开无线调试。</string>
+    <string name="adb_connect_ui_pairing_step_use_code">点「使用配对码配对设备」。</string>
+    <string name="adb_connect_ui_pairing_step_notification">下拉通知栏，把 6 位配对码填进 Agclio 的通知里。</string>
+    <string name="adb_connect_ui_pairing_waiting">正在等待配对弹窗…</string>
+    <string name="adb_connect_ui_pairing_ready">已在端口 %1$d 找到配对弹窗。请在通知里输入配对码。</string>
+    <string name="adb_connect_ui_pairing_completed">已配对 · 本机无需重复配对</string>
+</resources>
