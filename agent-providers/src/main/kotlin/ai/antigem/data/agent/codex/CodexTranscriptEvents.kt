@@ -301,6 +301,7 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
             }
             if (it.type == "contextCompaction") {
                 if (method == "item/started") {
+                    if (existing == null) it.contextBeforeCompaction = lastContextTokens
                     isCompacting = true
                 } else {
                     isCompacting = false
@@ -308,8 +309,8 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
                     compactionRecords.add(
                         ContextCompactionRecord(
                             timestampMs = it.completedAt ?: System.currentTimeMillis(),
-                            beforeTokens = lastContextTokens,
-                            afterTokens = null,
+                            beforeTokens = if (existing == null) lastContextTokens else it.contextBeforeCompaction,
+                            afterTokens = it.contextAfterCompaction,
                             summary = "上下文已压缩"
                         )
                     )
@@ -398,12 +399,23 @@ internal fun CodexTranscript.applyImpl(method: String, p: JsonObject): Boolean {
         "thread/tokenUsage/updated" -> {
             // only a turn already known: on resume Codex repeats the last usage of an old turn
             val t = turns[turnId ?: return false] ?: return false
-            t.projectionVersion++
             val usage = p.o("tokenUsage") ?: return false
             val total = usage.o("total") ?: return false
             val last = usage.o("last")
             val now = System.currentTimeMillis()
             usage.long("modelContextWindow")?.toInt()?.takeIf { it > 0 }?.let { modelContextWindow = it }
+            t.projectionVersion++
+            // Codex's local context estimate has only last.totalTokens; it is not another model request.
+            val contextEstimate = last.long("totalTokens")?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+            if (contextEstimate != null && last.long("inputTokens") == 0L &&
+                USAGE_KEYS.all { it == "totalTokens" || (last.long(it) ?: 0L) == 0L }
+            ) {
+                lastContextTokens = contextEstimate
+                lastContextUpdatedAtMs = now
+                t.items.values.lastOrNull { it.type == "contextCompaction" && it.streaming }
+                    ?.contextAfterCompaction = contextEstimate
+                return true
+            }
             val latestPromptCtx = (last.long("inputTokens") ?: last.long("totalTokens"))?.toInt()?.takeIf { it > 0 }
             if (latestPromptCtx != null) {
                 lastContextTokens = latestPromptCtx

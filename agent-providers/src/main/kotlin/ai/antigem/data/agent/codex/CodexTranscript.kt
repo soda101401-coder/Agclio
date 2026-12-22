@@ -42,6 +42,8 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
         var streaming = false
         var startedAt: Long? = null
         var completedAt: Long? = null
+        internal var contextBeforeCompaction: Int? = null
+        internal var contextAfterCompaction: Int? = null
     }
 
     data class ModelReroute(

@@ -67,6 +67,7 @@ class TrajectoryEngine(internal val attachmentContext: android.content.Context? 
 
     // Context compaction & run lifecycle tracking
     internal var lastEstimatedAfterCompaction: Boolean = false
+    internal var contextTokenStepIndex: Int = -1
     internal val seenCompactedStepIndices = mutableSetOf<Int>()
     internal val compactionRecords = mutableListOf<ContextCompactionRecord>()
     internal var activeTurnStartedAtMs: Long? = null

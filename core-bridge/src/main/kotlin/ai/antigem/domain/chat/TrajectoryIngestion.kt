@@ -231,6 +231,7 @@ internal fun TrajectoryEngine.resetImpl(newConversationId: String, force: Boolea
     activeStepsMap.clear()
     pendingUserTurn = null
     lastEstimatedAfterCompaction = false
+    contextTokenStepIndex = -1
     seenCompactedStepIndices.clear()
     compactionRecords.clear()
     activeTurnStartedAtMs = null

@@ -59,4 +59,32 @@ class CodexContextCompactionProjectionTest {
         assertEquals(13, s.currentTokens.value)
         assertEquals(400, s.maxContextTokens.value)
     }
+
+    @Test
+    fun nativePostCompactionEstimateUpdatesContextWithoutAnotherRequest() {
+        val t = CodexTranscript("chat")
+        t.apply("turn/started", obj("""{"turn":{"id":"previous"}}"""))
+        t.apply("thread/tokenUsage/updated", obj("""{"turnId":"previous","tokenUsage":{
+            "total":{"inputTokens":1000,"totalTokens":1050},"last":{"inputTokens":1000,"totalTokens":1050},
+            "modelContextWindow":2000}}"""))
+        t.apply("turn/completed", obj("""{"turn":{"id":"previous","status":"completed"}}"""))
+        t.apply("turn/started", obj("""{"turn":{"id":"compact-turn"}}"""))
+        t.apply("item/started", obj("""{"turnId":"compact-turn","item":{"id":"compact","type":"contextCompaction"}}"""))
+        val billed = obj("""{"inputTokens":1100,"totalTokens":1160}""")
+        t.apply("thread/tokenUsage/updated", obj("""{"turnId":"compact-turn","tokenUsage":{
+            "total":$billed,"last":{"inputTokens":100,"totalTokens":110},"modelContextWindow":2000}}"""))
+        t.apply("thread/tokenUsage/updated", obj("""{"turnId":"compact-turn","tokenUsage":{
+            "total":$billed,"last":{"inputTokens":0,"cachedInputTokens":0,"cacheWriteInputTokens":0,
+            "outputTokens":0,"reasoningOutputTokens":0,"totalTokens":80},"modelContextWindow":2000}}"""))
+        assertEquals(80, t.buildContextWindowState().currentTokens.value)
+        assertEquals(1, t.turns.getValue("compact-turn").requestCount)
+        assertEquals(billed, t.sessionTotalUsage)
+        t.apply("item/completed", obj("""{"turnId":"compact-turn","item":{"id":"compact","type":"contextCompaction"}}"""))
+        t.apply("turn/completed", obj("""{"turn":{"id":"compact-turn","status":"completed"}}"""))
+        val state = t.buildContextWindowState()
+        assertEquals(80, state.currentTokens.value)
+        assertEquals(1000, state.lastCompaction?.beforeTokens)
+        assertEquals(80, state.lastCompaction?.afterTokens)
+        assertEquals(false, state.isCompacting)
+    }
 }

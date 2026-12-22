@@ -353,6 +353,22 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
     val prev = _contextState.value
     val cwu = update.context_window_usage
     val prevTokens = prev.currentTokens.value
+    val completedCheckpoints = update.compaction_info?.compacted_at_step_indices.orEmpty() +
+        activeStepsMap.entries.asSequence().filter { (_, step) ->
+            step.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT &&
+                step.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE
+        }.map { it.key }.toList()
+    val compactedThrough = maxOf(seenCompactedStepIndices.maxOrNull() ?: -1, completedCheckpoints.maxOrNull() ?: -1)
+    val estimatedAfter = cwu?.estimated_after_compaction == true && !lastEstimatedAfterCompaction
+    val nativeStep = cwu?.let { usage ->
+        if (!estimatedAfter) usage.last_step_index
+        else maxOf(usage.last_step_index, compactedThrough,
+            activeStepsMap.entries.lastOrNull { it.value.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT }?.key ?: -1)
+    } ?: -1
+    val previousStep = contextTokenStepIndex
+    val nativeTokens = cwu?.estimated_tokens_used?.takeIf {
+        it > 0 && nativeStep >= maxOf(previousStep, compactedThrough)
+    }
     var recordedCompactionThisFrame = false
 
     // 1. Track explicit compaction step indices from daemon
@@ -362,7 +378,7 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
                 ContextCompactionRecord(
                     timestampMs = now,
                     beforeTokens = prevTokens,
-                    afterTokens = cwu?.estimated_tokens_used?.takeIf { it > 0 },
+                    afterTokens = nativeTokens?.takeIf { nativeStep >= idx },
                     summary = "上下文已压缩 (step #$idx)"
                 )
             )
@@ -380,7 +396,7 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
                 ContextCompactionRecord(
                     timestampMs = parseTimestampToMillis(step.metadata?.completed_at) ?: now,
                     beforeTokens = prevTokens,
-                    afterTokens = cwu?.estimated_tokens_used?.takeIf { it > 0 },
+                    afterTokens = nativeTokens?.takeIf { nativeStep >= stepIdx },
                     summary = "上下文已压缩"
                 )
             )
@@ -389,13 +405,13 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
     }
 
     // 3. Track estimated_after_compaction edge transition
-    if (cwu != null) {
+    if (cwu != null && nativeStep >= maxOf(previousStep, compactedThrough)) {
         if (cwu.estimated_after_compaction && !lastEstimatedAfterCompaction && !recordedCompactionThisFrame) {
             compactionRecords.add(
                 ContextCompactionRecord(
                     timestampMs = now,
                     beforeTokens = prevTokens,
-                    afterTokens = cwu.estimated_tokens_used.takeIf { it > 0 },
+                    afterTokens = nativeTokens,
                     summary = "上下文已压缩"
                 )
             )
@@ -407,69 +423,46 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
         ?: (completedTurns.lastOrNull { it is ChatTurn.Assistant } as? ChatTurn.Assistant)?.modelId
         ?: prev.modelId
 
-    if (cwu != null && (cwu.estimated_tokens_used > 0 || cwu.max_context_tokens > 0 || cwu.token_groups.isNotEmpty())) {
-        val mappedGroups = cwu.token_groups
-            .filter { it.num_tokens > 0 }
-            .map { group ->
-                val category = group.type.name.removePrefix("TOKEN_TYPE_")
-                ContextTokenGroup(
-                    name = group.name.ifBlank { category.lowercase() },
-                    tokens = group.num_tokens,
-                    category = category
-                )
-            }
-        _contextState.value = prev.copy(
-            currentTokens = if (cwu.estimated_tokens_used > 0) {
-                MetricValue.estimated(cwu.estimated_tokens_used, now)
-            } else {
-                prev.currentTokens
-            },
-            maxContextTokens = if (cwu.max_context_tokens > 0) {
-                MetricValue.exact(cwu.max_context_tokens, now)
-            } else {
-                prev.maxContextTokens
-            },
-            isCompacting = isCompacting,
-            compactionCount = compactionRecords.size,
-            lastCompaction = compactionRecords.lastOrNull(),
-            tokenGroups = if (mappedGroups.isNotEmpty()) mappedGroups else prev.tokenGroups,
-            modelId = currentModel,
-            updatedAtMs = now
-        )
-        return
+    val planner = if (nativeTokens == null) activeStepsMap.entries.asSequence().filter { (index, step) ->
+        index > maxOf(previousStep, compactedThrough) &&
+            step.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE && step.metadata?.model_usage != null
+    }.maxByOrNull { it.key } else null
+    val plannerTokens = planner?.value?.metadata?.model_usage?.let {
+        (it.input_tokens + it.cache_read_tokens + it.cache_write_tokens).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+    }?.takeIf { it > 0 }
+    val occupied = when {
+        nativeTokens != null -> {
+            contextTokenStepIndex = nativeStep
+            MetricValue.estimated(nativeTokens, now)
+        }
+        planner != null && plannerTokens != null -> {
+            contextTokenStepIndex = planner.key
+            MetricValue.lastKnown(plannerTokens, now)
+        }
+        compactedThrough > previousStep -> MetricValue.unknown()
+        !prev.currentTokens.isKnown && compactedThrough < 0 -> {
+            val historyTokens = (completedTurns.lastOrNull { it is ChatTurn.Assistant } as? ChatTurn.Assistant)
+                ?.turnUsage?.requests?.lastOrNull()?.contextTokens?.takeIf { it > 0 }
+            historyTokens?.let { MetricValue.lastKnown(it, now) } ?: prev.currentTokens
+        }
+        else -> prev.currentTokens
     }
-
-    // Fallback when context_window_usage is absent on this frame:
-    // use latest planner step's input + cacheRead + cacheWrite as LAST_KNOWN while preserving maxContextTokens.
-    val latestPlannerUsage = activeStepsMap.values
-        .lastOrNull {
-            it.type == CortexStepType.CORTEX_STEP_TYPE_PLANNER_RESPONSE &&
-                it.metadata?.model_usage != null
-        }?.metadata?.model_usage
-    val fallbackTokens = if (latestPlannerUsage != null) {
-        (latestPlannerUsage.input_tokens + latestPlannerUsage.cache_read_tokens + latestPlannerUsage.cache_write_tokens)
-            .toInt()
-            .coerceAtLeast(0)
-    } else {
-        (completedTurns.lastOrNull { it is ChatTurn.Assistant } as? ChatTurn.Assistant)
-            ?.turnUsage
-            ?.requests
-            ?.lastOrNull()
-            ?.contextTokens
-            ?: 0
-    }
-
-    val nextCurrentTokens = if (fallbackTokens > 0) {
-        MetricValue.lastKnown(fallbackTokens, now)
-    } else {
-        prev.currentTokens
-    }
+    val groups = if (cwu != null && nativeTokens != null) cwu.token_groups.filter { it.num_tokens > 0 }.map { group ->
+        val category = group.type.name.removePrefix("TOKEN_TYPE_")
+        ContextTokenGroup(group.name.ifBlank { category.lowercase() }, group.num_tokens, category)
+    } else emptyList()
 
     _contextState.value = prev.copy(
-        currentTokens = nextCurrentTokens,
+        currentTokens = occupied,
+        maxContextTokens = cwu?.max_context_tokens?.takeIf { it > 0 }?.let { MetricValue.exact(it, now) } ?: prev.maxContextTokens,
         isCompacting = isCompacting,
         compactionCount = compactionRecords.size,
         lastCompaction = compactionRecords.lastOrNull(),
+        tokenGroups = when {
+            groups.isNotEmpty() -> groups
+            compactedThrough > previousStep || estimatedAfter -> emptyList()
+            else -> prev.tokenGroups
+        },
         modelId = currentModel,
         updatedAtMs = now
     )
