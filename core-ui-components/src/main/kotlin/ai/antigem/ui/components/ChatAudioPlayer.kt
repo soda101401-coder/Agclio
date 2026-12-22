@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -450,11 +451,23 @@ private fun ChatAudioPlayerCore(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Play / Pause / Retry Circle Button
+            val playbackLabel = stringResource(
+                when {
+                    isBuffering -> R.string.chat_audio_player_loading
+                    hasError -> R.string.chat_screen_retry
+                    isPlaying -> R.string.chat_audio_player_pause
+                    else -> R.string.chat_audio_player_play
+                }
+            )
             Surface(
                 onClick = { playOrPauseAudio() },
+                enabled = !isBuffering,
                 shape = CircleShape,
                 color = if (hasError) MaterialTheme.colorScheme.error else AppColors.primary,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(36.dp).semantics {
+                    contentDescription = playbackLabel
+                    role = Role.Button
+                }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (isBuffering) {
@@ -475,14 +488,9 @@ private fun ChatAudioPlayerCore(
                                 1 -> DsRoundedIcons.Pause
                                 else -> DsRoundedIcons.Play
                             }
-                            val cd = when (state) {
-                                -1 -> stringResource(R.string.chat_screen_retry)
-                                1 -> stringResource(R.string.chat_audio_player_pause)
-                                else -> stringResource(R.string.chat_audio_player_play)
-                            }
                             Icon(
                                 imageVector = icon,
-                                contentDescription = cd,
+                                contentDescription = null,
                                 tint = if (state == -1) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )

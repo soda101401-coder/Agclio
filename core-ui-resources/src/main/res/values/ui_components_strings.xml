@@ -22,6 +22,7 @@
     <string name="app_permissions_dialog_allow">"Allow"</string>
     <string name="chat_audio_player_pause">"Pause"</string>
     <string name="chat_audio_player_play">"Play"</string>
+    <string name="chat_audio_player_loading">Loading audio</string>
     <string name="chat_audio_player_voice_note">"Voice Note"</string>
     <string name="chat_command_run_dialog_run_in_terminal">"Run in terminal"</string>
     <string name="chat_command_run_dialog_opens_a_new_terminal_session_edit_the">"Opens a new terminal session. Edit the command if needed."</string>

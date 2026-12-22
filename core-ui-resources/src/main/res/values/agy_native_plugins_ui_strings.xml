@@ -15,6 +15,10 @@
     <string name="agclio_agy_plugins_disabled">Disabled</string>
     <string name="agclio_agy_plugins_installing">Installing…</string>
     <string name="agclio_agy_plugins_install_github">Install from GitHub</string>
+    <string name="agclio_agy_plugins_github_repository_help">Antigravity or Claude Code plugin, or a Claude Code marketplace (installs all plugins). Enter owner/repo or a GitHub URL. AGY uses its built-in installer (agy plugin install).</string>
+    <string name="agclio_agy_plugins_github_installed_result">Installed.</string>
+    <string name="agclio_agy_plugins_github_installed_feedback">Plugin installed. Start a new chat to use it.</string>
+    <string name="agclio_agy_plugins_github_install_failed">AGY could not install the plugin.</string>
     <string name="agclio_agy_plugins_install_by_name">Install by name</string>
     <string name="agclio_agy_plugins_official_site">Open official catalog</string>
     <string name="agclio_agy_plugins_install_feedback">Install native feedback plugin</string>

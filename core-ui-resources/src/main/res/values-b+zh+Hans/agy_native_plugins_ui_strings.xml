@@ -15,6 +15,10 @@
     <string name="agclio_agy_plugins_disabled">已停用</string>
     <string name="agclio_agy_plugins_installing">安装中…</string>
     <string name="agclio_agy_plugins_install_github">从 GitHub 安装</string>
+    <string name="agclio_agy_plugins_github_repository_help">Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。</string>
+    <string name="agclio_agy_plugins_github_installed_result">已安装。</string>
+    <string name="agclio_agy_plugins_github_installed_feedback">插件已安装。开始新对话即可使用。</string>
+    <string name="agclio_agy_plugins_github_install_failed">agy 无法安装它</string>
     <string name="agclio_agy_plugins_install_by_name">按名称安装</string>
     <string name="agclio_agy_plugins_official_site">打开官方目录</string>
     <string name="agclio_agy_plugins_install_feedback">安装原生反馈插件</string>

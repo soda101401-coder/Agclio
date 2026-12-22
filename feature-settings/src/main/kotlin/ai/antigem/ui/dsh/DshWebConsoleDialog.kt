@@ -96,7 +96,7 @@ internal fun DshWebConsoleDialog(
     }
 
     DsFullScreenDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::goBackInConsole,
         dismissOnBackPress = !canGoBack,
     ) {
         BackHandler(enabled = canGoBack, onBack = ::goBackInConsole)

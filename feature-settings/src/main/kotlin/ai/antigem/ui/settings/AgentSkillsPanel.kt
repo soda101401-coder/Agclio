@@ -52,6 +52,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import ai.antigem.data.skills.AgentSkillsClient
@@ -540,6 +541,7 @@ internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String,
  */
 @Composable
 fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () -> Unit) {
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
     val manager = remember(context) { AgyNativePluginManager(context) }
@@ -565,13 +567,13 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
             result.onFailure { if (it is CancellationException) throw it }
                 .onSuccess {
                     failed = false
-                    output = it.ifBlank { "已安装。" }
-                    toast("插件已安装。开始新对话即可使用。")
+                    output = it.ifBlank { resources.getString(R.string.agclio_agy_plugins_github_installed_result) }
+                    toast(resources.getString(R.string.agclio_agy_plugins_github_installed_feedback))
                     onInstalled()
                 }
                 .onFailure {
                     failed = true
-                    output = it.message ?: "agy 无法安装它"
+                    output = it.message ?: resources.getString(R.string.agclio_agy_plugins_github_install_failed)
                 }
             installing = false
         }
@@ -586,7 +588,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         confirmEnabled = finished || (source.isNotBlank() && !installing)
     ) {
         Column {
-            PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
+            PanelHint(stringResource(R.string.agclio_agy_plugins_github_repository_help))
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsTextField(
                 value = source,
