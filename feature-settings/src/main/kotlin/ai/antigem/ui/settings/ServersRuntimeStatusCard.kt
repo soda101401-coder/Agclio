@@ -37,10 +37,10 @@ internal fun ServersRuntimeStatusCard(
     cardBg: Color,
 ) {
     val context = LocalContext.current
-    var localHealth by remember(activeLocalDistro, installedDistros, remote) {
+    var localHealth by remember(activeLocalDistro, installedDistros, remote, executorRefreshTick) {
         mutableStateOf<RuntimeEnvironmentHealth?>(null)
     }
-    LaunchedEffect(activeLocalDistro, installedDistros, remote) {
+    LaunchedEffect(activeLocalDistro, installedDistros, remote, executorRefreshTick) {
         localHealth = if (!remote && activeLocalDistro != null) {
             RuntimeEnvironments.independentLinux(context, activeLocalDistro).health()
         } else null

@@ -665,6 +665,7 @@ private fun VoiceQuickTextCapsule(
     modifier: Modifier = Modifier
 ) {
     val hasText = value.isNotBlank()
+    val inputLabel = stringResource(R.string.voice_call_quick_text_placeholder)
     Row(
         modifier = modifier
             .height(54.dp)
@@ -681,11 +682,12 @@ private fun VoiceQuickTextCapsule(
         ) {
             if (value.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.voice_call_quick_text_placeholder),
+                    text = inputLabel,
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryInk.copy(alpha = 0.78f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { hideFromAccessibility() }
                 )
             }
             BasicTextField(
@@ -696,7 +698,7 @@ private fun VoiceQuickTextCapsule(
                 cursorBrush = SolidColor(primaryInk),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = inputLabel }
             )
         }
         if (hasText) {
