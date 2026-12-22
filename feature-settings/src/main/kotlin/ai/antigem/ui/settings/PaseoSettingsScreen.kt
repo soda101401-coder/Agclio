@@ -188,34 +188,57 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 )
                 1 -> if (showLocalServiceRow) {
                     val version = localService.version
-                    Box {
-                        DsSettingsRow(
-                            title = stringResource(when {
-                                localService.installing -> R.string.paseo_local_service_installing
-                                version != null -> R.string.paseo_local_service_installed
-                                else -> R.string.paseo_local_service_install
-                            }),
-                            subtitle = when {
-                                localService.installing -> localService.progress.ifBlank { localService.compatibleVersion }
-                                version != null -> version
-                                !localService.prerequisitesReady -> stringResource(R.string.paseo_local_service_prerequisites)
-                                localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
-                                else -> localService.compatibleVersion
-                            },
-                            icon = DsRoundedIcons.Download,
-                            enabled = localService.prerequisitesReady && !localService.installing,
-                            showChevron = !localService.installing,
-                            onClick = { showVersions = true }
-                        )
-                        PaseoVersionMenu(
-                            expanded = showVersions,
-                            current = localService.version,
-                            runtimeId = localService.runtimeId,
-                            compatible = localService.compatibleVersion,
-                            installReady = localService.prerequisitesReady && !localService.installing,
-                            backend = backend,
-                            onDismiss = { showVersions = false },
-                        )
+                    Column(Modifier.fillMaxWidth()) {
+                        Box {
+                            DsSettingsRow(
+                                title = stringResource(when {
+                                    localService.installing -> R.string.paseo_local_service_installing
+                                    version != null -> R.string.paseo_local_service_installed
+                                    else -> R.string.paseo_local_service_install
+                                }),
+                                subtitle = when {
+                                    localService.installing -> null
+                                    version != null -> version
+                                    !localService.prerequisitesReady -> stringResource(R.string.paseo_local_service_prerequisites)
+                                    localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
+                                    else -> localService.compatibleVersion
+                                },
+                                icon = DsRoundedIcons.Download,
+                                enabled = localService.prerequisitesReady && !localService.installing,
+                                showChevron = !localService.installing,
+                                trailing = if (localService.installing) {
+                                    {
+                                        DsButton(
+                                            text = stringResource(R.string.accounts_ui_cancel),
+                                            kind = DsButtonKind.SECONDARY,
+                                            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                            minHeight = 34.dp,
+                                            onClick = { ai.antigem.data.local.ComponentTasks.cancel("paseo:${localService.runtimeId}") },
+                                        )
+                                    }
+                                } else null,
+                                onClick = { showVersions = true }
+                            )
+                            PaseoVersionMenu(
+                                expanded = showVersions,
+                                current = localService.version,
+                                runtimeId = localService.runtimeId,
+                                compatible = localService.compatibleVersion,
+                                installReady = localService.prerequisitesReady && !localService.installing,
+                                backend = backend,
+                                onDismiss = { showVersions = false },
+                            )
+                        }
+                        if (localService.installing) {
+                            ComponentTransferProgress(
+                                label = stringResource(R.string.paseo_local_service_installing),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AgclioDesign.spacing.lg)
+                                    .padding(bottom = AgclioDesign.spacing.md),
+                                processingLabel = localService.progress.takeIf { it.isNotBlank() },
+                            )
+                        }
                     }
                 } else {
                     DsSettingsRow(
@@ -232,7 +255,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             }
         }
         }
-        if (localService.installing) ComponentTransferProgress(label = stringResource(R.string.paseo_local_service_installing))
         localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)

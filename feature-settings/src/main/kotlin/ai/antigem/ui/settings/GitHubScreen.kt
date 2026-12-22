@@ -383,6 +383,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
                 }
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_sign_in_with_browser),
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = GitHubManager::startBrowserLogin,
                     kind = DsButtonKind.PRIMARY
                 )
@@ -568,6 +569,7 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                 Hint(stringResource(R.string.git_hub_screen_without_this_git_asks_for_a_password))
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_set_up_git),
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = { GitHubManager.setupGit() },
                     kind = DsButtonKind.PRIMARY,
                     enabled = state.busy == null

@@ -221,16 +221,18 @@ fun OpenCodeSettingsScreen(
                         state in setOf(OpenCodeState.INACTIVE, OpenCodeState.OFFLINE, OpenCodeState.ERROR))
                 val hasJobFeedback = nativeJob != null || job != null
                 val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
+                val managedVersion = if (showInstallOrUpdate && nativeJobsAvailable) {
+                    ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id, nativeJob?.inventoryRevision ?: 0L)
+                } else null
+                val installed = showInstallOrUpdate && (status?.installed == true || managedVersion != null)
                 DsGroupedCard {
                     if (showInstallOrUpdate) {
-                        val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
-                            nativeJob?.inventoryRevision ?: 0L) else null
-                        val installed = status?.installed == true || managedVersion != null
                         if (installed) {
                             ai.antigem.ui.settings.AgentCliUpdateAction(
                                 "opencode", settingsRuntime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
                                 enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning,
-                                revision = nativeJob?.inventoryRevision ?: job?.exit_code
+                                revision = nativeJob?.inventoryRevision ?: job?.exit_code,
+                                local = nativeJob,
                             ) {
                                 backend.startCliJob("update")
                             }
@@ -244,11 +246,12 @@ fun OpenCodeSettingsScreen(
                         }
                     }
                     if (hasJobFeedback) {
-                        Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
-                            ai.antigem.ui.settings.AgentCliJobFeedback(
-                                job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob
-                            )
-                        }
+                        ai.antigem.ui.settings.AgentCliJobFeedback(
+                            job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(),
+                            agent = "opencode", local = nativeJob,
+                            inlineProgressHandled = installed,
+                            applyHorizontalPadding = true,
+                        )
                     }
                     errorText?.let {
                         Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)) {

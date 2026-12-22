@@ -184,7 +184,8 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             DsHairlineDivider()
             ai.antigem.ui.settings.AgentCliUpdateAction(
                 "agy", runtime, cli?.version,
-                enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode
+                enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode,
+                local = nativeJob,
             ) {
                 BridgeInfo.updateAgy(context)
             }
@@ -199,12 +200,12 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
         }
         if (hasJobFeedback) {
-            Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
-                ai.antigem.ui.settings.AgentCliJobFeedback(
-                    job?.kind, running, job?.exitCode,
-                    job?.log.orEmpty(), agent = "agy", local = nativeJob
-                )
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(
+                job?.kind, running, job?.exitCode,
+                job?.log.orEmpty(), agent = "agy", local = nativeJob,
+                inlineProgressHandled = installed,
+                applyHorizontalPadding = true,
+            )
         }
         if (installed) DsInsetDivider() else DsHairlineDivider()
         ai.antigem.ui.settings.AgentSettingsDetails(

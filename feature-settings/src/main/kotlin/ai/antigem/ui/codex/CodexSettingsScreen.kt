@@ -494,25 +494,41 @@ fun CodexSettingsScreen(
                 val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
                     nativeJob?.inventoryRevision ?: 0L) else null
                 val installed = status?.installed == true || managedVersion != null
-                if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
-                    ai.antigem.ui.designsystem.DsSettingsGroup(if (status?.installed == true) 2 else 1) { index ->
-                        if (!installed) {
-                            ai.antigem.ui.designsystem.DsSettingsRow(
-                                title = stringResource(R.string.codex_settings_screen_install_codex),
-                                icon = DsRoundedIcons.Download,
-                                showChevron = true,
-                                enabled = !jobRunning && !restarting,
-                                onClick = { backend.startCliJob("install") },
+                val showCodexActions = nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)
+                val hasJobFeedback = nativeJob != null || job != null
+                if (showCodexActions || hasJobFeedback) {
+                    ai.antigem.ui.designsystem.DsGroupedCard {
+                        if (showCodexActions) {
+                            if (!installed) {
+                                ai.antigem.ui.designsystem.DsSettingsRow(
+                                    title = stringResource(R.string.codex_settings_screen_install_codex),
+                                    icon = DsRoundedIcons.Download,
+                                    showChevron = true,
+                                    enabled = !jobRunning && !restarting,
+                                    onClick = { backend.startCliJob("install") },
+                                )
+                            } else {
+                                ai.antigem.ui.settings.AgentCliUpdateAction(
+                                    "codex", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                                    enabled = !jobRunning && !restarting,
+                                    busy = jobRunning,
+                                    revision = nativeJob?.inventoryRevision ?: job?.exit_code,
+                                    local = nativeJob,
+                                ) {
+                                    backend.startCliJob("update")
+                                }
+                            }
+                        }
+                        if (hasJobFeedback) {
+                            ai.antigem.ui.settings.AgentCliJobFeedback(
+                                job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(),
+                                agent = "codex", local = nativeJob,
+                                inlineProgressHandled = showCodexActions && installed,
+                                applyHorizontalPadding = true,
                             )
-                        } else if (index == 0) {
-                            ai.antigem.ui.designsystem.DsSettingsRow(
-                                title = stringResource(R.string.agclio_codex_settings_check_updates),
-                                icon = DsRoundedIcons.Download,
-                                showChevron = true,
-                                enabled = !jobRunning && !restarting,
-                                onClick = { backend.startCliJob("update") },
-                            )
-                        } else {
+                        }
+                        if (status?.installed == true) {
+                            ai.antigem.ui.designsystem.DsInsetDivider()
                             ai.antigem.ui.designsystem.DsSettingsRow(
                                 title = stringResource(R.string.codex_settings_screen_restart),
                                 icon = DsRoundedIcons.Refresh,
@@ -539,7 +555,6 @@ fun CodexSettingsScreen(
                                 if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
                         }
                     })
-                ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
                 status?.error?.takeIf { state != CodexState.READY }?.let {
                     ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it)
                 }

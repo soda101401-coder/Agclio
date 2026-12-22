@@ -72,7 +72,10 @@ internal data class AcpRowAction(
     val title: String,
     val subtitle: String? = null,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val destructive: Boolean = false,
+    val showChevron: Boolean = true,
     val enabled: Boolean = true,
+    val progress: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit,
 )
 
@@ -335,22 +338,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     if (!runtimeReady) {
         DsHintBanner(text = stringResource(R.string.agclio_acp_overview_install_linux), tone = DsStatusTone.WARNING)
     }
-    if (nodeToolState?.running == true) {
-        ComponentTransferProgress(
-            label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
-            downloaded = nodeToolState.downloadedBytes,
-            total = nodeToolState.totalBytes,
-            processingLabel = if (nodeToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
-        )
-    }
-    if (uvToolState?.running == true) {
-        ComponentTransferProgress(
-            label = stringResource(R.string.component_transfer_installing_named, "uv"),
-            downloaded = uvToolState.downloadedBytes,
-            total = uvToolState.totalBytes,
-            processingLabel = if (uvToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
-        )
-    }
+
     status?.let { msg ->
         DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
     }
@@ -391,7 +379,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 AcpRowAction(
                     title = nodeLabel,
                     subtitle = nodeDetail.takeUnless { nodeBusy },
-                    icon = DsRoundedIcons.Download,
+                    icon = if (nodeBusy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                    destructive = nodeBusy,
+                    showChevron = !nodeBusy,
+                    progress = if (nodeBusy) {
+                        {
+                            ComponentTransferProgress(
+                                label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
+                                downloaded = nodeToolState?.downloadedBytes,
+                                total = nodeToolState?.totalBytes,
+                                processingLabel = if (nodeToolState?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+                            )
+                        }
+                    } else null,
                     onClick = {
                         if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
                         else SharedTools.install(context, SharedTool.NODE)
@@ -405,7 +405,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 AcpRowAction(
                     title = uvLabel,
                     subtitle = uvDetail.takeUnless { uvBusy },
-                    icon = DsRoundedIcons.Download,
+                    icon = if (uvBusy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                    destructive = uvBusy,
+                    showChevron = !uvBusy,
+                    progress = if (uvBusy) {
+                        {
+                            ComponentTransferProgress(
+                                label = stringResource(R.string.component_transfer_installing_named, "uv"),
+                                downloaded = uvToolState?.downloadedBytes,
+                                total = uvToolState?.totalBytes,
+                                processingLabel = if (uvToolState?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+                            )
+                        }
+                    } else null,
                     onClick = {
                         if (uvBusy) SharedTools.cancel(SharedTool.UV)
                         else SharedTools.install(context, SharedTool.UV)
@@ -416,14 +428,27 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
     DsSettingsGroup(topActions.size) { idx ->
         val action = topActions[idx]
-        DsSettingsRow(
-            title = action.title,
-            subtitle = action.subtitle,
-            icon = action.icon,
-            showChevron = true,
-            enabled = action.enabled,
-            onClick = action.onClick,
-        )
+        Column(Modifier.fillMaxWidth()) {
+            DsSettingsRow(
+                title = action.title,
+                subtitle = action.subtitle,
+                icon = action.icon,
+                destructive = action.destructive,
+                showChevron = action.showChevron,
+                enabled = action.enabled,
+                onClick = action.onClick,
+            )
+            action.progress?.let { progressBar ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg)
+                        .padding(bottom = AgclioDesign.spacing.md)
+                ) {
+                    progressBar()
+                }
+            }
+        }
     }
 
     // Section 1: Installed / Registered ACP Providers

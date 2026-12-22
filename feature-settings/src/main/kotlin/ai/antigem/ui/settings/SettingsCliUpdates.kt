@@ -5,7 +5,7 @@ import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -13,12 +13,12 @@ import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextLogPanel
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Shared explicit read-only check followed by a separate, user-initiated update. */
+/** Shared fixed-geometry row for read-only update check, in-place update/cancel action, and inline progress. */
 @Composable
 internal fun ComponentUpdateActions(
     owner: Any,
@@ -45,60 +45,119 @@ internal fun ComponentUpdateActions(
     enabled: Boolean,
     busy: Boolean,
     revision: Any?,
+    title: String = stringResource(R.string.agclio_cli_update),
     isCurrent: () -> Boolean = { true },
+    cancelLabel: String = stringResource(R.string.accounts_ui_cancel),
+    onCancel: (() -> Unit)? = null,
+    progressLabel: String? = null,
+    downloadedBytes: Long? = null,
+    totalBytes: Long? = null,
+    extracting: Boolean = false,
     queryLatest: suspend () -> String,
     onUpdate: () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Keep each query's result in its original component/environment, independent of recomposition.
     val check = rememberComponentUpdateCheck(owner, installedVersion, revision, busy)
-    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
-        enabled = enabled && !busy && !check.checking, busy = check.checking) {
-        if (isCurrent()) check.start(scope, queryLatest) else check.targetChanged()
+    val latest = check.result?.getOrNull()
+    val comparison = latest?.let { lv ->
+        installedVersion?.let { cur ->
+            if (cur == lv) 0 else ai.antigem.data.local.SharedTools.compareCliVersions(lv, cur)
+        }
     }
-    val updateResult = check.result
-    DsExpandableContent(expanded = updateResult != null) {
-        DsMorphingContent(
-            targetState = updateResult,
+    val hasUpdate = latest != null && (comparison == null || comparison > 0)
+    val actionText = when {
+        busy && onCancel != null -> cancelLabel
+        busy -> stringResource(R.string.shared_tools_working)
+        hasUpdate -> stringResource(R.string.agclio_cli_update)
+        else -> stringResource(R.string.agclio_shared_tool_ui_check_updates)
+    }
+    val actionKind = when {
+        busy -> DsButtonKind.SECONDARY
+        hasUpdate -> DsButtonKind.PRIMARY
+        else -> DsButtonKind.TEXT
+    }
+    val subtitleText = when {
+        busy -> null
+        check.checking -> installedVersion?.let {
+            stringResource(R.string.agclio_shared_tool_ui_checking_version, it)
+        } ?: stringResource(R.string.shared_tools_working)
+        check.result?.isFailure == true -> installedVersion?.let {
+            stringResource(R.string.agclio_shared_tool_ui_failed_version, it)
+        }
+        comparison == 0 -> stringResource(R.string.agclio_component_up_to_date, latest.orEmpty())
+        comparison != null && comparison < 0 -> stringResource(R.string.agclio_component_current_newer, latest.orEmpty())
+        comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest.orEmpty())
+        latest != null -> stringResource(R.string.agclio_component_version_unknown, latest)
+        !installedVersion.isNullOrBlank() -> installedVersion
+        else -> null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            contentKey = { r ->
-                when {
-                    r == null -> 0
-                    r.isFailure -> 1
-                    else -> 2
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
+            ) {
+                Text(
+                    text = title,
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!subtitleText.isNullOrBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            },
-            label = "component_update_result"
-        ) { res ->
-            Column(Modifier.fillMaxWidth()) {
-                res?.exceptionOrNull()?.let {
-                    if (it is ComponentTargetChangedException) {
-                        DsHintBanner(text = stringResource(R.string.agclio_settings_component_target_changed), tone = DsStatusTone.DANGER)
-                    } else CliIssueSummary(stringResource(R.string.cli_panel_check_failed), it.message)
-                }
-                res?.getOrNull()?.let { latest ->
-                    val comparison = installedVersion?.let {
-                        if (it == latest) 0 else ai.antigem.data.local.SharedTools.compareCliVersions(latest, it)
-                    }
-                    val message = when {
-                        comparison == 0 -> stringResource(R.string.agclio_component_up_to_date, latest)
-                        comparison != null && comparison < 0 -> stringResource(R.string.agclio_component_current_newer, latest)
-                        comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest)
-                        else -> stringResource(R.string.agclio_component_version_unknown, latest)
-                    }
-                    Text(message, style = AgclioDesign.typography.rowSubtitle,
-                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (comparison == null || comparison > 0) {
-                        AgentSettingAction(stringResource(R.string.agclio_cli_update), DsRoundedIcons.Download,
-                            enabled = enabled && !busy && !check.checking) {
-                            if (isCurrent()) {
-                                check.clear()
-                                onUpdate()
-                            } else check.targetChanged()
+            }
+            DsButton(
+                text = actionText,
+                kind = actionKind,
+                size = DsButtonSize.COMPACT,
+                minHeight = 34.dp,
+                loading = !busy && check.checking,
+                enabled = if (busy) onCancel != null else enabled && !check.checking,
+                onClick = {
+                    when {
+                        busy -> onCancel?.invoke()
+                        hasUpdate -> if (isCurrent()) {
+                            check.clear()
+                            onUpdate()
+                        } else {
+                            check.targetChanged()
                         }
+                        else -> if (isCurrent()) check.start(scope, queryLatest) else check.targetChanged()
                     }
-                }
+                },
+            )
+        }
+        if (busy) {
+            ComponentTransferProgress(
+                label = progressLabel ?: stringResource(R.string.agclio_cli_running, stringResource(R.string.agclio_cli_update)),
+                downloaded = downloadedBytes,
+                total = totalBytes,
+                processingLabel = if (extracting) stringResource(R.string.component_transfer_unpacking) else null,
+            )
+        }
+        check.result?.exceptionOrNull()?.let { failure ->
+            if (failure is ComponentTargetChangedException) {
+                DsHintBanner(
+                    text = stringResource(R.string.agclio_settings_component_target_changed),
+                    tone = DsStatusTone.DANGER,
+                )
+            } else {
+                CliIssueSummary(stringResource(R.string.cli_panel_check_failed), failure.message)
             }
         }
     }
@@ -168,6 +227,7 @@ internal fun AgentCliUpdateAction(
     enabled: Boolean,
     busy: Boolean,
     revision: Any?,
+    local: LocalCliJobs.JobState? = null,
     onUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -190,13 +250,29 @@ internal fun AgentCliUpdateAction(
                 edge == ai.antigem.data.preferences.AuthPreferences.edgeHeader()
         } else ai.antigem.data.local.RuntimeEnvironments.current(context).identity == identity
     }
-    ComponentUpdateActions(owner, installedVersion, enabled, busy, revision,
+    val onCancel: (() -> Unit)? = local?.takeIf { it.running }?.runtimeId?.let { rid ->
+        { LocalCliJobs.cancel(rid, agent) }
+    }
+    val actionTitle = stringResource(if (local?.kind == "install") R.string.agclio_cli_install else R.string.agclio_cli_update)
+    ComponentUpdateActions(
+        owner = owner,
+        installedVersion = installedVersion,
+        enabled = enabled,
+        busy = busy,
+        revision = revision,
         isCurrent = ::isCurrent,
+        onCancel = onCancel,
+        progressLabel = stringResource(R.string.agclio_cli_running, actionTitle),
+        downloadedBytes = local?.downloadedBytes,
+        totalBytes = local?.totalBytes,
+        extracting = local?.extracting == true,
         queryLatest = {
             if (!isCurrent()) throw ComponentTargetChangedException()
             if (remote) ai.antigem.data.agent.remoteLatestCliVersion(agent)
             else ai.antigem.data.local.SharedTools.latestCliVersion(context, agent, runtime.id)
-        }, onUpdate = onUpdate)
+        },
+        onUpdate = onUpdate,
+    )
 }
 
 /** Keep technical output off the action path without discarding the original detail. */
@@ -226,30 +302,62 @@ internal fun managedCliVersion(agent: String, runtimeId: String, inventoryRevisi
 }
 
 @Composable
-internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String,
-    agent: String? = null, local: LocalCliJobs.JobState? = null) {
+internal fun AgentCliJobFeedback(
+    kind: String?,
+    running: Boolean,
+    exitCode: Int?,
+    log: String,
+    agent: String? = null,
+    local: LocalCliJobs.JobState? = null,
+    inlineProgressHandled: Boolean = false,
+    applyHorizontalPadding: Boolean = false,
+) {
     val active = local?.running ?: running
     val action = local?.kind ?: kind ?: if (active) "install" else return
     val result = if (local != null) local.exitCode else exitCode
     val output = local?.log ?: log
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
-    Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {
-        DsMorphingContent(
-            targetState = active,
-            modifier = Modifier.fillMaxWidth(),
-            label = "agent_cli_job_feedback"
-        ) { isActive ->
-            Column(Modifier.fillMaxWidth()) {
+    val failed = !active && result != null && result != 0 && !(local != null && result == 130)
+    val showStatusBlock = !active || !inlineProgressHandled
+    val showDetails = output.isNotBlank() || failed
+    if (!showStatusBlock && !showDetails) return
+
+    val contentModifier = if (applyHorizontalPadding) {
+        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
+    } else {
+        Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        if (showStatusBlock) {
+            DsMorphingContent(
+                targetState = active,
+                modifier = contentModifier,
+                label = "agent_cli_job_feedback"
+            ) { isActive ->
                 if (isActive) {
-                    ComponentTransferProgress(
-                        label = stringResource(R.string.agclio_cli_running, title),
-                        downloaded = local?.downloadedBytes,
-                        total = local?.totalBytes,
-                        processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
-                    )
-                    if (local != null && agent != null) {
-                        DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
-                            onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } })
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ComponentTransferProgress(
+                                label = stringResource(R.string.agclio_cli_running, title),
+                                downloaded = local?.downloadedBytes,
+                                total = local?.totalBytes,
+                                processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
+                            )
+                        }
+                        if (local != null && agent != null) {
+                            DsButton(
+                                text = stringResource(R.string.accounts_ui_cancel),
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT,
+                                minHeight = 34.dp,
+                                onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } },
+                            )
+                        }
                     }
                 } else {
                     val status = when (result) {
@@ -266,8 +374,7 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                 }
             }
         }
-        val failed = !active && result != null && result != 0 && !(local != null && result == 130)
-        if (output.isNotBlank() || failed) {
+        if (showDetails) {
             AgentSettingsDetails(stringResource(R.string.cli_panel_job_details), DsRoundedIcons.Terminal, standalone = false) {
                 if (failed) Text(stringResource(R.string.main_ui_finished_exit, result.toString()))
                 if (output.isNotBlank()) DsTextLogPanel(text = output)

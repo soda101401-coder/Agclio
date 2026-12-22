@@ -235,16 +235,25 @@ internal fun CliRepositoryImportSection(
                         modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
                 trailing = {
+                    val canCancel = running && !isDsh
                     DsButton(
-                        text = actionLabel,
-                        kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                        text = if (canCancel) stringResource(R.string.accounts_ui_cancel) else actionLabel,
+                        kind = when {
+                            canCancel || running -> DsButtonKind.SECONDARY
+                            hasUpdate || installed?.installed == false -> DsButtonKind.PRIMARY
+                            else -> DsButtonKind.TEXT
+                        },
                         size = DsButtonSize.COMPACT,
                         minHeight = 34.dp,
-                        loading = isChecking || running,
-                        enabled = installed != null && runtime.isInstalled &&
+                        loading = isChecking,
+                        enabled = if (canCancel) true else installed != null && runtime.isInstalled &&
                             (isDsh || LocalCliJobs.available(context)) &&
                             !jobBusy && !dshInstalling && !isChecking,
                         onClick = {
+                            if (canCancel) {
+                                LocalCliJobs.cancel(runtime.id, tool.id)
+                                return@DsButton
+                            }
                             if (installed == null || RuntimeEnvironments.current(context).identity != runtime.identity)
                                 return@DsButton
                             if (!installed.installed || !installed.compatible || hasUpdate) {
@@ -323,7 +332,14 @@ internal fun CliRepositoryImportSection(
     }
 
     if (importBusy) {
-        ComponentTransferProgress(label = stringResource(R.string.component_transfer_batch))
+        ai.antigem.ui.designsystem.DsGroupedCard(containerColor = cardBg) {
+            ComponentTransferProgress(
+                label = stringResource(R.string.component_transfer_batch),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.md),
+            )
+        }
     }
     if (importFeedback.isNotEmpty()) {
         val failedCount = importFeedback.count { !it.success }

@@ -231,7 +231,8 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 if (installed) {
                     ai.antigem.ui.settings.AgentCliUpdateAction(
                         "claude", runtime, cliVersion,
-                        enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code
+                        enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code,
+                        local = nativeJob,
                     ) {
                         deps.config.startCliJob("update")
                     }
@@ -245,11 +246,12 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
             }
             if (hasJobFeedback) {
-                Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
-                    ai.antigem.ui.settings.AgentCliJobFeedback(
-                        job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob
-                    )
-                }
+                ai.antigem.ui.settings.AgentCliJobFeedback(
+                    job?.kind, running, job?.exit_code, job?.log.orEmpty(),
+                    agent = "claude", local = nativeJob,
+                    inlineProgressHandled = installed,
+                    applyHorizontalPadding = true,
+                )
             }
         }
         AgentCliPath(status?.bin_path, popup = true)

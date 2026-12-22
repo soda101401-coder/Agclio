@@ -184,12 +184,14 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                         DsLoadingRow(state.busy.orEmpty())
                         DsButton(
                             text = stringResource(R.string.accounts_ui_cancel),
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = AdbConnectManager::cancelConnect,
                             kind = DsButtonKind.SECONDARY
                         )
                     }
                     connected != null -> DsButton(
                         text = stringResource(R.string.agy_cloud_ui_disconnect),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = AdbConnectManager::disconnectAll,
                         kind = DsButtonKind.SECONDARY
                     )
@@ -267,6 +269,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                     Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))
                     DsButton(
                         text = stringResource(R.string.adb_connect_screen_install_android_tools),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = AdbConnectManager::installAdb
                     )
                 }
@@ -300,6 +303,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             if (!wirelessReady) {
                 DsButton(
                     text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) },
                     kind = DsButtonKind.SECONDARY
                 )

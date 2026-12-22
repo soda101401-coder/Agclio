@@ -405,16 +405,30 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         DsSettingsGroup(cliRows.size) { index ->
             val row = cliRows[index]
-            DsSettingsRow(
-                title = row.title,
-                subtitle = row.subtitle,
-                icon = row.icon,
-                enabled = row.enabled,
-                destructive = row.destructive,
-                showChevron = row.showChevron,
-                expanded = row.expanded,
-                onClick = row.onClick,
-            )
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = row.title,
+                    subtitle = row.subtitle,
+                    icon = row.icon,
+                    enabled = row.enabled,
+                    destructive = row.destructive,
+                    showChevron = row.showChevron,
+                    expanded = row.expanded,
+                    onClick = row.onClick,
+                )
+                if (installing && index == 1) {
+                    ComponentTransferProgress(
+                        label = stringResource(R.string.component_transfer_installing_named, "AGY CLI"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg)
+                            .padding(bottom = AgclioDesign.spacing.md),
+                        downloaded = installJob?.downloadedBytes,
+                        total = installJob?.totalBytes,
+                        processingLabel = if (installJob?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+                    )
+                }
+            }
         }
         if (pendingActivation) {
             DsHintBanner(text = stringResource(R.string.agclio_agy_account_pending_restart), tone = DsStatusTone.WARNING)
@@ -433,14 +447,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         onClick = { confirmVersion = release.version })
                 }
             }
-        }
-        if (installing) {
-            ComponentTransferProgress(
-                label = stringResource(R.string.component_transfer_installing_named, "AGY CLI"),
-                downloaded = installJob?.downloadedBytes,
-                total = installJob?.totalBytes,
-                processingLabel = if (installJob?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
-            )
         }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {

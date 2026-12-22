@@ -40,9 +40,12 @@ import ai.antigem.ui.settings.root.RootUbuntuActivity
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -594,17 +597,6 @@ private fun IndependentLinuxDetail(
             if (installFailed) {
                 DsHintBanner(text = statusLabel, tone = DsStatusTone.DANGER)
             }
-            if (selectedStatus?.phase?.busy == true) {
-                if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
-                    ai.antigem.ui.designsystem.DsProgress(
-                        progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
-                        label = statusLabel,
-                        showPercent = true
-                    )
-                } else {
-                    ai.antigem.ui.designsystem.DsLoadingRow(statusLabel)
-                }
-            }
             inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
             if (diagnosticError == null && !busy && !installed &&
                 (inspected == null || inspected.state == "NOT_INSTALLED") && actions.isEmpty()
@@ -616,9 +608,31 @@ private fun IndependentLinuxDetail(
                         icon = DsRoundedIcons.Download, enabled = false)
                 }
             }
-            if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
-                val action = actions[index]
-                DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
+            if (selectedStatus?.phase?.busy == true || actions.isNotEmpty()) {
+                DsGroupedCard(containerColor = cardBg) {
+                    if (selectedStatus?.phase?.busy == true) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
+                        ) {
+                            if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
+                                ai.antigem.ui.designsystem.DsProgress(
+                                    progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
+                                    label = statusLabel,
+                                    showPercent = true
+                                )
+                            } else {
+                                ai.antigem.ui.designsystem.DsLoadingRow(statusLabel)
+                            }
+                        }
+                        if (actions.isNotEmpty()) DsHairlineDivider()
+                    }
+                    actions.forEachIndexed { index, action ->
+                        if (index > 0) DsInsetDivider()
+                        DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
+                    }
+                }
             }
             if (canRequestInstall) {
                 var imageSourcePref by remember(context, selected) {

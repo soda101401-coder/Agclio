@@ -9,7 +9,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -364,27 +363,12 @@ fun GitCloneDialog(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
-                            Row(
+                            ai.antigem.ui.designsystem.DsLoadingRow(
+                                label = logs.lastOrNull()?.replace(GIT_ANSI_REGEX, "")?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.git_clone_dialog_cloning),
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsActivityIndicator(
-                                    diameter = 18.dp,
-                                    delayMillis = 0,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = logs.lastOrNull()?.replace(GIT_ANSI_REGEX, "")?.trim()
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: stringResource(R.string.git_clone_dialog_cloning),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            )
                         }
                         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                     }

@@ -299,36 +299,11 @@ fun AppUpdateDialog(
                     Column(Modifier.fillMaxWidth()) {
                         when (state) {
                             is DownloadState.Downloading -> {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                                ) {
-                                    if (state.totalBytes > 0L) {
-                                        val progress = state.progress.coerceIn(0f, 1f)
-                                        DsProgress(
-                                            progress = progress,
-                                            label = stringResource(R.string.app_update_dialog_downloading),
-                                            showPercent = true
-                                        )
-                                        Text(
-                                            text = "${Formatter.formatFileSize(context, state.downloadedBytes)} / " +
-                                                Formatter.formatFileSize(context, state.totalBytes),
-                                            style = AgclioDesign.typography.rowSubtitle,
-                                            color = onSurfaceVariantColor,
-                                            modifier = Modifier.align(Alignment.End)
-                                        )
-                                    } else {
-                                        DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
-                                        if (state.downloadedBytes > 0L) Text(
-                                            text = stringResource(
-                                                R.string.component_transfer_received,
-                                                Formatter.formatFileSize(context, state.downloadedBytes)
-                                            ),
-                                            style = AgclioDesign.typography.rowSubtitle,
-                                            color = onSurfaceVariantColor
-                                        )
-                                    }
-                                }
+                                ai.antigem.ui.settings.ComponentTransferProgress(
+                                    label = stringResource(R.string.app_update_dialog_downloading),
+                                    downloaded = state.downloadedBytes.takeIf { it > 0L },
+                                    total = state.totalBytes.takeIf { it > 0L },
+                                )
                                 Spacer(Modifier.height(AgclioDesign.spacing.md))
                             }
                             is DownloadState.Completed -> {
