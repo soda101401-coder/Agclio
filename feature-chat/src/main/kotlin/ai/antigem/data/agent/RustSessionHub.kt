@@ -4,13 +4,14 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.TeamControlClient
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CoroutineScope
 import java.util.EnumMap
 
 /**
- * Single entry point in `feature-chat` owning one [AgclioSessionClient] and
- * lazily-created [RustAgentChatBackend] instances for all 7 providers.
+ * Single entry point in `feature-chat` owning one [AgclioSessionClient],
+ * one [TeamControlClient], and lazily-created [RustAgentChatBackend] instances for all 7 providers.
  */
 class RustSessionHub(
     private val store: ChatSessionStore,
@@ -18,6 +19,10 @@ class RustSessionHub(
     private val profileProvider: () -> String = { "default" },
 ) {
     val client: AgclioSessionClient = AgclioSessionClient(
+        baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+    )
+
+    val teamControl: TeamControlClient = TeamControlClient(
         baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
     )
 
