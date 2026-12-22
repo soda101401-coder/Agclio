@@ -159,8 +159,9 @@ class ClaudeLocalTeam internal constructor(private val claude: ClaudeChatBackend
             }
 
             if (claude.attachedId == id) {
+                val revision = claude.attachmentRevision
                 val prepared = claude.client.prepareSend(id, claude.spawnConfig(), claude.isOnDisk(id))
-                if (prepared.isFailure) {
+                if (prepared.isFailure || !claude.ownsAttachment(id, revision)) {
                     runtime.setWakeUnconfirmed(id, true)
                     return@withContext false
                 }

@@ -90,6 +90,14 @@ internal fun ClaudeChatBackend.sendMessageWithReceiptImpl(content: String, onNot
     return true
 }
 
+/** Only the attachment that prepared this frame may write it or place it in its reconnect outbox. */
+internal fun ClaudeChatBackend.sendPreparedPrompt(id: String, revision: Long, frame: String): Boolean {
+    if (!ownsSelectedAttachment(id, revision)) return false
+    ensureConnected(id)
+    send(frame)
+    return true
+}
+
 internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>,
     onAccepted: ((String) -> Unit)? = null, onNotSent: ((String) -> Unit)? = null) {
     val displayText = text.ifBlank { if (atts.any { it.isImage }) "Image" else "Attachment" }
@@ -107,10 +115,22 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
 
     val uuid = UUID.randomUUID().toString()
     backendScope.launch(worker) {
+        if (store.currentConversation.value?.let { it.id == conv.id && it.agent == AgentKind.CLAUDE } != true) {
+            onNotSent?.invoke(conv.id)
+            return@launch
+        }
         if (attachedId != conv.id) {
             detachLocked()
             transcript.reset(conv.id)
             attachedId = conv.id
+        }
+        val revision = attachmentRevision
+        fun sendOrRecover(frame: String) {
+            if (!sendPreparedPrompt(conv.id, revision, frame)) {
+                contextReceipts.remove(uuid)
+                dequeue(conv.id, uuid)
+                onNotSent?.invoke(conv.id)
+            }
         }
         // A live, generation-pinned native socket is already the send
         // binding. Enter recovery/launch only when it is not available.
@@ -129,11 +149,16 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             !localTeam.isRegistered(conv.id) && cwd != null) {
             localTeam.enrollForRoot(conv, cwd)
         } else null
+        if (!ownsSelectedAttachment(conv.id, revision)) {
+            teamSetup?.first?.let { withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(it) } }
+            onNotSent?.invoke(conv.id)
+            return@launch
+        }
         val prepared = if (!AuthPreferences.isRemoteEndpoint() && processLive &&
             socketJob?.isActive == true && socket?.isCurrent() == true) {
             Result.success(false)
         } else client.prepareSend(conv.id, spawnConfig(mcpConfig = teamSetup?.second), isOnDisk(conv.id))
-        if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) {
+        if (!ownsSelectedAttachment(conv.id, revision)) {
             teamSetup?.first?.let { withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(it) } }
             onNotSent?.invoke(conv.id)
             return@launch
@@ -141,6 +166,7 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
         if (prepared.isFailure) {
             teamSetup?.first?.let { withContext(kotlinx.coroutines.NonCancellable) { localTeam.revoke(it) } }
             onNotSent?.invoke(conv.id)
+            if (!ownsSelectedAttachment(conv.id, revision)) return@launch
             transcript.addLocalUserMessage(uuid, displayText, atts)
             transcript.addError("Claude Code 未启动", prepared.exceptionOrNull()?.message ?: "会话绑定失败")
             transcript.endTurn()
@@ -162,6 +188,10 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, conv.id) }.getOrNull()
         val checkpointStorage = if (AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null)
             ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime) else null
+        if (!ownsSelectedAttachment(conv.id, revision)) {
+            onNotSent?.invoke(conv.id)
+            return@launch
+        }
         if (prepared.getOrThrow()) {
             contextReceipts.clear()
             socketJob?.cancel()
@@ -178,6 +208,11 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             while (contextReceipts.size > 128) contextReceipts.remove(contextReceipts.keys.first())
         }
         val wireText = prependWorkspaceAgentsIfNeeded(conv, text, checkpointRuntime)
+        if (!ownsSelectedAttachment(conv.id, revision)) {
+            contextReceipts.remove(uuid)
+            onNotSent?.invoke(conv.id)
+            return@launch
+        }
         if (processLive && transcript.isTurnActive) {
             // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
             // boundary, or as the next turn. Its replay adds it to the chat once it is delivered ("started").
@@ -195,8 +230,7 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             // project checkpoint (when on): sent while Claude works, so marked mid-turn; its reply never waits for it
             if (checkpointStorage != null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
             val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(wireText, atts))))
-            ensureConnected(conv.id)
-            send(frame)
+            sendOrRecover(frame)
             return@launch
         }
         transcript.addLocalUserMessage(uuid, displayText, atts)
@@ -217,8 +251,7 @@ internal fun ClaudeChatBackend.sendPrompt(conv: Conversation, text: String, atts
             }
         }
         val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(wireText, atts))))
-        ensureConnected(conv.id)
-        send(frame)
+        sendOrRecover(frame)
     }
 }
 
