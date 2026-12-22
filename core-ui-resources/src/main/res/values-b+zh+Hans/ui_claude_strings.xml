@@ -321,4 +321,9 @@
     <string name="claude_system_ripgrep_unsaved">请先保存或重新加载 JSON 编辑器。</string>
     <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code 尚未确认沙盒设置。</string>
     <string name="claude_settings_screen_sandbox_next_run">用于下次启动的本机 Claude Code，不代表当前会话状态。</string>
+    <string name="agclio_claude_plugins_tab_discover">发现</string>
+    <string name="agclio_claude_plugins_tab_marketplaces">市场</string>
+    <plurals name="agclio_claude_plugins_marketplace_count">
+        <item quantity="other">%1$d 个插件</item>
+    </plurals>
 </resources>

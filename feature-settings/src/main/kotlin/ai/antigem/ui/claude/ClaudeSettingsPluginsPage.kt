@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -124,13 +125,16 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
         searching = false
     }
 
+    val installedLabel = stringResource(R.string.claude_settings_screen_installed)
+    val discoverLabel = stringResource(R.string.agclio_claude_plugins_tab_discover)
+    val marketplacesLabel = stringResource(R.string.agclio_claude_plugins_tab_marketplaces)
     Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
         ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
-            options = remember {
+            options = remember(installedLabel, discoverLabel, marketplacesLabel) {
                 listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(0, "已安装"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(1, "发现"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(2, "市场")
+                    ai.antigem.ui.designsystem.DsSegmentOption(0, installedLabel),
+                    ai.antigem.ui.designsystem.DsSegmentOption(1, discoverLabel),
+                    ai.antigem.ui.designsystem.DsSegmentOption(2, marketplacesLabel)
                 )
             },
             selected = tab,
@@ -349,7 +353,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     DsSettingsRow(
                                         title = catalogText.name(m.name),
                                         subtitle = listOfNotNull(
-                                            "${plugins.size} 个插件",
+                                            pluralStringResource(R.plurals.agclio_claude_plugins_marketplace_count, plugins.size, plugins.size),
                                             listOfNotNull(m.repo, m.url, m.source).firstOrNull()
                                         ).joinToString(" · "),
                                         trailing = if (op != null) { { PluginProgress(op) } } else null,

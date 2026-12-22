@@ -65,26 +65,42 @@ internal fun ChatBlockCopyActions(
     val quote = remember(markdown) { stripInlineMarkdownForReading(markdown) }
     var showMenu by remember(item.key) { mutableStateOf(false) }
     var showSelection by remember(item.key) { mutableStateOf(false) }
+    var selectAfterMenuClose by remember(item.key) { mutableStateOf(false) }
     val interactive: @Composable () -> Unit = {
         Box(
             Modifier.fillMaxWidth().combinedClickable(
                 interactionSource = remember(item.key) { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-                onLongClick = { showMenu = true }
+                onLongClick = { if (!selectAfterMenuClose && !showSelection) showMenu = true }
             )
         ) {
             scopedContent()
-            DsAnchoredPopup(expanded = showMenu, onDismissRequest = { showMenu = false }, fitContent = true) {
+            DsAnchoredPopup(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                fitContent = true,
+                onClosed = {
+                    if (selectAfterMenuClose) {
+                        selectAfterMenuClose = false
+                        showSelection = true
+                    }
+                },
+            ) {
                 BlockAction(stringResource(R.string.copy_text), DsRoundedIcons.Copy) {
+                    showMenu = false
                     copyReadingMarkdownToClipboard(context, markdown, label = "Paragraph")
                     AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                 }
                 BlockAction(stringResource(R.string.message_bubble_select_text), DsRoundedIcons.SelectAll) {
-                    showSelection = true
+                    selectAfterMenuClose = true
+                    showMenu = false
                 }
                 if (onQuote != null) {
-                    BlockAction(stringResource(R.string.agclio_gesture_quote), DsRoundedIcons.Reply) { onQuote(quote) }
+                    BlockAction(stringResource(R.string.agclio_gesture_quote), DsRoundedIcons.Reply) {
+                        showMenu = false
+                        onQuote(quote)
+                    }
                 }
                 val onForkFromHere = remember(resolveForkFromHere, item.messageId) {
                     resolveForkFromHere?.invoke(item.messageId)
@@ -96,6 +112,7 @@ internal fun ChatBlockCopyActions(
                     }
                 }
                 BlockAction("Markdown", DsRoundedIcons.Code) {
+                    showMenu = false
                     copyPlainTextToClipboard(context, markdown, label = "Markdown")
                     AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                 }

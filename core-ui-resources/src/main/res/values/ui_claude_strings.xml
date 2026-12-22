@@ -321,4 +321,10 @@
     <string name="claude_system_ripgrep_unsaved">Save or reload the JSON editor before changing this option.</string>
     <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code has not confirmed the sandbox setting.</string>
     <string name="claude_settings_screen_sandbox_next_run">Applies to the next local Claude Code process, not the current session.</string>
+    <string name="agclio_claude_plugins_tab_discover">Discover</string>
+    <string name="agclio_claude_plugins_tab_marketplaces">Marketplaces</string>
+    <plurals name="agclio_claude_plugins_marketplace_count">
+        <item quantity="one">%1$d plugin</item>
+        <item quantity="other">%1$d plugins</item>
+    </plurals>
 </resources>

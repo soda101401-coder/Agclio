@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isSystemInDarkThemeRobust
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.DsButton
 import android.app.Application
@@ -49,8 +51,12 @@ class RootUbuntuActivity : ComponentActivity() {
         if (savedInstanceState == null) model.start()
         setContent {
             val ui by model.ui.collectAsState()
-            GeminiTheme {
-                val terminal = ui.terminal
+            val terminal = ui.terminal
+            val darkTheme = isSystemInDarkThemeRobust()
+            GeminiTheme(
+                darkTheme = darkTheme,
+                workspaceSurface = terminal?.let { ThemeManager.colorsOf(ThemeManager.themeFor(darkTheme)).terminalBg },
+            ) {
                 BackHandler(enabled = terminal != null || ui.busy) {
                     if (terminal != null && !ui.busy) model.close(::finish)
                 }
