@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.AppRadii
 import android.content.Context
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -108,10 +110,15 @@ internal fun buildInteractiveDocument(
     val warningHex = if (isDark) "#FBBF24" else "#D97706"
     val dangerHex = if (isDark) "#F87171" else "#E11D48"
 
+    val pressAlpha = if (isDark) AppMotion.Press.HIGHLIGHT_ALPHA_DARK else AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT
+    val pressRadius = AppRadii().sm.value
+    val pressChannel = if (isDark) 255 else 0
+
     val themeVarsStyle = """
         <style id="agclio-theme-vars">
         :root {
             color-scheme: $themeName;
+            -webkit-tap-highlight-color: transparent;
             --agclio-bg: $bgHex;
             --agclio-surface: $cardBgHex;
             --agclio-text: $textHex;
@@ -126,6 +133,16 @@ internal fun buildInteractiveDocument(
             --text: $textHex;
             --card-bg: $cardBgHex;
             --border: $borderHex;
+        }
+        @layer agclio-press {
+            :where(button, a[href], summary, input[type=button], input[type=submit], input[type=reset],
+                   [role=button], [role=tab]) {
+                border-radius: ${pressRadius}px;
+            }
+            :where(button, a[href], summary, input[type=button], input[type=submit], input[type=reset],
+                   [role=button], [role=tab]):where(:active:not(:disabled):not([aria-disabled=true])) {
+                box-shadow: inset 0 0 0 100vmax rgb($pressChannel $pressChannel $pressChannel / $pressAlpha);
+            }
         }
         </style>
     """.trimIndent()

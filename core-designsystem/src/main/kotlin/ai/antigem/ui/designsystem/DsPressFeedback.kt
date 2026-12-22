@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.drawRoundedPressHighlight
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,7 +30,7 @@ import kotlin.math.hypot
 
 /**
  * Tier 1 (List / Settings Row) press feedback:
- * 0ms instant full-bleed surface highlight on touch-down (bypassing Compose's 100ms
+ * 0ms instant rounded surface highlight on touch-down (bypassing Compose's 100ms
  * scrollable tap-indication delay), smooth fade-out on release, zero scale or stretch.
  *
  * Apply after the row's clickable. Main visits children first, then this observer, then the
@@ -97,7 +98,7 @@ fun Modifier.dsRowPressHighlight(
         .drawWithContent {
             val current = progress.value
             if (current > 0.001f) {
-                drawRect(color = color.copy(alpha = (pressedAlpha * current).coerceIn(0f, 1f)))
+                drawRoundedPressHighlight(color.copy(alpha = (pressedAlpha * current).coerceIn(0f, 1f)))
             }
             drawContent()
         }

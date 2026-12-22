@@ -5,8 +5,10 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -15,10 +17,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+internal val dsPressHighlightRadius = AppRadii().sm
+
+internal fun DrawScope.drawRoundedPressHighlight(color: Color) {
+    val radius = dsPressHighlightRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
+    drawRoundRect(color = color, cornerRadius = CornerRadius(radius))
+}
+
 /**
- * Global Tier 1 fallback indication: 0ms instant full-bleed surface tint on press,
- * smooth fade-out on release, clipped naturally by the host shape without heuristic
- * inner rounded-rect patches.
+ * Global Tier 1 fallback indication: instant rounded tint on press and fade-out on release.
+ * A host shape can further clip the highlight.
  */
 class DsPressIndication(
     private val color: Color,
@@ -103,9 +111,7 @@ private class DsPressIndicationNode(
         if (isAttached) {
             val progress = highlightProgress.value
             if (progress > 0.001f && size.width > 0f && size.height > 0f) {
-                drawRect(
-                    color = color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)),
-                )
+                drawRoundedPressHighlight(color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)))
             }
         }
         drawContent()
