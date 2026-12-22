@@ -392,13 +392,20 @@ internal fun mergeTurnFileDiffsInFeed(
                     }
                     val anyAdded = list.any { it.addedLines != null }
                     val anyRemoved = list.any { it.removedLines != null }
-                    val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
                     ai.antigem.domain.model.FileDiffEntry(
                         path = path,
                         changeType = changeType,
                         addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
                         removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
-                        diffPreview = previews.joinToString("\n")
+                        diffPreview = buildString {
+                            for (entry in list) {
+                                val preview = entry.diffPreview
+                                val last = preview.indexOfLast { !it.isWhitespace() }
+                                if (last < 0) continue
+                                if (isNotEmpty()) append('\n')
+                                append(preview, 0, last + 1)
+                            }
+                        }
                     )
                 }
                 if (diffPairs.isNotEmpty()) {

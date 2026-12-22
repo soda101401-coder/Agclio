@@ -330,7 +330,8 @@ internal fun AgyChatBackend.syncCloudConversations(force: Boolean) {
                     cloudSyncHealthy = true
                     val activeId = _currentConversation.value?.id
                     val byId = synchronized(summariesLock) {
-                        val map = _conversations.value.associateBy { it.id }.toMutableMap()
+                        val existing = _conversations.value
+                        val map = existing.associateByTo(LinkedHashMap(existing.size)) { it.id }
                         for (id in update.removedIds) {
                             if (map[id]?.isCloud == true && (id != activeId || _messages.value.isEmpty())) {
                                 map.remove(id)
@@ -408,7 +409,8 @@ internal fun AgyChatBackend.syncAgyConversationsImpl(force: Boolean) {
                     val activeId = _currentConversation.value?.id
                     // the cloud chats' list (syncCloudConversations) writes the same list: one at a time
                     val (currentMap, sortedConvs) = synchronized(summariesLock) {
-                        val currentMap = _conversations.value.associateBy { it.id }.toMutableMap()
+                        val existing = _conversations.value
+                        val currentMap = existing.associateByTo(LinkedHashMap(existing.size)) { it.id }
 
                         // Remove empty, deleted, or abandoned sessions
                         for (delId in update.removedIds) {
