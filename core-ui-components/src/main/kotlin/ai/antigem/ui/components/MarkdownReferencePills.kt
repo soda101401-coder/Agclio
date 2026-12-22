@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.PhosphorDuotoneIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

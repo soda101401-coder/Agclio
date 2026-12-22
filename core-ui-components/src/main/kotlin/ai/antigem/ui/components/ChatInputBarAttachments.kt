@@ -7,8 +7,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.notifications.AppToastHelper
-import ai.antigem.ui.notifications.ChatToastType
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
