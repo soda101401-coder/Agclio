@@ -229,7 +229,9 @@ class TmuxControlParser(
          * Pure byte manipulation prevents any UTF-8 decoding corruption.
          */
         fun decodeOctalBytes(input: ByteArray, offset: Int = 0, length: Int = input.size): ByteArray {
-            val out = ByteArrayOutputStream(length)
+            require(length >= 0) { "Negative initial size: $length" }
+            val out = ByteArray(length)
+            var written = 0
             var i = offset
             val end = offset + length
             while (i < end) {
@@ -243,14 +245,14 @@ class TmuxControlParser(
                     val b2 = (input[i + 2].toInt() - '0'.code) and 0x07
                     val b3 = (input[i + 3].toInt() - '0'.code) and 0x07
                     val octVal = (b1 shl 6) or (b2 shl 3) or b3
-                    out.write(octVal)
+                    out[written++] = octVal.toByte()
                     i += 4
                 } else {
-                    out.write(b.toInt() and 0xFF)
+                    out[written++] = b
                     i++
                 }
             }
-            return out.toByteArray()
+            return if (written == out.size) out else out.copyOf(written)
         }
 
         /**

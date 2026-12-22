@@ -3,7 +3,6 @@ package ai.antigem.theme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 
 /**
@@ -16,17 +15,18 @@ object ThemeTerminal {
     var version by mutableIntStateOf(0)
         private set
 
-    private fun hex(c: Color) = "#%06X".format(c.toArgb() and 0xFFFFFF)
+    private val rgbHex = java.util.HexFormat.of().withUpperCase()
+    private fun hex(argb: Int) = "#${rgbHex.toHexDigits(argb.toLong(), 6)}"
 
     fun apply(c: ThemeColors) {
         if (applied === c) return
         applied = c
         runCatching {
             val p = java.util.Properties()
-            p["foreground"] = hex(c.terminalFg)
-            p["background"] = hex(c.terminalBg)
-            p["cursor"] = hex(c.terminalCursor)
-            c.ansi.forEachIndexed { i, v -> p["color$i"] = "#%06X".format(v and 0xFFFFFF) }
+            p["foreground"] = hex(c.terminalFg.toArgb())
+            p["background"] = hex(c.terminalBg.toArgb())
+            p["cursor"] = hex(c.terminalCursor.toArgb())
+            c.ansi.forEachIndexed { i, v -> p["color$i"] = hex(v) }
             com.termux.terminal.TerminalColors.COLOR_SCHEME.updateWith(p)
             ai.antigem.data.local.LocalTerminalManager.sessions.value.forEach { s ->
                 runCatching { s.terminalSession.emulator?.mColors?.reset() }

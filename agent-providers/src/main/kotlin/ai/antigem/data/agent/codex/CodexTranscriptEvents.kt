@@ -80,8 +80,12 @@ internal fun CodexTranscript.loadHistoryImpl(stored: List<JsonObject>, active: B
         clearTransientTurnStates()
     }
     // prompts sent a moment ago stay until their user message shows up
-    val seen = turns.values.flatMap { t -> t.items.values.mapNotNull { it.json.str("clientId") } }.toSet()
-    localPrompts.keys.removeAll(seen)
+    if (localPrompts.isNotEmpty()) {
+        for (turn in turns.reversed().values) {
+            removeEchoedLocalPrompts(turn)
+            if (localPrompts.isEmpty()) break
+        }
+    }
     for (t in turns.values) finishStreaming(t, t.status == "inProgress")
 }
 
@@ -106,8 +110,16 @@ internal fun CodexTranscript.mergeCompletedTurnImpl(stored: JsonObject): Boolean
     replacement.projectionVersion = previous.projectionVersion + 1
     cachedUsageSummary = null
     turns[id] = replacement
-    localPrompts.keys.removeAll(replacement.items.values.mapNotNull { it.json.str("clientId") }.toSet())
+    removeEchoedLocalPrompts(replacement)
     return true
+}
+
+private fun CodexTranscript.removeEchoedLocalPrompts(turn: Turn) {
+    if (localPrompts.isEmpty()) return
+    for (item in turn.items.values) {
+        val clientId = item.json.str("clientId") ?: continue
+        if (localPrompts.remove(clientId) != null && localPrompts.isEmpty()) return
+    }
 }
 
 /** A history snapshot can omit phase even when the same native item had it live. */
