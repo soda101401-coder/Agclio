@@ -130,10 +130,13 @@ internal fun codexImageAttachments(prefix: String, parts: List<JsonObject>): Lis
                     mimeType = ai.antigem.data.files.AttachedFiles.mimeOf(path)
                 )
             }
-            "image" -> p.str("url")?.takeIf { it.startsWith("data:") && it.contains(";base64,") }?.let { url ->
+            "image" -> p.str("url")?.takeIf { it.startsWith("data:") }?.let { url ->
+                val payloadAt = url.indexOf(";base64,", startIndex = "data:".length)
+                if (payloadAt < 0) return@let null
                 ai.antigem.domain.model.ChatAttachment(
                     id = "${prefix}_img_$i", name = "image", path = "", isImage = true,
-                    mimeType = url.substringAfter("data:").substringBefore(';'), base64 = url.substringAfter(";base64,")
+                    mimeType = url.substring("data:".length, url.indexOf(';')),
+                    base64 = url.substring(payloadAt + ";base64,".length)
                 )
             }
             else -> null

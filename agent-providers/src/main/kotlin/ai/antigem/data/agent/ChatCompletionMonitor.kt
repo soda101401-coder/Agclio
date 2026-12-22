@@ -157,9 +157,8 @@ object ChatCompletionMonitor {
         }.collect { (catalog, hubOnline, runStates, frontend) ->
             val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
             val frontendConv = frontend.conversation
-            val convById = if (frontendConv != null && frontendConv.id !in catalog) {
-                LinkedHashMap(catalog).apply { put(frontendConv.id, frontendConv) }
-            } else catalog
+            val extraFrontendConversation = frontendConv?.takeUnless { it.id in catalog }
+            fun isKnownConversation(id: String) = id in catalog || extraFrontendConversation?.id == id
             val frontendSnapshot = frontendConv?.let { conv ->
                 deriveFrontendSnapshot(
                     conversation = conv,
@@ -169,7 +168,7 @@ object ChatCompletionMonitor {
                 )
             }
 
-            for (c in convById.values) {
+            fun collectConversation(c: Conversation) {
                 val displayName = resolveDisplayName(
                     conversation = c,
                     foregroundModelName = if (c.id == frontendConv?.id) frontend.modelDisplayName else ""
@@ -228,16 +227,19 @@ object ChatCompletionMonitor {
                 }
             }
 
+            catalog.values.forEach(::collectConversation)
+            extraFrontendConversation?.let(::collectConversation)
+
             for ((id, snapshot) in runStates) {
-                if (id !in convById && snapshot.isActive) {
+                if (!isKnownConversation(id) && snapshot.isActive) {
                     turns.getOrPut(id) { ChatCompletionTurns() }.observe(snapshot)
                     if (id.isNotBlank()) mergedStates[id] = snapshot
                 }
             }
 
             _liveRunStates.value = mergedStates
-            pending.keys.filter { it !in convById }.forEach { pending.remove(it)?.second?.cancel() }
-            turns.keys.retainAll(convById.keys + runStates.keys)
+            pending.keys.filterNot(::isKnownConversation).forEach { pending.remove(it)?.second?.cancel() }
+            turns.keys.removeAll { !isKnownConversation(it) && it !in runStates }
             updateLiveNotification()
         }
     }
