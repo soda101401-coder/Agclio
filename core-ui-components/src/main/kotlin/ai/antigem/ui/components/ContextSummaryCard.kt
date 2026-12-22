@@ -13,9 +13,7 @@ import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -45,56 +43,57 @@ fun ActiveContextSummaryCard(
     var isExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
 
-    AgentExecutionGroup(
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Context,
         title = stringResource(R.string.context_summary_card_context_memory),
         summary = stringResource(R.string.context_summary_card_active_summary),
+        iconTint = agentThinkingForeground(),
         expanded = isExpanded,
         onToggle = { isExpanded = !isExpanded },
-        compact = true,
         modifier = modifier,
-        leading = {
-            Icon(
-                imageVector = DsRoundedIcons.Context,
-                contentDescription = null,
-                tint = agentThinkingForeground(),
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
-            )
-        }
-    ) {
-        SelectionContainer {
-            Text(
-                text = summaryText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (onEditSummary != null || onDeleteSummary != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+        expandedContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                if (onEditSummary != null) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Edit,
-                        label = stringResource(R.string.context_summary_card_edit_summary),
-                        onClick = { showEditDialog = true },
-                        iconSize = DsRoundedIcons.messageSize
+                SelectionContainer {
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                if (onDeleteSummary != null) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.context_summary_card_delete_summary),
-                        onClick = onDeleteSummary,
-                        tint = AppColors.danger,
-                        iconSize = DsRoundedIcons.messageSize
-                    )
+                if (onEditSummary != null || onDeleteSummary != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onEditSummary != null) {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Edit,
+                                label = stringResource(R.string.context_summary_card_edit_summary),
+                                onClick = { showEditDialog = true },
+                                iconSize = DsRoundedIcons.messageSize
+                            )
+                        }
+                        if (onDeleteSummary != null) {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = stringResource(R.string.context_summary_card_delete_summary),
+                                onClick = onDeleteSummary,
+                                tint = AppColors.danger,
+                                iconSize = DsRoundedIcons.messageSize
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
+    )
 
     if (showEditDialog && onEditSummary != null) {
         EditSummaryDialog(
@@ -117,32 +116,13 @@ fun LiveSummarizingCard(
     pendingQueuedMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
-    AgentExecutionSurface(active = true, modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = AgclioDesign.spacing.md,
-                vertical = AgclioDesign.spacing.sm
-            )
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Context,
-                    contentDescription = null,
-                    tint = agentThinkingForeground(true),
-                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
-                )
-                Text(
-                    text = stringResource(R.string.context_summary_card_summarizing_context_with, modelName),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = agentThinkingForeground(true)
-                )
-            }
-
-            if (!pendingQueuedMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Context,
+        title = stringResource(R.string.context_summary_card_summarizing_context_with, modelName),
+        active = true,
+        modifier = modifier,
+        subContent = if (!pendingQueuedMessage.isNullOrBlank()) {
+            {
                 Text(
                     text = stringResource(
                         R.string.context_summary_card_queued_will_send_immediately_after_summary,
@@ -153,8 +133,8 @@ fun LiveSummarizingCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
+        } else null
+    )
 }
 
 /**

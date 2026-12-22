@@ -95,7 +95,7 @@ fun FileDiffCard(
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             Text(
-                text = "代码改动 · ${block.entries.size} 个文件",
+                text = stringResource(R.string.agclio_execution_files_changed, block.entries.size),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,

@@ -345,7 +345,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp)
                                             ) {
                                                 if (feedItem.message.isStreaming) {
                                                     LiveSummarizingCard(

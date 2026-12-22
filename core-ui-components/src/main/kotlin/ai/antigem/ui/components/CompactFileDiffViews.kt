@@ -76,76 +76,30 @@ fun TurnFileDiffSummaryBar(
     val counts = remember(block.entries) { block.entries.map(::resolveDiffCounts) }
     val totalAdded = remember(counts) { counts.sumOf { it.first } }
     val totalRemoved = remember(counts) { counts.sumOf { it.second } }
-    val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val isDark = isAppInDarkTheme()
-    val cardBg = scheme.onSurface.copy(alpha = if (isDark) 0.06f else 0.04f)
-    val cardBorder = scheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.42f)
-    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
-    val chevronRotation = AppMotion.disclosureRotation(expanded)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = cardBg,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.5.dp, cardBorder),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Diff,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = stringResource(R.string.agclio_execution_files_changed, block.entries.size),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Diff,
+        title = stringResource(R.string.agclio_execution_files_changed, block.entries.size),
+        modifier = modifier,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        headerExtra = {
             if (totalAdded > 0) {
                 DiffCountText("+$totalAdded", contentColors.success)
             }
             if (totalRemoved > 0) {
                 DiffCountText("-$totalRemoved", contentColors.error)
             }
-            Spacer(Modifier.weight(1f))
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .size(14.dp)
-                    .graphicsLayer { rotationZ = chevronRotation.value },
+        },
+        expandedContent = {
+            CompactFileDiffList(
+                block = block,
+                horizontalPadding = 12.dp,
+                maxCollapsedFiles = DEFAULT_SUMMARY_VISIBLE_FILES,
             )
-        }
-        DsExpandableContent(expanded = expanded) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    color = dividerColor,
-                )
-                CompactFileDiffList(
-                    block = block,
-                    horizontalPadding = 12.dp,
-                    maxCollapsedFiles = DEFAULT_SUMMARY_VISIBLE_FILES,
-                )
-            }
-        }
-        }
-    }
+        },
+    )
 }
 
 /**

@@ -8,7 +8,6 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -63,7 +62,7 @@ fun MessageBubble(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
             if (message.isStreaming) {
                 LiveSummarizingCard(
@@ -488,30 +487,24 @@ fun ContextSummaryCheckpointBanner(
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(summaryText, detailed) { mutableStateOf(detailed) }
-    AgentExecutionGroup(
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Context,
         title = stringResource(R.string.message_bubble_context_compacted_history_summarized),
+        iconTint = agentThinkingForeground(),
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,
-        compact = true,
-        leading = {
-            Icon(
-                imageVector = DsRoundedIcons.Context,
-                contentDescription = null,
-                tint = agentThinkingForeground(),
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
-            )
-        }
-    ) {
-        DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+        expandedContent = {
             SelectionContainer {
                 Text(
                     text = summaryText,
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(AgclioDesign.spacing.sm)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
                 )
             }
         }
-    }
+    )
 }

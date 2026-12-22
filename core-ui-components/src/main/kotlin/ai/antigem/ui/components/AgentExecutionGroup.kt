@@ -13,19 +13,25 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
 @Composable
@@ -111,6 +117,132 @@ internal fun toolActionIcon(
     ToolType.MATH -> DsRoundedIcons.Code
     ToolType.SYSTEM_NOTIFICATION -> DsRoundedIcons.Notifications
     ToolType.UNKNOWN -> DsRoundedIcons.Wrench
+}
+
+/**
+ * Shared translucent capsule card for chat-inline status and result summaries
+ * (e.g. turn file diff summary, context memory summary, live compaction, checkpoint banner).
+ * Keeps surface tint, hairline border, 14dp radius, 38dp row height, 16dp leading icon,
+ * and active shimmer consistent across all inline chat status cards.
+ */
+@Composable
+internal fun ChatInlineStatusCard(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    summary: String? = null,
+    headerExtra: (@Composable RowScope.() -> Unit)? = null,
+    active: Boolean = false,
+    expanded: Boolean = false,
+    onToggle: (() -> Unit)? = null,
+    subContent: (@Composable ColumnScope.() -> Unit)? = null,
+    expandedContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
+    val cardBg = scheme.onSurface.copy(alpha = if (isDark) 0.06f else 0.04f)
+    val cardBorder = scheme.outlineVariant.copy(
+        alpha = when {
+            active -> if (isDark) 0.45f else 0.58f
+            else -> if (isDark) 0.30f else 0.42f
+        }
+    )
+    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
+    val liveForeground = agentThinkingForeground(true)
+    val effectiveIconTint = if (active) liveForeground else iconTint
+    val titleColor = if (active) liveForeground else scheme.onSurface
+    val chevronRotation = AppMotion.disclosureRotation(expanded)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        color = cardBg,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(AgclioDesign.borders.hairline, cardBorder),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 38.dp)
+                    .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = effectiveIconTint,
+                    modifier = Modifier
+                        .size(AgclioDesign.sizes.agentExecutionIcon)
+                        .agentIconShimmer(active = active, color = liveForeground),
+                )
+                DsRollingText(
+                    text = title,
+                    color = titleColor,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = headerExtra == null)
+                        .agentLabelShimmer(active = active, color = liveForeground),
+                )
+                if (headerExtra != null) {
+                    headerExtra()
+                    Spacer(Modifier.weight(1f))
+                }
+                if (!summary.isNullOrBlank()) {
+                    DsRollingText(
+                        text = summary,
+                        color = scheme.onSurfaceVariant,
+                        style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onToggle != null) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Right,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer { rotationZ = chevronRotation.value },
+                    )
+                }
+            }
+            if (subContent != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.md,
+                            end = AgclioDesign.spacing.md,
+                            bottom = AgclioDesign.spacing.sm,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    content = subContent,
+                )
+            }
+            if (expandedContent != null) {
+                DsExpandableContent(expanded = expanded) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                            color = dividerColor,
+                        )
+                        expandedContent()
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Shared compact execution surface; active work has a stronger neutral surface. */
