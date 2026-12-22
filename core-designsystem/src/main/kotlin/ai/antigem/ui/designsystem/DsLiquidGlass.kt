@@ -312,15 +312,15 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
             effects = {
                 if (size.width >= 1f && size.height >= 1f) {
                     val l = (luminance() * 2f - 1f).let { sign(it) * it * it }
-                    val press = activeInteraction?.pressProgress ?: 0f
-                    val activeOptics = press > 0.01f
                     colorControls(
-                        brightness = if (isDark && activeOptics) 0.07f else 0.04f,
-                        contrast = if (activeOptics) 1.04f else 1f,
-                        saturation = if (activeOptics) 1.65f else 1.80f,
+                        brightness = 0.04f,
+                        contrast = 1f,
+                        saturation = 1.80f,
                     )
-                    // Clears frost into a crystal-clear convex lens droplet on press with
-                    // spherical depth bend and prismatic rainbow dispersion, returning to rest cleanly.
+                    // Keep blur and lens geometry invariant across press animations so buttons and
+                    // capsules stay frosted with specular highlight (reserving clear droplet
+                    // refraction exclusively for the sliding segmented-selector thumb) and the GPU
+                    // does not rebuild the RenderEffect chain every frame.
                     val restBlurPx = (
                         if (l > 0f) {
                             lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
@@ -328,12 +328,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
                         }
                     ) * blurScale
-                    val blurRadiusPx = if (press > 0.001f) {
-                        lerp(restBlurPx, 0.5f, press).coerceAtLeast(0.5f)
-                    } else {
-                        restBlurPx.coerceAtLeast(0.5f)
-                    }
-                    blur(blurRadiusPx)
+                    blur(restBlurPx.coerceAtLeast(0.5f))
                     // Keep refractionHeight bounded below the medial axis and skip lens refraction
                     // when the surface shrinks below 4px.
                     if (size.minDimension >= 4f) {
@@ -342,39 +337,18 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             .coerceIn(1f, maxLens)
                         val restLensAmount = (lensAmount?.toPx() ?: (size.minDimension / 2f))
                             .coerceAtLeast(1f)
-                        val resolvedLensHeight = if (activeOptics) {
-                            val dropletHeight = (size.minDimension * 0.34f).coerceIn(restLensHeight, maxLens)
-                            lerp(restLensHeight, dropletHeight, press)
-                        } else {
-                            restLensHeight
-                        }
-                        val resolvedLensAmount = if (activeOptics) {
-                            val dropletAmount = (size.minDimension * 0.62f)
-                                .coerceIn(restLensAmount, 26f.dp.toPx().coerceAtLeast(restLensAmount))
-                            lerp(restLensAmount, dropletAmount, press)
-                        } else {
-                            restLensAmount
-                        }
                         lens(
-                            refractionHeight = resolvedLensHeight,
-                            refractionAmount = resolvedLensAmount,
-                            depthEffect = isDark && activeOptics,
-                            chromaticAberration = activeOptics,
+                            refractionHeight = restLensHeight,
+                            refractionAmount = restLensAmount,
+                            depthEffect = false,
+                            chromaticAberration = false,
                         )
                     }
                 }
             },
             onDrawBackdrop = { drawBackdrop ->
                 if (size.width > 0f && size.height > 0f) {
-                    val press = activeInteraction?.pressProgress ?: 0f
-                    if (press > 0.01f) {
-                        val zoom = 1f + (0.03f + 0.025f * DsLiquidGlassPressSpec.REFRACTION) * press
-                        scale(scaleX = zoom, scaleY = zoom, pivot = center) {
-                            drawBackdrop()
-                        }
-                    } else {
-                        drawBackdrop()
-                    }
+                    drawBackdrop()
                     layer?.record { drawBackdrop() }
                 }
             },
@@ -383,17 +357,11 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val veilColor = if (isDark) Color.Black else Color.White
                     val restVeilAlpha = lerp(minScrim, maxScrim, lumNorm)
+                    drawRect(veilColor.copy(alpha = restVeilAlpha))
                     val press = activeInteraction?.pressProgress ?: 0f
-                    val veilAlpha = if (press > 0f) {
-                        restVeilAlpha * (1f - 0.85f * press)
-                    } else {
-                        restVeilAlpha
-                    }
-                    drawRect(veilColor.copy(alpha = veilAlpha))
                     if (press > 0.01f) {
-                        val highlightGain = 0.55f + 0.45f * DsLiquidGlassPressSpec.HIGHLIGHT
-                        val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * press).coerceIn(0f, 0.24f)
-                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * press).coerceIn(0f, 0.14f)
+                        val topSheen = ((if (isDark) 0.06f else 0.14f) * press).coerceIn(0f, 0.24f)
+                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * press).coerceIn(0f, 0.14f)
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.00f to Color.White.copy(alpha = topSheen),
@@ -401,23 +369,17 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                                 1.00f to Color.White.copy(alpha = bottomSheen),
                             ),
                         )
-                        drawPrismaticBevelDispersionForShape(
-                            shape = shape,
-                            liftProgress = press,
-                            isDark = isDark,
-                            dispersionStrength = DsLiquidGlassPressSpec.DISPERSION,
-                        )
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
                                     Color.White.copy(
-                                        alpha = (if (isDark) 0.14f else 0.26f) * press,
+                                        alpha = (if (isDark) 0.20f else 0.42f) * press,
                                     ),
                                     Color.Transparent,
                                 ),
                                 center = activeInteraction?.touchPosition
                                     ?: Offset(size.width / 2f, size.height / 2f),
-                                radius = (size.minDimension * 1.4f).coerceAtLeast(1f),
+                                radius = (size.minDimension * 1.25f).coerceAtLeast(1f),
                             ),
                             blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
                         )
