@@ -583,6 +583,7 @@ object TokenUsageStatsStore {
         val slotAcc = Array(slotCount) { MutableAcc() }
         val slotByDay = if (period == TokenStatsPeriod.DAY) null else HashMap<String, Int>(slotCount)
         val totalAcc = MutableAcc()
+        val ratesByEngine = HashMap<String, MutableMap<String, ModelTokenRates?>>()
         val byModel = LinkedHashMap<String, MutableBreakdown>()
         val byEngine = LinkedHashMap<String, MutableBreakdown>()
 
@@ -600,8 +601,13 @@ object TokenUsageStatsStore {
 
             val effectiveCostUsd = if (b.costUsd > 0.0) {
                 b.costUsd
+            } else if (b.totalTokens <= 0L || pricing.isEmpty) {
+                0.0
             } else {
-                pricing.estimateBucketCostUsd(b) ?: 0.0
+                val modelRates = ratesByEngine.getOrPut(b.engineId) { HashMap() }
+                val rates = modelRates[b.modelId] ?: if (modelRates.containsKey(b.modelId)) null
+                    else pricing.resolve(b.engineId, b.modelId).also { modelRates[b.modelId] = it }
+                rates?.estimateCostUsd(b) ?: 0.0
             }
 
             slotAcc[slotIndex].add(b, effectiveCostUsd)

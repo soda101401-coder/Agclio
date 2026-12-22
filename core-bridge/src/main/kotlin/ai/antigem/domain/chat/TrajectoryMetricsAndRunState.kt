@@ -404,7 +404,7 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
     }
 
     val currentModel = turnModel(activeStepsMap.values)
-        ?: completedTurns.filterIsInstance<ChatTurn.Assistant>().lastOrNull()?.modelId
+        ?: (completedTurns.lastOrNull { it is ChatTurn.Assistant } as? ChatTurn.Assistant)?.modelId
         ?: prev.modelId
 
     if (cwu != null && (cwu.estimated_tokens_used > 0 || cwu.max_context_tokens > 0 || cwu.token_groups.isNotEmpty())) {
@@ -451,8 +451,7 @@ internal fun TrajectoryEngine.updateContextWindowState(update: AgentStateUpdate,
             .toInt()
             .coerceAtLeast(0)
     } else {
-        completedTurns.filterIsInstance<ChatTurn.Assistant>()
-            .lastOrNull()
+        (completedTurns.lastOrNull { it is ChatTurn.Assistant } as? ChatTurn.Assistant)
             ?.turnUsage
             ?.requests
             ?.lastOrNull()

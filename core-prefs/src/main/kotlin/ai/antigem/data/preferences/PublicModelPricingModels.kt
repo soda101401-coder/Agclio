@@ -65,6 +65,14 @@ data class ModelTokenRates(
             ) / 1_000_000.0
         return if (total.isFinite() && total >= 0.0) total else 0.0
     }
+
+    internal fun estimateCostUsd(bucket: TokenUsageBucket): Double = estimateCostUsd(
+        inputTokens = bucket.inputTokens,
+        outputTokens = bucket.outputTokens,
+        reasoningTokens = bucket.reasoningTokens,
+        cacheReadTokens = bucket.cacheReadTokens,
+        cacheWriteTokens = bucket.cacheWriteTokens,
+    )
 }
 
 /**
@@ -136,13 +144,7 @@ data class ModelPricingSnapshot(
     fun estimateBucketCostUsd(bucket: TokenUsageBucket): Double? {
         if (bucket.totalTokens <= 0L) return null
         val rates = resolve(bucket.engineId, bucket.modelId) ?: return null
-        return rates.estimateCostUsd(
-            inputTokens = bucket.inputTokens,
-            outputTokens = bucket.outputTokens,
-            reasoningTokens = bucket.reasoningTokens,
-            cacheReadTokens = bucket.cacheReadTokens,
-            cacheWriteTokens = bucket.cacheWriteTokens,
-        )
+        return rates.estimateCostUsd(bucket)
     }
 
     private fun lookupExact(providerHint: String?, norm: String): ModelTokenRates? {

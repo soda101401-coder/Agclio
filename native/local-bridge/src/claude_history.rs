@@ -81,7 +81,9 @@ fn clean(value:&str,limit:usize)->String {
             s.replace_range(i..end,"");
         }
     }
-    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
+    let mut words=s.split_whitespace();
+    let Some(first)=words.next() else {return String::new()};
+    first.chars().chain(words.flat_map(|word|std::iter::once(' ').chain(word.chars()))).take(limit).collect()
 }
 fn summarize(path:&FsPath,id:&str,sidechain:bool)->io::Result<Option<Value>> {
     let mut file=open_regular(path)?;
