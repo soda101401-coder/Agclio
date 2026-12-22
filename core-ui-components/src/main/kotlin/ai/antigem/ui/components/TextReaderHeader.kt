@@ -17,7 +17,6 @@ import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*

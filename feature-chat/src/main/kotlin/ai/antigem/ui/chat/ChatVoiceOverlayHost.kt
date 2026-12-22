@@ -21,7 +21,6 @@ import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -157,8 +156,8 @@ internal fun ChatVoiceOverlayHost(
             .zIndex(30f)
     ) {
         val stageBg = MaterialTheme.colorScheme.background
-        val controlFill = dsMaterialCardColor(MaterialTheme.colorScheme.surface)
-        val fieldFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+        val controlFill = MaterialTheme.colorScheme.surface
+        val fieldFill = MaterialTheme.colorScheme.surfaceContainerLow
         val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         val primaryInk = MaterialTheme.colorScheme.onSurface
         val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant
@@ -742,7 +741,7 @@ internal fun MinimizedVoiceBar(
     Surface(
         onClick = onExpand,
         shape = miniVoiceShape,
-        color = dsMaterialCardColor(MaterialTheme.colorScheme.surface).copy(alpha = 0.96f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         border = dsFloatingControlBorder(),
         shadowElevation = 0.dp,
         modifier = modifier
@@ -790,7 +789,7 @@ internal fun MinimizedVoiceBar(
                     onClick = onToggleMute,
                     size = 34.dp,
                     iconSize = 16.dp,
-                    containerColor = if (state.isMuted) dsHighContrastFill() else dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
+                    containerColor = if (state.isMuted) dsHighContrastFill() else MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = if (state.isMuted) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface,
                     border = null
                 )
@@ -817,8 +816,8 @@ private fun VoicePickerSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardFill = dsMaterialCardColor(MaterialTheme.colorScheme.surface)
-    val itemFill = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
+    val cardFill = MaterialTheme.colorScheme.surface
+    val itemFill = MaterialTheme.colorScheme.surfaceVariant
 
     Surface(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),

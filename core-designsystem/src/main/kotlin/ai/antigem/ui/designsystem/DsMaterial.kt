@@ -153,18 +153,78 @@ fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
 fun dsMaterialHasBackdrop(): Boolean =
     LocalLiquidBackdrop.current != null
 
+/**
+ * FlClash-aligned material role tiers. Callers declare *what surface they are* instead of
+ * branching on [GlassMaterialStyle], so FROSTED and LIQUID_GLASS always share identical coverage:
+ * - [FLOATING]: top-bar capsules, dock pills, floating buttons, floating search bar.
+ * - [EXPANDED]: anchored popovers, expanded cards, pull-down HUD (higher readability floor).
+ * - [STATIC]: in-page cards, full-screen stages, modal sheets (opaque across all modes).
+ */
+enum class DsMaterialTier {
+    FLOATING,
+    EXPANDED,
+    STATIC,
+}
+
 @Composable
 internal fun dsMaterialHandlesOwnPress(): Boolean =
     LocalLiquidBackdrop.current != null && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
 
-/** In-route cards only tint their own background; do not sample a source containing themselves. */
+@Composable
+internal fun dsMaterialUsesControlLift(reducedMotion: Boolean): Boolean =
+    !reducedMotion && ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID
+
+/**
+ * Single source of truth for non-backdrop tinted surface colors across all three modes.
+ * - [GlassMaterialStyle.SOLID] and [DsMaterialTier.STATIC]: always return [base] unchanged.
+ * - [DsMaterialTier.EXPANDED]: synchronized across both FROSTED and LIQUID_GLASS with a strict
+ *   readability floor (`minDarkAlpha` / `minLightAlpha`) matching FlClash's `menu`/`alert` tier.
+ * - [DsMaterialTier.FLOATING]: synchronized across both FROSTED and LIQUID_GLASS fallback fills.
+ */
+@Composable
+fun dsMaterialSurfaceColor(
+    base: Color,
+    tier: DsMaterialTier = DsMaterialTier.STATIC,
+    isDark: Boolean = isAppInDarkTheme(),
+    minDarkAlpha: Float = 0.92f,
+    minLightAlpha: Float = 0.96f,
+): Color {
+    val style = ThemeManager.glassMaterialStyle
+    if (style == GlassMaterialStyle.SOLID || tier == DsMaterialTier.STATIC) return base
+    val tinted = base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+    return when (tier) {
+        DsMaterialTier.FLOATING -> tinted
+        DsMaterialTier.EXPANDED -> {
+            val floor = if (isDark) minDarkAlpha else minLightAlpha
+            tinted.copy(alpha = tinted.alpha.coerceAtLeast(floor))
+        }
+        DsMaterialTier.STATIC -> base
+    }
+}
+
+/** Convenience wrapper for readability-protected expanded cards, popovers, and HUD panels. */
+@Composable
+fun dsExpandedSurfaceColor(
+    base: Color,
+    isDark: Boolean = isAppInDarkTheme(),
+    minDarkAlpha: Float = 0.92f,
+    minLightAlpha: Float = 0.96f,
+): Color = dsMaterialSurfaceColor(
+    base = base,
+    tier = DsMaterialTier.EXPANDED,
+    isDark = isDark,
+    minDarkAlpha = minDarkAlpha,
+    minLightAlpha = minLightAlpha,
+)
+
+/**
+ * Fallback/tint color for floating capsules & controls (`DsMaterialTier.FLOATING`).
+ * Synchronized across both FROSTED and LIQUID_GLASS so neither mode falls back opaque while the
+ * other softens; returns [base] unchanged in SOLID mode.
+ */
 @Composable
 fun dsMaterialCardColor(base: Color): Color =
-    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
-        base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
-    } else {
-        base
-    }
+    dsMaterialSurfaceColor(base = base, tier = DsMaterialTier.FLOATING)
 
 /** Global hairline width for the unified edge specular rim across all glass, floating, and dark surfaces. */
 internal val DS_SPECULAR_RIM_WIDTH: Dp = 0.65.dp
@@ -564,7 +624,7 @@ internal fun dsInsetMaterialFillColor(
     isDark: Boolean,
 ): Color = when (ThemeManager.glassMaterialStyle) {
     GlassMaterialStyle.SOLID -> base
-    GlassMaterialStyle.FROSTED -> {
+    GlassMaterialStyle.FROSTED, GlassMaterialStyle.LIQUID_GLASS -> {
         val rawTintAlpha = dsMaterialCardColor(base).alpha
         val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
         val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
@@ -572,13 +632,6 @@ internal fun dsInsetMaterialFillColor(
         dsMiuixFrostedSurfaceColor(
             backdropColor = canvasBackground,
             veilTint = base.copy(alpha = tintAlpha),
-            isDark = isDark,
-        )
-    }
-    GlassMaterialStyle.LIQUID_GLASS -> {
-        dsMiuixFrostedSurfaceColor(
-            backdropColor = canvasBackground,
-            veilTint = base.copy(alpha = if (isDark) 0.56f else 0.72f),
             isDark = isDark,
         )
     }
@@ -620,7 +673,7 @@ fun Modifier.dsEdgeMaterial(
 ): Modifier {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
-    val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
+    val transparencyRatio = if (ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID) {
         ThemeManager.cardTransparency / 100f
     } else 0f
     val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)

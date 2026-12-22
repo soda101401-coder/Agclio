@@ -641,9 +641,12 @@ fun DsFloatingPopover(
     val materialColor = if (fixedDark || opaque) {
         base.copy(alpha = 1f)
     } else {
-        val minReadableAlpha = if (isDark) 0.92f else 0.96f
-        val tinted = dsMaterialCardColor(base)
-        tinted.copy(alpha = tinted.alpha.coerceAtLeast(minReadableAlpha))
+        dsExpandedSurfaceColor(
+            base = base,
+            isDark = isDark,
+            minDarkAlpha = 0.92f,
+            minLightAlpha = 0.96f,
+        )
     }
     val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
     val shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f)

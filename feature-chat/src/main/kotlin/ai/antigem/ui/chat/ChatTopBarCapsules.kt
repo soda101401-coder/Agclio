@@ -17,7 +17,6 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
-import ai.antigem.ui.designsystem.dsMaterialCardColor
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -197,7 +196,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
     val showLeftPeek by remember { computedStateOf { leftPeekProgress.value > 0.01f } }
     val showRightPeek by remember { computedStateOf { rightPeekProgress.value > 0.01f } }
 
-    val peekFill = dsMaterialCardColor(topControlBase).copy(alpha = if (isDark) 0.52f else 0.62f)
+    val peekFill = topControlBase.copy(alpha = if (isDark) 0.52f else 0.62f)
     val peekBorder = BorderStroke(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f)

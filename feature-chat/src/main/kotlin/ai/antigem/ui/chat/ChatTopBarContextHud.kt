@@ -36,7 +36,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsMaterialCardColor
+import ai.antigem.ui.designsystem.dsExpandedSurfaceColor
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -131,9 +131,12 @@ internal fun TopBarMorphingContextHudOverlay(
     val surfaceColor = if (fixedDark) {
         base.copy(alpha = 1f)
     } else {
-        val minReadableAlpha = if (dark) 0.93f else 0.97f
-        val tinted = dsMaterialCardColor(base)
-        tinted.copy(alpha = tinted.alpha.coerceAtLeast(minReadableAlpha))
+        dsExpandedSurfaceColor(
+            base = base,
+            isDark = dark,
+            minDarkAlpha = 0.93f,
+            minLightAlpha = 0.97f,
+        )
     }
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
         alpha = if (dark) 0.28f else 0.36f

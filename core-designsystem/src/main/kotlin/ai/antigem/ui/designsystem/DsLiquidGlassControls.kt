@@ -2,9 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalReducedMotion
-import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -124,7 +122,7 @@ internal fun DsLiquidSwitchImpl(
         }
     }
 
-    val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val useGlassLift = dsMaterialUsesControlLift(reducedMotion)
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
@@ -368,7 +366,7 @@ internal fun DsLiquidSliderImpl(
     }
 
     val liftAnim = remember { Animatable(0f) }
-    val useGlassLift = !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val useGlassLift = dsMaterialUsesControlLift(reducedMotion)
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null

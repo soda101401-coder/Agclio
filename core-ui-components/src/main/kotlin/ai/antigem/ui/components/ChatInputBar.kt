@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.dsReportButtonAnchor

@@ -98,7 +98,7 @@ internal fun AppearanceMaterialSection(cardBg: Color) {
                     value = blur.toFloat(),
                     onValueChange = { manager.updateGlassRadius(it.roundToInt(), persist = false) },
                     onValueChangeFinished = { manager.persistMaterialSettings() },
-                    valueRange = 2f..64f,
+                    valueRange = 2f..28f,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

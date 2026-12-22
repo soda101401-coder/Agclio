@@ -2,7 +2,6 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
