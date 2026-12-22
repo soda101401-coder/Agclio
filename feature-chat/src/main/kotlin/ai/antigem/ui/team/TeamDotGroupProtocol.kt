@@ -52,6 +52,46 @@ internal object TeamDotGroupProtocol {
         RegexOption.IGNORE_CASE,
     )
 
+    private val QUICK_BROADCAST_REGEX = Regex(
+        """^(?:在吗|在么|在不在|有人吗|有人在吗|都在吗|哈喽|你好|你们好|大家好|早|早安|早上好|午安|中午好|晚上好|晚安|冒个泡|报个到|报到|签到|测试|测试一下|hi|hello|hey|yo|ping|test|anyone there|you there)[!！?？~～.。\s]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isQuickBroadcastPrompt(text: String, hasAttachments: Boolean): Boolean {
+        if (hasAttachments) return false
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 24) return false
+        return QUICK_BROADCAST_REGEX.matches(trimmed)
+    }
+
+    fun selectAutonomousPeers(
+        members: List<GroupMemberConfig>,
+        excludeIds: Set<String>,
+        prioritized: List<GroupMemberConfig> = emptyList(),
+        limit: Int = 4,
+    ): List<GroupMemberConfig> {
+        if (limit <= 0) return emptyList()
+        val ordered = LinkedHashMap<String, GroupMemberConfig>()
+        for (peer in prioritized) {
+            if (peer.memberId !in excludeIds) {
+                ordered.putIfAbsent(peer.memberId, peer)
+            }
+        }
+        val activePeers = members
+            .filter { !it.isLurker && it.memberId !in excludeIds && it.memberId !in ordered }
+            .sortedByDescending {
+                when (it.activityLevel) {
+                    MemberActivityLevel.CHATTY -> 2
+                    MemberActivityLevel.MODERATE -> 1
+                    MemberActivityLevel.LURKER -> 0
+                }
+            }
+        for (peer in activePeers) {
+            ordered.putIfAbsent(peer.memberId, peer)
+        }
+        return ordered.values.take(limit)
+    }
+
     fun classifyWaveIntent(text: String, hasAttachments: Boolean): GroupWaveIntent {
         if (hasAttachments) return GroupWaveIntent.TASK_OR_MONITOR
         val lower = text.trim().lowercase()

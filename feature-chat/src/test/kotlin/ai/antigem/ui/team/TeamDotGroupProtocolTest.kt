@@ -56,4 +56,27 @@ class TeamDotGroupProtocolTest {
         assertTrue(last.stopRelay)
         assertNull(TeamDotGroupProtocol.parseFinalReply("[reply:#unknown] Reply", true, refs).replyTo)
     }
+
+    @Test
+    fun quickBroadcastAndPeerSelectionCoverActiveMembersWithoutLurkers() {
+        assertTrue(TeamDotGroupProtocol.isQuickBroadcastPrompt("在吗", hasAttachments = false))
+        assertTrue(TeamDotGroupProtocol.isQuickBroadcastPrompt("hello!", hasAttachments = false))
+        assertFalse(TeamDotGroupProtocol.isQuickBroadcastPrompt("在吗", hasAttachments = true))
+        assertFalse(TeamDotGroupProtocol.isQuickBroadcastPrompt("帮我分析一下这个架构方案", hasAttachments = false))
+
+        val moderate = GroupMemberConfig("mod", AgentKind.CLAUDE, "model", "Mod", "mod", activityLevel = MemberActivityLevel.MODERATE)
+        val peers = TeamDotGroupProtocol.selectAutonomousPeers(
+            members = listOf(lurker, moderate, active),
+            excludeIds = emptySet(),
+            limit = 4,
+        )
+        assertEquals(listOf(active, moderate), peers)
+        val prioritized = TeamDotGroupProtocol.selectAutonomousPeers(
+            members = listOf(lurker, moderate, active),
+            excludeIds = setOf(active.memberId),
+            prioritized = listOf(lurker),
+            limit = 4,
+        )
+        assertEquals(listOf(lurker, moderate), prioritized)
+    }
 }

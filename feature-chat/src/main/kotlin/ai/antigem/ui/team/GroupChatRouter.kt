@@ -10,8 +10,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,7 +127,7 @@ internal class GroupChatRouter(
                     quotedMember != null -> listOf(quotedMember)
                     else -> listOfNotNull(orderedActive.firstOrNull())
                 }
-                for (member in targets) runMember(roomId, user, member, members, config, policy, attachments)
+                runMembersParallel(roomId, user, targets, members, config, policy, attachments)
             }
 
             GroupRoutingPolicy.ROUND_ROBIN -> {
@@ -134,11 +136,18 @@ internal class GroupChatRouter(
                     quotedMember != null -> (listOf(quotedMember) + orderedActive.filterNot { it == quotedMember }).take(MAX_AUTO_RESPONDERS)
                     else -> orderedActive.take(MAX_AUTO_RESPONDERS)
                 }
-                for (member in targets) {
-                    currentCoroutineContext().ensureActive()
-                    runMember(roomId, user, member, members, config, policy, attachments)
-                    // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
-                    if (hasInterjection(roomId)) return
+                val parallelBroadcast = mentioned.size > 1 ||
+                    (mentioned.isEmpty() && quotedMember == null &&
+                        TeamDotGroupProtocol.isQuickBroadcastPrompt(user.text, attachments.isNotEmpty()))
+                if (parallelBroadcast) {
+                    runMembersParallel(roomId, user, targets, members, config, policy, attachments)
+                } else {
+                    for (member in targets) {
+                        currentCoroutineContext().ensureActive()
+                        runMember(roomId, user, member, members, config, policy, attachments)
+                        // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
+                        if (hasInterjection(roomId)) return
+                    }
                 }
             }
 
@@ -162,22 +171,132 @@ internal class GroupChatRouter(
                 val isTaskWave = intent == GroupWaveIntent.TASK_OR_MONITOR
                 val discussion = !isTaskWave && config.dotWorkProfile == DotWorkProfile.PURE_CHAT
                 val explicitTargets = mentioned.ifEmpty { listOfNotNull(quotedMember) }
-                val candidates = explicitTargets.ifEmpty {
-                    listOfNotNull(TeamDotGroupProtocol.selectAutonomousOwner(user.text, members, lastSpeaker))
-                }
-                val primaryTargets = when {
-                    isTaskWave -> candidates.take(1)
-                    discussion -> candidates.take(MAX_DISCUSSION_TURNS)
-                    else -> candidates
-                }
-                if (primaryTargets.isEmpty()) return
 
-                val spokeIds = mutableSetOf<String>()
-                var currentSpeaker: GroupMemberConfig? = null
-                var lastReply: Reply? = null
-                for (member in primaryTargets) {
-                    currentCoroutineContext().ensureActive()
-                    val r = runMember(
+                // Fast path 1: multi-@ or quick roll-call/greeting broadcasts in one parallel wave.
+                if (explicitTargets.size > 1) {
+                    runMembersParallel(
+                        roomId = roomId,
+                        user = user,
+                        targets = explicitTargets.take(MAX_CONCURRENT_PEERS),
+                        members = members,
+                        config = config,
+                        policy = policy,
+                        attachments = attachments,
+                        allowSilentPass = false,
+                        isTaskOwner = false,
+                        publicDiscussion = discussion,
+                    )
+                    return
+                }
+                if (explicitTargets.isEmpty() &&
+                    TeamDotGroupProtocol.isQuickBroadcastPrompt(user.text, attachments.isNotEmpty())
+                ) {
+                    val broadcastTargets = orderedActive.take(MAX_CONCURRENT_PEERS)
+                    runMembersParallel(
+                        roomId = roomId,
+                        user = user,
+                        targets = broadcastTargets,
+                        members = members,
+                        config = config,
+                        policy = policy,
+                        attachments = attachments,
+                        allowSilentPass = false,
+                        isTaskOwner = false,
+                        publicDiscussion = discussion,
+                    )
+                    return
+                }
+
+                // Stage 1: single primary responder answers immediately.
+                val primary = explicitTargets.firstOrNull()
+                    ?: TeamDotGroupProtocol.selectAutonomousOwner(user.text, members, lastSpeaker)
+                    ?: return
+                val primaryReply = runMember(
+                    roomId = roomId,
+                    user = user,
+                    member = primary,
+                    members = members,
+                    config = config,
+                    policy = policy,
+                    attachments = attachments,
+                    allowSilentPass = !isTaskWave && explicitTargets.isEmpty(),
+                    isTaskOwner = isTaskWave && explicitTargets.isNotEmpty(),
+                    publicDiscussion = discussion,
+                )
+                if (hasInterjection(roomId)) return
+                if (primaryReply?.stop == true) return
+                if (primaryReply == null && (!discussion || explicitTargets.isNotEmpty())) return
+
+                // Stage 2: remaining non-lurker peers read Stage 1's reply and decide in parallel
+                // whether to chime in or silently [PASS], with zero artificial delay.
+                val spokeIds = mutableSetOf(primary.memberId)
+                val replyMentions = primaryReply?.let { parseMentions(it.text, members) }.orEmpty()
+                if (isTaskWave && explicitTargets.isNotEmpty() && replyMentions.none { it.memberId !in spokeIds }) {
+                    return
+                }
+                val peerLimit = when (config.autonomousChatPace) {
+                    AutonomousChatPace.QUIET -> 2
+                    AutonomousChatPace.BALANCED -> MAX_CONCURRENT_PEERS
+                    AutonomousChatPace.LIVELY -> MAX_CONCURRENT_PEERS
+                }
+                val stage2Peers = TeamDotGroupProtocol.selectAutonomousPeers(
+                    members = members,
+                    excludeIds = spokeIds,
+                    prioritized = replyMentions,
+                    limit = peerLimit,
+                )
+                if (stage2Peers.isEmpty()) return
+
+                runMembersParallel(
+                    roomId = roomId,
+                    user = user,
+                    targets = stage2Peers,
+                    members = members,
+                    config = config,
+                    policy = policy,
+                    attachments = emptyList(),
+                    allowSilentPass = true,
+                    isTaskOwner = false,
+                    publicDiscussion = discussion,
+                )
+            }
+        }
+    }
+
+    private suspend fun runMembersParallel(
+        roomId: String,
+        user: TeamDotThreadItem.UserBubble,
+        targets: List<GroupMemberConfig>,
+        members: List<GroupMemberConfig>,
+        config: TeamDotConfig,
+        policy: GroupRoutingPolicy,
+        attachments: List<ChatAttachment> = emptyList(),
+        allowSilentPass: Boolean = false,
+        isTaskOwner: Boolean = false,
+        publicDiscussion: Boolean = false,
+    ): List<Pair<GroupMemberConfig, Reply?>> {
+        if (targets.isEmpty() || hasInterjection(roomId)) return emptyList()
+        if (targets.size == 1) {
+            val single = targets.first()
+            return listOf(
+                single to runMember(
+                    roomId = roomId,
+                    user = user,
+                    member = single,
+                    members = members,
+                    config = config,
+                    policy = policy,
+                    attachments = attachments,
+                    allowSilentPass = allowSilentPass,
+                    isTaskOwner = isTaskOwner,
+                    publicDiscussion = publicDiscussion,
+                )
+            )
+        }
+        return coroutineScope {
+            targets.map { member ->
+                async {
+                    member to runMember(
                         roomId = roomId,
                         user = user,
                         member = member,
@@ -185,74 +304,13 @@ internal class GroupChatRouter(
                         config = config,
                         policy = policy,
                         attachments = attachments,
-                        allowSilentPass = !isTaskWave && explicitTargets.isEmpty(),
-                        isTaskOwner = isTaskWave,
-                        publicDiscussion = discussion,
+                        allowSilentPass = allowSilentPass,
+                        isTaskOwner = isTaskOwner,
+                        publicDiscussion = publicDiscussion,
+                        deferBubbleInsert = true,
                     )
-                    if (discussion && (r == null || r.stop)) return
-                    if (r != null && !r.silent) {
-                        if (discussion) spokeIds.clear()
-                        lastReply = r
-                    }
-                    spokeIds += member.memberId
-                    currentSpeaker = member
-                    if (hasInterjection(roomId)) return
                 }
-
-                // A task has one owner; only casual chat can invite more speakers.
-                if (isTaskWave) return
-                val followUpLimit = if (discussion) {
-                    minOf(config.autonomousChatPace.followUps, MAX_DISCUSSION_TURNS - primaryTargets.size)
-                } else 2
-                repeat(followUpLimit) { hop ->
-                    currentCoroutineContext().ensureActive()
-                    if (hasInterjection(roomId)) return
-                    val prev = lastReply
-                    if (prev?.stop == true || prev == null && (!discussion || explicitTargets.isNotEmpty())) return
-                    val nextPeer = prev?.let { reply ->
-                        parseMentions(reply.text, members)
-                            .firstOrNull { it.memberId != currentSpeaker?.memberId && it.memberId !in spokeIds }
-                    } ?: if (discussion) {
-                        TeamDotGroupProtocol.selectAutonomousOwner(
-                            user.text,
-                            members.filterNot { it.memberId in spokeIds },
-                            currentSpeaker?.memberId,
-                        )
-                    } else {
-                        TeamDotGroupProtocol.pickAutonomousFollowUp(
-                            hop = hop,
-                            members = members,
-                            alreadySpokeIds = spokeIds,
-                            lastSpeakerId = currentSpeaker?.memberId,
-                        )
-                    }
-                    if (nextPeer == null) return
-
-                    // Natural staggered pacing before a peer chimes in; yields immediately on interjection.
-                    delay(if (hop == 0) 950L else 1_250L)
-                    if (hasInterjection(roomId)) return
-
-                    val followReply = runMember(
-                        roomId = roomId,
-                        user = user,
-                        member = nextPeer,
-                        members = members,
-                        config = config,
-                        policy = policy,
-                        attachments = emptyList(),
-                        allowSilentPass = true,
-                        isTaskOwner = false,
-                        publicDiscussion = discussion,
-                    )
-                    if (discussion && (followReply == null || followReply.stop)) return
-                    if (followReply != null && !followReply.silent) {
-                        if (discussion) spokeIds.clear()
-                        lastReply = followReply
-                    }
-                    spokeIds += nextPeer.memberId
-                    currentSpeaker = nextPeer
-                }
-            }
+            }.awaitAll()
         }
     }
 
@@ -455,6 +513,7 @@ internal class GroupChatRouter(
         allowSilentPass: Boolean = false,
         isTaskOwner: Boolean = false,
         publicDiscussion: Boolean = false,
+        deferBubbleInsert: Boolean = false,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val groupContext = buildGroupContext(
@@ -478,7 +537,7 @@ internal class GroupChatRouter(
             groupStatus = GroupBubbleStatus.STREAMING,
         )
         var bubbleInserted = false
-        if (!allowSilentPass) {
+        if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
             bubbleInserted = true
         }
@@ -690,7 +749,7 @@ internal class GroupChatRouter(
     companion object {
         private const val HISTORY_WINDOW = 8
         private const val MAX_AUTO_RESPONDERS = 3
-        private const val MAX_DISCUSSION_TURNS = 20
+        private const val MAX_CONCURRENT_PEERS = 4
         private const val MAX_HISTORY_CHARS = 8_000
         private const val MAX_MSG_CHARS = 2_000
         private const val CLIP_HEAD_CHARS = 1_300
