@@ -12,11 +12,9 @@ import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
@@ -137,32 +135,20 @@ fun MermaidDiagramView(
             .padding(vertical = AgclioDesign.spacing.xs)
     ) {
         val bodyState = if (selectedTab == 0) MermaidBodyState.DIAGRAM else MermaidBodyState.CODE
-        DsMorphingContent(
-            targetState = bodyState,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to ->
-                when {
-                    from == MermaidBodyState.DIAGRAM && to == MermaidBodyState.CODE -> 1
-                    from == MermaidBodyState.CODE && to == MermaidBodyState.DIAGRAM -> -1
-                    else -> 0
+        // Keep AndroidView(WebView) out of AnimatedContent to avoid detached LayoutNode placement crashes.
+        when (bodyState) {
+            MermaidBodyState.DIAGRAM -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(scheme.surfaceContainerLow)
+                ) {
+                    MermaidCanvas(htmlContent)
                 }
-            },
-            label = "mermaid_inline_body"
-        ) { state ->
-            when (state) {
-                MermaidBodyState.DIAGRAM -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(scheme.surfaceContainerLow)
-                    ) {
-                        MermaidCanvas(htmlContent)
-                    }
-                }
-                MermaidBodyState.CODE -> {
-                    CodeBlock(code = code, language = "mermaid")
-                }
+            }
+            MermaidBodyState.CODE -> {
+                CodeBlock(code = code, language = "mermaid")
             }
         }
 
@@ -434,14 +420,8 @@ fun MermaidFullscreenDialog(
                 )
             }
         ) {
-            // Fullscreen Content
-            DsSegmentedContent(
-                selected = selectedTab,
-                indexOf = { it },
-                modifier = Modifier.fillMaxSize(),
-                label = "mermaid_fullscreen_tab"
-            ) { tab ->
-                if (tab == 0) {
+            // Fullscreen Content (keep AndroidView(WebView) out of AnimatedContent)
+            if (selectedTab == 0) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -531,7 +511,6 @@ fun MermaidFullscreenDialog(
                 } else {
                     MermaidSource(code, Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
                 }
-            }
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -158,6 +159,9 @@ fun DsRollingText(
                         overflow = overflow,
                         softWrap = maxLines > 1,
                     )
+                } else {
+                    // Always emit a stable child node so exiting transitions never drop to 0 children mid-layout.
+                    Spacer(Modifier.size(0.dp))
                 }
             }
         }

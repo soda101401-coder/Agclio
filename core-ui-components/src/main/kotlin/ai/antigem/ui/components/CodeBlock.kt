@@ -13,7 +13,6 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import androidx.compose.animation.animateContentSize
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -367,15 +366,9 @@ fun CodeBlock(
 
         DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.08f))
 
-        // Body Content
+        // Body Content (keep AndroidView(WebView) out of AnimatedContent)
         val activeTab = if (isPreviewable) selectedTab else 0
-        DsSegmentedContent(
-            selected = activeTab,
-            indexOf = { it },
-            modifier = Modifier.fillMaxWidth(),
-            label = "code_block_inline_tab"
-        ) { tab ->
-        if (tab == 1 && isPreviewable) {
+        if (activeTab == 1 && isPreviewable) {
             // Live Interactive Preview Runner
             Box(
                 modifier = Modifier
@@ -498,7 +491,6 @@ fun CodeBlock(
             }
             }
         }
-        }
     }
 
     // Fullscreen Code & Interactive Artifact Modal
@@ -586,13 +578,7 @@ fun CodeBlock(
             ) {
                 val headerHeight = LocalPageHeaderHeight.current
                 val fullscreenTab = if (isPreviewable) selectedTab else 0
-                DsSegmentedContent(
-                    selected = fullscreenTab,
-                    indexOf = { it },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "code_block_fullscreen_tab"
-                ) { tab ->
-                if (tab == 1 && isPreviewable) {
+                if (fullscreenTab == 1 && isPreviewable) {
                     // Fullscreen WebView preview
                     Box(
                         modifier = Modifier
@@ -694,7 +680,6 @@ fun CodeBlock(
                             }
                         }
                     }
-                }
                 }
             }
         }

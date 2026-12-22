@@ -28,7 +28,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -245,13 +244,8 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
     ) {
         val headerHeight = LocalPageHeaderHeight.current
         Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
-            DsSegmentedContent(
-                selected = activeTab,
-                indexOf = { it.ordinal },
-                modifier = Modifier.fillMaxSize(),
-                label = "run_screen_tab"
-            ) { tab ->
-                when (tab) {
+            // Keep WebPreviewPanel's AndroidView(WebView) out of AnimatedContent.
+            when (activeTab) {
                     RunScreenTab.RUNS -> RunsView(
                         runs = runs,
                         isVisible = isVisible,
@@ -315,7 +309,6 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     onDuplicate = { cfg, global -> editing = CommandEdit(cfg.copy(name = cfg.name + " copy"), null, global, global) },
                     onDelete = ::deleteCommand
                 )
-                }
             }
         }
     }

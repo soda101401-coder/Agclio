@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -21,6 +22,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.widget.FrameLayout
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -457,6 +459,11 @@ internal fun InteractiveWebCanvas(
         return
     }
 
+    val inlineRevealAlpha by animateFloatAsState(
+        targetValue = if (measured) 1f else 0f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+        label = "interactive_ui_reveal_alpha"
+    )
     Box(modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
         key(rendererRetry) {
             AndroidView(
@@ -487,7 +494,7 @@ internal fun InteractiveWebCanvas(
                         .fillMaxWidth()
                         .height(displayHeightDp.dp)
                         // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
-                        .graphicsLayer { alpha = if (measured) 1f else 0f }
+                        .graphicsLayer { alpha = inlineRevealAlpha }
                 }
             )
         }

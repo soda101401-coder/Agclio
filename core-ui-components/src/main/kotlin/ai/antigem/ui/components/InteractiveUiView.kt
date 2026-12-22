@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsMorphingContent
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -46,8 +45,7 @@ import kotlinx.coroutines.withContext
 private enum class InteractiveUiBodyState {
     MISSING,
     LOADING,
-    CANVAS,
-    CODE
+    CANVAS
 }
 
 data class InteractiveUiMenuAction(
@@ -223,52 +221,46 @@ fun InteractiveUiView(
                 inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
                 else -> InteractiveUiBodyState.CANVAS
             }
-            DsMorphingContent(
-                targetState = bodyState,
-                modifier = Modifier.fillMaxWidth(),
-                label = "interactive_ui_body"
-            ) { state ->
-                when (state) {
-                    InteractiveUiBodyState.MISSING -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(scheme.surfaceContainerLow)
-                                .padding(AgclioDesign.spacing.md)
-                        ) {
-                            Text(
-                                text = if (watchedFile == null) stringResource(R.string.interactive_ui_view_unbound_workspace)
-                                else stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    InteractiveUiBodyState.LOADING -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(scheme.surfaceContainerLow)
-                                .padding(AgclioDesign.spacing.md)
-                        ) {
-                            DsLoadingRow(label = stringResource(R.string.a2ui_loading))
-                        }
-                    }
-                    InteractiveUiBodyState.CANVAS,
-                    InteractiveUiBodyState.CODE -> {
-                        InteractiveWebCanvas(
-                            session = previewSession,
-                            html = inlineHtml,
-                            baseUrl = baseUrl,
-                            allowFileAccess = allowLocalFileAccess,
-                            reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
-                            isDark = isDark,
-                            fill = false,
-                            active = !isFullscreen,
-                            cornerRadius = cardRadius,
-                            onError = { runtimeError = it }
+            // Keep AndroidView(WebView) out of AnimatedContent/SizeTransform to avoid detached LayoutNode placement crashes in LazyColumn/fullscreen handoff.
+            when (bodyState) {
+                InteractiveUiBodyState.MISSING -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(scheme.surfaceContainerLow)
+                            .padding(AgclioDesign.spacing.md)
+                    ) {
+                        Text(
+                            text = if (watchedFile == null) stringResource(R.string.interactive_ui_view_unbound_workspace)
+                            else stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
                         )
                     }
+                }
+                InteractiveUiBodyState.LOADING -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(scheme.surfaceContainerLow)
+                            .padding(AgclioDesign.spacing.md)
+                    ) {
+                        DsLoadingRow(label = stringResource(R.string.a2ui_loading))
+                    }
+                }
+                InteractiveUiBodyState.CANVAS -> {
+                    InteractiveWebCanvas(
+                        session = previewSession,
+                        html = inlineHtml,
+                        baseUrl = baseUrl,
+                        allowFileAccess = allowLocalFileAccess,
+                        reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
+                        isDark = isDark,
+                        fill = false,
+                        active = !isFullscreen,
+                        cornerRadius = cardRadius,
+                        onError = { runtimeError = it }
+                    )
                 }
             }
 
