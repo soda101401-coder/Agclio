@@ -146,6 +146,7 @@ fun DsModalDialog(
         val isDark = isAppInDarkTheme()
         val sheetShape = RoundedCornerShape(AgclioDesign.radii.sheet)
         val surfaceColor = dsGroupedCardColor()
+        val frostedBackdrop = dsFrostedCardBackdrop()
         Surface(
             modifier = resolvedModifier
                 .dsSoftPopoverShadow(
@@ -157,10 +158,12 @@ fun DsModalDialog(
                 .dsSurfaceInnerRim(
                     shape = sheetShape,
                     tier = DsSurfaceRimTier.FLOATING,
-                    enabled = border == null && surfaceColor.alpha > 0.01f,
-                ),
+                    enabled = frostedBackdrop == null && border == null && surfaceColor.alpha > 0.01f,
+                )
+                .dsFrostedSurface(frostedBackdrop, sheetShape, surfaceColor, isDark, rim = border == null),
             shape = sheetShape,
-            color = surfaceColor,
+            color = if (frostedBackdrop == null) surfaceColor else Color.Transparent,
+            contentColor = androidx.compose.material3.contentColorFor(surfaceColor),
             tonalElevation = AgclioDesign.elevation.flat,
             shadowElevation = AgclioDesign.elevation.flat,
             border = border,

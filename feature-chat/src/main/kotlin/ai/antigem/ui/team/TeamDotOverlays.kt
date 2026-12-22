@@ -140,6 +140,7 @@ internal fun TeamDotMentionCard(
     DsSolidFloatingSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
+        frosted = true,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

@@ -265,6 +265,33 @@ internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = i
     )
 }
 
+private fun dsFrostedTintAlpha(alpha: Float, isDark: Boolean): Float = alpha.coerceIn(
+    DsMaterialPreset.frostedTintMin.resolve(isDark),
+    DsMaterialPreset.frostedTintMax.resolve(isDark),
+)
+
+@Composable
+internal fun Modifier.dsFrostedSurface(
+    backdrop: Backdrop?,
+    shape: Shape,
+    base: Color,
+    isDark: Boolean,
+    rim: Boolean = true,
+    fallback: Color = base.copy(alpha = 1f),
+): Modifier {
+    if (backdrop == null) return this
+    val tint = base.copy(alpha = dsFrostedTintAlpha(dsMaterialCardColor(base).alpha, isDark))
+    val surface = dsDrawFrostedBackdrop(
+        backdrop = backdrop,
+        shape = shape,
+        blurRadius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp,
+        tintColor = tint,
+        isDark = isDark,
+        fallback = fallback,
+    )
+    return if (rim) surface.dsFrostedOpticalRim(shape = shape, isDark = isDark) else surface
+}
+
 /**
  * Agclio native frosted glass backdrop: applies Gaussian blur + optical color balancing
  * (boosting backdrop saturation while lifting pure-black shadows / preserving clean light mist)
@@ -276,6 +303,7 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     blurRadius: Dp,
     tintColor: Color,
     isDark: Boolean,
+    fallback: Color = Color.Transparent,
 ): Modifier {
     val spec = dsFrostedOpticalSpec(isDark)
     val veilAlpha = (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
@@ -301,6 +329,7 @@ internal fun Modifier.dsDrawFrostedBackdrop(
                 )
             }
         },
+        onDrawBehind = if (fallback.alpha > 0f) ({ drawRect(fallback) }) else null,
         onDrawBackdrop = { drawBackdrop ->
             if (size.width > 0f && size.height > 0f) drawBackdrop()
         },

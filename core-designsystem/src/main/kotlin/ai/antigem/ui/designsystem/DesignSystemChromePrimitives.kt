@@ -589,8 +589,7 @@ private fun DsTopBarLayout(
 }
 
 /**
- * 100% 不透明纯底悬浮容器（胶囊 / 悬浮操作条 / 底部状态面板共用材质）。
- * 统一使用 [dsElevatedFloatingSurfaceColor] 实底与 [dsFloatingSurfaceChrome] 阴影和边缘。
+ * 悬浮实底容器。用作操作弹层时，[frosted] 接入胶囊磨砂材质。
  */
 @Composable
 fun DsSolidFloatingSurface(
@@ -598,17 +597,20 @@ fun DsSolidFloatingSurface(
     shape: Shape = CircleShape,
     border: BorderStroke? = null,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    frosted: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isDark = isAppInDarkTheme()
+    val base = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
+    val backdrop = if (frosted) dsFrostedCardBackdrop() else null
     Surface(
         modifier = modifier.dsFloatingSurfaceChrome(
             shape = shape,
             isDark = isDark,
-            backdropBase = null,
-        ),
+            rimEnabled = backdrop == null,
+        ).dsFrostedSurface(backdrop, shape, dsGroupedCardColor(), isDark),
         shape = shape,
-        color = dsElevatedFloatingSurfaceColor().copy(alpha = 1f),
+        color = if (backdrop == null) base else Color.Transparent,
         contentColor = contentColor,
         shadowElevation = AgclioDesign.elevation.flat,
         tonalElevation = 0.dp,
@@ -619,7 +621,7 @@ fun DsSolidFloatingSurface(
 
 /**
  * 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。
- * [opaque] 保证实底；[backdrop] 只控制镜面高光，不采样背板。
+ * 磨砂档共用胶囊的背板和主题薄纱。其他档位由 [opaque] 决定是否强制实底。
  */
 @Composable
 fun DsFloatingPopover(
@@ -638,9 +640,7 @@ fun DsFloatingPopover(
     val shape = RoundedCornerShape(cornerRadius)
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
-    // Popovers and floating menus stay on crisp elevated surfaces (no cross-window Haze/Backdrop
-    // sampling) so text underneath never bleeds through and liquid/frosted glass stays scoped to
-    // buttons and floating capsules.
+    val frostedBackdrop = if (base.alpha > 0f) dsFrostedCardBackdrop() else null
     val materialColor = if (fixedDark || opaque) {
         base.copy(alpha = 1f)
     } else {
@@ -659,13 +659,14 @@ fun DsFloatingPopover(
             popoverCornerRadius = cornerRadius,
             popoverElevation = resolvedShadow,
             shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
-            rimEnabled = base.alpha > 0.01f,
+            rimEnabled = frostedBackdrop == null && base.alpha > 0.01f,
             elevationEnabled = !jellyOwnsShadow,
         )
+        .dsFrostedSurface(frostedBackdrop, shape, containerColor ?: dsGroupedCardColor(), isDark || fixedDark)
     Surface(
         modifier = surfaceModifier,
         shape = shape,
-        color = if (bodyOnly) Color.Transparent else materialColor,
+        color = if (bodyOnly || frostedBackdrop != null) Color.Transparent else materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = null,
         shadowElevation = 0.dp,

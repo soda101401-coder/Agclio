@@ -164,7 +164,7 @@ Dot 在 `feature-chat` 保存会话索引、消息和模型偏好。主控文字
 
 | 管理层 | 职责 | 公共入口 |
 | --- | --- | --- |
-| 表面与材质 | 颜色、表面角色、透明度、模糊；区分画布、卡片、内嵌块与悬浮层 | `DsMaterial`、`ThemeManager` |
+| 表面与材质 | 颜色、表面角色、透明度、模糊；胶囊与弹出卡片共用磨砂配方，跨窗口弹层按屏幕坐标读取页面捕获层 | `DsMaterial`、`ThemeManager` |
 | 结构与排版 | 尺寸、圆角、间距、字体、图标与分割线 | `DesignTokens`、`Type`、`DsIcon` |
 | 交互与动效 | 按压、手势、反馈、转场与减少动效 | `AppMotion`、`DsPressIndication` |
 | 场景装配 | 组合前三层，统一公共页面壳、列表、卡片及浮层 | `DsPageFrame`、`DsSettingsGroup`、`DsContentSheet` |

@@ -32,11 +32,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -176,14 +180,19 @@ internal fun DsFluidPopupWindowBody(
     val brush = remember(shader) { ShaderBrush(shader) }
     val fixedDark = LocalDarkWorkspaceUi.current
     val isDark = isAppInDarkTheme() || fixedDark
-    val base = dsElevatedFloatingSurfaceColor().let {
+    val surfaceBase = dsElevatedFloatingSurfaceColor()
+    val base = surfaceBase.let {
         if (fixedDark) it.copy(alpha = 1f) else dsExpandedSurfaceColor(base = it, isDark = isDark)
     }
     val hairline = dsPrismHairlineAlphas(isDark, DsSurfaceRimTier.FLOATING)
     val bevelAlpha = dsFloatingBevelTopAlpha(isDark, DsSurfaceRimTier.FLOATING)
     var opening by remember { mutableStateOf(false) }
-    var interrupted by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    val frostedBackdrop = dsFrostedCardBackdrop()
+    val frostedLayer = if (frostedBackdrop != null) rememberGraphicsLayer() else null
+    val frostedBase = dsGroupedCardColor()
+    val maskPaint = remember { Paint() }
+    var interrupted by remember { mutableStateOf(false) }
     var initial by remember { mutableStateOf<PopupFluidSample?>(null) }
     val lastDrawn = remember { arrayOfNulls<PopupFluidSample>(1) }
     var popupScreen by remember { mutableStateOf<Offset?>(null) }
@@ -262,11 +271,11 @@ internal fun DsFluidPopupWindowBody(
             trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
                 PopupFluidHitMap(pose.platter, p.body, it)
             }
-            if (pose.bodyAlpha > .002f) bodyLayer.record { this@drawWithContent.drawContent() }
+            if (pose.bodyAlpha > .002f || frostedLayer != null) bodyLayer.record { this@drawWithContent.drawContent() }
             shader.setFloatUniform("plate", pose.platter.left, pose.platter.top, pose.platter.right, pose.platter.bottom)
             shader.setFloatUniform("drop", pose.drop.left, pose.drop.top, pose.drop.right, pose.drop.bottom)
             shader.setFloatUniform("rim", pose.platterRadius, pose.blend, densityValue)
-            shader.setFloatUniform("tint", base.red, base.green, base.blue, base.alpha)
+            shader.setFloatUniform("tint", base.red, base.green, base.blue, if (frostedLayer == null) base.alpha else 0f)
             shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
             shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
             val fluidAlpha = if (opening) {
@@ -284,7 +293,20 @@ internal fun DsFluidPopupWindowBody(
             val right = (max(pose.platter.right, pose.drop.right) + feather).coerceAtMost(size.width)
             val bottomY = (max(pose.platter.bottom, pose.drop.bottom) + feather).coerceAtMost(size.height)
             if (fluidAlpha > .002f && right > left && bottomY > topY) {
-                drawRect(brush, Offset(left, topY), Size(right - left, bottomY - topY))
+                val bounds = Rect(left, topY, right, bottomY)
+                if (frostedLayer != null) {
+                    // Mask the same capsule material with the moving silhouette before adding its rim and shadow.
+                    clipRect(left, topY, right, bottomY) {
+                        val canvas = drawContext.canvas
+                        canvas.saveLayer(bounds, maskPaint)
+                        drawLayer(frostedLayer)
+                        shader.setFloatUniform("maskOnly", 1f)
+                        drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.DstIn)
+                        canvas.restore()
+                    }
+                }
+                shader.setFloatUniform("maskOnly", 0f)
+                drawRect(brush, bounds.topLeft, bounds.size)
             }
             if (pose.bodyAlpha > .002f) {
                 maskPath.reset()
@@ -307,6 +329,15 @@ internal fun DsFluidPopupWindowBody(
             }
         },
     ) {
+        if (frostedLayer != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .drawWithContent {
+                        if (moving) frostedLayer.record { this@drawWithContent.drawContent() }
+                    }
+                    .dsFrostedSurface(frostedBackdrop, RectangleShape, frostedBase, isDark, rim = false),
+            )
+        }
         val bodyHit = if (!moving) Modifier else Modifier.pointerInput(Unit) {
             // The laid-out rows are not hit at their final coordinates while the visible menu moves.
             // Carried long presses and source-band taps are handled separately.
@@ -346,6 +377,7 @@ uniform float4 outerRim;
 uniform float3 innerRim;
 uniform float3 shadow;
 uniform float masterAlpha;
+uniform float maskOnly;
 
 float roundedDistance(float2 p, float4 b, float r) {
     float2 halfSize = (b.zw - b.xy) * .5;
@@ -363,6 +395,7 @@ float fluidDistance(float2 p) {
 half4 main(float2 p) {
     float d = fluidDistance(p);
     float mask = 1.0 - smoothstep(-.7, .7, d);
+    if (maskOnly > .5) return half4(0.0, 0.0, 0.0, half(mask * masterAlpha));
     float2 lo = min(plate.xy, drop.xy);
     float2 hi = max(plate.zw, drop.zw);
     float2 span = max(hi - lo, float2(1.0));

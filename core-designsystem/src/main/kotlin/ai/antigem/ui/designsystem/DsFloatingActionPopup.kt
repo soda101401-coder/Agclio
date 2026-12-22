@@ -227,6 +227,7 @@ fun DsFloatingActionPopup(
                     val surfaceShape = if (usePill) CircleShape else RoundedCornerShape(AgclioDesign.radii.cardGroup)
                     DsSolidFloatingSurface(
                         shape = surfaceShape,
+                        frosted = true,
                         modifier = Modifier
                             .dsElasticPress(enabled = expanded, highlightShape = surfaceShape)
                             .then(motionState.contentFadeModifier(expanded)),

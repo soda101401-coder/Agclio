@@ -7,6 +7,7 @@ import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import android.app.ActivityManager
 import android.os.Build
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import java.util.function.Consumer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,9 +41,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+
+private class DsWindowBackdrop(val owner: View, val backdrop: Backdrop)
+
+private val LocalDsWindowBackdrop = compositionLocalOf<DsWindowBackdrop?> { null }
 
 private val LocalLiquidBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
@@ -51,8 +58,6 @@ val LocalMaterialPageActive = compositionLocalOf<Boolean?> { null }
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
 
-
-private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
 
 /**
  * One capture coordinator per host. Required for progressive edge blur and glass controls.
@@ -120,7 +125,12 @@ fun DsMaterialHost(
         null
     }
 
+    val view = LocalView.current
+    val windowBackdrop = remember(cachedLiquidBackdrop, view) {
+        cachedLiquidBackdrop?.let { DsWindowBackdrop(view, it.inScreenSpace()) }
+    }
     CompositionLocalProvider(
+        LocalDsWindowBackdrop provides windowBackdrop,
         LocalLiquidBackdrop provides cachedLiquidBackdrop,
         content = content
     )
@@ -155,11 +165,23 @@ fun dsMaterialHasBackdrop(): Boolean =
     LocalLiquidBackdrop.current != null
 
 /**
+ * An inline card must stay outside its own source. Separate Popup/Dialog Compose views
+ * can still read the host capture even if opened from within the captured subtree.
+ */
+@Composable
+internal fun dsFrostedCardBackdrop(): Backdrop? {
+    if (ThemeManager.glassMaterialStyle != GlassMaterialStyle.FROSTED) return null
+    val window = LocalDsWindowBackdrop.current
+    return if (window != null && window.owner.rootView !== LocalView.current.rootView) window.backdrop
+    else LocalLiquidBackdrop.current
+}
+
+/**
  * Unified material role tiers. Callers declare *what surface they are* instead of
- * branching on [GlassMaterialStyle], so FROSTED and LIQUID_GLASS always share identical coverage:
+ * branching on [GlassMaterialStyle], for surface tint calculation:
  * - [FLOATING]: top-bar capsules, dock pills, floating buttons, floating search bar.
- * - [EXPANDED]: anchored popovers, expanded cards, pull-down HUD (higher readability floor).
- * - [STATIC]: in-page cards, full-screen stages, modal sheets (opaque across all modes).
+ * - [EXPANDED]: elevated fallback tint for popovers, expanded cards and pull-down HUD.
+ * - [STATIC]: in-page cards and full-screen stages.
  */
 enum class DsMaterialTier {
     FLOATING,
@@ -558,19 +580,7 @@ fun Modifier.dsMaterialBackdrop(
         )
         return glassModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark)
     }
-    val radius = frostedBackdropRadius()
-    val tintAlpha = rawTintAlpha.coerceIn(
-        DsMaterialPreset.frostedTintMin.resolve(isDark),
-        DsMaterialPreset.frostedTintMax.resolve(isDark),
-    )
-    val frosted = dsDrawFrostedBackdrop(
-        backdrop = liquidBackdrop,
-        shape = shape,
-        blurRadius = radius,
-        tintColor = base.copy(alpha = tintAlpha),
-        isDark = isDark,
-    )
-    return frosted.dsFrostedOpticalRim(shape = shape, isDark = isDark)
+    return dsFrostedSurface(liquidBackdrop, shape, base, isDark, fallback = Color.Transparent)
 }
 
 /**

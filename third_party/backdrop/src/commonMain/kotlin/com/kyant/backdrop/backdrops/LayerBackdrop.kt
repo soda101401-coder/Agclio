@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -64,6 +65,23 @@ class LayerBackdrop internal constructor(
             translate(-offset.x, -offset.y)
         }) {
             drawLayer(graphicsLayer)
+        }
+    }
+
+    /** Shared capture for a consumer hosted in a separate Android window. */
+    fun inScreenSpace(): Backdrop = object : Backdrop {
+        override val isCoordinatesDependent: Boolean = true
+
+        override fun DrawScope.drawBackdrop(
+            density: Density,
+            coordinates: LayoutCoordinates?,
+            layerBlock: (GraphicsLayerScope.() -> Unit)?
+        ) {
+            val source = layerCoordinates?.takeIf { it.isAttached } ?: return
+            val target = coordinates?.takeIf { it.isAttached } ?: return
+            val offset = source.screenToLocal(target.localToScreen(Offset.Zero))
+            if (!offset.x.isFinite() || !offset.y.isFinite()) return
+            withTransform({ translate(-offset.x, -offset.y) }) { drawLayer(graphicsLayer) }
         }
     }
 

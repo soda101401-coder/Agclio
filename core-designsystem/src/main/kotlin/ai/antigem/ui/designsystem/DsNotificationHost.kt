@@ -226,6 +226,7 @@ fun DsTopStatusPopup(
         ),
     ) {
         DsClearMaterialBackdrop {
+            val frostedBackdrop = if (containerColor.alpha > 0f) dsFrostedCardBackdrop() else null
             Box(Modifier.padding(DS_POPOVER_SHADOW_INSET)) {
                 Surface(
                     modifier = modifier
@@ -233,10 +234,12 @@ fun DsTopStatusPopup(
                         .dsSurfaceInnerRim(
                             shape = shape,
                             tier = DsSurfaceRimTier.FLOATING,
-                            enabled = containerColor.alpha > 0.01f,
-                        ),
+                            enabled = frostedBackdrop == null && containerColor.alpha > 0.01f,
+                        )
+                        .dsFrostedSurface(frostedBackdrop, shape, containerColor, isDark, rim = border == null),
                     shape = shape,
-                    color = containerColor,
+                    color = if (frostedBackdrop == null) containerColor else Color.Transparent,
+                    contentColor = androidx.compose.material3.contentColorFor(containerColor),
                     border = border,
                     shadowElevation = 0.dp,
                     tonalElevation = tonalElevation,
