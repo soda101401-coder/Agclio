@@ -221,7 +221,7 @@ fun openCodeStatusEntry(
         OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.agclio_setup_install_detail, "OpenCode"), AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup))
         OpenCodeState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_opencode_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
+        OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         OpenCodeState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }
@@ -278,7 +278,7 @@ fun codexStatusEntry(
         )
         CodexState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_codex_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        CodexState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
+        CodexState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         CodexState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }

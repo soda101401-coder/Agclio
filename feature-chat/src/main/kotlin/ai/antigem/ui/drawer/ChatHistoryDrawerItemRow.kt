@@ -464,23 +464,6 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
-                if (isClaudeConv && claudeActions != null) {
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.chat_history_drawer_restart_chat)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
-                        },
-                        onClick = dismissThen {
-                            claudeActions.restart(conv.id) { msg ->
-                                scope.launch { AppToastHelper.showToast(msg, longDuration = true) }
-                            }
-                        }
-                    )
-                }
                 if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
                     DsActionItem(
                         text = { Text(stringResource(R.string.agclio_chat_shell_move_workspace)) },

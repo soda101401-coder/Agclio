@@ -284,25 +284,6 @@ internal fun AcpInstalledProvidersSection(
                                         onOpenAccount(provider)
                                     }
                                 )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_acp_providers_check)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
-                                    enabled = !checking && !busy,
-                                    onClick = {
-                                        providerMenuOpen = false
-                                        onRunAction {
-                                            val result = backend.probe(provider)
-                                            val auth = when {
-                                                result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
-                                                result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
-                                                result.authState != null -> result.authState
-                                                result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
-                                                else -> context.getString(R.string.agclio_acp_providers_login_unreported)
-                                            }
-                                            listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
-                                        }
-                                    }
-                                )
                                 if (catalogEntry != null && catalogEntry.supportedOnArm64) {
                                     DsActionItem(
                                         text = { Text(if (hasUpdate) stringResource(R.string.agclio_acp_providers_update_version, catalogEntry.version) else stringResource(R.string.agclio_acp_providers_reinstall)) },

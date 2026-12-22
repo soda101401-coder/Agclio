@@ -83,10 +83,7 @@ internal fun ClaudeOfficialPlaza(
             kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT,
             loading = busyKeys["src:${source.id}:${AgentKind.CLAUDE.name}"] == true
         )
-        else -> DsButton(
-            stringResource(R.string.ext_plaza_claude_reload), { manager.loadPlugins() },
-            kind = DsButtonKind.TEXT, size = DsButtonSize.COMPACT
-        )
+        else -> Unit
     }
     val matched = remember(catalog, query) { catalog.filter { it.matches(query) } }
     var limit by remember(query) { mutableIntStateOf(PAGE) }

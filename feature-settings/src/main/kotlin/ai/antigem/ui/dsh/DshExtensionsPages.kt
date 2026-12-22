@@ -106,6 +106,11 @@ internal fun DshNotConnectedCard(
     val isStarting = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING
     val isInstalling = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING
     val isBusy = isStarting || isInstalling
+    LaunchedEffect(backend, runtimeStatus.installed, runtimeStatus.phase) {
+        if (runtimeStatus.installed && runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STOPPED) {
+            backend.start(autoInstallIfMissing = false)
+        }
+    }
     SettingsContentCard {
         Text(
             text = when {
@@ -128,18 +133,14 @@ internal fun DshNotConnectedCard(
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(10.dp))
-        DsButton(
-            text = when {
-                isInstalling -> stringResource(R.string.agent_dsh_engine_installing_button)
-                isStarting -> stringResource(R.string.agent_dsh_engine_starting_button)
-                else -> stringResource(R.string.agent_dsh_engine_connect_button)
-            },
-            leadingIcon = if (isBusy) null else DsRoundedIcons.Play,
-            loading = isBusy,
-            enabled = !isBusy,
-            onClick = { backend.start(autoInstallIfMissing = false) },
-            modifier = if (fullWidthButton) Modifier.fillMaxWidth() else Modifier
-        )
+        if (!isBusy && (runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.ERROR || !runtimeStatus.error.isNullOrBlank() || !runtimeStatus.installed)) {
+            Spacer(Modifier.height(10.dp))
+            DsButton(
+                text = stringResource(R.string.agent_dsh_engine_connect_button),
+                leadingIcon = DsRoundedIcons.Play,
+                onClick = { backend.start(autoInstallIfMissing = false) },
+                modifier = if (fullWidthButton) Modifier.fillMaxWidth() else Modifier
+            )
+        }
     }
 }

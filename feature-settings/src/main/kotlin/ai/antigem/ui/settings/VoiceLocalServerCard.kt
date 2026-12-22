@@ -234,15 +234,6 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                 }
             }
         }
-        if (showServiceActions && state.phase == LocalVoiceServerPhase.RUNNING) {
-            add {
-                DsSettingsRow(
-                    title = stringResource(R.string.voice_local_srv_stop),
-                    icon = DsRoundedIcons.Stop,
-                    onClick = { scope.launch { runtimeId?.let { LocalVoiceServerManager.stop(context, it) } } }
-                )
-            }
-        }
         if (runtimeId != null && (!state.hasModel || !state.hasTtsModel)) {
             add {
                 DsSettingsRow(

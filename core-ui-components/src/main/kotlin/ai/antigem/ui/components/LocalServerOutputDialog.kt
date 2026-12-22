@@ -60,7 +60,6 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val sshState by RemoteServerManager.sshState.collectAsState()
     val connection = LocalServerManager.rustHostConnection()
     var inventory by remember(local, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
-    var confirmStop by remember(local, remote, connection.generation) { mutableStateOf(false) }
     LaunchedEffect(remote, local, bridgeUrl, hubUrl, hostStatus, connection.generation) {
         while (true) {
             if (remote) RemoteServerManager.refreshLog(context)
@@ -123,21 +122,11 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Service diagnostics", content))
                         }, modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
-                    if ((local || remote) && (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) {
-                        DsIconButton(icon = DsRoundedIcons.Stop,
-                            label = stringResource(R.string.local_server_output_dialog_stop_server),
-                            onClick = {
-                                if ((remote && AuthPreferences.currentRemoteMode) || (local && !AuthPreferences.isRemoteEndpoint())) {
-                                    confirmStop = true
-                                }
-                            },
-                            modifier = Modifier.size(AgclioDesign.sizes.touchTarget), tint = AppColors.danger)
-                    } else if (local || remote) {
+                    if ((local || remote) && (status is LocalServerStatus.Error || status is LocalServerStatus.Stopped)) {
                         DsIconButton(icon = DsRoundedIcons.Play,
                             label = stringResource(R.string.local_server_output_dialog_start_server),
                             onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.restartServer(context)
                                 else if (local && !AuthPreferences.isRemoteEndpoint()) LocalServerManager.startRustHost(context) },
-                            enabled = status !is LocalServerStatus.Stopping,
                             modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                     }
                 }
@@ -227,34 +216,6 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     }
                 }
         }
-    }
-    if (confirmStop && (local || remote)) {
-        DsConfirmDialog(
-            title = if (remote) resources.getString(R.string.local_server_output_dialog_stop_remote) else resources.getString(R.string.local_server_output_dialog_stop_local),
-            message = if (remote) {
-                resources.getString(R.string.local_server_output_dialog_stop_remote_warning)
-            } else {
-                resources.getString(R.string.local_server_output_dialog_stop_local_warning)
-            },
-            confirmLabel = resources.getString(R.string.local_server_output_dialog_stop),
-            dismissLabel = resources.getString(R.string.local_server_output_dialog_cancel),
-            destructive = true,
-            confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
-            onDismiss = { confirmStop = false },
-            onConfirm = {
-                confirmStop = false
-                if (remote && AuthPreferences.currentRemoteMode) {
-                    if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) {
-                        LocalServerManager.stopServer()
-                    }
-                } else if (local && !AuthPreferences.isRemoteEndpoint() &&
-                    connection.generation == LocalServerManager.rustHostConnection().generation &&
-                    (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)
-                ) {
-                    LocalServerManager.stopRustHost()
-                }
-            }
-        )
     }
 }
 

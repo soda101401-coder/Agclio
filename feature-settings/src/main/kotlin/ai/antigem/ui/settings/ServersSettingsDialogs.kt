@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -230,17 +231,16 @@ internal fun ServersDeleteProfileDialog(
 internal fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
     val log by RemoteServerManager.log.collectAsState()
     val ssh by RemoteServerManager.sshState.collectAsState()
+    LaunchedEffect(ssh.connected) {
+        if (!ssh.connected) return@LaunchedEffect
+        while (true) {
+            RemoteServerManager.refreshLog(context)
+            kotlinx.coroutines.delay(2500L)
+        }
+    }
     SettingsSheet(
         title = stringResource(R.string.servers_settings_screen_server_log),
         subtitle = if (!ssh.connected) stringResource(R.string.servers_settings_screen_server_log_cached) else null,
-        headerActions = {
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
-                enabled = ssh.connected,
-                onClick = { RemoteServerManager.refreshLog(context) },
-            )
-        },
         onDismiss = onDismiss,
     ) {
         if (log.isBlank()) {

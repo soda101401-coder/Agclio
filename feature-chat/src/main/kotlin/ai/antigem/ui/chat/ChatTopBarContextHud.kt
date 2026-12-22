@@ -591,12 +591,6 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    DsButton(
-                                        text = stringResource(R.string.chat_mcp_session_refresh),
-                                        inputEnabled = inputEnabled,
-                                        size = DsButtonSize.COMPACT,
-                                        onClick = { refreshSeq++ },
-                                    )
                                 }
                             }
                             else -> {
@@ -608,20 +602,6 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                                             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
                                         )
                                     }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    DsButton(
-                                        text = stringResource(R.string.chat_mcp_session_refresh),
-                                        inputEnabled = inputEnabled,
-                                        size = DsButtonSize.COMPACT,
-                                        leadingIcon = DsRoundedIcons.Refresh,
-                                        onClick = { refreshSeq++ },
-                                    )
                                 }
                             }
                         }

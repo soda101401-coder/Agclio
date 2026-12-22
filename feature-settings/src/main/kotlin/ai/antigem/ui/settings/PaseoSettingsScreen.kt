@@ -174,7 +174,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.settings_group_service))
         val showLocalServiceRow = saved.mode == PaseoConnectionMode.AUTO
-        val serviceRowCount = if (showLocalServiceRow) 3 else 2
+        val showReconnectRow = !connected || connectionUnavailable
+        val serviceRowCount = 1 + (if (showLocalServiceRow) 1 else 0) + (if (showReconnectRow) 1 else 0)
         val consoleUrl = backend.consoleWebUrl()
         DsSettingsGroup(serviceRowCount) { index ->
             when (index) {
@@ -446,8 +447,10 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         localSaveError = null
                         showLocalEditor = true
                     })
-                    DsHairlineDivider()
-                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
+                    if (saved.mode == PaseoConnectionMode.MANUAL && !connected) {
+                        DsHairlineDivider()
+                        DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
+                    }
                 }
                 }
                 connectionTest?.let { result ->

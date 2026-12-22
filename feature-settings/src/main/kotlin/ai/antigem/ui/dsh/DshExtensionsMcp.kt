@@ -286,26 +286,7 @@ internal fun DshMcpPageContent(backend: DshChatBackend) {
                         }
                     } else null,
                     menu = {
-                        ai.antigem.ui.designsystem.DsActionItem(
-                            text = { Text(if (isBusy) resources.getString(R.string.agclio_dsh_mcp_working) else resources.getString(R.string.agclio_dsh_mcp_test_connection)) },
-                            leadingIcon = { Icon(DsRoundedIcons.Play, null) },
-                            enabled = !isBusy,
-                            onClick = {
-                                scope.launch {
-                                    val pending = DshMcpProbeAttempt()
-                                    probeResults = probeResults + (name to pending)
-                                    try {
-                                        val result = backend.probeMcpServer(name)
-                                        if (probeResults[name] === pending) {
-                                            probeResults = probeResults + (name to DshMcpProbeAttempt(result))
-                                        }
-                                    } finally {
-                                        if (probeResults[name] === pending) probeResults = probeResults - name
-                                    }
-                                }
-                            },
-                        )
-                        if (enabled) {
+                        if (enabled && (live?.isFailed == true || probe?.isFailure == true || probe?.getOrNull()?.ok == false)) {
                             ai.antigem.ui.designsystem.DsActionItem(
                                 text = { Text(resources.getString(R.string.agclio_dsh_mcp_restart)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },

@@ -361,11 +361,17 @@ fun CodexSettingsScreen(
                     val failure = (hostStatus as? LocalServerStatus.Error)?.message.takeIf { managedLocal }
                         ?: status?.error
                     failure?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it) }
-                    if (managedLocal && hostStatus !is LocalServerStatus.Running) {
+                    LaunchedEffect(managedLocal, hostStatus) {
+                        if (managedLocal && (hostStatus is LocalServerStatus.Stopped || hostStatus is LocalServerStatus.Idle)) {
+                            waitingForHost = true
+                            LocalServerManager.startRustHost(context)
+                        }
+                    }
+                    if (managedLocal && hostStatus is LocalServerStatus.Error) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_start),
                             kind = DsButtonKind.PRIMARY,
-                            enabled = !loading && !waitingForHost && hostStatus !is LocalServerStatus.Starting && hostStatus !is LocalServerStatus.Stopping,
+                            enabled = !loading && !waitingForHost,
                             onClick = {
                                 waitingForHost = true
                                 LocalServerManager.startRustHost(context)
@@ -527,7 +533,7 @@ fun CodexSettingsScreen(
                                 applyHorizontalPadding = true,
                             )
                         }
-                        if (status?.installed == true && state != CodexState.READY) {
+                        if (status?.installed == true && state in setOf(CodexState.OFFLINE, CodexState.ERROR, CodexState.OUTDATED, CodexState.DISABLED)) {
                             ai.antigem.ui.designsystem.DsInsetDivider()
                             ai.antigem.ui.designsystem.DsSettingsRow(
                                 title = stringResource(R.string.codex_settings_screen_restart),

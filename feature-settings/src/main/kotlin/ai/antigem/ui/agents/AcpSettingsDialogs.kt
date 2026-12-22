@@ -521,14 +521,6 @@ internal fun AcpAccountDialog(
                         onClick = onConfigureEnv,
                     )
                 )
-                add(
-                    AcpRowAction(
-                        title = context.getString(R.string.agclio_acp_dialog_refresh),
-                        icon = DsRoundedIcons.Refresh,
-                        enabled = !busy && terminal == null,
-                        onClick = { refreshProbe() },
-                    )
-                )
             }
             if (rows.isNotEmpty()) {
                 DsSettingsGroup(rows.size) { i ->
@@ -545,22 +537,13 @@ internal fun AcpAccountDialog(
             }
             }
             else -> {
-                DsSettingsGroup(2) { idx ->
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = context.getString(R.string.agclio_acp_dialog_api_environment),
-                            icon = DsRoundedIcons.Key,
-                            showChevron = true,
-                            onClick = onConfigureEnv,
-                        )
-                        else -> DsSettingsRow(
-                            title = context.getString(R.string.agclio_acp_dialog_refresh),
-                            icon = DsRoundedIcons.Refresh,
-                            showChevron = true,
-                            enabled = terminal == null,
-                            onClick = { refreshProbe() },
-                        )
-                    }
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = context.getString(R.string.agclio_acp_dialog_api_environment),
+                        icon = DsRoundedIcons.Key,
+                        showChevron = true,
+                        onClick = onConfigureEnv,
+                    )
                 }
             }
         }

@@ -333,26 +333,20 @@ internal fun AgyHubOwnerControls() {
             }
             hasRowAbove = true
         }
-        if (available || state.selected) {
+        val showRecovery = (available || state.selected) && state.phase in setOf(
+            LocalServerManager.AgyHubPreviewPhase.FAILED,
+            LocalServerManager.AgyHubPreviewPhase.UNREACHABLE,
+        )
+        if (showRecovery) {
             val startLabel = if (state.selected) stringResource(R.string.agclio_hub_controls_restart) else stringResource(R.string.agclio_hub_controls_start)
             if (hasRowAbove) DsInsetDivider() else DsHairlineDivider()
             DsSettingsRow(
                 title = startLabel,
                 icon = if (state.selected) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
                 showChevron = true,
-                enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING,
+                enabled = !busy,
                 onClick = { action = "restart" },
             )
-            if (state.selected) {
-                DsInsetDivider()
-                DsDangerRow(
-                    label = stringResource(R.string.agclio_hub_controls_stop),
-                    icon = DsRoundedIcons.Stop,
-                    enabled = !busy,
-                    standalone = false,
-                    onClick = { action = "stop" },
-                )
-            }
         }
     }
     if (busy) DsLoadingRow(label = stringResource(R.string.agclio_hub_controls_wait_confirmation))
@@ -402,12 +396,14 @@ internal fun RustHostControls() {
     val context = LocalContext.current
     val status by LocalServerManager.rustHostStatus.collectAsState()
     val connection = LocalServerManager.rustHostConnection()
-    val scope = rememberCoroutineScope()
     var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
-    var tested by remember(connection.generation, status) { mutableStateOf<Boolean?>(null) }
-    var testing by remember(connection.generation, status) { mutableStateOf(false) }
     LaunchedEffect(connection.generation, status) {
         version = LocalServerManager.rustHostVersion(connection.generation)
+    }
+    LaunchedEffect(status) {
+        if (status is LocalServerStatus.Stopped || status is LocalServerStatus.Idle) {
+            LocalServerManager.startRustHost(context, restart = false)
+        }
     }
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
@@ -431,12 +427,6 @@ internal fun RustHostControls() {
             ) {
                 DsStatusPill(label = stringResource(label),
                     tone = status.toDsStatusTone(), lifecycleDot = true)
-                tested?.let {
-                    DsStatusPill(
-                        label = if (it) stringResource(R.string.rust_host_bridge_reachable) else stringResource(R.string.rust_host_bridge_unreachable),
-                        tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                    )
-                }
             }
             (status as? LocalServerStatus.Error)?.let {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
@@ -444,55 +434,15 @@ internal fun RustHostControls() {
             connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             version?.let { Text(stringResource(R.string.rust_host_version_label, it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        DsHairlineDivider()
-        DsSettingsRow(
-            title = stringResource(R.string.servers_settings_screen_test_bridge),
-            subtitle = if (testing) stringResource(R.string.settings_dialog_testing) else null,
-            icon = DsRoundedIcons.Gauge,
-            showChevron = true,
-            enabled = running && !testing,
-            onClick = {
-                testing = true
-                scope.launch {
-                    val observed = LocalServerManager.rustHostVersion(connection.generation)
-                    version = observed
-                    tested = observed != null
-                    testing = false
-                }
-            },
-        )
-        DsInsetDivider()
-        DsSettingsRow(
-            title = stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
-            icon = if (running) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
-            showChevron = true,
-            enabled = !busy,
-            onClick = { LocalServerManager.startRustHost(context, restart = running) },
-        )
-        if (running || status is LocalServerStatus.Error) {
-            var confirmStopRust by remember { mutableStateOf(false) }
-            DsInsetDivider()
-            DsDangerRow(
-                label = stringResource(R.string.chat_input_bar_stop),
-                icon = DsRoundedIcons.Stop,
+        if (status is LocalServerStatus.Error) {
+            DsHairlineDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.codex_settings_screen_restart),
+                icon = DsRoundedIcons.Refresh,
+                showChevron = true,
                 enabled = !busy,
-                standalone = false,
-                onClick = { confirmStopRust = true },
+                onClick = { LocalServerManager.startRustHost(context, restart = true) },
             )
-            if (confirmStopRust) {
-                DsConfirmDialog(
-                    title = stringResource(R.string.rust_host_stop_confirm_title),
-                    message = stringResource(R.string.rust_host_stop_confirm_message),
-                    confirmLabel = stringResource(R.string.chat_input_bar_stop),
-                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                    destructive = true,
-                    onDismiss = { confirmStopRust = false },
-                    onConfirm = {
-                        confirmStopRust = false
-                        LocalServerManager.stopRustHost()
-                    }
-                )
-            }
         }
     }
 }
@@ -535,57 +485,29 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
         }
         val running = status is LocalServerStatus.Running
         val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
-        DsHairlineDivider()
-        if (!running) {
+        val showRecovery = status is LocalServerStatus.Error || (!running && !busy && !ssh.connected)
+        val showLog = status is LocalServerStatus.Error || AppBuildConfig.isDebug
+        if (showRecovery) {
+            DsHairlineDivider()
             DsSettingsRow(
-                title = stringResource(R.string.servers_settings_screen_start),
-                icon = DsRoundedIcons.Play,
+                title = stringResource(if (status is LocalServerStatus.Error) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
+                icon = if (status is LocalServerStatus.Error) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
                 showChevron = true,
                 enabled = !busy,
-                onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+                onClick = {
+                    if (status is LocalServerStatus.Error) LocalServerManager.restartServer(context)
+                    else LocalServerManager.startServer(context, forceRestart = false)
+                },
             )
-            DsInsetDivider()
         }
-        DsSettingsRow(
-            title = stringResource(R.string.codex_settings_screen_restart),
-            icon = DsRoundedIcons.Refresh,
-            showChevron = true,
-            enabled = !busy,
-            onClick = { LocalServerManager.restartServer(context) },
-        )
-        if (status is LocalServerStatus.Error || AppBuildConfig.isDebug) {
-            DsInsetDivider()
+        if (showLog) {
+            if (showRecovery) DsInsetDivider() else DsHairlineDivider()
             DsSettingsRow(
                 title = stringResource(R.string.servers_settings_screen_server_log),
                 icon = DsRoundedIcons.Terminal,
                 showChevron = true,
                 onClick = onShowLog,
             )
-        }
-        if (running || status is LocalServerStatus.Error || status is LocalServerStatus.Starting) {
-            var confirmStopServer by remember { mutableStateOf(false) }
-            DsInsetDivider()
-            DsDangerRow(
-                label = stringResource(R.string.chat_input_bar_stop),
-                icon = DsRoundedIcons.Stop,
-                enabled = status !is LocalServerStatus.Stopping,
-                standalone = false,
-                onClick = { confirmStopServer = true },
-            )
-            if (confirmStopServer) {
-                DsConfirmDialog(
-                    title = stringResource(R.string.agclio_hub_controls_remote_stop_title),
-                    message = stringResource(R.string.agclio_hub_controls_remote_stop_message),
-                    confirmLabel = stringResource(R.string.chat_input_bar_stop),
-                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                    destructive = true,
-                    onDismiss = { confirmStopServer = false },
-                    onConfirm = {
-                        confirmStopServer = false
-                        LocalServerManager.stopServer()
-                    }
-                )
-            }
         }
     }
 }

@@ -143,11 +143,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
-    DsSettingsGroup(if (connected) 3 else 2, containerColor = cardBg) { index ->
-        when (if (connected) index else index + 1) {
-            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Refresh,
-                enabled = !connectionBusy, showChevron = false, onClick = { control(R.string.runtime_host_connect_error, connecting = true) { RuntimeHostClient.connect(app) } })
-            1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
+    DsSettingsGroup(2, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {

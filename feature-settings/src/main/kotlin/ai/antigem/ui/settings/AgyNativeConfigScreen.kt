@@ -97,28 +97,11 @@ internal fun AgyNativeConfigScreen(
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
                 }
-                var reloadNotice by remember { mutableStateOf<String?>(null) }
                 DsGroupedCard {
-                    Column(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            ai.antigem.ui.agents.AgyAcpPermissionControl()
-                        }
-                        ai.antigem.ui.designsystem.DsHairlineDivider()
-                        DsSettingsRow(
-                            title = stringResource(R.string.agclio_agy_native_reconnect),
-                            subtitle = stringResource(R.string.agclio_agy_native_reconnect_hint),
-                            icon = DsRoundedIcons.Refresh,
-                            enabled = !busy && snapshot != null,
-                            onClick = {
-                                val runtimeId = snapshot?.runtimeId ?: return@DsSettingsRow
-                                reloadNotice = if (backend.reloadAgyPermissions(runtimeId = runtimeId))
-                                    context.getString(R.string.agclio_agy_native_reconnect_requested)
-                                else context.getString(R.string.agclio_agy_native_reconnect_busy)
-                            }
-                        )
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        ai.antigem.ui.agents.AgyAcpPermissionControl()
                     }
                 }
-                reloadNotice?.let { DsHintBanner(text = it) }
             }
             snapshot?.let { state ->
                 if (kind == AgyNativeConfigKind.MCP && !historical) {

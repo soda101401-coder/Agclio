@@ -153,9 +153,6 @@ internal fun McpSubScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
                     style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.settings_dialog_test_refresh),
-                    enabled = !isRefreshing && !isLoading, onClick = onRefreshAll)
                 DsIconButton(icon = DsRoundedIcons.Add,
                     label = stringResource(R.string.settings_dialog_add_server),
                     onClick = { serverToEdit = null; showDialog = true })
@@ -519,8 +516,9 @@ private fun McpServerDetailSheet(
                 }
             }
 
-            DsSettingsGroup(3) { index ->
-                when (index) {
+            val showRefreshRecovery = statusTone == DsStatusTone.DANGER || statusTone == DsStatusTone.WARNING || !server.error.isNullOrBlank()
+            DsSettingsGroup(if (showRefreshRecovery) 3 else 2) { index ->
+                when (if (showRefreshRecovery) index else index + 1) {
                     0 -> DsSettingsRow(
                         title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
                         icon = DsRoundedIcons.Refresh,

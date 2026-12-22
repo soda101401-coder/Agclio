@@ -401,11 +401,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
     ai.antigem.ui.designsystem.DsSettingsGroup(1, containerColor = cardBg) {
         DsSettingsRow(title = "ADB", subtitle = subtitle, icon = DsRoundedIcons.Device,
             trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DsStatusPill(label = title, dotColor = tint)
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                        onClick = { AdbConnectManager.refreshAndConnect() }, enabled = !state.refreshing, loading = state.refreshing)
-                }
+                DsStatusPill(label = title, dotColor = tint)
             })
     }
 }
