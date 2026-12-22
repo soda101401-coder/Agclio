@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.Ios27Motion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SizeTransform
@@ -279,7 +280,11 @@ fun DsOverscrollActionContainer(
             }
 
             private fun dampedPull(raw: Float): Float =
-                (maxPullPx * (1.0 - kotlin.math.exp((-raw / (maxPullPx * 1.45f)).toDouble()))).toFloat()
+                DsPullTriggerPhysics.rubberBandDrag(
+                    rawPx = raw,
+                    thresholdPx = thresholdPx,
+                    overpullLimitPx = (maxPullPx - thresholdPx).coerceAtLeast(1f),
+                )
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
@@ -334,7 +339,7 @@ fun DsOverscrollActionContainer(
                     if (reducedMotion) {
                         pullOffset.snapTo(0f)
                     } else {
-                        pullOffset.animateTo(0f, animationSpec = AppMotion.Springs.snappy())
+                        pullOffset.animateTo(0f, animationSpec = Ios27Motion.pullTriggerReturnSpring())
                     }
                 }
                 return Velocity.Zero
@@ -367,24 +372,33 @@ fun DsOverscrollActionContainer(
             } else {
                 Alignment.BottomCenter
             }
-            val badgeScaleState = animateFloatAsState(
-                targetValue = if (armed) 1.06f else 0.92f + 0.08f * progress,
-                animationSpec = AppMotion.Springs.snappy(reducedMotion),
-                label = "overscroll_badge_scale",
+            val overpull = DsPullTriggerPhysics.overpullFraction(
+                visualOffsetPx = currentOffset,
+                thresholdPx = thresholdPx,
+                overpullLimitPx = (maxPullPx - thresholdPx).coerceAtLeast(1f),
             )
+            val armedPopState = animateFloatAsState(
+                targetValue = if (armed) 1f else 0f,
+                animationSpec = Ios27Motion.pullTriggerArmPopSpring(reducedMotion),
+                label = "overscroll_badge_armed_pop",
+            )
+            val (stretchY, squashX) = if (reducedMotion) 1f to 1f else DsPullTriggerPhysics.elasticStretch(progress, overpull)
             DsOverscrollActionBadge(
                 progress = progress,
                 armed = armed,
+                armedPop = armedPopState.value,
                 icon = icon,
                 label = if (armed) armedLabel else idleLabel,
                 modifier = Modifier
                     .align(alignment)
                     .padding(vertical = AgclioDesign.spacing.md)
                     .graphicsLayer {
-                        val badgeScale = badgeScaleState.value
-                        alpha = (progress * 1.4f).coerceIn(0f, 1f)
-                        scaleX = badgeScale
-                        scaleY = badgeScale
+                        val badgeScale = if (reducedMotion) 1f else {
+                            (0.86f + 0.12f * progress + 0.08f * armedPopState.value).coerceIn(0.82f, 1.16f)
+                        }
+                        alpha = (progress * 1.5f).coerceIn(0f, 1f)
+                        scaleX = badgeScale * squashX
+                        scaleY = badgeScale * stretchY
                     },
             )
         }
@@ -395,6 +409,7 @@ fun DsOverscrollActionContainer(
 private fun DsOverscrollActionBadge(
     progress: Float,
     armed: Boolean,
+    armedPop: Float,
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
@@ -419,6 +434,11 @@ private fun DsOverscrollActionBadge(
                 shape = CircleShape,
                 tier = DsSurfaceRimTier.FLOATING,
                 enabled = true,
+            )
+            .dsLiquidPullSpecularRim(
+                intensity = 0.85f * armedPop.coerceIn(0f, 1f),
+                isDark = isDark,
+                capsule = true,
             ),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),

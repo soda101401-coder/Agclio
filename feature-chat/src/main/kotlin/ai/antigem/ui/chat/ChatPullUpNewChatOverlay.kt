@@ -6,6 +6,9 @@ import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsPullTriggerPhysics
+import ai.antigem.ui.designsystem.dsLiquidPullSpecularRim
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.BouncyLazyScroll
 import ai.antigem.ui.components.BouncyOverscrollEffect
@@ -157,27 +160,30 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
 
     if (pullUpPx <= 1.5f) return
 
-    // Single unified morph curve (0f = stretching pill, 1f = retracted armed circle).
+    // Single unified morph curve (0f = stretching pill, 1f = retracted armed circle with iOS 27 droplet pop).
     val armedProgress by animateFloatAsState(
         targetValue = if (armed) 1f else 0f,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        animationSpec = Ios27Motion.pullTriggerArmPopSpring(reducedMotion),
         label = "pull_new_chat_armed_morph",
     )
+    val armedClamped = armedProgress.coerceIn(0f, 1f)
+    val overpullLimitPx = state.thresholdPx * 0.42f
+    val overpull = DsPullTriggerPhysics.overpullFraction(pullUpPx, state.thresholdPx, overpullLimitPx)
+    val (stretchY, squashX) = if (reducedMotion) 1f to 1f else DsPullTriggerPhysics.elasticStretch(clampedProgress, overpull)
 
     val containerAlpha = (clampedProgress * 1.8f).coerceIn(0f, 1f)
     val circleSize = (lerp(34.dp, 42.dp, clampedProgress) + (4.dp * armedProgress)).coerceAtLeast(1.dp)
     val pillWidth = lerp(40.dp, 46.dp, clampedProgress)
     val stretchedHeight = lerp(40.dp, 80.dp, clampedProgress)
-    val pillHeight = lerp(stretchedHeight, 46.dp, armedProgress).coerceAtLeast(1.dp)
+    val pillHeight = lerp(stretchedHeight, 46.dp, armedClamped).coerceAtLeast(1.dp)
     // Keep the spring overshoot for the morph, but padding cannot go below zero.
-    val circleBottomPadding = lerp(3.dp, 0.dp, armedProgress.coerceIn(0f, 1f))
-    val iconSize = lerp(18.dp, 22.dp, (clampedProgress * 0.6f + armedProgress * 0.4f).coerceIn(0f, 1f))
-    val capsuleShellAlpha = (1f - armedProgress).coerceIn(0f, 1f)
+    val circleBottomPadding = lerp(3.dp, 0.dp, armedClamped)
+    val iconSize = lerp(18.dp, 22.dp, (clampedProgress * 0.6f + armedClamped * 0.4f).coerceIn(0f, 1f))
+    val capsuleShellAlpha = (1f - armedClamped).coerceIn(0f, 1f)
     val arrowAlpha = (((clampedProgress - 0.16f) / 0.44f).coerceIn(0f, 1f)) * capsuleShellAlpha
 
     val capsuleFill = MaterialTheme.colorScheme.surfaceContainerHigh
-        .copy(alpha = (if (isDark) 0.88f else 0.94f) * capsuleShellAlpha)
-        .copy(alpha = (if (isDark) 0.55f else 0.45f) * capsuleShellAlpha)
+        .copy(alpha = (if (isDark) 0.68f else 0.84f) * capsuleShellAlpha)
 
     val idleBadgeFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.24f else 0.55f)
     val accentColor = MaterialTheme.colorScheme.primary
@@ -231,15 +237,30 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
                     modifier = Modifier
                         .padding(bottom = circleBottomPadding)
                         .size(circleSize)
+                        .graphicsLayer {
+                            scaleX = squashX
+                            scaleY = stretchY
+                        }
                         .clip(CircleShape)
-                        .background(badgeColor),
+                        .background(badgeColor)
+                        .dsLiquidPullSpecularRim(
+                            intensity = (0.45f + 0.65f * armedClamped + 0.20f * overpull).coerceIn(0f, 1.25f),
+                            isDark = isDark,
+                            capsule = false,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = DsRoundedIcons.Add,
                         contentDescription = null,
                         tint = badgeContentColor,
-                        modifier = Modifier.size(iconSize),
+                        modifier = Modifier
+                            .size(iconSize)
+                            .graphicsLayer {
+                                if (!reducedMotion) {
+                                    rotationZ = 90f * armedClamped
+                                }
+                            },
                     )
                 }
             }

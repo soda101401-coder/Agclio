@@ -20,6 +20,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.ui.designsystem.DsPullTriggerPhysics
+import ai.antigem.ui.designsystem.DsPullTriggerAxis
+import ai.antigem.ui.designsystem.DsLiquidPullTriggerBadge
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedVisibility
@@ -624,26 +628,48 @@ internal fun SwipeQuoteContent(
     val latestQuote by rememberUpdatedState(onQuote)
     val latestSwipeQuote by rememberUpdatedState(onSwipeQuote)
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val reduced = AgclioDesign.reducedMotion
     val label = stringResource(R.string.agclio_gesture_quote)
+    val thresholdPx = with(density) { 64.dp.toPx() }
+    val overpullLimitPx = with(density) { 28.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
-    val offsetState = animateFloatAsState(drag,
-        animationSpec = AppMotion.Springs.snappy(held || reduced), label = "quote_return")
-    val showReplyIcon by remember { computedStateOf { offsetState.value > 1f } }
+    var armed by remember { mutableStateOf(false) }
+    val offsetState = animateFloatAsState(
+        targetValue = drag,
+        animationSpec = Ios27Motion.pullTriggerReturnSpring(held || reduced),
+        label = "quote_return",
+    )
+    val showReplyBadge by remember { computedStateOf { offsetState.value > 1.5f } }
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
-        if (showReplyIcon) {
-            Icon(DsRoundedIcons.Reply, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterStart).size(20.dp))
+        if (showReplyBadge) {
+            val currentOffset = offsetState.value
+            val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
+            val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
+            DsLiquidPullTriggerBadge(
+                progress = progress,
+                overpull = overpull,
+                armed = armed || (held && currentOffset >= thresholdPx),
+                icon = DsRoundedIcons.Reply,
+                axis = DsPullTriggerAxis.Horizontal,
+                size = 36.dp,
+                iconSize = 18.dp,
+                showProgressRing = true,
+                accentWhenArmed = true,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .graphicsLayer {
+                        translationX = (currentOffset * 0.22f).coerceAtLeast(0f)
+                    },
+            )
         }
         Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offsetState.value }
-            .pointerInput(Unit) {
-                val threshold = 64.dp.toPx()
-                val cap = 84.dp.toPx()
+            .pointerInput(thresholdPx, overpullLimitPx) {
                 val leftEdgeExclusion = 32.dp.toPx()
+                val maxRawDrag = thresholdPx + overpullLimitPx * 3.5f
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.position.x < leftEdgeExclusion) return@awaitEachGesture
@@ -656,23 +682,29 @@ internal fun SwipeQuoteContent(
                     } ?: return@awaitEachGesture
                     if (overSlop <= 0f) return@awaitEachGesture
                     held = true
-                    drag = overSlop.coerceIn(0f, cap)
-                    if (drag >= threshold) {
+                    var rawDrag = overSlop.coerceIn(0f, maxRawDrag)
+                    drag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
+                    armed = rawDrag >= thresholdPx
+                    if (armed) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     val completed = horizontalDrag(dragChange.id) { change ->
                         val amount = change.positionChange().x
-                        if (amount > 0f || drag > 0f) {
+                        if (amount > 0f || rawDrag > 0f) {
                             change.consume()
-                            val before = drag
-                            drag = (drag + amount).coerceIn(0f, cap)
-                            if (before < threshold && drag >= threshold) {
+                            val wasArmed = armed
+                            rawDrag = (rawDrag + amount).coerceIn(0f, maxRawDrag)
+                            drag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
+                            val nowArmed = rawDrag >= thresholdPx
+                            if (!wasArmed && nowArmed) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
+                            armed = nowArmed
                         }
                     }
-                    if (completed && drag >= threshold) latestSwipeQuote(latestText)
+                    if (completed && armed) latestSwipeQuote(latestText)
                     held = false
+                    armed = false
                     drag = 0f
                 }
             }) { content() }

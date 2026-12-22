@@ -92,6 +92,12 @@ object Ios27Motion {
     const val TouchEffectFadeInMs = 120
     const val TouchEffectFadeOutMs = 220
     val TouchEffectHighlightDiameter = 300.dp
+
+    // Pull / Swipe-to-trigger droplet arm pop & rebound (iOS 27 Messages reply & pull-to-create)
+    const val PullTriggerArmPopStiffness = 480f
+    const val PullTriggerArmPopDampingRatio = 0.58f
+    const val PullTriggerReturnStiffness = PopupOpenStiffness
+    const val PullTriggerReturnDampingRatio = PopupOpenDampingRatio
     val TouchEffectEaseOut: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
     val TouchEffectEaseInOut: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
@@ -403,5 +409,21 @@ object Ios27Motion {
             dampingRatio = PopupDropletCloseYDampingRatio,
             stiffness = PopupDropletCloseYStiffness,
             visibilityThreshold = 0.001f,
+        )
+
+    fun pullTriggerArmPopSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PullTriggerArmPopDampingRatio,
+            stiffness = PullTriggerArmPopStiffness,
+            visibilityThreshold = 0.001f,
+        )
+
+    fun pullTriggerReturnSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = PullTriggerReturnDampingRatio,
+            stiffness = PullTriggerReturnStiffness,
+            visibilityThreshold = 0.5f,
         )
 }
