@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
 import androidx.compose.runtime.CompositionLocalProvider
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 /**
@@ -36,8 +38,8 @@ internal fun McpSettingsScreen(
             else project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
-            DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
-                DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
+            DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(false, stringResource(R.string.agy_mcp_scope_global)),
+                DsSegmentOption(true, stringResource(R.string.agy_mcp_scope_workspace), enabled = projectPath != null)),
                 selected = workspace, onSelect = { if (!it || projectPath != null) workspace = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
@@ -79,13 +81,6 @@ internal fun McpSettingsScreen(
                 needsPluginSignIn = false, toolErrors = emptyList(), serverVersion = null)
         }).sortedBy { it.name.lowercase() }
     } ?: if (online) lastFetch else cached
-    val nativeNotice = when {
-        accountBusy -> "正在切换账户，原生 MCP 状态待核验。"
-        !online -> "Hub 未连接；已读取的配置及工具仅供历史参考，连接状态未知。"
-        nativeMcp == null -> (nativeMcpStreamError ?: "等待原生 MCP 状态。") +
-            " 当前展示上次查询结果，并非实时状态。"
-        else -> null
-    }
     val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
     val isMcpRefreshing by mcpManager.isMcpRefreshing.collectAsState()
     val refreshingMcpServer by mcpManager.refreshingMcpServer.collectAsState()
@@ -98,9 +93,17 @@ internal fun McpSettingsScreen(
 
     if (accountBusy) {
         Box(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-            DsLoadingRow(label = "正在核对 AGY 账户…")
+            DsLoadingRow(label = stringResource(R.string.agy_mcp_checking_account))
         }
         return
+    }
+    val nativeNotice = when {
+        !online -> stringResource(R.string.agy_mcp_hub_offline)
+        nativeMcp == null -> stringResource(
+            R.string.agy_mcp_cached_state,
+            nativeMcpStreamError ?: stringResource(R.string.agy_mcp_waiting_for_state),
+        )
+        else -> null
     }
     key(origin, online, account?.current?.email) {
         McpSubScreen(

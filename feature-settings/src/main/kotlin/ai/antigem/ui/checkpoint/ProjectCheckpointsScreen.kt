@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Folder
@@ -29,7 +30,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -433,8 +438,17 @@ private fun ProjectCheckpointsScopedScreen(
                 }
             }
         ) {
-            Row(Modifier.clickable { forget = !forget }, verticalAlignment = Alignment.CenterVertically) {
-                DsCheckbox(checked = forget, onCheckedChange = { forget = it })
+            Row(
+                Modifier.toggleable(value = forget, role = Role.Checkbox, onValueChange = { forget = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsCheckbox(
+                    checked = forget,
+                    onCheckedChange = { forget = it },
+                    modifier = Modifier
+                        .focusProperties { canFocus = false }
+                        .semantics { hideFromAccessibility() },
+                )
                 Text(stringResource(R.string.project_checkpoints_screen_also_forget_my_answer_for_this_project), fontSize = 13.5.sp)
             }
         }

@@ -39,4 +39,10 @@
     <string name="agy_mcp_oauth_submit">Submit</string>
     <string name="agy_mcp_oauth_unconfirmed">Authorization was not confirmed. Refresh the status before trying again.</string>
     <string name="agy_mcp_oauth_waiting">Waiting for native authorization…</string>
+    <string name="agy_mcp_scope_global">Global</string>
+    <string name="agy_mcp_scope_workspace">Workspace</string>
+    <string name="agy_mcp_checking_account">Checking the AGY account…</string>
+    <string name="agy_mcp_hub_offline">Hub disconnected. Previously read configuration and tools are shown for reference; connection status is unknown.</string>
+    <string name="agy_mcp_waiting_for_state">Waiting for live MCP status.</string>
+    <string name="agy_mcp_cached_state">%1$s Showing the last result, not live status.</string>
 </resources>

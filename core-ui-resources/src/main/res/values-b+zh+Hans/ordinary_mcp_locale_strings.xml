@@ -39,4 +39,10 @@
     <string name="agy_mcp_oauth_submit">提交</string>
     <string name="agy_mcp_oauth_unconfirmed">授权未获确认，请刷新状态后重新授权。</string>
     <string name="agy_mcp_oauth_waiting">等待原生授权结果…</string>
+    <string name="agy_mcp_scope_global">全局</string>
+    <string name="agy_mcp_scope_workspace">当前工作区</string>
+    <string name="agy_mcp_checking_account">正在核对 AGY 账户…</string>
+    <string name="agy_mcp_hub_offline">Hub 未连接；已读取的配置及工具仅供历史参考，连接状态未知。</string>
+    <string name="agy_mcp_waiting_for_state">等待原生 MCP 状态。</string>
+    <string name="agy_mcp_cached_state">%1$s 当前展示上次查询结果，并非实时状态。</string>
 </resources>
