@@ -56,12 +56,19 @@ internal object TeamDotGroupProtocol {
         """^(?:在吗|在么|在不在|有人吗|有人在吗|都在吗|哈喽|你好|你们好|大家好|早|早安|早上好|午安|中午好|晚上好|晚安|冒个泡|报个到|报到|签到|测试|测试一下|hi|hello|hey|yo|ping|test|anyone there|you there)[!！?？~～.。\s]*$""",
         RegexOption.IGNORE_CASE,
     )
+    private val FANOUT_BROADCAST_CUES = listOf(
+        "都出来", "大家都", "你们都", "一起说", "一起来", "各说一个", "各讲一个",
+        "讲个笑话", "讲个冷笑话", "说个笑话", "都在干嘛", "你们干嘛", "everyone", "all of you",
+    )
 
     fun isQuickBroadcastPrompt(text: String, hasAttachments: Boolean): Boolean {
         if (hasAttachments) return false
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.length > 24) return false
-        return QUICK_BROADCAST_REGEX.matches(trimmed)
+        if (trimmed.isEmpty() || trimmed.length > 36) return false
+        if (QUICK_BROADCAST_REGEX.matches(trimmed)) return true
+        val lower = trimmed.lowercase()
+        return classifyWaveIntent(trimmed, false) == GroupWaveIntent.CASUAL_CHAT &&
+            FANOUT_BROADCAST_CUES.any { lower.contains(it) }
     }
 
     fun selectAutonomousPeers(

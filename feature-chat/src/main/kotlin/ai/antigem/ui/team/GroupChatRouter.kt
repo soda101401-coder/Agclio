@@ -17,6 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,32 @@ internal class GroupChatRouter(
 ) {
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
+
+    private val _readingMemberIds = MutableStateFlow<Set<String>>(emptySet())
+    val readingMemberIds = _readingMemberIds.asStateFlow()
+
+    private val _messageReceipts = MutableStateFlow<Map<String, Map<String, GroupReadStatus>>>(emptyMap())
+    val messageReceipts = _messageReceipts.asStateFlow()
+
+    private fun markMemberReceipt(userMessageId: String, memberId: String, status: GroupReadStatus) {
+        _messageReceipts.update { current ->
+            val updated = LinkedHashMap(current)
+            val perMsg = LinkedHashMap(updated[userMessageId].orEmpty())
+            perMsg[memberId] = status
+            updated[userMessageId] = perMsg
+            if (updated.size > 40) {
+                val firstKey = updated.keys.firstOrNull()
+                if (firstKey != null) updated.remove(firstKey)
+            }
+            updated
+        }
+    }
+
+    private fun setMemberReading(memberId: String, reading: Boolean) {
+        _readingMemberIds.update { current ->
+            if (reading) current + memberId else current - memberId
+        }
+    }
 
     private val dispatch = Mutex()
     private val stateLock = Any()
@@ -95,6 +122,7 @@ internal class GroupChatRouter(
         runningRoom = null
         pendingWaves.clear()
         _running.value = false
+        _readingMemberIds.value = emptySet()
     }
 
     private fun hasInterjection(roomId: String): Boolean = synchronized(stateLock) {
@@ -307,7 +335,7 @@ internal class GroupChatRouter(
                         allowSilentPass = allowSilentPass,
                         isTaskOwner = isTaskOwner,
                         publicDiscussion = publicDiscussion,
-                        deferBubbleInsert = true,
+                        deferBubbleInsert = allowSilentPass,
                     )
                 }
             }.awaitAll()
@@ -540,6 +568,10 @@ internal class GroupChatRouter(
         if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
             bubbleInserted = true
+            markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
+        } else {
+            setMemberReading(member.memberId, true)
+            markMemberReceipt(user.id, member.memberId, GroupReadStatus.READING)
         }
         var latestStreamText = ""
         var lastStreamEmitMs = 0L
@@ -593,6 +625,8 @@ internal class GroupChatRouter(
                                 latestStreamText = cleaned
                                 val now = System.currentTimeMillis()
                                 if (!bubbleInserted) {
+                                    setMemberReading(member.memberId, false)
+                                    markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
                                     store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
                                     bubbleInserted = true
                                     lastStreamEmitMs = now
@@ -630,12 +664,14 @@ internal class GroupChatRouter(
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
+                            markMemberReceipt(user.id, member.memberId, GroupReadStatus.PASSED)
                             return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
                         }
                         if (parsed.visibleText.isBlank()) {
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
+                            markMemberReceipt(user.id, member.memberId, GroupReadStatus.PASSED)
                             return Reply("", stop = !publicDiscussion || parsed.stopRelay, silent = true)
                         }
                         finish(
@@ -643,6 +679,7 @@ internal class GroupChatRouter(
                             text = parsed.visibleText,
                             replyTo = parsed.replyTo,
                         )
+                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPOKE)
                         return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false)
                     }
                     val stop = stopMarker.containsMatchIn(cleaned)
@@ -651,6 +688,7 @@ internal class GroupChatRouter(
                         finish(GroupBubbleStatus.FAILED, reason = "Model returned an empty reply")
                     } else {
                         finish(GroupBubbleStatus.COMPLETED, text)
+                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPOKE)
                         return Reply(text, stop)
                     }
                 }
@@ -679,6 +717,8 @@ internal class GroupChatRouter(
                 }
             }
             throw e
+        } finally {
+            setMemberReading(member.memberId, false)
         }
     }
 

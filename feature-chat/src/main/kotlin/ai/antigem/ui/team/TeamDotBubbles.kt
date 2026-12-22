@@ -41,6 +41,8 @@ import kotlinx.coroutines.withContext
 import ai.antigem.ui.components.copyPlainTextToClipboard
 import android.os.Build
 import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsBlockScanIndicator
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.settings.AgentMemoryScreen
@@ -64,9 +66,13 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsMessageSendEnter
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,6 +110,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,7 +124,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -124,12 +135,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
@@ -141,6 +155,7 @@ private fun hasMarkdownFormatting(text: String): Boolean =
     text.length >= 4 && MARKDOWN_SIGNAL_REGEX.containsMatchIn(text)
 
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TeamDotTopHeader(
     state: TeamDotUiState,
@@ -149,14 +164,71 @@ internal fun TeamDotTopHeader(
     onOpenHub: () -> Unit,
     onStopReply: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
+    onSwitchMode: (TeamDotMode) -> Unit = {},
+    onLongPressCapsule: () -> Unit = onOpenHub,
 ) {
     val isDark = isAppInDarkTheme()
+    val reducedMotion = AgclioDesign.reducedMotion
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val controlBg = dsElevatedFloatingSurfaceColor()
     val controlBorder = BorderStroke(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.055f),
     )
+    val peekFill = controlBg.copy(alpha = if (isDark) 0.52f else 0.62f)
+    val peekBorder = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f),
+    )
     val pillInteraction = remember { MutableInteractionSource() }
+    val switchThresholdPx = with(density) { 36.dp.toPx() }
+    val maxDragPx = with(density) { 78.dp.toPx() }
+    val peekOffsetPx = with(density) { 6.5.dp.toPx() }
+
+    var rawDragPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+    var lastSwipeDir by remember { mutableIntStateOf(1) }
+
+    val latestMode by rememberUpdatedState(state.mode)
+    val latestSwitchMode by rememberUpdatedState(onSwitchMode)
+
+    val displayOffsetPx by animateFloatAsState(
+        targetValue = if (isDragging) rawDragPx else 0f,
+        animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
+        label = "dot_capsule_swipe_offset",
+    )
+    val dragScale by animateFloatAsState(
+        targetValue = if (isDragging && !reducedMotion) 1.035f else 1f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "dot_capsule_drag_scale",
+    )
+    val capsuleSpecularBrush = remember(isDark, isDragging, crossedThreshold) {
+        if (isDark) {
+            val topAlpha = when {
+                crossedThreshold -> 0.34f
+                isDragging -> 0.26f
+                else -> 0.20f
+            }
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = topAlpha),
+                0.55f to Color.White.copy(alpha = 0.09f),
+                1f to Color.White.copy(alpha = 0.04f),
+            )
+        } else {
+            val topAlpha = when {
+                crossedThreshold -> 0.22f
+                isDragging -> 0.17f
+                else -> 0.13f
+            }
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = topAlpha),
+                1f to Color.Black.copy(alpha = 0.05f),
+            )
+        }
+    }
+
     val actionSlot = when {
         state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning -> HeaderActionSlot.STOP
         state.mode == TeamDotMode.COORDINATOR && (state.coordinatorTyping || state.coordinatorRunning) -> HeaderActionSlot.STOP
@@ -165,6 +237,11 @@ internal fun TeamDotTopHeader(
     }
 
     val activeActionSlot by rememberUpdatedState(actionSlot)
+    val groupHeaderLabel = if (state.groupName.isNotBlank()) {
+        "${state.groupName} · ${members.size + 1}"
+    } else {
+        stringResource(R.string.team_dot_group_title_count, members.size + 1)
+    }
 
     DsWorkspaceTopBar(
         title = {
@@ -172,67 +249,166 @@ internal fun TeamDotTopHeader(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier
-                        .pressScaleFeedback(pillInteraction)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                        .background(controlBg)
-                        .border(controlBorder, RoundedCornerShape(AgclioDesign.radii.pill))
-                        .clickable(
-                            interactionSource = pillInteraction,
-                            indication = null,
-                            onClick = onOpenHub,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.mode == TeamDotMode.COORDINATOR) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AgentBrandLogo(
-                                agent = state.coordinatorAgent,
-                                size = 18.dp,
-                            )
-                        }
-                    } else if (state.groupAvatarEmoji.isNotBlank()) {
-                        TeamDotAvatarBadge(
-                            avatarText = state.groupAvatarEmoji,
-                            agentKind = null,
-                            size = 22.dp,
-                        )
-                    } else if (members.isNotEmpty()) {
+                Box(contentAlignment = Alignment.Center) {
+                    // Left & Right peek surfaces matching main chat swipe capsule
+                    DsTopBarCapsuleSurface(
+                        color = peekFill,
+                        border = peekBorder,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                translationX = -peekOffsetPx + displayOffsetPx * 0.16f
+                                scaleY = 0.80f
+                            },
+                    ) {}
+                    DsTopBarCapsuleSurface(
+                        color = peekFill,
+                        border = peekBorder,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                translationX = peekOffsetPx + displayOffsetPx * 0.16f
+                                scaleY = 0.80f
+                            },
+                    ) {}
+
+                    DsTopBarCapsuleSurface(
+                        color = controlBg,
+                        border = if (isDragging) BorderStroke(AgclioDesign.borders.thin, capsuleSpecularBrush) else controlBorder,
+                        backdropBase = controlBg,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                translationX = displayOffsetPx * 0.42f
+                                scaleX = dragScale
+                                scaleY = dragScale
+                            }
+                            .pointerInput(Unit) {
+                                try {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = {
+                                            isDragging = true
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                        },
+                                        onDragCancel = {
+                                            isDragging = false
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                        },
+                                        onDragEnd = {
+                                            val finalDrag = rawDragPx
+                                            if (abs(finalDrag) >= switchThresholdPx) {
+                                                lastSwipeDir = if (finalDrag < 0f) 1 else -1
+                                                val nextMode = if (latestMode == TeamDotMode.GROUP_CHAT) {
+                                                    TeamDotMode.COORDINATOR
+                                                } else {
+                                                    TeamDotMode.GROUP_CHAT
+                                                }
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                latestSwitchMode(nextMode)
+                                            }
+                                            isDragging = false
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val nextOffset = (rawDragPx + dragAmount * 0.68f)
+                                                .coerceIn(-maxDragPx, maxDragPx)
+                                            rawDragPx = nextOffset
+                                            val nowCrossed = abs(nextOffset) >= switchThresholdPx
+                                            if (nowCrossed && !crossedThreshold) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            crossedThreshold = nowCrossed
+                                        },
+                                    )
+                                } finally {
+                                    isDragging = false
+                                    rawDragPx = 0f
+                                    crossedThreshold = false
+                                }
+                            },
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
-                        ) {
-                            members.take(3).forEach { member ->
-                                TeamDotAvatarBadge(
-                                    avatarText = member.avatarEmoji,
-                                    agentKind = member.agentKind,
-                                    size = 20.dp,
+                            modifier = Modifier
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    interactionSource = pillInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                    onClick = onOpenHub,
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPressCapsule()
+                                    },
                                 )
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AnimatedContent(
+                                targetState = state.mode,
+                                transitionSpec = {
+                                    AppMotion.Transitions.tickerSlide(
+                                        horizontal = true,
+                                        direction = lastSwipeDir,
+                                        reducedMotion = reducedMotion,
+                                    )
+                                },
+                                label = "dot_capsule_mode_content",
+                            ) { targetMode ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (targetMode == TeamDotMode.COORDINATOR) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            AgentBrandLogo(
+                                                agent = state.coordinatorAgent,
+                                                size = 18.dp,
+                                            )
+                                        }
+                                    } else if (state.groupAvatarEmoji.isNotBlank()) {
+                                        TeamDotAvatarBadge(
+                                            avatarText = state.groupAvatarEmoji,
+                                            agentKind = null,
+                                            size = 22.dp,
+                                        )
+                                    } else if (members.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                                        ) {
+                                            members.take(3).forEach { member ->
+                                                TeamDotAvatarBadge(
+                                                    avatarText = member.avatarEmoji,
+                                                    agentKind = member.agentKind,
+                                                    size = 20.dp,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    DsRollingText(
+                                        text = if (targetMode == TeamDotMode.GROUP_CHAT) {
+                                            groupHeaderLabel
+                                        } else "Dot",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        direction = lastSwipeDir,
+                                    )
+                                }
                             }
                         }
                     }
-                    val groupHeaderLabel = if (state.groupName.isNotBlank()) {
-                        "${state.groupName} · ${members.size + 1}"
-                    } else {
-                        stringResource(R.string.team_dot_group_title_count, members.size + 1)
-                    }
-                    DsRollingText(
-                        text = if (state.mode == TeamDotMode.GROUP_CHAT) {
-                            groupHeaderLabel
-                        } else "Dot",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         },
@@ -616,5 +792,225 @@ internal fun TeamDotTopicDividerRow(modifier: Modifier = Modifier) {
                 .height(AgclioDesign.borders.hairline)
                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         )
+    }
+}
+
+
+@Composable
+internal fun TeamDotGroupReadingStrip(
+    readingMembers: List<GroupMemberConfig>,
+    modifier: Modifier = Modifier,
+) {
+    if (readingMembers.isEmpty()) return
+    val isDark = isAppInDarkTheme()
+    val names = readingMembers.take(2).joinToString("、") { it.displayName } +
+        if (readingMembers.size > 2) " 等 ${readingMembers.size} 人" else ""
+    Row(
+        modifier = modifier
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 4.dp)
+            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+            .background(dsElevatedFloatingSurfaceColor())
+            .border(
+                BorderStroke(
+                    AgclioDesign.borders.hairline,
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.18f),
+                ),
+                RoundedCornerShape(AgclioDesign.radii.pill),
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        DsBlockScanIndicator(
+            color = MaterialTheme.colorScheme.primary,
+            blockCount = 4,
+            blockWidth = 4.dp,
+            blockHeight = 5.dp,
+            blockSpacing = 2.dp,
+            lift = 1.5.dp,
+            cornerRadius = 1.5.dp,
+            cycleMillis = 1050,
+        )
+        Text(
+            text = "$names 正在看消息…",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun TeamDotUserReadReceiptPill(
+    members: List<GroupMemberConfig>,
+    receipts: Map<String, GroupReadStatus>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (members.isEmpty() || receipts.isEmpty()) return
+    val isDark = isAppInDarkTheme()
+    val reading = members.filter { receipts[it.memberId] == GroupReadStatus.READING }
+    val readMembers = members.filter {
+        val st = receipts[it.memberId]
+        st == GroupReadStatus.SPEAKING || st == GroupReadStatus.SPOKE || st == GroupReadStatus.PASSED
+    }
+    val passedCount = members.count { receipts[it.memberId] == GroupReadStatus.PASSED }
+    val unreadCount = (members.size - readMembers.size - reading.size).coerceAtLeast(0)
+
+    val label = when {
+        reading.isNotEmpty() -> {
+            val names = reading.take(2).joinToString("、") { it.displayName } +
+                if (reading.size > 2) " 等 ${reading.size} 人" else ""
+            "$names 正在看消息…"
+        }
+        readMembers.isNotEmpty() -> buildString {
+            append("已读 ${readMembers.size}")
+            if (unreadCount > 0) append(" · $unreadCount 未读")
+            if (passedCount > 0) append("（$passedCount 人暂不发言）")
+        }
+        else -> return
+    }
+
+    Box(
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                .background(dsElevatedFloatingSurfaceColor().copy(alpha = if (isDark) 0.84f else 0.92f))
+                .border(
+                    BorderStroke(
+                        AgclioDesign.borders.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.45f),
+                    ),
+                    RoundedCornerShape(AgclioDesign.radii.pill),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (reading.isNotEmpty()) {
+                DsBlockScanIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    blockCount = 3,
+                    blockWidth = 3.5.dp,
+                    blockHeight = 4.5.dp,
+                    blockSpacing = 2.dp,
+                    lift = 1.dp,
+                    cornerRadius = 1.dp,
+                    cycleMillis = 950,
+                )
+            } else if (readMembers.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((-5).dp),
+                ) {
+                    readMembers.take(4).forEach { m ->
+                        TeamDotAvatarBadge(
+                            avatarText = m.avatarEmoji,
+                            agentKind = m.agentKind,
+                            size = 15.dp,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun TeamDotReadReceiptSheet(
+    members: List<GroupMemberConfig>,
+    receipts: Map<String, GroupReadStatus>,
+    onNudgeMember: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+    ) {
+        DsSheetHeader(
+            title = "消息阅读与发言状态",
+            subtitle = "点击未发言或潜水成员右侧按钮可戳一下唤醒补发",
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = AgclioDesign.spacing.screenHorizontal,
+                    vertical = AgclioDesign.spacing.sm,
+                ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            members.forEach { member ->
+                val status = receipts[member.memberId]
+                val (statusLabel, canNudge) = when (status) {
+                    GroupReadStatus.READING -> "正在看消息…" to false
+                    GroupReadStatus.SPEAKING -> "正在输入…" to false
+                    GroupReadStatus.SPOKE -> "已读 · 已发言" to false
+                    GroupReadStatus.PASSED -> "已读 · 暂不发言" to true
+                    null -> (if (member.isLurker) "未读 · 潜水" else "未读") to true
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AgclioDesign.radii.card))
+                        .background(dsGroupedCardColor())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        TeamDotAvatarBadge(
+                            avatarText = member.avatarEmoji,
+                            agentKind = member.agentKind,
+                            size = 26.dp,
+                        )
+                        Column {
+                            Text(
+                                text = member.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (canNudge) {
+                        DsPresetChip(
+                            label = "戳一下",
+                            selected = false,
+                            onClick = {
+                                onDismiss()
+                                onNudgeMember(member.memberId)
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
+        }
     }
 }

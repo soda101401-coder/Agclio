@@ -241,25 +241,38 @@ internal fun TeamDotController.observeUnifiedState() {
         }
         val groupStateFlow = combine(
             group.running,
+            group.readingMemberIds,
+            group.messageReceipts,
             pendingAttachments,
             groupActions.isSummarizing,
-        ) { running, pending, summarizing -> Triple(running, pending, summarizing) }
-        combine(controlFlow, convFlow, extrasFlow, groupStateFlow) { ctrl, conv, extras, (groupRunning, pending, summarizing) ->
-            projectUiState(ctrl, conv, extras, groupRunning, pending, summarizing)
+        ) { running, readingIds, receipts, pending, summarizing ->
+            GroupStateSlice(running, readingIds, receipts, pending, summarizing)
+        }
+        combine(controlFlow, convFlow, extrasFlow, groupStateFlow) { ctrl, conv, extras, grp ->
+            projectUiState(ctrl, conv, extras, grp)
         }.collect { projected ->
             _uiState.value = projected
         }
     }
 }
 
+private data class GroupStateSlice(
+    val running: Boolean,
+    val readingMemberIds: Set<String>,
+    val receipts: Map<String, Map<String, GroupReadStatus>>,
+    val pending: List<TeamDotAttachment>,
+    val isSummarizing: Boolean,
+)
+
 private fun TeamDotController.projectUiState(
     ctrl: ControlSlice,
     conv: ConvSlice,
     extras: UiExtrasSlice,
-    groupRunning: Boolean,
-    pending: List<TeamDotAttachment>,
-    isSummarizingGroup: Boolean,
+    grp: GroupStateSlice,
 ): TeamDotUiState {
+    val groupRunning = grp.running
+    val pending = grp.pending
+    val isSummarizingGroup = grp.isSummarizing
     val snap = ctrl.snapshot
     val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
     val mergedNodesById = LinkedHashMap<String, TeamControlNode>()
@@ -335,6 +348,8 @@ private fun TeamDotController.projectUiState(
         groupRoutingPolicy = extras.config.groupRoutingPolicy,
         maxRelayRounds = extras.config.maxRelayRounds,
         groupRunning = groupRunning,
+        groupReadingMemberIds = grp.readingMemberIds,
+        groupReceipts = grp.receipts,
         rootSessionId = activeRootId,
         activeThreadId = conv.activeThreadId,
         coordinatorAgent = activeCoord,

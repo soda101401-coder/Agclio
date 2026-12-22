@@ -14,6 +14,8 @@ internal enum class MemberActivityLevel { LURKER, MODERATE, CHATTY }
 
 internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, FAILED }
 
+internal enum class GroupReadStatus { READING, SPEAKING, SPOKE, PASSED }
+
 internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
 internal enum class DotWorkProfile { PURE_CHAT, WORK }
@@ -188,6 +190,8 @@ internal data class TeamDotUiState(
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
     val maxRelayRounds: Int = 3,
     val groupRunning: Boolean = false,
+    val groupReadingMemberIds: Set<String> = emptySet(),
+    val groupReceipts: Map<String, Map<String, GroupReadStatus>> = emptyMap(),
     val coordinatorAgent: AgentKind = AgentKind.AGY,
     val coordinatorModelId: String = "",
     val coordinatorDisplayName: String = "Dot",

@@ -181,6 +181,7 @@ internal fun TeamDotConversation(
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var showHubSheet by rememberSaveable { mutableStateOf(false) }
     var showGroupInfoSheet by rememberSaveable { mutableStateOf(false) }
+    var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
     var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
@@ -420,6 +421,15 @@ internal fun TeamDotConversation(
                     },
                     onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
                     onStartVoiceCall = startVoiceCall,
+                    onSwitchMode = controller::setMode,
+                    onLongPressCapsule = {
+                        if (inGroup) {
+                            showGroupInfoSheet = true
+                        } else {
+                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
+                            showHubSheet = true
+                        }
+                    },
                 )
                 if (inGroup) {
                     TeamDotGroupBanners(
@@ -432,7 +442,14 @@ internal fun TeamDotConversation(
             }
         },
         footer = {
-            TeamDotComposerFooter(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (inGroup && state.groupReadingMemberIds.isNotEmpty()) {
+                    val readingMembers = remember(members, state.groupReadingMemberIds) {
+                        members.filter { it.memberId in state.groupReadingMemberIds }
+                    }
+                    TeamDotGroupReadingStrip(readingMembers = readingMembers)
+                }
+                TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },
                 replyTo = replyTarget,
@@ -468,6 +485,7 @@ internal fun TeamDotConversation(
                 },
                 onStartVoiceCall = startVoiceCall,
             )
+            }
         },
     ) {
         val headerHeight = LocalPageHeaderHeight.current
@@ -535,15 +553,26 @@ internal fun TeamDotConversation(
                                 enabled = true,
                                 onReply = { selectReply(target(it), fromSwipe = true) },
                             ) {
-                                TeamDotUserBubble(
-                                    item = item,
-                                    bubbleStyle = state.dotBubbleStyle,
-                                    animateEnter = shouldAnimate,
-                                    onEnterFinished = { animatedIds.add(stableKey) },
-                                    onLongPress = { contextTarget = target(it) },
-                                    onOpenAttachment = openUserAttachment,
-                                    modifier = itemModifier,
-                                )
+                                Column(modifier = itemModifier) {
+                                    TeamDotUserBubble(
+                                        item = item,
+                                        bubbleStyle = state.dotBubbleStyle,
+                                        animateEnter = shouldAnimate,
+                                        onEnterFinished = { animatedIds.add(stableKey) },
+                                        onLongPress = { contextTarget = target(it) },
+                                        onOpenAttachment = openUserAttachment,
+                                    )
+                                    if (inGroup) {
+                                        val msgReceipts = state.groupReceipts[item.id].orEmpty()
+                                        if (msgReceipts.isNotEmpty()) {
+                                            TeamDotUserReadReceiptPill(
+                                                members = members,
+                                                receipts = msgReceipts,
+                                                onClick = { receiptSheetMessageId = item.id },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         is TeamDotThreadItem.DotBubble -> {
@@ -617,6 +646,16 @@ internal fun TeamDotConversation(
                     contextTarget = null
                 }
             } else null,
+        )
+    }
+
+    receiptSheetMessageId?.let { targetMsgId ->
+        val msgReceipts = state.groupReceipts[targetMsgId].orEmpty()
+        TeamDotReadReceiptSheet(
+            members = members,
+            receipts = msgReceipts,
+            onNudgeMember = controller::nudgeGroupMember,
+            onDismiss = { receiptSheetMessageId = null },
         )
     }
 
