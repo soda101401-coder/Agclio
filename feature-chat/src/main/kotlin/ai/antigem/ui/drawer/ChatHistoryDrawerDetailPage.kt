@@ -156,9 +156,7 @@ internal fun ChatHistoryV5NewChatButton(
     val newChatMaterial = if (newChatGlass) {
         Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
     } else {
-        Modifier
-            .pressScaleFeedback(newChatInteraction)
-            .dsSubtleSpecularHighlight(CircleShape, enabled = true)
+        Modifier.pressScaleFeedback(newChatInteraction)
     }
     Box(
         modifier = modifier
@@ -168,7 +166,7 @@ internal fun ChatHistoryV5NewChatButton(
             .then(newChatMaterial)
             .clip(CircleShape)
             .background(if (newChatGlass) Color.Transparent else dsMaterialCardColor(card))
-            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
+            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = !newChatGlass)
             .clickable(
                 interactionSource = newChatInteraction,
                 indication = LocalIndication.current,

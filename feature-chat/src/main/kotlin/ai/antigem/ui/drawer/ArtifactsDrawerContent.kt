@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
 import ai.antigem.ui.components.AttachmentTypeBadge
 import ai.antigem.ui.components.attachmentThumbnailChrome
@@ -190,14 +192,14 @@ private fun ArtifactGroupSection(
                 modifier = Modifier.padding(start = 6.dp, bottom = AgclioDesign.spacing.sm)
             )
         }
+        val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsSurfaceInnerRim(shape = groupShape, tier = DsSurfaceRimTier.TACTILE),
+            shape = groupShape,
             color = dsGroupedCardColor(),
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            ),
+            border = null,
             tonalElevation = AgclioDesign.elevation.flat
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {

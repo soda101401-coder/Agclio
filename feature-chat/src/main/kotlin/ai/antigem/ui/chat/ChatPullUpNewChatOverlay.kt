@@ -1,5 +1,8 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
@@ -174,7 +177,6 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
 
     val capsuleFill = MaterialTheme.colorScheme.surfaceContainerHigh
         .copy(alpha = (if (isDark) 0.88f else 0.94f) * capsuleShellAlpha)
-    val capsuleBorder = MaterialTheme.colorScheme.outlineVariant
         .copy(alpha = (if (isDark) 0.55f else 0.45f) * capsuleShellAlpha)
 
     val idleBadgeFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.24f else 0.55f)
@@ -199,13 +201,15 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
             modifier = Modifier.height(82.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val pullPillShape = RoundedCornerShape(999.dp)
             Box(
                 modifier = Modifier
                     .width(pillWidth)
                     .height(pillHeight)
-                    .clip(RoundedCornerShape(999.dp))
+                    .dsFloatingControlElevation(shape = pullPillShape, isDark = isDark)
+                    .clip(pullPillShape)
                     .background(capsuleFill)
-                    .border(AgclioDesign.borders.hairline, capsuleBorder, RoundedCornerShape(999.dp)),
+                    .dsSurfaceInnerRim(shape = pullPillShape, tier = DsSurfaceRimTier.FLOATING),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 if (arrowAlpha > 0.01f) {

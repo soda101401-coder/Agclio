@@ -113,7 +113,6 @@ internal fun ChatHistoryV5BottomEnginePill(
                 .then(
                     if (glass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
                     else Modifier.pressScaleFeedback(pillInteraction)
-                        .dsSubtleSpecularHighlight(CircleShape, enabled = true)
                 )
                 .pointerInput(layoutDirection) {
                     var totalDrag = 0f
@@ -154,7 +153,7 @@ internal fun ChatHistoryV5BottomEnginePill(
                 }
                 .clip(CircleShape)
                 .background(if (glass) Color.Transparent else dsMaterialCardColor(card))
-                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
+                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = !glass)
                 .clickable(
                     interactionSource = pillInteraction,
                     indication = LocalIndication.current,

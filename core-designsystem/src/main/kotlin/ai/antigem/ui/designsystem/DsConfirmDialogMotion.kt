@@ -176,11 +176,6 @@ internal fun DsConfirmDialogImpl(
             contentAlignment = Alignment.Center,
         ) {
             val cardShape = RoundedCornerShape(Ios27Motion.AlertCornerRadius)
-            val cardBorderColor = if (darkTheme) {
-                Color.White.copy(alpha = 0.12f)
-            } else {
-                colors.onSurface.copy(alpha = 0.08f)
-            }
             // Intercept clicks on the card so they never fall through to the scrim.
             val cardInteraction = remember { MutableInteractionSource() }
             Surface(
@@ -202,6 +197,11 @@ internal fun DsConfirmDialogImpl(
                         isDark = darkTheme,
                         alphaScale = 1f,
                     )
+                    .dsSurfaceInnerRim(
+                        shape = cardShape,
+                        tier = DsSurfaceRimTier.FLOATING,
+                        enabled = true,
+                    )
                     .clickable(
                         interactionSource = cardInteraction,
                         indication = null,
@@ -212,7 +212,7 @@ internal fun DsConfirmDialogImpl(
                 color = cardColor,
                 shadowElevation = AgclioDesign.elevation.flat,
                 tonalElevation = AgclioDesign.elevation.flat,
-                border = BorderStroke(AgclioDesign.borders.hairline, cardBorderColor),
+                border = null,
             ) {
                 DsClearMaterialBackdrop {
                     Column(
@@ -406,6 +406,7 @@ private fun DsAlertCapsuleButton(
             .heightIn(min = AgclioDesign.sizes.touchTarget)
             .clip(CircleShape)
             .background(animatedFill, CircleShape)
+            .dsButtonInnerBevel(shape = CircleShape, fillColor = animatedFill, enabled = enabled)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

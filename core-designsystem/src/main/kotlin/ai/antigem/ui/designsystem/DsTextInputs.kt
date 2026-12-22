@@ -218,9 +218,10 @@ private fun DsFieldFrame(
                     )
                 }
             }
-            .dsSubtleSpecularHighlight(
+            .dsSurfaceInnerRim(
                 shape = shape,
-                enabled = isDark && hasRestingFill && enabled && !isError,
+                tier = DsSurfaceRimTier.TACTILE,
+                enabled = hasRestingFill && enabled && !isError,
             )
             .padding(
                 start = if (isPill) 14.dp else 12.dp,
@@ -539,7 +540,6 @@ fun DsSearchField(
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
             .clip(CircleShape)
             .background(referenceFill)
-            .dsSubtleSpecularHighlight(CircleShape, enabled = materialStyle != GlassMaterialStyle.SOLID)
             .dsFloatingInnerRim(CircleShape, enabled = true)
     } else {
         Modifier.dsInsetMaterialSurface(

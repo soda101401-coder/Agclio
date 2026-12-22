@@ -569,7 +569,7 @@ fun DsSnapBottomSheet(
                             scaleY = totalScale
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             shape = dynamicShape
-                            clip = true
+                            clip = false
                         }
                         .nestedScroll(nestedScrollConnection)
                         .draggable(
@@ -588,6 +588,11 @@ fun DsSnapBottomSheet(
                                     cornerRadius = AgclioDesign.radii.sheet,
                                     isDark = sheetIsDark,
                                     alphaScale = 1f,
+                                )
+                                .dsSurfaceInnerRim(
+                                    shape = dynamicShape,
+                                    tier = DsSurfaceRimTier.FLOATING,
+                                    enabled = true,
                                 )
                                 .semantics {
                                     if (dismissible) dismiss {

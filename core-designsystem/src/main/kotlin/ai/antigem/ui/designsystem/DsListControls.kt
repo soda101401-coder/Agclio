@@ -180,14 +180,13 @@ fun DsSelectionToolbar(
         val backdropMod = if (glass) {
             Modifier.dsMaterialBackdrop(pillShape, baseColor, pressedScale = 1.02f)
         } else {
-            Modifier.dsSubtleSpecularHighlight(pillShape)
+            Modifier.dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING)
         }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
-                .then(backdropMod)
-                .dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING),
+                .then(backdropMod),
             shape = pillShape,
             color = if (glass) Color.Transparent else dsMaterialCardColor(baseColor),
             border = dsFloatingControlBorder(),
@@ -329,7 +328,13 @@ fun DsGroupedListRow(
 ) {
     val isDark = isAppInDarkTheme()
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .dsSurfaceInnerRim(
+                shape = shape,
+                tier = DsSurfaceRimTier.TACTILE,
+                enabled = containerColor.alpha > 0.01f,
+            ),
         shape = shape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),

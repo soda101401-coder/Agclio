@@ -16,6 +16,22 @@ class DsSurfaceRimAndSegmentedTest {
     }
 
     @Test
+    fun prismHairlineAlphasStayContinuousOnLightAndLitOnDark() {
+        val lightFloating = dsPrismHairlineAlphas(isDark = false, isSolid = false, tier = DsSurfaceRimTier.FLOATING)
+        assertEquals(0.25f, lightFloating.side, 0.0001f)
+        assertEquals(0.15f, lightFloating.corner, 0.0001f)
+        assertEquals(0.09f, lightFloating.flat, 0.0001f)
+
+        val lightTactile = dsPrismHairlineAlphas(isDark = false, isSolid = true, tier = DsSurfaceRimTier.TACTILE)
+        assertTrue("Light tactile flat hairline should remain legible (> 0.03)", lightTactile.flat > 0.03f)
+        assertTrue("Light tactile side should stay lighter than floating", lightTactile.side < lightFloating.side)
+
+        val darkFloating = dsPrismHairlineAlphas(isDark = true, isSolid = false, tier = DsSurfaceRimTier.FLOATING)
+        assertTrue("Dark floating corners should catch specular light", darkFloating.corner > darkFloating.side)
+        assertTrue("Dark floating flat edge should remain visible", darkFloating.flat >= 0.08f)
+    }
+
+    @Test
     fun grabOffsetOnlyAppliesWhenPressingSelectedIndicator() {
         val offCenterGrab = dsSegmentedGrabOffsetX(
             downX = 132f,

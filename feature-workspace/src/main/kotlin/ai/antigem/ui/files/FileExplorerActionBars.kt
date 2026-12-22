@@ -201,7 +201,7 @@ internal fun ClipboardBar(
     val barBackdropMod = if (barGlass) {
         Modifier.dsMaterialBackdrop(barShape, barBase, pressedScale = 1.01f)
     } else {
-        Modifier.dsSubtleSpecularHighlight(barShape)
+        Modifier.dsSurfaceInnerRim(shape = barShape, tier = DsSurfaceRimTier.FLOATING)
     }
     Surface(
         shape = barShape,
@@ -213,7 +213,6 @@ internal fun ClipboardBar(
             .fillMaxWidth(1f - 0.28f * p)
             .dsFloatingControlElevation(shape = barShape, isDark = isDark)
             .then(barBackdropMod)
-            .dsSurfaceInnerRim(shape = barShape, tier = DsSurfaceRimTier.FLOATING)
             .clickable(enabled = p > 0.25f) { onExpandDock() }
     ) {
         Row(

@@ -73,9 +73,8 @@ internal fun ChatInputCollapsedCapsule(
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
             .then(
                 if (pillGlass) Modifier.dsMaterialBackdrop(CircleShape, pillBase, pressedScale = 1.04f)
-                else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
+                else Modifier.dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
             )
-            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
         val labelRes = when {
             activePhase != null -> activePhase.compactLabelResource()
             pillRunning -> R.string.composer_scroll_pill_running

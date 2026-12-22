@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -82,18 +84,56 @@ import ai.antigem.theme.LocalDarkWorkspaceUi
 @Composable
 fun dsFloatingControlBorder(): BorderStroke = BorderStroke(0.dp, Color.Transparent)
 
-/** Native GPU micro-elevation lifting floating glass controls cleanly off light and dark canvases. */
+/**
+ * Exterior-only two-layer floating control shadow calibrated to FlClash `prism_ui` (`dockShadows`):
+ * tight contact shadow + soft ambient shadow punched out with [ClipOp.Difference] so translucent
+ * glass controls stay crystal-clean while lifting crisply off pale and dark canvases.
+ */
 fun Modifier.dsFloatingControlElevation(
     shape: Shape = CircleShape,
     isDark: Boolean = false,
     enabled: Boolean = true,
-): Modifier = if (!enabled) this else shadow(
-    elevation = 2.dp,
-    shape = shape,
-    clip = false,
-    ambientColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.28f else 0.04f),
-    spotColor = Color(0xFF0F172A).copy(alpha = if (isDark) 0.34f else 0.06f),
-)
+): Modifier = if (!enabled) this else drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val clipOutlinePath = Path().apply { addOutline(outline) }
+        val androidPath = clipOutlinePath.asAndroidPath()
+        val shadowBase = Color(0xFF0F172A)
+
+        val contactBlur = 3.dp.toPx().coerceAtLeast(1f)
+        val contactOffsetY = 1.dp.toPx()
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.14f else 0.045f).toArgb()
+            maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        val ambientBlur = 18.dp.toPx().coerceAtLeast(1f)
+        val ambientOffsetY = 6.dp.toPx()
+        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.26f else 0.085f).toArgb()
+            maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        onDrawBehind {
+            clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.translate(0f, ambientOffsetY)
+                    native.drawPath(androidPath, ambientPaint)
+                    native.restore()
+
+                    native.save()
+                    native.translate(0f, contactOffsetY)
+                    native.drawPath(androidPath, contactPaint)
+                    native.restore()
+                }
+            }
+        }
+    }
+}
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -128,9 +168,7 @@ fun DsCircleIconButton(
     val backdropMod = when {
         glass -> Modifier
             .dsMaterialBackdrop(CircleShape, containerColor, pressedScale = if (animatePress) 1.10f else 1f)
-            .dsFloatingInnerRim(CircleShape, enabled = true)
         useLiquidCapsulePress -> Modifier
-            .dsSubtleSpecularHighlight(CircleShape)
             .dsFloatingInnerRim(CircleShape, enabled = true)
         else -> Modifier
     }
@@ -267,9 +305,7 @@ fun DsTopBarCapsuleSurface(
     val backdropMod = when {
         glass && backdropBase != null -> Modifier
             .dsMaterialBackdrop(CircleShape, backdropBase, pressedScale = 1.06f)
-            .dsFloatingInnerRim(CircleShape, enabled = true)
         hasFloatingSurface -> Modifier
-            .dsSubtleSpecularHighlight(CircleShape)
             .dsFloatingInnerRim(CircleShape, enabled = true)
         else -> Modifier
     }
@@ -633,46 +669,52 @@ fun Modifier.dsSoftPopoverShadow(
     val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
     val shadowBase = Color(0xFF0F172A)
 
-    // Layer 1: tight contact shadow directly under the popover edge (no heavy top halo).
-    val contactBlur = (4.dp.toPx() * strength).coerceAtLeast(1f)
-    val contactOffsetY = 1.5.dp.toPx() * strength
-    val contactInsetX = 1.dp.toPx()
+    val clipOutlinePath = Path().apply {
+        addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius, radius)))
+    }
+
+    // Layer 1: tight contact shadow directly under the popover edge (prism_ui menu contact).
+    val contactBlur = (3.5.dp.toPx() * strength).coerceAtLeast(1f)
+    val contactOffsetY = 1.dp.toPx() * strength
+    val contactInsetX = 0.75.dp.toPx()
     val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = shadowBase.copy(alpha = (if (isDark) 0.22f else 0.045f) * alphaScale).toArgb()
+        color = shadowBase.copy(alpha = (if (isDark) 0.18f else 0.055f) * alphaScale).toArgb()
         maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
     }
 
-    // Layer 2: soft directional ambient shadow shifted downward and slightly inset horizontally.
-    val ambientBlur = (14.dp.toPx() * strength).coerceAtLeast(1f)
-    val ambientOffsetY = 6.dp.toPx() * strength
-    val ambientInsetX = 2.5.dp.toPx()
+    // Layer 2: soft directional ambient shadow calibrated to prism_ui `menuShadows` (alpha 0.118 light).
+    val ambientBlur = (24.dp.toPx() * strength).coerceAtLeast(1f)
+    val ambientOffsetY = 8.dp.toPx() * strength
+    val ambientInsetX = 2.dp.toPx()
     val ambientInsetTop = 2.dp.toPx()
     val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = shadowBase.copy(alpha = (if (isDark) 0.30f else 0.07f) * alphaScale).toArgb()
+        color = shadowBase.copy(alpha = (if (isDark) 0.24f else 0.118f) * alphaScale).toArgb()
         maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
     }
 
     onDrawBehind {
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            native.drawRoundRect(
-                ambientInsetX,
-                ambientOffsetY + ambientInsetTop,
-                (size.width - ambientInsetX).coerceAtLeast(ambientInsetX),
-                size.height + ambientOffsetY,
-                radius,
-                radius,
-                ambientPaint,
-            )
-            native.drawRoundRect(
-                contactInsetX,
-                contactOffsetY,
-                (size.width - contactInsetX).coerceAtLeast(contactInsetX),
-                size.height + contactOffsetY,
-                radius,
-                radius,
-                contactPaint,
-            )
+        clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.drawRoundRect(
+                    ambientInsetX,
+                    ambientOffsetY + ambientInsetTop,
+                    (size.width - ambientInsetX).coerceAtLeast(ambientInsetX),
+                    size.height + ambientOffsetY,
+                    radius,
+                    radius,
+                    ambientPaint,
+                )
+                native.drawRoundRect(
+                    contactInsetX,
+                    contactOffsetY,
+                    (size.width - contactInsetX).coerceAtLeast(contactInsetX),
+                    size.height + contactOffsetY,
+                    radius,
+                    radius,
+                    contactPaint,
+                )
+            }
         }
     }
 }

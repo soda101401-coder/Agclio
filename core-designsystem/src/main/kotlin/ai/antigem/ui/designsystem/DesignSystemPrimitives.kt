@@ -44,8 +44,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +135,57 @@ internal fun dsStaticCardShadow(
     @Suppress("UNUSED_PARAMETER") flat: Boolean = false
 ): Dp = 0.dp
 
+/**
+ * Exterior-only subtle card elevation calibrated to FlClash `DashboardShadows.e1`:
+ * contact micro-shadow + soft downward ambient shadow punched out with [ClipOp.Difference]
+ * so white cards lift subtly off pale canvases without heavy Material drop shadows.
+ */
+internal fun Modifier.dsCardElevationShadow(
+    shape: Shape,
+    isDark: Boolean,
+    enabled: Boolean = true,
+): Modifier = if (!enabled) this else drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val clipOutlinePath = Path().apply { addOutline(outline) }
+        val androidPath = clipOutlinePath.asAndroidPath()
+        val shadowBase = Color(0xFF0F172A)
+
+        val contactBlur = 1.2.dp.toPx().coerceAtLeast(1f)
+        val contactOffsetY = 0.5.dp.toPx()
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.20f else 0.042f).toArgb()
+            maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        val ambientBlur = 14.dp.toPx().coerceAtLeast(1f)
+        val ambientOffsetY = 4.dp.toPx()
+        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = shadowBase.copy(alpha = if (isDark) 0.24f else 0.068f).toArgb()
+            maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+
+        onDrawBehind {
+            clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.translate(0f, ambientOffsetY)
+                    native.drawPath(androidPath, ambientPaint)
+                    native.restore()
+
+                    native.save()
+                    native.translate(0f, contactOffsetY)
+                    native.drawPath(androidPath, contactPaint)
+                    native.restore()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun DsCard(
     modifier: Modifier = Modifier,
@@ -135,11 +198,11 @@ fun DsCard(
 ) {
     val isDark = isAppInDarkTheme()
     val cardShape = RoundedCornerShape(cornerRadius)
-    val cardModifier = if (borderColor == null && isDark) {
-        modifier.fillMaxWidth().dsSubtleSpecularHighlight(cardShape, enabled = true)
-    } else {
-        modifier.fillMaxWidth()
-    }
+    val rimEnabled = borderColor == null && containerColor.alpha > 0.01f
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .dsCardElevationShadow(shape = cardShape, isDark = isDark, enabled = !flat && containerColor.alpha > 0.01f)
+        .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE, enabled = rimEnabled)
     Surface(
         modifier = cardModifier,
         shape = cardShape,
@@ -179,6 +242,7 @@ fun DsGroupedCard(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
+                .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = cardRimEnabled)
                 .dsSurfaceInnerRim(
                     shape = groupShape,
                     tier = DsSurfaceRimTier.TACTILE,
@@ -210,6 +274,7 @@ fun DsGroupedCard(
             modifier = Modifier
                 .matchParentSize()
                 .dsTactileShell(tactileState, groupShape, enabled = true)
+                .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = cardRimEnabled)
                 .dsSurfaceInnerRim(
                     shape = groupShape,
                     tier = DsSurfaceRimTier.TACTILE,
@@ -252,10 +317,15 @@ fun DsSettingsGroup(
     if (count <= 0) return
     val isDark = isAppInDarkTheme()
     val shadow = dsStaticCardShadow(isDark, containerColor)
+    val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val rimEnabled = containerColor.alpha > 0.01f
     val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
+        modifier = modifier
+            .fillMaxWidth()
+            .dsCardElevationShadow(shape = groupShape, isDark = isDark, enabled = rimEnabled)
+            .dsSurfaceInnerRim(shape = groupShape, tier = DsSurfaceRimTier.TACTILE, enabled = rimEnabled),
+        shape = groupShape,
         color = containerColor,
         contentColor = contentColor,
         border = null,

@@ -223,9 +223,9 @@ internal fun ChatComposerWorkspaceControl(
                 .dsFloatingControlElevation(shape = wsShape, isDark = isDark)
                 .then(
                     if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
-                    else Modifier.pressScaleFeedback(pressed = capsulePressed).dsSubtleSpecularHighlight(wsShape)
-                )
-                .dsSurfaceInnerRim(shape = wsShape, tier = DsSurfaceRimTier.FLOATING),
+                    else Modifier.pressScaleFeedback(pressed = capsulePressed)
+                        .dsSurfaceInnerRim(shape = wsShape, tier = DsSurfaceRimTier.FLOATING)
+                ),
             shape = wsShape,
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
             border = dsFloatingControlBorder(),

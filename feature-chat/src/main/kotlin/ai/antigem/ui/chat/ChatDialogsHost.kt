@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsSoftPopoverShadow
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.openAgentSignInBrowser
@@ -479,6 +483,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xxl),
             contentAlignment = Alignment.Center
         ) {
+            val modalShape = RoundedCornerShape(AgclioDesign.radii.sheet)
+            val modalIsDark = isAppInDarkTheme()
             Surface(
                 modifier = Modifier
                     .animateEnterExit(
@@ -488,17 +494,21 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                     .widthIn(max = 460.dp)
                     .fillMaxWidth()
                     .heightIn(max = 580.dp)
+                    .dsSoftPopoverShadow(
+                        elevation = if (modalIsDark) 16.dp else 18.dp,
+                        cornerRadius = AgclioDesign.radii.sheet,
+                        isDark = modalIsDark,
+                        alphaScale = 1f,
+                    )
+                    .dsSurfaceInnerRim(shape = modalShape, tier = DsSurfaceRimTier.FLOATING)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { /* Absorb clicks */ },
-                shape = RoundedCornerShape(AgclioDesign.radii.sheet),
+                shape = modalShape,
                 color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
-                border = BorderStroke(
-                    AgclioDesign.borders.hairline,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                shadowElevation = AgclioDesign.elevation.modal,
+                border = null,
+                shadowElevation = AgclioDesign.elevation.flat,
                 tonalElevation = AgclioDesign.elevation.flat
             ) {
                 ArtifactsDrawerContent(

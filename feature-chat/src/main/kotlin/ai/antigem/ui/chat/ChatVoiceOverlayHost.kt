@@ -1,5 +1,10 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsFloatingControlBorder
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.VoiceModeEngine
 import ai.antigem.core.voice.VoiceSessionPhase
@@ -733,16 +738,16 @@ internal fun MinimizedVoiceBar(
     }
     val subtitle = activeVoiceName.takeIf { it.isNotBlank() }
 
+    val miniVoiceShape = RoundedCornerShape(999.dp)
     Surface(
         onClick = onExpand,
-        shape = RoundedCornerShape(999.dp),
+        shape = miniVoiceShape,
         color = dsMaterialCardColor(MaterialTheme.colorScheme.surface).copy(alpha = 0.96f),
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        ),
-        shadowElevation = 6.dp,
+        border = dsFloatingControlBorder(),
+        shadowElevation = 0.dp,
         modifier = modifier
+            .dsFloatingControlElevation(shape = miniVoiceShape, isDark = isAppInDarkTheme())
+            .dsSurfaceInnerRim(shape = miniVoiceShape, tier = DsSurfaceRimTier.FLOATING)
     ) {
         Row(
             modifier = Modifier

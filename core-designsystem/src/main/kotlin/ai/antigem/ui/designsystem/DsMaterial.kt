@@ -238,10 +238,62 @@ fun Modifier.dsSubtleSpecularHighlight(
     }
 }
 
+internal data class DsPrismHairlineAlphas(
+    val side: Float,
+    val corner: Float,
+    val flat: Float,
+)
+
 /**
- * Restrained chamfered inner bevel for filled capsule buttons (especially dark/black primary pills).
- * Uses a finer 0.55dp top-to-bottom specular gradient rather than a uniform high-alpha white ring
- * so the button gains sculpted depth without showing an overt double-circle edge.
+ * Calibrated to FlClash `prism_ui` (`LiquidGlassRim.paintLine` / `kLine = 0.67dp`):
+ * continuous horizontal gradient `[side, corner, flat, flat, corner, side]` so top/bottom edges
+ * remain unbroken and crisp on light canvases while sides carry subtle optical darkening.
+ */
+internal fun dsPrismHairlineAlphas(
+    isDark: Boolean,
+    isSolid: Boolean,
+    tier: DsSurfaceRimTier,
+): DsPrismHairlineAlphas {
+    val scale = dsSurfaceRimAlphaScale(tier)
+    return if (isDark) {
+        if (isSolid) {
+            DsPrismHairlineAlphas(side = 0.065f * scale, corner = 0.12f * scale, flat = 0.08f * scale)
+        } else {
+            DsPrismHairlineAlphas(side = 0.08f * scale, corner = 0.15f * scale, flat = 0.10f * scale)
+        }
+    } else {
+        if (isSolid) {
+            DsPrismHairlineAlphas(side = 0.20f * scale, corner = 0.12f * scale, flat = 0.075f * scale)
+        } else {
+            DsPrismHairlineAlphas(side = 0.25f * scale, corner = 0.15f * scale, flat = 0.09f * scale)
+        }
+    }
+}
+
+internal fun dsPrismHairlineBrush(
+    width: Float,
+    height: Float,
+    tint: Color,
+    alphas: DsPrismHairlineAlphas,
+): Brush {
+    val across = ((minOf(width, height) * 0.5f) / width.coerceAtLeast(1f)).coerceIn(0.08f, 0.40f)
+    val q = across * 0.25f
+    return Brush.linearGradient(
+        0.00f to tint.copy(alpha = alphas.side),
+        q to tint.copy(alpha = alphas.corner),
+        across to tint.copy(alpha = alphas.flat),
+        (1f - across) to tint.copy(alpha = alphas.flat),
+        (1f - q) to tint.copy(alpha = alphas.corner),
+        1.00f to tint.copy(alpha = alphas.side),
+        start = Offset(0f, height * 0.5f),
+        end = Offset(width, height * 0.5f),
+    )
+}
+
+/**
+ * Sculpted 3D inner bevel for filled capsule buttons (calibrated to FlClash `prism_ui`):
+ * combines a continuous 0.67dp horizontal outer hairline on light fills with a two-band inner
+ * specular chamfer + soft volume cushion so buttons read as tactile 3D objects rather than flat strokes.
  */
 @Composable
 internal fun Modifier.dsButtonInnerBevel(
@@ -258,26 +310,43 @@ internal fun Modifier.dsButtonInnerBevel(
         } else {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
-            val bevelStrokePx = (0.55.dp * 2f).toPx()
-            val bevelStroke = Stroke(width = bevelStrokePx)
+            val bevelStroke = Stroke(width = (0.55.dp * 2f).toPx())
+            val cushionStroke = Stroke(width = (1.8.dp * 2f).toPx())
             if (isDarkFill) {
                 val rimBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.22f else 0.24f),
-                    0.42f to Color.White.copy(alpha = 0.09f),
-                    1.00f to Color.White.copy(alpha = 0.05f),
+                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.24f else 0.26f),
+                    0.42f to Color.White.copy(alpha = 0.08f),
+                    1.00f to Color.White.copy(alpha = 0.06f),
+                    startY = 0f,
+                    endY = size.height,
+                )
+                val cushionBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.07f),
+                    0.40f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = 0.14f),
                     startY = 0f,
                     endY = size.height,
                 )
                 onDrawWithContent {
                     drawContent()
                     clipPath(clipOutlinePath) {
+                        drawOutline(outline = outline, brush = cushionBrush, style = cushionStroke)
                         drawOutline(outline = outline, brush = rimBrush, style = bevelStroke)
                     }
                 }
             } else {
-                val outerStrokePx = (0.5.dp * 2f).toPx()
-                val outerColor = Color.Black.copy(alpha = if (isDarkTheme) 0.12f else 0.045f)
-                val insetPx = 0.55.dp.toPx()
+                val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
+                val outerBrush = dsPrismHairlineBrush(
+                    width = size.width,
+                    height = size.height,
+                    tint = if (isDarkTheme) Color.White else Color.Black,
+                    alphas = if (isDarkTheme) {
+                        DsPrismHairlineAlphas(side = 0.10f, corner = 0.15f, flat = 0.10f)
+                    } else {
+                        DsPrismHairlineAlphas(side = 0.18f, corner = 0.11f, flat = 0.075f)
+                    },
+                )
+                val insetPx = 0.67.dp.toPx()
                 val innerSize = androidx.compose.ui.geometry.Size(
                     (size.width - insetPx * 2f).coerceAtLeast(0f),
                     (size.height - insetPx * 2f).coerceAtLeast(0f),
@@ -285,20 +354,32 @@ internal fun Modifier.dsButtonInnerBevel(
                 val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
                     shape.createOutline(innerSize, layoutDirection, this)
                 } else null
+                val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
+                val innerH = innerSize.height.coerceAtLeast(1f)
                 val innerBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.18f else 0.42f),
-                    0.45f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.14f),
-                    1.00f to Color.White.copy(alpha = 0.05f),
+                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.20f else 0.48f),
+                    0.42f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.12f),
+                    1.00f to Color.White.copy(alpha = if (isDarkTheme) 0.05f else 0.14f),
                     startY = 0f,
-                    endY = innerSize.height.coerceAtLeast(1f),
+                    endY = innerH,
+                )
+                val cushionBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.13f),
+                    0.40f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = if (isDarkTheme) 0.08f else 0.03f),
+                    startY = 0f,
+                    endY = innerH,
                 )
                 onDrawWithContent {
                     drawContent()
                     clipPath(clipOutlinePath) {
-                        drawOutline(outline = outline, color = outerColor, style = Stroke(width = outerStrokePx))
-                        if (innerOutline != null) {
+                        drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
+                        if (innerOutline != null && innerClipPath != null) {
                             inset(insetPx) {
-                                drawOutline(outline = innerOutline, brush = innerBrush, style = Stroke(width = 0.55.dp.toPx()))
+                                clipPath(innerClipPath) {
+                                    drawOutline(outline = innerOutline, brush = cushionBrush, style = cushionStroke)
+                                    drawOutline(outline = innerOutline, brush = innerBrush, style = bevelStroke)
+                                }
                             }
                         }
                     }
@@ -310,23 +391,24 @@ internal fun Modifier.dsButtonInnerBevel(
 
 /** Optical rim intensity tier for two-layer dimensional surfaces. */
 enum class DsSurfaceRimTier {
-    /** Full-strength directional outer hairline + top-down specular bevel for floating capsules, bars, and popovers. */
+    /** Full-strength FlClash-calibrated outer hairline + 3D inner bevel for floating capsules, bars, and popovers. */
     FLOATING,
 
-    /** Restrained (~48%) dimensional rim for in-page cards, tracks, and filter pills so they feel sculpted without competing with floating chrome. */
+    /** Restrained (~50%) dimensional rim for in-page cards, tracks, and filter pills so they feel sculpted without competing with floating chrome. */
     TACTILE,
 }
 
 internal fun dsSurfaceRimAlphaScale(tier: DsSurfaceRimTier): Float = when (tier) {
     DsSurfaceRimTier.FLOATING -> 1f
-    DsSurfaceRimTier.TACTILE -> 0.48f
+    DsSurfaceRimTier.TACTILE -> 0.50f
 }
 
 /**
- * Unified two-layer dimensional rim: FlClash-calibrated 0.67dp directional outer hairline +
- * 0.55dp inset top-down inner specular bevel across LIQUID_GLASS, FROSTED, and SOLID modes.
- * Light mode uses a directional black sweep matching prism_ui's kLine = 0.67dp edge darkening
- * for crisp legibility on pale canvases, scaled by [tier].
+ * Unified FlClash `prism_ui`-calibrated dimensional surface rim:
+ * 1) Continuous 0.67dp (`kLine`) horizontal gradient outer hairline (`LiquidGlassRim.paintLine`)
+ *    keeping top, bottom, and side contours crisp and unbroken on light canvases;
+ * 2) Two-band inset 3D specular chamfer + soft volume cushion (`_shineBands`-inspired falloff)
+ *    giving cards, buttons, bars, and popovers subtle sculpted depth rather than a flat pasted stroke.
  */
 @Composable
 fun Modifier.dsSurfaceInnerRim(
@@ -338,6 +420,7 @@ fun Modifier.dsSurfaceInnerRim(
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID
     val scale = dsSurfaceRimAlphaScale(tier)
+    val hairlineAlphas = dsPrismHairlineAlphas(isDark = isDark, isSolid = isSolid, tier = tier)
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
             onDrawWithContent { drawContent() }
@@ -345,30 +428,12 @@ fun Modifier.dsSurfaceInnerRim(
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipOutlinePath = Path().apply { addOutline(outline) }
             val outerStroke = Stroke(width = (0.67.dp * 2f).toPx())
-            val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            val outerBrush = if (isDark) {
-                val side = Color.Black.copy(alpha = 0.22f * scale)
-                val pole = Color.White.copy(alpha = (if (isSolid) 0.10f else 0.14f) * scale)
-                Brush.sweepGradient(
-                    0.00f to side,
-                    0.25f to pole,
-                    0.50f to side,
-                    0.75f to pole,
-                    1.00f to side,
-                    center = center,
-                )
-            } else {
-                val side = Color.Black.copy(alpha = (if (isSolid) 0.15f else 0.19f) * scale)
-                val pole = Color.Black.copy(alpha = (if (isSolid) 0.06f else 0.075f) * scale)
-                Brush.sweepGradient(
-                    0.00f to side,
-                    0.25f to pole,
-                    0.50f to side,
-                    0.75f to pole,
-                    1.00f to side,
-                    center = center,
-                )
-            }
+            val outerBrush = dsPrismHairlineBrush(
+                width = size.width,
+                height = size.height,
+                tint = if (isDark) Color.White else Color.Black,
+                alphas = hairlineAlphas,
+            )
             val insetPx = 0.67.dp.toPx()
             val innerSize = androidx.compose.ui.geometry.Size(
                 (size.width - insetPx * 2f).coerceAtLeast(0f),
@@ -377,27 +442,40 @@ fun Modifier.dsSurfaceInnerRim(
             val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
                 shape.createOutline(innerSize, layoutDirection, this)
             } else null
-            val innerStroke = Stroke(width = 0.55.dp.toPx())
+            val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
+            val innerH = innerSize.height.coerceAtLeast(1f)
+            val chamferStroke = Stroke(width = (0.60.dp * 2f).toPx())
+            val cushionStroke = Stroke(width = (2.2.dp * 2f).toPx())
             val topAlpha = when {
-                isDark && isSolid -> 0.10f
-                isDark -> 0.20f
-                isSolid -> 0.32f
-                else -> 0.52f
+                isDark && isSolid -> 0.13f
+                isDark -> 0.22f
+                isSolid -> 0.38f
+                else -> 0.56f
             } * scale
             val innerBrush = Brush.verticalGradient(
                 0.00f to Color.White.copy(alpha = topAlpha),
-                0.45f to Color.White.copy(alpha = topAlpha * 0.28f),
-                1.00f to Color.White.copy(alpha = topAlpha * 0.14f),
+                0.42f to Color.White.copy(alpha = topAlpha * 0.16f),
+                1.00f to Color.White.copy(alpha = topAlpha * 0.26f),
                 startY = 0f,
-                endY = innerSize.height.coerceAtLeast(1f),
+                endY = innerH,
+            )
+            val cushionBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = (if (isDark) 0.065f else 0.14f) * scale),
+                0.40f to Color.Transparent,
+                1.00f to Color.Black.copy(alpha = (if (isDark) 0.08f else 0.032f) * scale),
+                startY = 0f,
+                endY = innerH,
             )
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
                     drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
-                    if (innerOutline != null) {
+                    if (innerOutline != null && innerClipPath != null) {
                         inset(insetPx) {
-                            drawOutline(outline = innerOutline, brush = innerBrush, style = innerStroke)
+                            clipPath(innerClipPath) {
+                                drawOutline(outline = innerOutline, brush = cushionBrush, style = cushionStroke)
+                                drawOutline(outline = innerOutline, brush = innerBrush, style = chamferStroke)
+                            }
                         }
                     }
                 }
@@ -444,7 +522,7 @@ fun Modifier.dsMaterialBackdrop(
     if (liquidBackdrop == null) {
         return clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
-            .dsSubtleSpecularHighlight(shape = shape, enabled = true)
+            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
     }
     if (material == GlassMaterialStyle.LIQUID_GLASS) {
         val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
@@ -461,8 +539,9 @@ fun Modifier.dsMaterialBackdrop(
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
         )
-        return glassModifier.dsSubtleSpecularHighlight(
+        return glassModifier.dsSurfaceInnerRim(
             shape = shape,
+            tier = DsSurfaceRimTier.FLOATING,
             enabled = true,
         )
     }
@@ -477,7 +556,7 @@ fun Modifier.dsMaterialBackdrop(
         tintColor = base.copy(alpha = tintAlpha),
         isDark = isDark,
     )
-    return frosted.dsSubtleSpecularHighlight(shape = shape, enabled = true)
+    return frosted.dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
 }
 
 /**
@@ -533,6 +612,7 @@ internal fun Modifier.dsInsetMaterialSurface(
         GlassMaterialStyle.SOLID -> this
             .clip(shape)
             .background(fill)
+            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.TACTILE, enabled = true)
         GlassMaterialStyle.FROSTED -> {
             val hairlineAlpha = when {
                 isDark -> if (focused) 0.22f else 0.14f

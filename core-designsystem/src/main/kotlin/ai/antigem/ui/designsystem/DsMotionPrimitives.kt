@@ -407,12 +407,18 @@ private fun DsOverscrollActionBadge(
 
     val isDark = ai.antigem.theme.isAppInDarkTheme()
     Surface(
-        modifier = modifier.dsSoftPopoverShadow(
-            elevation = if (isDark) 10.dp else 12.dp,
-            cornerRadius = 24.dp,
-            isDark = isDark,
-            alphaScale = 0.94f,
-        ),
+        modifier = modifier
+            .dsSoftPopoverShadow(
+                elevation = if (isDark) 10.dp else 12.dp,
+                cornerRadius = 24.dp,
+                isDark = isDark,
+                alphaScale = 0.94f,
+            )
+            .dsSurfaceInnerRim(
+                shape = CircleShape,
+                tier = DsSurfaceRimTier.FLOATING,
+                enabled = true,
+            ),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shadowElevation = AgclioDesign.elevation.flat,

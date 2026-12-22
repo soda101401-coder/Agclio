@@ -87,9 +87,8 @@ internal fun HistoryDrawerRunCapsule(
                 .dsFloatingControlElevation(shape = CircleShape, isDark = isAppInDarkTheme())
                 .then(
                     if (glass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
-                    else Modifier.dsSubtleSpecularHighlight(CircleShape, enabled = true)
+                    else Modifier.dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
                 )
-                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
         ) {
             Row(
                 modifier = Modifier

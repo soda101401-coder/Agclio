@@ -1,5 +1,8 @@
 package ai.antigem.ui.team
 
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsSoftPopoverShadow
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -410,12 +413,21 @@ internal fun TeamDotMessageContextOverlay(
                 }
 
                 // Floating rounded action menu card (回复 / 复制 / 选择文本)
+                val menuShape = RoundedCornerShape(22.dp)
                 Surface(
-                    modifier = Modifier.width(216.dp),
-                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .width(216.dp)
+                        .dsSoftPopoverShadow(
+                            elevation = if (isDark) 14.dp else 16.dp,
+                            cornerRadius = 22.dp,
+                            isDark = isDark,
+                            alphaScale = 1f,
+                        )
+                        .dsSurfaceInnerRim(shape = menuShape, tier = DsSurfaceRimTier.FLOATING),
+                    shape = menuShape,
                     color = cardColor,
-                    border = cardBorder,
-                    shadowElevation = 16.dp,
+                    border = null,
+                    shadowElevation = 0.dp,
                 ) {
                     Column(
                         modifier = Modifier

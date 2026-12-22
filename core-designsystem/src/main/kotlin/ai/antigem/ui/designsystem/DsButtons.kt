@@ -238,7 +238,11 @@ fun DsJoinedActionPair(first: DsAction, second: DsAction, modifier: Modifier = M
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (maxWidth >= width) {
             Row(
-                Modifier.width(width).clip(CircleShape).background(fill),
+                Modifier
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .dsButtonInnerBevel(shape = CircleShape, fillColor = fill, enabled = first.enabled || second.enabled),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 actions.forEachIndexed { index, action ->
