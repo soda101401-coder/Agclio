@@ -6,6 +6,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
@@ -60,23 +61,44 @@ internal fun AgyChatBackend.cacheOriginKey(origin: QueueOrigin? = null): String 
     }
 }
 
-internal fun AgyChatBackend.restoreBootCache(origin: QueueOrigin? = null) {
-    val key = cacheOriginKey(origin)
+internal fun AgyChatBackend.restoreBootCache() {
+    val origin = queueOrigin()
+    val key = cacheOriginKey()
     if (_availableModels.value.isEmpty()) {
-        bootCache.loadCatalog(key)?.let { cached ->
-            _availableModels.value = cached.models
-            ai.antigem.data.remote.AgyHubClient.updateModelRegistry(cached.models)
-            if (_selectedModelId.value.isBlank() && cached.selectedModelId.isNotBlank()) {
-                _selectedModelId.value = cached.selectedModelId
-            } else if (_selectedModelId.value.isBlank()) {
-                _selectedModelId.value = (cached.models.firstOrNull { it.isDefault } ?: cached.models.first()).id
-            }
-            recomputeEnabledModels()
-        }
+        bootCache.loadCatalog(key)?.let { applyBootCatalog(it) }
+        if (_availableModels.value.isEmpty()) restoreBridgeCatalogIfEmpty(origin)
     }
     if (_userEmail.value.isNullOrBlank()) {
         bootCache.loadUserEmail(key)?.let { _userEmail.value = it }
     }
+}
+
+private fun AgyChatBackend.restoreBridgeCatalogIfEmpty(origin: QueueOrigin) {
+    if (origin.runtimeId == null || !ModelCatalogBridgeClient.isAvailable()) return
+    val key = cacheOriginKey(origin)
+    val scope = ModelCatalogBridgeClient.storageScope()
+    val revision = authReadRevision.get()
+    backendScope.launch(Dispatchers.Main.immediate) {
+        val cached = withContext(Dispatchers.IO) { bootCache.loadCatalogPreferRust(key, scope) } ?: return@launch
+        synchronized(this@restoreBridgeCatalogIfEmpty) {
+            if (queueOrigin() == origin && authReadRevision.get() == revision &&
+                ModelCatalogBridgeClient.storageScope() == scope && _availableModels.value.isEmpty()
+            ) {
+                applyBootCatalog(cached)
+            }
+        }
+    }
+}
+
+private fun AgyChatBackend.applyBootCatalog(cached: AgyBootCache.CachedCatalog) {
+    _availableModels.value = cached.models
+    ai.antigem.data.remote.AgyHubClient.updateModelRegistry(cached.models)
+    if (_selectedModelId.value.isBlank()) {
+        _selectedModelId.value = cached.selectedModelId.ifBlank {
+            (cached.models.firstOrNull { it.isDefault } ?: cached.models.first()).id
+        }
+    }
+    recomputeEnabledModels()
 }
 
 internal fun AgyChatBackend.setModelEnabledImpl(modelId: String, isEnabled: Boolean) {
@@ -520,6 +542,7 @@ internal fun AgyChatBackend.projectAccount(origin: QueueOrigin) {
         _selectedModelId.value = saved?.modelId ?: diskCatalog?.selectedModelId.orEmpty()
         recomputeEnabledModels()
         saved?.summary?.let { applyQuotaSummary(it) }
+        if (_availableModels.value.isEmpty()) restoreBridgeCatalogIfEmpty(origin)
     }
 }
 

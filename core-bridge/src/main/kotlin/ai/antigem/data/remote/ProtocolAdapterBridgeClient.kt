@@ -24,6 +24,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -94,12 +95,9 @@ object ProtocolAdapterBridgeClient {
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val req = chain.request()
-                val routed = RustPublicServices.route(req)
-                val finalReq = routed ?: req.newBuilder()
-                    .header(AuthPreferences.currentFramedHeader, "1")
-                    .build()
-                chain.proceed(finalReq)
+                val routed = RustPublicServices.route(chain.request())
+                    ?: throw IOException("本机协议适配服务不可用。")
+                chain.proceed(routed)
             }
             .build()
     }

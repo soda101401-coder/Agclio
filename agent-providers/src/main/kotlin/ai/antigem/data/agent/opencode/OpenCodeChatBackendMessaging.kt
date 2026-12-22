@@ -35,7 +35,9 @@ internal fun OpenCodeChatBackend.startNewChatImpl() {
     _childInteractions.value = emptyList()
     clearNativeInbox()
     _nativeRevert.value = null
-    restoreCachedModelsIfEmpty(currentCatalogOrigin())
+    val catalogOrigin = currentCatalogOrigin()
+    restoreCachedModelsIfEmpty(catalogOrigin)
+    restoreBridgeCatalogIfEmpty(catalogOrigin)
     val id = newId("ses", descending = true)
     val conv = Conversation(
         id = id,

@@ -454,6 +454,9 @@ fn record_usage_in_dir(dir: &Path, req: RecordUsageRequest) -> io::Result<UsageS
         "add" | "" => apply_add(&mut summary, &req),
         "prefer_larger_totals" => apply_prefer_larger_totals(&mut summary, &req),
         "replace" => {
+            if req.updated_at_ms.is_some_and(|ts| ts < summary.updated_at_ms) {
+                return Ok(summary);
+            }
             summary.total_input_tokens = req.input_tokens;
             summary.total_output_tokens = req.output_tokens;
             summary.total_reasoning_tokens = req.reasoning_tokens;
@@ -734,6 +737,26 @@ mod tests {
         assert_eq!(s2.model_records[0].input_tokens, 2500);
         assert_eq!(s2.model_records[0].output_tokens, 500);
         assert_eq!(s2.revision, 2);
+    }
+
+    #[test]
+    fn keeps_newer_snapshot_when_an_older_replace_arrives_late() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = resolve_ledger_dir(tmp.path(), "default").unwrap();
+        let mut latest = base_req("conv-1");
+        latest.mode = Some("replace".to_owned());
+        latest.input_tokens = 2000;
+        latest.updated_at_ms = Some(2000);
+        let saved = record_usage_in_dir(&dir, latest).unwrap();
+
+        let mut stale = base_req("conv-1");
+        stale.mode = Some("replace".to_owned());
+        stale.input_tokens = 1000;
+        stale.updated_at_ms = Some(1000);
+        let result = record_usage_in_dir(&dir, stale).unwrap();
+        assert_eq!(result.total_input_tokens, 2000);
+        assert_eq!(result.updated_at_ms, 2000);
+        assert_eq!(result.revision, saved.revision);
     }
 
     #[test]

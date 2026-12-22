@@ -77,10 +77,13 @@ internal class AgyBootCache(context: Context) {
         )
     }.getOrNull()
 
-    suspend fun loadCatalogPreferRust(origin: String): CachedCatalog? {
+    suspend fun loadCatalogPreferRust(
+        origin: String,
+        scope: String = ModelCatalogBridgeClient.storageScope(),
+    ): CachedCatalog? {
         if (ModelCatalogBridgeClient.isAvailable()) {
             val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("agy", origin)
-            val snapshot = ModelCatalogBridgeClient.getCatalog(providerKey).getOrNull()
+            val snapshot = ModelCatalogBridgeClient.getCatalog(providerKey, scope = scope).getOrNull()
             if (snapshot != null && snapshot.models.isNotEmpty()) {
                 val models = snapshot.models.map { dto ->
                     dto.toAiModel(

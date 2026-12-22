@@ -1,12 +1,14 @@
 package ai.antigem.data.agent
 
+import ai.antigem.data.remote.UsageLedgerBridgeClient
 import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.ModelUsageRecord
-import ai.antigem.data.remote.UsageLedgerBridgeClient
 import ai.antigem.domain.model.SessionUsageSummary
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -112,21 +114,46 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
             compactionRecords = compactions.toList(),
             updatedAtMs = latestUpdated,
         )
-        if (hasData && conversationId.isNotBlank() && isBridgeAvailableSafe()) {
-            syncScope.launch {
-                runCatching {
-                    UsageLedgerBridgeClient.recordReplace(
-                        summary = result,
-                        costOnlyIsData = costOnlyIsData,
-                    )
-                }
-            }
-        }
+        if (hasData) mirrorSummary(result, costOnlyIsData = costOnlyIsData)
         return result
     }
 
     companion object {
         private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingWrites = mutableMapOf<Pair<String, String>, Job>()
+
+        // Keep replace and delete ordered for the same ledger entry while unrelated entries proceed.
+        private fun enqueueWrite(scope: String, conversationId: String, write: suspend () -> Unit) {
+            val key = scope to conversationId
+            val job = synchronized(pendingWrites) {
+                val previous = pendingWrites[key]
+                syncScope.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    write()
+                }.also { next ->
+                    pendingWrites[key] = next
+                    next.invokeOnCompletion {
+                        synchronized(pendingWrites) {
+                            if (pendingWrites[key] === next) pendingWrites.remove(key)
+                        }
+                    }
+                }
+            }
+            job.start()
+        }
+
+        fun mirrorSummary(
+            summary: SessionUsageSummary,
+            costOnlyIsData: Boolean = false,
+            scope: String? = null,
+        ): Boolean {
+            if (summary.conversationId.isBlank() || !isBridgeAvailableSafe()) return false
+            val targetScope = scope ?: UsageLedgerBridgeClient.storageScope()
+            enqueueWrite(targetScope, summary.conversationId) {
+                UsageLedgerBridgeClient.recordReplace(summary, costOnlyIsData, scope = targetScope)
+            }
+            return true
+        }
 
         private fun isBridgeAvailableSafe(): Boolean =
             runCatching { UsageLedgerBridgeClient.isAvailable() }.getOrDefault(false)
@@ -146,8 +173,9 @@ internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
 
         fun clearConversation(conversationId: String) {
             if (conversationId.isBlank() || !isBridgeAvailableSafe()) return
-            syncScope.launch {
-                runCatching { UsageLedgerBridgeClient.delete(conversationId) }
+            val scope = UsageLedgerBridgeClient.storageScope()
+            enqueueWrite(scope, conversationId) {
+                UsageLedgerBridgeClient.delete(conversationId, scope = scope)
             }
         }
     }

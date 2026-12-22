@@ -193,6 +193,7 @@ class AgyChatBackend(
     val quotaSummary: StateFlow<ai.antigem.domain.model.QuotaSummaryResponse?> = _quotaSummary.asStateFlow()
 
     internal val bootCache = AgyBootCache(application)
+    internal val authReadRevision = java.util.concurrent.atomic.AtomicLong()
 
     /** Live state for an inline `/btw` side question branched off the active conversation. */
     data class SideQuestionState(
@@ -303,8 +304,6 @@ class AgyChatBackend(
     internal var loginRpcJob: Job? = null
 
     internal val loginRevision = java.util.concurrent.atomic.AtomicLong()
-
-    internal val authReadRevision = java.util.concurrent.atomic.AtomicLong()
 
     internal val quotaReadRevision = java.util.concurrent.atomic.AtomicLong()
 
