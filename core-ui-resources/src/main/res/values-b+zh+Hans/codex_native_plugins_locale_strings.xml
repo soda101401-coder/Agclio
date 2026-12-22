@@ -18,6 +18,8 @@
     <string name="agclio_codex_plugins_apps">应用：%1$s</string>
     <string name="agclio_codex_plugins_prompts">原生提示词：\n%1$s</string>
     <string name="agclio_codex_plugins_changes_submitted">已提交 Codex 原生插件设置。</string>
+    <string name="agclio_codex_plugins_changes_overridden">插件设置已保存，但被其他配置覆盖，未生效。</string>
+    <string name="agclio_codex_plugins_changes_unconfirmed">无法确认插件设置是否保存，请刷新插件列表。</string>
     <string name="agclio_codex_plugins_more">更多操作</string>
     <string name="agclio_codex_plugins_show_capabilities">查看能力</string>
     <string name="agclio_codex_plugins_installed">已安装</string>

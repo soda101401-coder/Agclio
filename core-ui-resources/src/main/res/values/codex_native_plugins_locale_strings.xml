@@ -18,6 +18,8 @@
     <string name="agclio_codex_plugins_apps">Apps: %1$s</string>
     <string name="agclio_codex_plugins_prompts">Native prompts:\n%1$s</string>
     <string name="agclio_codex_plugins_changes_submitted">Plugin settings submitted to Codex.</string>
+    <string name="agclio_codex_plugins_changes_overridden">Plugin settings were saved but overridden by another configuration.</string>
+    <string name="agclio_codex_plugins_changes_unconfirmed">Could not confirm that the plugin settings were saved. Refresh the plugin list.</string>
     <string name="agclio_codex_plugins_more">More actions</string>
     <string name="agclio_codex_plugins_show_capabilities">View capabilities</string>
     <string name="agclio_codex_plugins_installed">Installed</string>

@@ -344,7 +344,15 @@ private fun CodexPluginsContent(
                 put("mergeStrategy", "replace")
             })))
             put("reloadUserConfig", true)
-        }) { toast(context.getString(R.string.agclio_codex_plugins_changes_submitted)) }
+        }) { receipt ->
+            when ((receipt as? JsonObject).str("status")) {
+                "ok" -> toast(context.getString(R.string.agclio_codex_plugins_changes_submitted))
+                "okOverridden" -> AppToastHelper.showToast(
+                    context.getString(R.string.agclio_codex_plugins_changes_overridden), ChatToastType.INFO,
+                )
+                else -> toast(context.getString(R.string.agclio_codex_plugins_changes_unconfirmed), ok = false)
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {

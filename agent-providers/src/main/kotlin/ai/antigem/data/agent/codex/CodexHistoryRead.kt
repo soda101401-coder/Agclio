@@ -176,10 +176,13 @@ private suspend fun CodexChatBackend.readHistory(
     if (active) running.add(id) else running.remove(id)
     val catalogUpdated = updateThreadSummary(id, read, binding)
     if (!catalogUpdated) conversationCatalog.publish()
-    // The history is committed; auxiliary queue I/O cannot hold up terminal reconciliation.
+    // A reconnect can finish this selection before its original read returns.
+    val finishesSelection = ticket.full && historyFocus === ticket.focus && loadingHistory === ticket.focus
+    if (finishesSelection) loadingHistory = null
     ticket.inFlight = false
-    refreshQueue(id)
     emitNow()
+    if (finishesSelection && historyFocus === ticket.focus) _isLoadingConversation.value = false
+    refreshQueue(id)
     // Optional feature discovery must not block chat history or mark it as failed.
     if (completedTurnId == null) backendScope.launch(worker) {
         if (historyFocus === ticket.focus && attachedId == id && !_goalBusy.value) readGoal(id)

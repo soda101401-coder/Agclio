@@ -256,13 +256,20 @@ internal fun ChatModelSheetsHost(
             if (draft == null && action == AcpModelPickerAction.LOAD_DRAFT) acpDraftModels.load(id)
         }
         val ready = !connected && draft?.phase == AcpDraftModelsPhase.READY
+        val awaitingSessionModels = currentConv.sessionId.isNotBlank() && currentConv.parentConversationId == null &&
+            !currentConv.readOnly && !currentConv.paseo && !currentConv.isCloud &&
+            (controls?.connection == AgentConnection.DISCONNECTED || controls?.connection == AgentConnection.CONNECTING)
         val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
         val footer: (@Composable () -> Unit)? = if (ready) {
             { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
         } else agyAcpQuotaGroupPicker
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
-                models = if (ready) draft?.models.orEmpty() else controls?.models.orEmpty(),
+                models = when {
+                    ready -> draft?.models.orEmpty()
+                    awaitingSessionModels -> emptyList()
+                    else -> controls?.models.orEmpty()
+                },
                 selectedModelId = if (ready) draft?.modelId.orEmpty() else controls?.modelId.orEmpty(),
                 refreshing = draft?.phase == AcpDraftModelsPhase.LOADING || controls?.connection == AgentConnection.CONNECTING,
                 onRefresh = when (action) {
@@ -276,7 +283,10 @@ internal fun ChatModelSheetsHost(
                 modelExtra = footer,
                 onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
                 refreshLabel = if (action == AcpModelPickerAction.LOAD_DRAFT) stringResource(R.string.acp_start_model_load) else null,
-                emptyMessage = when (draft?.phase) {
+                emptyMessage = if (awaitingSessionModels) stringResource(
+                    if (controls?.connection == AgentConnection.CONNECTING) R.string.agclio_connection_connecting
+                    else R.string.agclio_connection_disconnected
+                ) else when (draft?.phase) {
                     AcpDraftModelsPhase.FAILED -> stringResource(R.string.acp_start_model_load_failed)
                     AcpDraftModelsPhase.UNSUPPORTED -> stringResource(R.string.acp_start_model_unsupported)
                     else -> if (currentConv.sessionId.isBlank() && action == AcpModelPickerAction.NONE &&
