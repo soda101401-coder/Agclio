@@ -392,7 +392,7 @@ impl Codex {
             }
         });
         let init = server.call("initialize", json!({
-            "clientInfo": {"name": "antigem", "title": "Agclio", "version": crate::version()},
+            "clientInfo": {"name": "agclio", "title": "Agclio", "version": crate::version()},
             "capabilities": {"experimentalApi": true, "requestAttestation": false,
                 "optOutNotificationMethods": ["turn/moderationMetadata", "rawResponseItem/completed", "rawResponse/completed"]}
         }), Duration::from_secs(45)).await;

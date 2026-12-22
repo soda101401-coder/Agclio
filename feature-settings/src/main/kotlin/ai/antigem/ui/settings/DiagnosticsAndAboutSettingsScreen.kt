@@ -166,7 +166,7 @@ internal fun AboutSubScreen(
                 when (index) {
                     0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = DsRoundedIcons.File, showChevron = true,
                         onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
-                    1 -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
+                    1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), subtitle = stringResource(R.string.agclio_about_third_party), icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
                     else -> DsSettingsRow("Lobe Icons", subtitle = stringResource(R.string.agclio_about_third_party), icon = DsRoundedIcons.File, showChevron = true,
                         onClick = { openUrl("$AGCLIO_PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
                 }

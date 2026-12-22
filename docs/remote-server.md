@@ -10,15 +10,15 @@ Use **SSH tunnel** for a private deployment. It needs no separate public Bridge 
 
 ```sh
 sha256sum -c SHA256SUMS
-install -d -m 700 "$HOME/.antigem"
-install -m 700 agclio-local-bridge agclio-runtime-core "$HOME/.antigem/"
+install -d -m 700 "$HOME/.agclio"
+install -m 700 agclio-local-bridge agclio-runtime-core "$HOME/.agclio/"
 ```
 
 4. Install only the Agent CLIs you plan to use. Prefer the app's component installer; for an explicitly managed CLI, set its executable path in the server profile.
 
 ## Connect the phone
 
-Open **Settings → Where agents run → SSH tunnel**. Enter the SSH host, port, username and credentials, then use **Test SSH**. Keep the generated localhost addresses unless you changed the actual listener ports. Under advanced settings, point the Bridge field at `~/.antigem/agclio-local-bridge` (or the path you installed). Save, then start the service and test the Bridge or the selected Agent. Use the SSH forwarding card for development web ports, not a public firewall rule.
+Open **Settings → Where agents run → SSH tunnel**. Enter the SSH host, port, username and credentials, then use **Test SSH**. Keep the generated localhost addresses unless you changed the actual listener ports. Under advanced settings, point the Bridge field at `~/.agclio/agclio-local-bridge` (or the path you installed). Save, then start the service and test the Bridge or the selected Agent. Use the SSH forwarding card for development web ports, not a public firewall rule.
 
 The app provisions the private Bridge token over SSH when needed. Stop if the token conflicts with an existing deployment; do not overwrite it blindly or pass it in command arguments. Store SSH credentials only in the intended profile. If SSH reports a changed host key, verify it independently before accepting the new key.
 

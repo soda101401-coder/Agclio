@@ -1,6 +1,6 @@
 //! Profile boundaries and cancellable-request-safe storage operations.
 
-use super::{fs::atomic_save, persistence_scope::shared_profile};
+use super::{fs::atomic_save, mcp_memory::persistence_scope::shared_profile};
 use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -124,7 +124,7 @@ impl<T: DeserializeOwned> JsonCache<T> {
             let mut cache = self.inner.lock().unwrap_or_else(|err| err.into_inner());
             if let Some((previous, _)) = cache.entries.remove(path) {
                 cache.bytes -= previous.size;
-                cache.order.retain(|entry| entry != path);
+                cache.order.retain(|entry| entry.as_path() != path);
             }
             while cache.entries.len() >= self.max_entries || cache.bytes + version.size > MAX_CACHED_BYTES {
                 let Some(evicted) = cache.order.pop_front() else { break };
