@@ -57,8 +57,8 @@ impl SessionRuntime {
     pub fn ingest_native_event(&self, key: &SessionKey, event: &serde_json::Value) {
         match key.provider {
             ProviderId::Codex => drivers::codex_projection::project_codex_bridge_frame(&self.store, &key.profile, event),
-            ProviderId::Claude => drivers::claude::project_claude_stream_event(&self.store, key, event),
-            ProviderId::Opencode => drivers::opencode::project_opencode_sse_event(&self.store, &key.profile, event),
+            ProviderId::Claude => drivers::claude_projection::project_claude_stream_event(&self.store, key, event),
+            ProviderId::Opencode => drivers::opencode_projection::project_opencode_sse_event(&self.store, &key.profile, event),
             ProviderId::Acp => drivers::acp::project_acp_update(&self.store, key, event),
             ProviderId::Agy => drivers::agy::project_agy_event(&self.store, key, event),
             ProviderId::Dsh => drivers::dsh::project_dsh_event(&self.store, key, event),

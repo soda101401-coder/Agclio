@@ -1,13 +1,14 @@
 //! Minimal Claude ProviderDriver backed directly by `claude_stdio::Host`.
 
+use super::claude_projection::project_claude_stream_event;
 use crate::{
     claude_stdio,
     session_runtime::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            now_ms, ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey,
-            SessionMessage, SessionSnapshot, SessionSummary, UsageSummary,
+            now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
+            SessionSummary,
         },
     },
 };
@@ -270,121 +271,5 @@ fn map_io_err(err: std::io::Error) -> DriverError {
         DriverError::unavailable(err.to_string())
     } else {
         DriverError::internal(err.to_string())
-    }
-}
-
-/// Projects a native Claude stream-json event directly into `SessionStore`.
-pub(crate) fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    match ev["type"].as_str() {
-        Some("stream_event") => {
-            let inner = &ev["event"];
-            if inner["type"].as_str() == Some("content_block_delta")
-                && inner["delta"]["type"].as_str() == Some("text_delta")
-            {
-                if let Some(delta) = inner["delta"]["text"].as_str() {
-                    let msg_id = ev["uuid"]
-                        .as_str()
-                        .unwrap_or("claude-live")
-                        .to_owned();
-                    store.apply_delta(
-                        key,
-                        SessionDelta::MessageAppend {
-                            message_id: msg_id,
-                            role: "assistant".to_owned(),
-                            turn_id: None,
-                            delta: delta.to_owned(),
-                        },
-                    );
-                }
-            }
-        }
-        Some("assistant") => {
-            let msg = &ev["message"];
-            let id = msg["id"]
-                .as_str()
-                .or_else(|| ev["uuid"].as_str())
-                .unwrap_or("claude-assistant")
-                .to_owned();
-            let text = msg["content"]
-                .as_array()
-                .map(|blocks| {
-                    blocks
-                        .iter()
-                        .filter(|b| b["type"].as_str() == Some("text"))
-                        .filter_map(|b| b["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            store.apply_delta(
-                key,
-                SessionDelta::MessageUpsert {
-                    message: SessionMessage {
-                        id,
-                        role: "assistant".to_owned(),
-                        text,
-                        thought: None,
-                        tool_calls: Vec::new(),
-                        turn_id: None,
-                        streaming: false,
-                        meta: Value::Null,
-                        updated_at_ms: now_ms(),
-                    },
-                },
-            );
-        }
-        Some("control_request") => {
-            if let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) {
-                let kind = ev["request"]["subtype"]
-                    .as_str()
-                    .unwrap_or("control_request")
-                    .to_owned();
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            title: kind.clone(),
-                            kind,
-                            payload: ev["request"].clone(),
-                        },
-                    },
-                );
-            }
-        }
-        Some("result") => {
-            let is_error = ev["is_error"].as_bool().unwrap_or(false);
-            if let Some(usage) = ev["usage"].as_object() {
-                let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-                let output = usage.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
-                let cached = usage
-                    .get("cache_read_input_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                store.apply_delta(
-                    key,
-                    SessionDelta::UsageUpdated {
-                        usage: UsageSummary {
-                            input_tokens: input,
-                            output_tokens: output,
-                            cached_input_tokens: cached,
-                            total_tokens: input + output,
-                        },
-                    },
-                );
-            }
-            let run_state = if is_error {
-                RunState {
-                    phase: RunPhase::Error,
-                    active_turn_id: None,
-                    status_text: None,
-                    error: ev["result"].as_str().map(str::to_owned),
-                }
-            } else {
-                RunState::default()
-            };
-            store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
-        }
-        _ => {}
     }
 }

@@ -368,8 +368,8 @@ async fn runtime_dispatches_driver_commands_with_profile_isolation() {
 #[test]
 fn projects_claude_opencode_and_acp_native_events() {
     use super::drivers::{
-        acp::project_acp_update, claude::project_claude_stream_event,
-        opencode::parse_opencode_messages,
+        acp::project_acp_update, claude_projection::project_claude_stream_event,
+        opencode_projection::parse_opencode_messages,
     };
 
     let store = SessionStore::new();
@@ -647,4 +647,109 @@ fn projects_codex_reasoning_tools_hooks_and_goals_without_loss() {
     assert_eq!(turn_msg.tool_calls[1].status, "SUCCESS");
     assert_eq!(turn_msg.tool_calls[1].output, "ok");
     assert_eq!(snap.native_ext["goal"]["goal"], "Migrate to Rust");
+}
+
+#[test]
+fn projects_claude_tools_thinking_compaction_and_opencode_tools_patches() {
+    let runtime = SessionRuntime::builder().build();
+
+    // Claude: thinking_delta + assistant tool_use + user tool_result correlation + compact_boundary
+    let cl_key = SessionKey::validated("default", ProviderId::Claude, "cl-rich").unwrap();
+    runtime.ingest_native_event(
+        &cl_key,
+        &json!({
+            "type": "stream_event",
+            "uuid": "msg-c1",
+            "event": { "type": "content_block_delta", "delta": { "type": "thinking_delta", "thinking": "Plan first" } }
+        }),
+    );
+    runtime.ingest_native_event(
+        &cl_key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "msg-c1",
+                "content": [
+                    { "type": "thinking", "thinking": "Plan first" },
+                    { "type": "tool_use", "id": "tu-1", "name": "Bash", "input": { "command": "pwd" } },
+                    { "type": "text", "text": "Done" }
+                ]
+            }
+        }),
+    );
+    runtime.ingest_native_event(
+        &cl_key,
+        &json!({
+            "type": "user",
+            "message": {
+                "content": [
+                    { "type": "tool_result", "tool_use_id": "tu-1", "content": "/workspace", "is_error": false }
+                ]
+            }
+        }),
+    );
+    runtime.ingest_native_event(
+        &cl_key,
+        &json!({
+            "type": "system",
+            "uuid": "cmp-1",
+            "subtype": "compact_boundary",
+            "compact_metadata": { "trigger": "auto" }
+        }),
+    );
+    let cl_snap = runtime.store().snapshot(&cl_key).unwrap();
+    let cl_msg = cl_snap.messages.iter().find(|m| m.id == "msg-c1").unwrap();
+    assert_eq!(cl_msg.thought.as_deref(), Some("Plan first"));
+    assert_eq!(cl_msg.tool_calls[0].id, "tu-1");
+    assert_eq!(cl_msg.tool_calls[0].status, "SUCCESS");
+    assert_eq!(cl_msg.tool_calls[0].output, "/workspace");
+    assert!(cl_snap.messages.iter().any(|m| m.id == "cmp-1" && m.role == "summary"));
+
+    // OpenCode: reasoning + tool + patch + permission.replied
+    let oc_key = SessionKey::validated("default", ProviderId::Opencode, "oc-rich").unwrap();
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "message.part.updated",
+            "properties": {
+                "part": { "sessionID": "oc-rich", "messageID": "om1", "type": "reasoning", "text": "Analyzing..." }
+            }
+        }),
+    );
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "message.part.updated",
+            "properties": {
+                "part": {
+                    "sessionID": "oc-rich",
+                    "messageID": "om1",
+                    "type": "tool",
+                    "callID": "call-1",
+                    "tool": "bash",
+                    "state": { "status": "completed", "input": { "command": "ls" }, "output": "ok" }
+                }
+            }
+        }),
+    );
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "permission.updated",
+            "properties": { "sessionID": "oc-rich", "id": "p-9", "title": "Allow" }
+        }),
+    );
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "permission.replied",
+            "properties": { "sessionID": "oc-rich", "permissionID": "p-9" }
+        }),
+    );
+    let oc_snap = runtime.store().snapshot(&oc_key).unwrap();
+    let oc_msg = oc_snap.messages.iter().find(|m| m.id == "om1").unwrap();
+    assert_eq!(oc_msg.thought.as_deref(), Some("Analyzing..."));
+    assert_eq!(oc_msg.tool_calls[0].id, "call-1");
+    assert_eq!(oc_msg.tool_calls[0].status, "SUCCESS");
+    assert!(oc_snap.pending_approvals.is_empty());
 }

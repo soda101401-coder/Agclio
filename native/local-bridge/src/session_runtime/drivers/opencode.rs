@@ -1,13 +1,14 @@
 //! Direct native HTTP OpenCode ProviderDriver (zero intermediate layers).
 
+use super::opencode_projection::{parse_opencode_messages, project_opencode_sse_event};
 use crate::{
     opencode_proxy::OpenCodeProxy,
     session_runtime::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionMessage,
-            SessionSnapshot, SessionSummary,
+            now_ms, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
+            SessionSummary,
         },
     },
 };
@@ -338,141 +339,5 @@ impl ProviderDriver for OpenCodeDriver {
             }
             Ok(resp.json().await.unwrap_or_else(|_| json!({ "ok": true })))
         })
-    }
-}
-
-pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> SessionSnapshot {
-    let mut snap = SessionSnapshot::empty(key.clone());
-    for item in items {
-        let info = &item["info"];
-        let id = info["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("opencode-msg")
-            .to_owned();
-        let role = info["role"].as_str().unwrap_or("assistant").to_owned();
-        let text = item["parts"]
-            .as_array()
-            .map(|parts| {
-                parts
-                    .iter()
-                    .filter(|p| p["type"].as_str() == Some("text"))
-                    .filter_map(|p| p["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
-        snap.messages.push(SessionMessage {
-            id,
-            role,
-            text,
-            thought: None,
-            tool_calls: Vec::new(),
-            turn_id: None,
-            streaming: false,
-            meta: Value::Null,
-            updated_at_ms: info["time"]["created"].as_i64().unwrap_or_else(now_ms),
-        });
-    }
-    snap
-}
-
-/// Projects a native OpenCode `/event` SSE JSON payload directly into `SessionStore`.
-pub(crate) fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Value) {
-    let props = &ev["properties"];
-    let session_id = props["sessionID"]
-        .as_str()
-        .or_else(|| props["part"]["sessionID"].as_str())
-        .or_else(|| props["info"]["sessionID"].as_str())
-        .filter(|s| !s.is_empty());
-    let Some(session_id) = session_id else {
-        return;
-    };
-    let Ok(key) = SessionKey::validated(profile, ProviderId::Opencode, session_id) else {
-        return;
-    };
-
-    match ev["type"].as_str() {
-        Some("message.part.updated") => {
-            let part = &props["part"];
-            if part["type"].as_str() == Some("text") {
-                let msg_id = part["messageID"]
-                    .as_str()
-                    .or_else(|| part["id"].as_str())
-                    .unwrap_or("opencode-live")
-                    .to_owned();
-                if let Some(delta) = props["delta"].as_str().filter(|s| !s.is_empty()) {
-                    store.apply_delta(
-                        &key,
-                        SessionDelta::MessageAppend {
-                            message_id: msg_id,
-                            role: "assistant".to_owned(),
-                            turn_id: None,
-                            delta: delta.to_owned(),
-                        },
-                    );
-                } else if let Some(text) = part["text"].as_str() {
-                    store.apply_delta(
-                        &key,
-                        SessionDelta::MessageUpsert {
-                            message: SessionMessage {
-                                id: msg_id,
-                                role: "assistant".to_owned(),
-                                text: text.to_owned(),
-                                thought: None,
-                                tool_calls: Vec::new(),
-                                turn_id: None,
-                                streaming: true,
-                                meta: Value::Null,
-                                updated_at_ms: now_ms(),
-                            },
-                        },
-                    );
-                }
-            }
-        }
-        Some("session.status") => {
-            let status_type = props["status"]["type"].as_str().unwrap_or("idle");
-            let phase = match status_type {
-                "busy" | "running" => RunPhase::Running,
-                "error" => RunPhase::Error,
-                _ => RunPhase::Idle,
-            };
-            store.apply_delta(
-                &key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: props["status"]["message"].as_str().map(str::to_owned),
-                    },
-                },
-            );
-        }
-        Some("session.idle") => {
-            store.apply_delta(
-                &key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState::default(),
-                },
-            );
-        }
-        Some("permission.updated") => {
-            if let Some(request_id) = props["id"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ApprovalAdded {
-                        approval: crate::session_runtime::types::ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: props["type"].as_str().unwrap_or("opencode_permission").to_owned(),
-                            title: props["title"].as_str().unwrap_or("Permission").to_owned(),
-                            payload: props.clone(),
-                        },
-                    },
-                );
-            }
-        }
-        _ => {}
     }
 }
