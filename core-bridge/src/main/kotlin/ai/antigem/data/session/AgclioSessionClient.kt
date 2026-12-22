@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicReference
 class AgclioSessionClient(
     private val baseUrlProvider: () -> String,
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
+    private val requestAuthorizer: (suspend (Request) -> Request)? = null,
+    private val wsRequestAuthorizer: ((Request) -> Request)? = null,
     httpClient: OkHttpClient? = null,
 ) {
     companion object {
@@ -236,15 +238,16 @@ class AgclioSessionClient(
             .build()
             .toString()
             .replaceFirst("http", "ws")
-        val req = Request.Builder().url(url)
+        val rawReq = Request.Builder().url(url)
             .applyHeaders(initialKey.profile, extraHeaders)
             .build()
+        val req = wsRequestAuthorizer?.invoke(rawReq) ?: rawReq
         val socket = wsHttp.newWebSocket(req, stream.listener)
         stream.attach(socket)
         return stream
     }
 
-    private fun postCommand(
+    private suspend fun postCommand(
         profile: String,
         body: JsonObject,
         extraHeaders: Map<String, String>,
@@ -258,8 +261,9 @@ class AgclioSessionClient(
         return executeJson(req)
     }
 
-    private fun executeJson(request: Request): JsonObject {
-        http.newCall(request).execute().use { response ->
+    private suspend fun executeJson(request: Request): JsonObject {
+        val routed = requestAuthorizer?.invoke(request) ?: request
+        http.newCall(routed).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful || obj?.get("success")?.jsonPrimitive?.booleanOrNull != true) {

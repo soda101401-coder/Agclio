@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit
 class TeamControlClient(
     private val baseUrlProvider: () -> String,
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
+    private val requestAuthorizer: (suspend (Request) -> Request)? = null,
     httpClient: OkHttpClient? = null,
 ) {
     companion object {
@@ -110,7 +111,7 @@ class TeamControlClient(
         }
     }
 
-    private fun postJson(
+    private suspend fun postJson(
         path: String,
         body: JsonObject,
         extraHeaders: Map<String, String>,
@@ -124,8 +125,9 @@ class TeamControlClient(
         return executeJson(req)
     }
 
-    private fun executeJson(request: Request): JsonObject {
-        http.newCall(request).execute().use { response ->
+    private suspend fun executeJson(request: Request): JsonObject {
+        val routed = requestAuthorizer?.invoke(request) ?: request
+        http.newCall(routed).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful || obj?.get("success")?.jsonPrimitive?.booleanOrNull == false) {
