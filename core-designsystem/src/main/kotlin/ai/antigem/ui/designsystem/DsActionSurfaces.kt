@@ -759,7 +759,8 @@ fun DsAnchoredPopup(
                             else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
                                 .dsPopupOvershootStretch(slideController, expanded, RoundedCornerShape(AgclioDesign.radii.popover)),
                             contentPadding = PaddingValues(0.dp),
-                            backdrop = true
+                            backdrop = true,
+                            elasticPress = false
                         ) {
                             CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded, LocalPopupSlideController provides slideController) {
                                 Column(

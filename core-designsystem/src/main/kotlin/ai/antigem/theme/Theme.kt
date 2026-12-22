@@ -35,9 +35,6 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
 val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
-/** Current 4-tier surface hierarchy level (Page -> Card -> Block -> Inset). */
-val LocalSurfaceLevel = compositionLocalOf { DsSurfaceLevel.Page }
-
 /**
  * Dark-only elevated surface scope (aligned with prism_ui ElevatedSurfaceTheme).
  * Lifts surface tokens up one rung in dark/OLED themes so modal sheets, dialogs, and overlays
@@ -90,7 +87,6 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
-        LocalSurfaceLevel provides DsSurfaceLevel.Page,
         LocalThemeColors provides darkColors,
         LocalSettingsGlyphPalette provides glyphPalette
     ) {
@@ -231,7 +227,6 @@ fun GeminiTheme(
     }
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
-        LocalSurfaceLevel provides DsSurfaceLevel.Page,
         LocalActivityNavigationBarSurfaces provides navigationBarSurfaces,
         LocalThemeColors provides themeColors,
         LocalSettingsGlyphPalette provides glyphPalette,

@@ -605,7 +605,8 @@ internal fun MessageAnchorScrubber(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
                     cornerRadius = 22.dp,
                     backdrop = true,
-                    animateSizeChanges = true
+                    animateSizeChanges = true,
+                    elasticPress = false
                 ) {
                     Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, previewAnchors.size),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

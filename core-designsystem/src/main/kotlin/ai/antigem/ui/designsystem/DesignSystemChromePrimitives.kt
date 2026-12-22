@@ -631,6 +631,7 @@ fun DsFloatingPopover(
     backdrop: Boolean = false,
     animateSizeChanges: Boolean = false,
     opaque: Boolean = false,
+    elasticPress: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -648,16 +649,19 @@ fun DsFloatingPopover(
     val resolvedShadow = shadowElevation ?: DsMaterialPreset.popoverShadowElevation.resolve(isDark)
     val jellyOwnsShadow = LocalJellyOwnsPopoverShadow.current
     val bodyOnly = LocalFluidPopupBody.current == true
-    val surfaceModifier = if (bodyOnly) modifier else modifier.dsFloatingSurfaceChrome(
-        shape = shape,
-        isDark = isDark,
-        usePopoverShadow = true,
-        popoverCornerRadius = cornerRadius,
-        popoverElevation = resolvedShadow,
-        shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
-        rimEnabled = base.alpha > 0.01f,
-        elevationEnabled = !jellyOwnsShadow,
-    )
+    val enableElastic = !bodyOnly && elasticPress && ThemeManager.popupMotionStyle != PopupMotionStyle.CRISP
+    val surfaceModifier = if (bodyOnly) modifier else modifier
+        .dsElasticPress(enabled = enableElastic, highlightShape = shape)
+        .dsFloatingSurfaceChrome(
+            shape = shape,
+            isDark = isDark,
+            usePopoverShadow = true,
+            popoverCornerRadius = cornerRadius,
+            popoverElevation = resolvedShadow,
+            shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
+            rimEnabled = base.alpha > 0.01f,
+            elevationEnabled = !jellyOwnsShadow,
+        )
     Surface(
         modifier = surfaceModifier,
         shape = shape,

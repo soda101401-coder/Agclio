@@ -573,7 +573,9 @@ internal fun FileExplorerFloatingBottomDock(
             color = dsMaterialCardColor(dockBase),
             border = null,
             backdropBase = dockBase,
-            modifier = Modifier.size(dockHeight).pressScaleFeedback(searchInteraction),
+            modifier = Modifier
+                .size(dockHeight)
+                .dsElasticPress(enabled = !dsMaterialHasBackdrop(), highlightShape = CircleShape),
         ) {
             Box(
                 modifier = Modifier

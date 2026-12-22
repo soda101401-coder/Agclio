@@ -24,6 +24,7 @@ import ai.antigem.theme.isJellyPopupMotionEnabled
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
@@ -246,7 +247,7 @@ internal fun ChatComposerWorkspaceControl(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
                 .dsFluidPopupTrigger(workspaceTrigger, enabled = fluidAnimation)
-                .then(if (!wsGlass) Modifier.pressScaleFeedback(pressed = capsulePressed) else Modifier)
+                .dsElasticPress(enabled = !wsGlass, highlightShape = wsShape)
                 .dsFloatingSurfaceChrome(
                     shape = wsShape,
                     isDark = isDark,

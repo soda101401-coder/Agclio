@@ -135,7 +135,8 @@ fun DsNotificationCard(
             .heightIn(min = 48.dp),
         contentPadding = PaddingValues(0.dp),
         backdrop = backdrop,
-        animateSizeChanges = true
+        animateSizeChanges = true,
+        elasticPress = false
     ) {
         DisableSelection {
             Row(

@@ -11,13 +11,11 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -108,10 +106,12 @@ internal fun ChatHistoryV5BottomEnginePill(
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .graphicsLayer { translationX = if (reducedMotion) 0f else dragOffset.value }
-                .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
-                .then(
-                    if (glass) Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
-                    else Modifier.pressScaleFeedback(pillInteraction)
+                .dsElasticPress(enabled = !glass, highlightShape = CircleShape)
+                .dsFloatingSurfaceChrome(
+                    shape = CircleShape,
+                    isDark = isDark,
+                    backdropBase = card,
+                    pressedScale = 1.03f,
                 )
                 .pointerInput(layoutDirection) {
                     var totalDrag = 0f
@@ -152,7 +152,6 @@ internal fun ChatHistoryV5BottomEnginePill(
                 }
                 .clip(CircleShape)
                 .background(if (glass) Color.Transparent else dsMaterialCardColor(card))
-                .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = !glass)
                 .clickable(
                     interactionSource = pillInteraction,
                     indication = LocalIndication.current,

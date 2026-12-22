@@ -303,7 +303,8 @@ internal fun BoxScope.TimelineMentionSuggestions(
     ) {
         ai.antigem.ui.designsystem.DsFloatingPopover(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs)
+            contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs),
+            elasticPress = false
         ) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
                 if (dshCandidates.isNotEmpty()) {

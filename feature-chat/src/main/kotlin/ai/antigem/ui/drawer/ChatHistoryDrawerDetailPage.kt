@@ -8,17 +8,14 @@ import androidx.compose.ui.unit.Dp
 import ai.antigem.core.resources.R
 import ai.antigem.navigation.appPredictiveBackForeground
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import androidx.compose.foundation.background
@@ -152,20 +149,19 @@ internal fun ChatHistoryV5NewChatButton(
     val newChatInteraction = remember { MutableInteractionSource() }
     val newChatGlass = dsMaterialHasBackdrop()
     val isDark = isAppInDarkTheme()
-    val newChatMaterial = if (newChatGlass) {
-        Modifier.dsMaterialBackdrop(CircleShape, card, pressedScale = 1.03f)
-    } else {
-        Modifier.pressScaleFeedback(newChatInteraction)
-    }
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .dsDockCollapseLowerLayer(progress = dockProgress, slideDistanceDp = 64.dp)
-            .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
-            .then(newChatMaterial)
+            .dsElasticPress(enabled = !newChatGlass, highlightShape = CircleShape)
+            .dsFloatingSurfaceChrome(
+                shape = CircleShape,
+                isDark = isDark,
+                backdropBase = card,
+                pressedScale = 1.03f,
+            )
             .clip(CircleShape)
             .background(if (newChatGlass) Color.Transparent else dsMaterialCardColor(card))
-            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING, enabled = !newChatGlass)
             .clickable(
                 interactionSource = newChatInteraction,
                 indication = LocalIndication.current,
