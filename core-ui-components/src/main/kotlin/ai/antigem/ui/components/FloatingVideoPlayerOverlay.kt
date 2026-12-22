@@ -42,6 +42,10 @@ import ai.antigem.data.media.YouTubeMediaSessionManager
 import ai.antigem.theme.isAppInDarkTheme
 import kotlin.math.roundToInt
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsSoftPopoverShadow
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.theme.AgclioDesign
 
 /**
@@ -116,11 +120,15 @@ fun FloatingVideoPlayerOverlay(
                     shape = CircleShape,
                     color = bgColor,
                     border = BorderStroke(1.5.dp, Color(0xFFFF0000).copy(alpha = 0.85f)),
-                    shadowElevation = AgclioDesign.elevation.floating,
-                    modifier = Modifier.size(50.dp).semantics {
-                        contentDescription = expandLabel
-                        role = Role.Button
-                    }
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
+                        .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
+                        .semantics {
+                            contentDescription = expandLabel
+                            role = Role.Button
+                        }
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -163,15 +171,23 @@ fun FloatingVideoPlayerOverlay(
                     }
                 }
             } else {
-                // Expanded Glassmorphic Control Card
+                // Expanded Floating Control Card
+                val expandedShape = RoundedCornerShape(14.dp)
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = expandedShape,
                     color = bgColor.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, borderColor),
-                    shadowElevation = 10.dp,
+                    border = null,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .width(280.dp)
                         .wrapContentHeight()
+                        .dsSoftPopoverShadow(
+                            elevation = if (isDark) 14.dp else 16.dp,
+                            cornerRadius = 14.dp,
+                            isDark = isDark,
+                            alphaScale = 0.96f,
+                        )
+                        .dsSurfaceInnerRim(shape = expandedShape, tier = DsSurfaceRimTier.FLOATING)
                 ) {
                     Column(
                         modifier = Modifier

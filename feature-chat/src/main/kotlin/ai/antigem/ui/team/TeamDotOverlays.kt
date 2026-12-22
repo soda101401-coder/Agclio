@@ -384,18 +384,26 @@ internal fun TeamDotMessageContextOverlay(
                     }
                 }
                 // Lifted crisp message preview bubble
+                val previewShape = RoundedCornerShape(22.dp)
                 Surface(
                     modifier = Modifier
                         .widthIn(min = 120.dp, max = 316.dp)
+                        .dsSoftPopoverShadow(
+                            elevation = if (isDark) 14.dp else 16.dp,
+                            cornerRadius = 22.dp,
+                            isDark = isDark,
+                            alphaScale = 1f,
+                        )
+                        .dsSurfaceInnerRim(shape = previewShape, tier = DsSurfaceRimTier.FLOATING)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         ),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = previewShape,
                     color = cardColor,
-                    border = cardBorder,
-                    shadowElevation = 14.dp,
+                    border = null,
+                    shadowElevation = 0.dp,
                 ) {
                     Column(
                         modifier = Modifier

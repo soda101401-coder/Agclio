@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
@@ -169,7 +170,8 @@ fun DsWindowNotificationOverlay(
     DsNoticeFrame(state) { frame ->
         val density = LocalDensity.current
         val statusBarTop = if (useStatusBarsInset) WindowInsets.statusBars.getTop(density) else 0
-        val top = statusBarTop + with(density) { topOffsetDp.roundToPx() }
+        val shadowCompensationPx = with(density) { (DS_POPOVER_SHADOW_INSET - 4.dp).roundToPx() }
+        val top = (statusBarTop + with(density) { topOffsetDp.roundToPx() } - shadowCompensationPx).coerceAtLeast(0)
         // Move the small window, not the card outside its own window's clipping bounds.
         Popup(
             alignment = Alignment.TopCenter,
@@ -199,9 +201,20 @@ fun DsTopStatusPopup(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val isDark = isAppInDarkTheme()
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.getTop(density)
-    val topOffsetPx = statusBarTop + with(density) { topOffsetDp.roundToPx() }
+    val shadowInsetPx = with(density) { DS_POPOVER_SHADOW_INSET.roundToPx() }
+    val topOffsetPx = (statusBarTop + with(density) { topOffsetDp.roundToPx() } - shadowInsetPx).coerceAtLeast(0)
+    val shadowAlphaScale = containerColor.alpha.coerceIn(0f, 1f)
+    val shadowMod = if (shadowElevation > 0.dp && shadowAlphaScale > 0.001f) {
+        Modifier.dsSoftPopoverShadow(
+            elevation = shadowElevation.coerceAtLeast(if (isDark) 14.dp else 16.dp),
+            cornerRadius = AgclioDesign.radii.lg,
+            isDark = isDark,
+            alphaScale = shadowAlphaScale,
+        )
+    } else Modifier
     Popup(
         alignment = Alignment.TopCenter,
         offset = IntOffset(0, topOffsetPx),
@@ -212,15 +225,23 @@ fun DsTopStatusPopup(
         ),
     ) {
         DsClearMaterialBackdrop {
-            Surface(
-                modifier = modifier,
-                shape = shape,
-                color = containerColor,
-                border = border,
-                shadowElevation = shadowElevation,
-                tonalElevation = tonalElevation,
-                content = content,
-            )
+            Box(Modifier.padding(DS_POPOVER_SHADOW_INSET)) {
+                Surface(
+                    modifier = modifier
+                        .then(shadowMod)
+                        .dsSurfaceInnerRim(
+                            shape = shape,
+                            tier = DsSurfaceRimTier.FLOATING,
+                            enabled = containerColor.alpha > 0.01f,
+                        ),
+                    shape = shape,
+                    color = containerColor,
+                    border = border,
+                    shadowElevation = 0.dp,
+                    tonalElevation = tonalElevation,
+                    content = content,
+                )
+            }
         }
     }
 }
@@ -340,7 +361,7 @@ private fun DsNotificationContent(
                     onExpandedChange = { if (frame.accepts(state.currentSnackbarData)) expanded = it },
                     maxDetailHeight = maxDetailHeight,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = if (windowMoves) DS_POPOVER_SHADOW_INSET else 4.dp)
                         .onSizeChanged { if (it.height > 0) cardHeightPx = it.height.toFloat() }
                         .graphicsLayer {
                             val offset = frame.dragPx

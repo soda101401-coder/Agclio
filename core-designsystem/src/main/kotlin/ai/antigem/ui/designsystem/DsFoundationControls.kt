@@ -143,11 +143,26 @@ fun DsModalDialog(
         } else {
             modifier
         }
+        val isDark = isAppInDarkTheme()
+        val sheetShape = RoundedCornerShape(AgclioDesign.radii.sheet)
+        val surfaceColor = dsGroupedCardColor()
         Surface(
-            modifier = resolvedModifier,
-            shape = RoundedCornerShape(AgclioDesign.radii.sheet),
-            color = dsGroupedCardColor(),
+            modifier = resolvedModifier
+                .dsSoftPopoverShadow(
+                    elevation = if (isDark) 14.dp else 16.dp,
+                    cornerRadius = AgclioDesign.radii.sheet,
+                    isDark = isDark,
+                    alphaScale = surfaceColor.alpha.coerceIn(0f, 1f),
+                )
+                .dsSurfaceInnerRim(
+                    shape = sheetShape,
+                    tier = DsSurfaceRimTier.FLOATING,
+                    enabled = border == null && surfaceColor.alpha > 0.01f,
+                ),
+            shape = sheetShape,
+            color = surfaceColor,
             tonalElevation = AgclioDesign.elevation.flat,
+            shadowElevation = AgclioDesign.elevation.flat,
             border = border,
             content = content
         )

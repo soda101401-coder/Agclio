@@ -185,7 +185,7 @@ private fun AppearanceSubScreen(
     }
     val activeDarkPreviewScheme = if (manager.pureBlackEnabled) oledDarkScheme else standardDarkScheme
     val isCurrentlyDark = isAppInDarkTheme()
-    val isGlass = manager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val isGlass = manager.glassMaterialStyle != GlassMaterialStyle.SOLID
 
     DsSettingsSubPage {
         // 1. Live interactive phone mockup preview

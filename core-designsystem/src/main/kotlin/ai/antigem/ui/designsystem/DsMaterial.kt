@@ -251,22 +251,14 @@ internal data class DsPrismHairlineAlphas(
  */
 internal fun dsPrismHairlineAlphas(
     isDark: Boolean,
-    isSolid: Boolean,
+    @Suppress("UNUSED_PARAMETER") isSolid: Boolean = false,
     tier: DsSurfaceRimTier,
 ): DsPrismHairlineAlphas {
     val scale = dsSurfaceRimAlphaScale(tier)
     return if (isDark) {
-        if (isSolid) {
-            DsPrismHairlineAlphas(side = 0.065f * scale, corner = 0.12f * scale, flat = 0.08f * scale)
-        } else {
-            DsPrismHairlineAlphas(side = 0.08f * scale, corner = 0.15f * scale, flat = 0.10f * scale)
-        }
+        DsPrismHairlineAlphas(side = 0.10f * scale, corner = 0.16f * scale, flat = 0.10f * scale)
     } else {
-        if (isSolid) {
-            DsPrismHairlineAlphas(side = 0.20f * scale, corner = 0.12f * scale, flat = 0.075f * scale)
-        } else {
-            DsPrismHairlineAlphas(side = 0.25f * scale, corner = 0.15f * scale, flat = 0.09f * scale)
-        }
+        DsPrismHairlineAlphas(side = 0.28f * scale, corner = 0.18f * scale, flat = 0.11f * scale)
     }
 }
 
@@ -394,13 +386,13 @@ enum class DsSurfaceRimTier {
     /** Full-strength FlClash-calibrated outer hairline + 3D inner bevel for floating capsules, bars, and popovers. */
     FLOATING,
 
-    /** Restrained (~50%) dimensional rim for in-page cards, tracks, and filter pills so they feel sculpted without competing with floating chrome. */
+    /** Crisp (~72%) dimensional rim for in-page cards, tracks, and filter pills so they separate cleanly on pure-white canvases without competing with floating chrome. */
     TACTILE,
 }
 
 internal fun dsSurfaceRimAlphaScale(tier: DsSurfaceRimTier): Float = when (tier) {
     DsSurfaceRimTier.FLOATING -> 1f
-    DsSurfaceRimTier.TACTILE -> 0.50f
+    DsSurfaceRimTier.TACTILE -> 0.72f
 }
 
 /**
@@ -418,9 +410,8 @@ fun Modifier.dsSurfaceInnerRim(
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID
     val scale = dsSurfaceRimAlphaScale(tier)
-    val hairlineAlphas = dsPrismHairlineAlphas(isDark = isDark, isSolid = isSolid, tier = tier)
+    val hairlineAlphas = dsPrismHairlineAlphas(isDark = isDark, tier = tier)
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
             onDrawWithContent { drawContent() }
@@ -446,12 +437,7 @@ fun Modifier.dsSurfaceInnerRim(
             val innerH = innerSize.height.coerceAtLeast(1f)
             val chamferStroke = Stroke(width = (0.60.dp * 2f).toPx())
             val cushionStroke = Stroke(width = (2.2.dp * 2f).toPx())
-            val topAlpha = when {
-                isDark && isSolid -> 0.13f
-                isDark -> 0.22f
-                isSolid -> 0.38f
-                else -> 0.56f
-            } * scale
+            val topAlpha = (if (isDark) 0.22f else 0.52f) * scale
             val innerBrush = Brush.verticalGradient(
                 0.00f to Color.White.copy(alpha = topAlpha),
                 0.42f to Color.White.copy(alpha = topAlpha * 0.16f),
@@ -514,7 +500,15 @@ fun Modifier.dsMaterialBackdrop(
     observePress: Boolean = true,
 ): Modifier {
     val material = ThemeManager.glassMaterialStyle
-    if (material == GlassMaterialStyle.SOLID) return clip(shape).background(base)
+    if (material == GlassMaterialStyle.SOLID) {
+        return clip(shape)
+            .background(base)
+            .dsSurfaceInnerRim(
+                shape = shape,
+                tier = DsSurfaceRimTier.FLOATING,
+                enabled = base.alpha > 0.01f,
+            )
+    }
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
@@ -591,99 +585,24 @@ internal fun dsInsetMaterialFillColor(
 }
 
 /**
- * Three-tier surface treatment for non-floating capsules (such as inset search bars inside cards,
- * dialogs, and scrollable lists) that cannot sample a live [LayerBackdrop] without recursion:
- * - [GlassMaterialStyle.SOLID]: crisp solid capsule with zero rim or shadow clutter.
- * - [GlassMaterialStyle.FROSTED]: pure-Kotlin Miuix frosted color mix + subtle hairline rim.
- * - [GlassMaterialStyle.LIQUID_GLASS]: luminous thin-glass vertical sheen + 45° specular rim +
- *   soft outer elevation shadow (intensified gently when [focused]).
+ * Unified surface treatment for non-floating capsules (such as inset search bars inside cards,
+ * dialogs, and scrollable lists) that cannot sample a live [LayerBackdrop] without recursion.
+ * All three [GlassMaterialStyle] modes share the exact same [DsSurfaceRimTier.TACTILE] outer rim
+ * while varying only their optical fill via [dsInsetMaterialFillColor].
  */
 @Composable
 internal fun Modifier.dsInsetMaterialSurface(
     shape: Shape,
     base: Color,
     canvasBackground: Color,
-    focused: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") focused: Boolean = false,
 ): Modifier {
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    val style = ThemeManager.glassMaterialStyle
     val fill = dsInsetMaterialFillColor(base = base, canvasBackground = canvasBackground, isDark = isDark)
-    return when (style) {
-        GlassMaterialStyle.SOLID -> this
-            .clip(shape)
-            .background(fill)
-            .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.TACTILE, enabled = true)
-        GlassMaterialStyle.FROSTED -> {
-            val hairlineAlpha = when {
-                isDark -> if (focused) 0.22f else 0.14f
-                else -> if (focused) 0.14f else 0.08f
-            }
-            val hairlineColor = if (isDark) Color.White.copy(alpha = hairlineAlpha) else Color.Black.copy(alpha = hairlineAlpha)
-            this
-                .clip(shape)
-                .background(fill)
-                .drawWithCache {
-                    if (size.width <= 0f || size.height <= 0f) {
-                        onDrawWithContent { drawContent() }
-                    } else {
-                        val outline = shape.createOutline(size, layoutDirection, this)
-                        val clipOutlinePath = Path().apply { addOutline(outline) }
-                        val strokePx = (DS_SPECULAR_RIM_WIDTH * 2f).toPx()
-                        val stroke = Stroke(width = strokePx)
-                        onDrawWithContent {
-                            drawContent()
-                            clipPath(clipOutlinePath) {
-                                drawOutline(outline = outline, color = hairlineColor, style = stroke)
-                            }
-                        }
-                    }
-                }
-                .dsSubtleSpecularHighlight(shape = shape, enabled = true)
-        }
-        GlassMaterialStyle.LIQUID_GLASS -> {
-            val topSheenAlpha = when {
-                isDark -> if (focused) 0.18f else 0.11f
-                else -> if (focused) 0.46f else 0.34f
-            }
-            val bottomBounceAlpha = when {
-                isDark -> if (focused) 0.08f else 0.04f
-                else -> if (focused) 0.16f else 0.10f
-            }
-            val outerEdgeAlpha = if (isDark) {
-                if (focused) 0.28f else 0.18f
-            } else {
-                if (focused) 0.16f else 0.10f
-            }
-            val outerEdgeColor = if (isDark) Color.White.copy(alpha = outerEdgeAlpha) else Color.Black.copy(alpha = outerEdgeAlpha)
-            this
-                .dsFloatingControlElevation(shape = shape, isDark = isDark, enabled = true)
-                .clip(shape)
-                .background(fill)
-                .drawWithCache {
-                    if (size.width <= 0f || size.height <= 0f) {
-                        onDrawWithContent { drawContent() }
-                    } else {
-                        val sheen = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = topSheenAlpha),
-                            0.45f to Color.Transparent,
-                            1.0f to Color.White.copy(alpha = bottomBounceAlpha),
-                        )
-                        val outline = shape.createOutline(size, layoutDirection, this)
-                        val clipOutlinePath = Path().apply { addOutline(outline) }
-                        val strokePx = (DS_SPECULAR_RIM_WIDTH * 2f).toPx()
-                        val stroke = Stroke(width = strokePx)
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(brush = sheen)
-                            clipPath(clipOutlinePath) {
-                                drawOutline(outline = outline, color = outerEdgeColor, style = stroke)
-                            }
-                        }
-                    }
-                }
-                .dsSubtleSpecularHighlight(shape = shape, enabled = true)
-        }
-    }
+    return this
+        .clip(shape)
+        .background(fill)
+        .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.TACTILE, enabled = true)
 }
 
 enum class DsEdge { Top, Bottom }

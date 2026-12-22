@@ -405,7 +405,13 @@ fun DsHintBanner(
     val disclosureRotation by AppMotion.disclosureRotation(detailExpanded)
     val shape = RoundedCornerShape(AgclioDesign.radii.md)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .dsSurfaceInnerRim(
+                shape = shape,
+                tier = DsSurfaceRimTier.TACTILE,
+                enabled = fill.alpha > 0.01f,
+            ),
         shape = shape,
         color = fill,
         contentColor = readableText

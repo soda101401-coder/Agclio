@@ -117,12 +117,12 @@ private fun MiniPhoneMockup(
     filledIcons: Boolean,
     chatFontScale: Float
 ) {
-    val isGlass = material == GlassMaterialStyle.LIQUID_GLASS
+    val isGlass = material != GlassMaterialStyle.SOLID
     val phoneShape = RoundedCornerShape(24.dp)
-    val miniCardBg = if (isGlass) {
-        scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-    } else {
-        scheme.surfaceContainerLow
+    val miniCardBg = when (material) {
+        GlassMaterialStyle.SOLID -> scheme.surfaceContainerLow
+        GlassMaterialStyle.FROSTED -> scheme.surfaceContainerHigh.copy(alpha = (1f - frostedTransparency * 0.65f).coerceIn(0.68f, 0.92f))
+        GlassMaterialStyle.LIQUID_GLASS -> scheme.surfaceContainerHigh.copy(alpha = 0.72f)
     }
     val miniChromeBg = when (material) {
         GlassMaterialStyle.SOLID -> scheme.surfaceContainerHigh

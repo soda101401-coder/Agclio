@@ -142,7 +142,7 @@ internal fun ComposerModelCardPopover(
     DsButtonAnchoredPopup(
         anchor = IntRect(left, anchor.top, right, anchor.bottom),
         motionAnchor = anchor,
-        maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() },
+        maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() }.coerceAtMost(ai.antigem.ui.designsystem.DS_POPOVER_SHADOW_INSET),
         focusable = false,
         waitForFirstPlacement = true,
         onDismissRequest = {

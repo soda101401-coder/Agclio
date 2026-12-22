@@ -34,6 +34,10 @@ import ai.antigem.data.run.RunPanel
 import ai.antigem.data.run.RunStatus
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -357,13 +361,17 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                     }
                 }
         ) {
+            val isDark = isAppInDarkTheme()
             Surface(
                 onClick = { RunPanel.show(target?.id) },
                 shape = CircleShape,
                 color = dsGroupedCardColor(),
                 border = BorderStroke(AgclioDesign.borders.strong, ring.copy(alpha = 0.85f)),
-                shadowElevation = 10.dp,
-                modifier = Modifier.fillMaxSize()
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
+                    .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     when {

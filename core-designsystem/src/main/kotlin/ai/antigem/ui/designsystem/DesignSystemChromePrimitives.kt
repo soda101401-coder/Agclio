@@ -1,7 +1,5 @@
 package ai.antigem.ui.designsystem
 
-import android.graphics.BlurMaskFilter
-import android.graphics.Paint
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.PopupMotionStyle
@@ -49,22 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,65 +62,6 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
-
-/**
- * Transparent placeholder border for floating glass controls; edge definition is owned by the
- * unified 45° bipolar specular rim in [dsSubtleSpecularHighlight] so no uniform gray box sits
- * over the tapered glass waist.
- */
-@Composable
-fun dsFloatingControlBorder(): BorderStroke = BorderStroke(0.dp, Color.Transparent)
-
-/**
- * Exterior-only two-layer floating control shadow calibrated to FlClash `prism_ui` (`dockShadows`):
- * tight contact shadow + soft ambient shadow punched out with [ClipOp.Difference] so translucent
- * glass controls stay crystal-clean while lifting crisply off pale and dark canvases.
- */
-fun Modifier.dsFloatingControlElevation(
-    shape: Shape = CircleShape,
-    isDark: Boolean = false,
-    enabled: Boolean = true,
-): Modifier = if (!enabled) this else drawWithCache {
-    if (size.width <= 0f || size.height <= 0f) {
-        onDrawBehind {}
-    } else {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val clipOutlinePath = Path().apply { addOutline(outline) }
-        val androidPath = clipOutlinePath.asAndroidPath()
-        val shadowBase = Color(0xFF0F172A)
-
-        val contactBlur = 3.dp.toPx().coerceAtLeast(1f)
-        val contactOffsetY = 1.dp.toPx()
-        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = shadowBase.copy(alpha = if (isDark) 0.14f else 0.045f).toArgb()
-            maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
-        }
-
-        val ambientBlur = 18.dp.toPx().coerceAtLeast(1f)
-        val ambientOffsetY = 6.dp.toPx()
-        val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = shadowBase.copy(alpha = if (isDark) 0.26f else 0.085f).toArgb()
-            maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
-        }
-
-        onDrawBehind {
-            clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
-                drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    native.save()
-                    native.translate(0f, ambientOffsetY)
-                    native.drawPath(androidPath, ambientPaint)
-                    native.restore()
-
-                    native.save()
-                    native.translate(0f, contactOffsetY)
-                    native.drawPath(androidPath, contactPaint)
-                    native.restore()
-                }
-            }
-        }
-    }
-}
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -652,67 +580,6 @@ private fun DsTopBarLayout(
                 actionsPlaceable.placeRelative(
                     (totalWidth - actionsPlaceable.width).coerceAtLeast(0),
                     (height - actionsPlaceable.height) / 2
-                )
-            }
-        }
-    }
-}
-
-/** Feather the edge in the card's draw pass so the popup motion transforms both together. */
-fun Modifier.dsSoftPopoverShadow(
-    elevation: Dp,
-    cornerRadius: Dp,
-    isDark: Boolean,
-    alphaScale: Float,
-): Modifier = drawWithCache {
-    val strength = (elevation / 16.dp).coerceIn(0.35f, 1f)
-    val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
-    val shadowBase = Color(0xFF0F172A)
-
-    val clipOutlinePath = Path().apply {
-        addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius, radius)))
-    }
-
-    // Layer 1: tight contact shadow directly under the popover edge (prism_ui menu contact).
-    val contactBlur = (3.5.dp.toPx() * strength).coerceAtLeast(1f)
-    val contactOffsetY = 1.dp.toPx() * strength
-    val contactInsetX = 0.75.dp.toPx()
-    val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = shadowBase.copy(alpha = (if (isDark) 0.18f else 0.055f) * alphaScale).toArgb()
-        maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
-    }
-
-    // Layer 2: soft directional ambient shadow calibrated to prism_ui `menuShadows` (alpha 0.118 light).
-    val ambientBlur = (24.dp.toPx() * strength).coerceAtLeast(1f)
-    val ambientOffsetY = 8.dp.toPx() * strength
-    val ambientInsetX = 2.dp.toPx()
-    val ambientInsetTop = 2.dp.toPx()
-    val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = shadowBase.copy(alpha = (if (isDark) 0.24f else 0.118f) * alphaScale).toArgb()
-        maskFilter = BlurMaskFilter(ambientBlur, BlurMaskFilter.Blur.NORMAL)
-    }
-
-    onDrawBehind {
-        clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.drawRoundRect(
-                    ambientInsetX,
-                    ambientOffsetY + ambientInsetTop,
-                    (size.width - ambientInsetX).coerceAtLeast(ambientInsetX),
-                    size.height + ambientOffsetY,
-                    radius,
-                    radius,
-                    ambientPaint,
-                )
-                native.drawRoundRect(
-                    contactInsetX,
-                    contactOffsetY,
-                    (size.width - contactInsetX).coerceAtLeast(contactInsetX),
-                    size.height + contactOffsetY,
-                    radius,
-                    radius,
-                    contactPaint,
                 )
             }
         }
