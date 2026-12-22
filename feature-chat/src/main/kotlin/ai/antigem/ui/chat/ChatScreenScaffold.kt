@@ -115,25 +115,36 @@ internal fun ChatScreenScaffold(
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
-    val taskMessages = remember(currentConv?.id, messages, isReadOnlyChat) {
-        if (isReadOnlyChat) emptyList() else chatChromeTaskMessages(currentConv?.id, messages)
-    }
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
-    val projectedPlan = remember(taskMessages) { activeSessionPlan(taskMessages) }
-    val latestPlan = remember(projectedPlan, liveRunSnapshot) {
-        mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
+    val chromeDerived by produceState(
+        initialValue = Pair<ai.antigem.domain.model.StructuredBlock.PlanProgress?, List<ai.antigem.domain.model.StructuredBlock.SubagentActivity>>(
+            null,
+            emptyList(),
+        ),
+        currentConv?.id,
+        messages,
+        conversations,
+        liveRunSnapshot,
+        isReadOnlyChat,
+    ) {
+        if (isReadOnlyChat) {
+            value = null to emptyList()
+            return@produceState
+        }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
+            val projectedPlan = activeSessionPlan(taskMessages)
+            val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
+            // Token updates do not change which child conversations belong to this chat.
+            val hubChildren = hubSubagentConversations(currentConv?.id, conversations)
+            val projectedSubagents = activeSessionSubagents(taskMessages)
+            val subagentsWithHubState = mergeHubSubagentConversations(projectedSubagents, hubChildren)
+            val subagents = mergeRunSnapshotSubagents(subagentsWithHubState, liveRunSnapshot)
+            plan to subagents
+        }
     }
-    // Token updates do not change which child conversations belong to this chat.
-    val hubChildren = remember(currentConv?.id, conversations, isReadOnlyChat) {
-        if (isReadOnlyChat) emptyList() else hubSubagentConversations(currentConv?.id, conversations)
-    }
-    val projectedSubagents = remember(taskMessages) { activeSessionSubagents(taskMessages) }
-    val subagentsWithHubState = remember(projectedSubagents, hubChildren) {
-        mergeHubSubagentConversations(projectedSubagents, hubChildren)
-    }
-    val activeSubagents = remember(subagentsWithHubState, liveRunSnapshot) {
-        mergeRunSnapshotSubagents(subagentsWithHubState, liveRunSnapshot)
-    }
+    val latestPlan = chromeDerived.first
+    val activeSubagents = chromeDerived.second
     val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
@@ -205,9 +216,9 @@ internal fun ChatScreenScaffold(
                                     currentConv, canonicalMessages, timelineUiState.effectiveSlashCommands,
                                     busy = isActivelyRunning || composerUiState.isBackgroundActive ||
                                         activeContextState.isCompacting || timelineUiState.attachments.isNotEmpty() ||
-                                        viewModel.isUploadingAttachment.collectAsState().value,
+                                        viewModel.isUploadingAttachment.collectAsStateWithLifecycle().value,
                                     controls = composerUiState.routedControls,
-                                    acp = if (mode.isAcp) viewModel.activeAcp.collectAsState().value else null,
+                                    acp = if (mode.isAcp) viewModel.activeAcp.collectAsStateWithLifecycle().value else null,
                                     hubScope = if (mode.isAgy) agyCommandScope(
                                         timelineUiState.agyHubUrl, currentConv, currentConv?.id
                                     ) else null,

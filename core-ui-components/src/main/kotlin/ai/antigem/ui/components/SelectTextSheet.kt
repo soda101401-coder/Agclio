@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * A whole reply in one selection area, so text can be selected across paragraphs, lists and code in one drag.
@@ -31,7 +33,18 @@ import androidx.compose.ui.unit.sp
 fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var markdown by rememberSaveable { mutableStateOf(false) }
-    val blocks = remember(content) { parseMarkdownBlocks(content) }
+    val cachedBlocks = remember(content) { MarkdownBlockCache.get(content, "default") }
+    val blocks by produceState(initialValue = cachedBlocks ?: emptyList(), content) {
+        if (cachedBlocks != null) {
+            value = cachedBlocks
+        } else {
+            val parsed = withContext(Dispatchers.Default) { parseMarkdownBlocks(content) }
+            if (content.isNotEmpty()) {
+                MarkdownBlockCache.put(content, "default", parsed)
+            }
+            value = parsed
+        }
+    }
     val formattedScroll = rememberScrollState()
     val sourceScroll = rememberScrollState()
 

@@ -350,17 +350,7 @@ internal fun ChatComposerArea(
         activeControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING &&
         activeControls.approval == null && acpComposer?.first == null
 
-    val dshPlanActive by viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle()
-    val codexPlanActive by viewModel.codexBackend.planMode.collectAsStateWithLifecycle()
-    val claudePermMode by viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle()
-    val agyPlanActive by viewModel.securityManager.isPlanModeActive.collectAsStateWithLifecycle()
-    val isPlanModeActive = !isReadOnlyChat && when {
-        state.isDshChat -> dshPlanActive
-        state.isCodexChat -> codexPlanActive == true
-        state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
-        state.isAgyChat -> agyPlanActive
-        else -> false
-    }
+    val isPlanModeActive = rememberActivePlanMode(viewModel = viewModel, state = state)
     val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage
     val hasBlockingComposerOverlay = requestPhase != null ||
         allQueuedMessages.isNotEmpty() ||
@@ -548,7 +538,14 @@ internal fun ChatComposerArea(
                 }
                 return@ChatInputBar
             }
-            viewModel.sendMessage(
+            val attemptEpoch = viewModel.sendEpoch.get() + 1L
+            val canOptimisticClear = !isUploadingAttachment &&
+                (attachments.isEmpty() || !isReadOnlyChat)
+            if (canOptimisticClear) {
+                callbacks.onUserSentMessage()
+                inputState.clearText()
+            }
+            val sendResult = viewModel.sendMessage(
                 content = text,
                 paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
                 allowAcpConnectionWait = allowAcpConnectionWait,
@@ -564,13 +561,37 @@ internal fun ChatComposerArea(
                 },
                 onOutcome = { result ->
                     if (result == SendMessageResult.SUBMITTED) {
-                        callbacks.onUserSentMessage()
-                        val liveDraft = if (latestConversationKey == originKey)
-                            androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                        if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
+                        if (!canOptimisticClear) {
+                            callbacks.onUserSentMessage()
+                            val liveDraft = if (latestConversationKey == originKey)
+                                androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
+                        } else if (latestConversationKey == originKey && viewModel.sendEpoch.get() >= attemptEpoch) {
+                            viewModel.clearDraft(originKey)
+                        }
+                    } else if (canOptimisticClear &&
+                        result != SendMessageResult.QUEUED_FOR_UPLOAD &&
+                        result != SendMessageResult.QUEUED_FOR_CONNECTION &&
+                        latestConversationKey == originKey &&
+                        inputState.text.isEmpty()
+                    ) {
+                        val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null)
+                        inputState.edit {
+                            replace(0, length, recovered.text)
+                            selection = recovered.selection
+                        }
                     }
                 },
             )
+            if (canOptimisticClear && sendResult == SendMessageResult.REJECTED &&
+                latestConversationKey == originKey && inputState.text.isEmpty()
+            ) {
+                val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null)
+                inputState.edit {
+                    replace(0, length, recovered.text)
+                    selection = recovered.selection
+                }
+            }
         },
         onStopStreaming = { callbacks.onOpenStopConfirm() },
         attachments = attachments,
@@ -614,4 +635,19 @@ internal fun ChatComposerArea(
         onFinishQuickModel = ::finishQuickModel,
         modelMenuTrigger = modelMenuTrigger,
     )
+}
+
+@Composable
+private fun rememberActivePlanMode(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+): Boolean {
+    if (state.isReadOnlyChat) return false
+    return when {
+        state.isDshChat -> viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle().value
+        state.isCodexChat -> viewModel.codexBackend.planMode.collectAsStateWithLifecycle().value == true
+        state.isClaudeChat -> viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle().value.equals("plan", ignoreCase = true)
+        state.isAgyChat -> viewModel.securityManager.isPlanModeActive.collectAsStateWithLifecycle().value
+        else -> false
+    }
 }

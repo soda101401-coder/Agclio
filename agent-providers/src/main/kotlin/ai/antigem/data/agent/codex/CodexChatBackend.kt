@@ -272,7 +272,11 @@ class CodexChatBackend(
     internal var loopJob: Job? = null
     internal var eventsJob: Job? = null
     internal val foregroundReconnectRevision = MutableStateFlow(0L)
-    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, ::emitNow)
+    internal var lastSlowTelemetryAtMs: Long = 0L
+    internal val slowTelemetryPublisher = AgentCoalescingTask(backendScope, worker, 200) { emitSlowTelemetryNow() }
+    @Volatile internal var pendingRateLimits: Pair<CodexRateLimits, RustCodexRuntime.Binding?>? = null
+    internal val rateLimitsPublisher = AgentCoalescingTask(backendScope, worker, 200) { flushRateLimits() }
+    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 40) { emitNow(forceSlowTelemetry = false) }
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshThreads() }
     // reasoning efforts per model id, and each model's default
     @Volatile internal var modelEfforts: Map<String, List<String>> = emptyMap()
@@ -811,8 +815,8 @@ class CodexChatBackend(
         backendScope, worker, ::historyKey, { refreshThreads(it) }
     )
 
-    // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
-    internal fun emitNow() = emitNowImpl()
+    // streaming deltas arrive many times a second: the UI active lane updates at most every 40 ms
+    internal fun emitNow(forceSlowTelemetry: Boolean = true) = emitNowImpl(forceSlowTelemetry)
 
     // ------------------------------------------------------------------ helpers
 

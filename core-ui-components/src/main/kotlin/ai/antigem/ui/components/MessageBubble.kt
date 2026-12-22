@@ -212,9 +212,9 @@ fun MessageBubble(
         } else {
             // Assistant response
             Column(modifier = Modifier.fillMaxWidth()) {
-                val diagnosticText = remember(message) {
+                val diagnosticText = remember(message.content, message.isStreaming, message.toolCalls) {
                     if (!message.isStreaming && message.content.contains("error", ignoreCase = true)) {
-                        val diagnostics = parseMarkdownBlocks(message.content, message.toolCalls)
+                        val diagnostics = MarkdownBlockCache.getOrParse(message.content, message.toolCalls, "default")
                             .filterIsInstance<MarkdownBlock.AgentError>()
                         diagnosticOnlyFooterText(message, diagnostics.singleOrNull()?.diagnosticText())
                     } else null

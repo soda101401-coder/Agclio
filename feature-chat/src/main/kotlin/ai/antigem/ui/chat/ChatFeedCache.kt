@@ -93,6 +93,10 @@ object ChatFeedCache {
     class SessionParser {
         private val items = HashMap<MessageKey, CachedMessage>()
         private var retainedMessages: List<ChatMessage>? = null
+        private var nextPrefixVersion = 0L
+        private var lastVerifiedRawFeed: List<ChatFeedItem>? = null
+        private var lastVerifiedPrefixVersion = -1L
+
         internal data class Prefix(
             val messages: List<ChatMessage>,
             val feed: List<ChatFeedItem>,
@@ -103,10 +107,32 @@ object ChatFeedCache {
             val dividers: Boolean,
             val formatDay: (Long) -> String,
             val modelName: (String) -> String,
+            val version: Long = 0L,
         ) {
             val feedKeys: Set<String> = feed.mapTo(HashSet()) { it.key }
         }
         internal var prefix: Prefix? = null
+            set(value) {
+                field = value
+                lastVerifiedRawFeed = null
+                lastVerifiedPrefixVersion = -1L
+            }
+        private var displayedPrefix: DisplayPrefix? = null
+
+        internal fun nextVersion(): Long = ++nextPrefixVersion
+
+        private fun prefixFeedMatches(raw: Prefix, items: List<ChatFeedItem>): Boolean {
+            if (lastVerifiedPrefixVersion == raw.version && lastVerifiedRawFeed === items) return true
+            if (items.size < raw.feed.size) return false
+            val matches = raw.feed === items ||
+                raw.feed.indices.all { i -> raw.feed[i] === items[i] || raw.feed[i] == items[i] }
+            if (matches) {
+                lastVerifiedRawFeed = items
+                lastVerifiedPrefixVersion = raw.version
+            }
+            return matches
+        }
+
         private data class DisplayPrefix(
             val raw: Prefix,
             val policy: ChatDisplayPolicy,
@@ -114,7 +140,6 @@ object ChatFeedCache {
             val minimum: Int,
             val items: List<ChatFeedItem>,
         )
-        private var displayedPrefix: DisplayPrefix? = null
 
         internal fun applyDisplayPolicy(
             items: List<ChatFeedItem>, policy: ChatDisplayPolicy,
@@ -127,7 +152,7 @@ object ChatFeedCache {
             val next = items.getOrNull(split)
             if (raw == null || split == 0 ||
                 (next !is ChatFeedItem.User && next !is ChatFeedItem.Divider) ||
-                !raw.feed.indices.all { i -> raw.feed[i] === items[i] || raw.feed[i] == items[i] }) {
+                !prefixFeedMatches(raw, items)) {
                 displayedPrefix = null
                 return applyDisplayPolicyAndFolding(items, policy, expandedKeys, foldMinimum)
             }
@@ -135,11 +160,12 @@ object ChatFeedCache {
                 it.policy == policy && it.expanded == expandedKeys && it.minimum == foldMinimum
             }
             val stable = when {
-                prev != null && prev.raw === raw -> prev.items
+                prev != null && (prev.raw === raw || prev.raw.version == raw.version) -> prev.items
                 prev != null &&
                     prev.raw.feed.size < raw.feed.size &&
                     raw.feed[prev.raw.feed.size].let { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
-                    prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] } -> {
+                    (prev.raw.version < raw.version ||
+                        prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] }) -> {
                     val delta = applyDisplayPolicyAndFolding(
                         raw.feed.subList(prev.raw.feed.size, raw.feed.size), policy, expandedKeys, foldMinimum
                     )
@@ -515,9 +541,10 @@ object ChatFeedCache {
                 saved.formatDay == formatDay && saved.modelName === modelName &&
                 saved.messages.size <= boundary &&
                 messages.getOrNull(saved.messages.size)?.let { it.role == MessageRole.USER && !it.isSupplement } == true &&
-                saved.messages.indices.all { i ->
-                    saved.messages[i] === messages[i] || saved.messages[i] == messages[i]
-                }
+                (saved.messages === messages ||
+                    saved.messages.indices.all { i ->
+                        saved.messages[i] === messages[i] || saved.messages[i] == messages[i]
+                    })
         }
         if (prefix == null) parser?.prefix = null
         if (prefix != null) result.addAll(prefix.feed)
@@ -542,7 +569,8 @@ object ChatFeedCache {
             val msg = messages[index]
             if (parser != null && index == boundary && index > 0 && prefix?.messages?.size != boundary) {
                 parser.prefix = SessionParser.Prefix(messages.subList(0, index).toList(), result.toList(),
-                    lastDay, lastPromptAt, lastModel, selectedModelId, dividers, formatDay, modelName)
+                    lastDay, lastPromptAt, lastModel, selectedModelId, dividers, formatDay, modelName,
+                    version = parser.nextVersion())
             }
             if (dividers && msg.role == MessageRole.USER && !msg.isSupplement) {
                 val day = dayKey(msg.createdAt)

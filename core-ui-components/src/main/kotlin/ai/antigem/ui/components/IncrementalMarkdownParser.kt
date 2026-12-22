@@ -420,7 +420,6 @@ class IncrementalMarkdownParser {
         }
 
         val isCleanAppend = hasCachedCall &&
-            toolCalls == lastToolCalls &&
             content.length >= lastContent.length &&
             content.startsWith(lastContent)
 
@@ -435,6 +434,52 @@ class IncrementalMarkdownParser {
             lastToolCalls = toolCalls
             lastResult = full
             return full
+        }
+
+        val toolCallsChanged = toolCalls != lastToolCalls
+        val toolsById = if (toolCallsChanged && toolCalls.isNotEmpty()) {
+            toolCalls.associateBy { it.id }
+        } else {
+            null
+        }
+        if (toolsById != null) {
+            for (i in stableBlocks.indices) {
+                val block = stableBlocks[i]
+                if (block is MarkdownBlock.AgentTool) {
+                    val updated = toolsById[block.toolCall.id]
+                    if (updated != null && updated != block.toolCall) {
+                        stableBlocks[i] = MarkdownBlock.AgentTool(updated)
+                    }
+                }
+            }
+        }
+
+        // If only toolCalls changed and content is identical, avoid re-parsing markdown prose.
+        if (content == lastContent && toolCallsChanged) {
+            val baseWithoutOrphans = lastResult.filterNot {
+                it is MarkdownBlock.AgentTool && it.toolCall.id !in stableHandledToolIds &&
+                    stableBlocks.none { s -> s is MarkdownBlock.AgentTool && s.toolCall.id == it.toolCall.id }
+            }
+            val patched = ArrayList<MarkdownBlock>(baseWithoutOrphans.size + toolCalls.size)
+            for (block in baseWithoutOrphans) {
+                if (block is MarkdownBlock.AgentTool && toolsById != null) {
+                    val updated = toolsById[block.toolCall.id]
+                    patched.add(if (updated != null) MarkdownBlock.AgentTool(updated) else block)
+                } else {
+                    patched.add(block)
+                }
+            }
+            if (toolCalls.isNotEmpty()) {
+                val existingIds = patched.mapNotNull { (it as? MarkdownBlock.AgentTool)?.toolCall?.id }.toSet()
+                for (tc in toolCalls) {
+                    if (tc.id !in existingIds) {
+                        patched.add(MarkdownBlock.AgentTool(tc))
+                    }
+                }
+            }
+            lastToolCalls = toolCalls
+            lastResult = patched
+            return patched
         }
 
         // Incremental streaming path: only scan and parse the tail starting at stableSplitIndex.

@@ -521,6 +521,47 @@ fun MarkdownAlertView(
 
 
 
+internal object MarkdownBlockCache {
+    private data class Key(val content: String, val parseMode: String)
+    private val cache = android.util.LruCache<Key, List<MarkdownBlock>>(128)
+
+    fun get(content: String, parseMode: String = "default"): List<MarkdownBlock>? =
+        cache.get(Key(content, parseMode))
+
+    fun put(content: String, parseMode: String = "default", blocks: List<MarkdownBlock>) {
+        cache.put(Key(content, parseMode), blocks)
+    }
+
+    fun getOrParse(
+        content: String,
+        toolCalls: List<ai.antigem.domain.model.ToolCall> = emptyList(),
+        parseMode: String = "default"
+    ): List<MarkdownBlock> {
+        val base = cache.get(Key(content, parseMode)) ?: parseMarkdownBlocks(content, toolCalls).also {
+            cache.put(Key(content, parseMode), it)
+        }
+        if (toolCalls.isEmpty()) return base
+        val toolsById = toolCalls.associateBy { it.id }
+        val patched = ArrayList<MarkdownBlock>(base.size + toolCalls.size)
+        val seenIds = HashSet<String>(toolCalls.size)
+        for (block in base) {
+            if (block is MarkdownBlock.AgentTool) {
+                seenIds.add(block.toolCall.id)
+                val latest = toolsById[block.toolCall.id]
+                patched.add(if (latest != null) MarkdownBlock.AgentTool(latest) else block)
+            } else {
+                patched.add(block)
+            }
+        }
+        for (tc in toolCalls) {
+            if (tc.id !in seenIds) {
+                patched.add(MarkdownBlock.AgentTool(tc))
+            }
+        }
+        return patched
+    }
+}
+
 @Composable
 fun MarkdownContent(
     content: String,
@@ -534,7 +575,16 @@ fun MarkdownContent(
 ) {
     val incrementalParser = remember { IncrementalMarkdownParser() }
     val blocks = remember(content, toolCalls) {
-        incrementalParser.parse(content, toolCalls)
+        val cached = MarkdownBlockCache.get(content, "default")
+        if (cached != null && toolCalls.isEmpty()) {
+            cached
+        } else {
+            val parsed = incrementalParser.parse(content, toolCalls)
+            if (content.isNotEmpty()) {
+                MarkdownBlockCache.put(content, "default", parsed)
+            }
+            parsed
+        }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -728,8 +778,9 @@ fun CopyableProseCard(
                 }
             }
             DsHairlineDivider(color = scheme.onSurface.copy(alpha = 0.07f))
+            val readableText = remember(text) { stripInlineMarkdownForReading(text) }
             Text(
-                text = stripInlineMarkdownForReading(text),
+                text = readableText,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = 14.5.sp,
                     lineHeight = 23.sp

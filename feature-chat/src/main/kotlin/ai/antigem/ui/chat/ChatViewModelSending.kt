@@ -488,16 +488,18 @@ internal fun ChatViewModel.sendNow(
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
         } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
     }
+    val attemptEpoch = sendEpoch.incrementAndGet()
     consumeStagedThreadContexts()
     val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
         content.isNotBlank() && memoryScope != null &&
         (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
     if (localRecall && memoryScope != null) {
         val backend = backendRegistry.backendOf(origin.agent)
-        viewModelScope.launch(Dispatchers.Main) {
+        viewModelScope.launch(Dispatchers.Default) {
             recallSendGate.withLock {
                 // Recall must never retarget an already composed message or delay native steering.
-                fun sameDestination() = !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                fun sameDestination() = sendEpoch.get() == attemptEpoch &&
+                    !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
@@ -552,9 +554,10 @@ internal fun ChatViewModel.sendNow(
         ai.antigem.data.memory.AgentMemory.wants(scopedSentChatId, origin.agent)
     if (wantsMemory) {
         val agent = origin.agent!!
-        viewModelScope.launch(Dispatchers.Main) {
+        viewModelScope.launch(Dispatchers.Default) {
             recallSendGate.withLock {
-                fun sameDestination() = !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                fun sameDestination() = sendEpoch.get() == attemptEpoch &&
+                    !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock

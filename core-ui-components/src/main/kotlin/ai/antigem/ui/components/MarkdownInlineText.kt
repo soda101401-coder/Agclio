@@ -54,6 +54,7 @@ import kotlinx.coroutines.withContext
  * and live Color Swatch previews in code.
  */
 private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val HTML_TAG_REGEX = Regex("<[^>]+>")
 
 private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     // a link to a file relative to the chat's project folder ([Foo.kt](src/Foo.kt#L42), as VS Code chats write them):
@@ -561,7 +562,7 @@ internal fun buildRichAnnotatedString(
             builder.append(fullMatch.substring(reference.length))
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
             // Inline code `...` or <code>...</code> with Color Swatch preview support
-            val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
+            val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(HTML_TAG_REGEX, "")
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
             val isFileReference = (fileCandidate.startsWith("/") && !fileCandidate.startsWith("//") &&
@@ -703,7 +704,7 @@ internal fun buildRichAnnotatedString(
             builder.pop()
         } else if (fullMatch.startsWith("<b", ignoreCase = true) || fullMatch.startsWith("<strong", ignoreCase = true)) {
             // HTML Bold <b>...</b> or <strong>...</strong>
-            val content = fullMatch.replace(Regex("<[^>]+>"), "")
+            val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
@@ -715,7 +716,7 @@ internal fun buildRichAnnotatedString(
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
             // HTML Underline <u>...</u>
-            val content = fullMatch.replace(Regex("<[^>]+>"), "")
+            val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
@@ -733,19 +734,19 @@ internal fun buildRichAnnotatedString(
             builder.pop()
         } else if (fullMatch.startsWith("<i", ignoreCase = true) || fullMatch.startsWith("<em", ignoreCase = true)) {
             // HTML Italic <i>...</i> or <em>...</em>
-            val content = fullMatch.replace(Regex("<[^>]+>"), "")
+            val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
-            val content = fullMatch.replace(Regex("<[^>]+>"), "")
+            val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
             // HTML Keyboard Key <kbd>key</kbd>
-            val content = fullMatch.replace(Regex("<[^>]+>"), "").trim()
+            val content = fullMatch.replace(HTML_TAG_REGEX, "").trim()
             builder.pushStyle(
                 SpanStyle(
                     fontFamily = FontFamily.Monospace,

@@ -215,6 +215,7 @@ internal fun OpenCodeChatBackend.stopImpl() {
     historyRefreshQueue.cancel()
     historyReads.clear()
     messagePublisher.cancel()
+    slowTelemetryPublisher.cancel()
     watchdogJob?.cancel(); watchdogJob = null
     connected = false
     _state.value = OpenCodeState.DISABLED
@@ -756,24 +757,14 @@ internal fun OpenCodeChatBackend.scheduleHistoryRefresh(scope: OpenCodeBridgeCli
 
 internal fun OpenCodeChatBackend.scheduleRefresh() = historyPublisher.schedule()
 
-// streaming deltas arrive many times a second: the UI is updated at most every 80 ms
-internal fun OpenCodeChatBackend.emitNow() {
-    val id = attachedId ?: return
-    _messages.value = transcript.toChatMessages(id)
-    clearPromptRejectionsWithNativeEcho(id)
-    _pendingForms.value = transcript.pendingForms.values.filterNot { it.isQuestion }
-    _pendingPermissions.value = transcript.pendingPermissions.values.toList()
-    _isStreaming.value = transcript.isTurnActive
-    _notice.value = when {
-        transcript.compacting -> "正在压缩对话…"
-        else -> transcript.retryNotice
-    }
-    _runState.value = transcript.buildRunSnapshot(id)
+internal fun OpenCodeChatBackend.emitSlowTelemetryNow(id: String? = attachedId) {
+    val resolvedId = id ?: return
+    lastSlowTelemetryAtMs = System.currentTimeMillis()
     if (transcript.isEmpty) {
         _contextState.value = ai.antigem.domain.model.ContextWindowState.EMPTY
         _sessionUsage.value = ai.antigem.domain.model.SessionUsageSummary.EMPTY
     } else {
-        val limits = if (requiresFocusedCatalog(store.currentConversation.value)) focusedCatalogFor(id)?.limits?.get(_selectedModelId.value)
+        val limits = if (requiresFocusedCatalog(store.currentConversation.value)) focusedCatalogFor(resolvedId)?.limits?.get(_selectedModelId.value)
             else modelLimits[_selectedModelId.value]
         val maxCtx = limits?.effectiveContextTokens
         val threshold = OpenCodeTranscript.computeAutoCompactionThreshold(limits, compactionConfig)
@@ -781,7 +772,30 @@ internal fun OpenCodeChatBackend.emitNow() {
             maxContextTokens = maxCtx,
             autoCompactionThresholdTokens = threshold
         )
-        _sessionUsage.value = transcript.buildSessionUsageSummary(id)
+        _sessionUsage.value = transcript.buildSessionUsageSummary(resolvedId)
+    }
+}
+
+// streaming deltas arrive many times a second: the UI active lane updates at most every 40 ms
+internal fun OpenCodeChatBackend.emitNow(forceSlowTelemetry: Boolean = true) {
+    val id = attachedId ?: return
+    _messages.value = transcript.toChatMessages(id)
+    clearPromptRejectionsWithNativeEcho(id)
+    _pendingForms.value = transcript.pendingForms.values.filterNot { it.isQuestion }
+    _pendingPermissions.value = transcript.pendingPermissions.values.toList()
+    val turnActive = transcript.isTurnActive
+    _isStreaming.value = turnActive
+    _notice.value = when {
+        transcript.compacting -> "正在压缩对话…"
+        else -> transcript.retryNotice
+    }
+    _runState.value = transcript.buildRunSnapshot(id)
+    val nowMs = System.currentTimeMillis()
+    if (forceSlowTelemetry || !turnActive || transcript.isEmpty || nowMs - lastSlowTelemetryAtMs >= 200L) {
+        slowTelemetryPublisher.cancel()
+        emitSlowTelemetryNow(id)
+    } else {
+        slowTelemetryPublisher.schedule()
     }
 }
 

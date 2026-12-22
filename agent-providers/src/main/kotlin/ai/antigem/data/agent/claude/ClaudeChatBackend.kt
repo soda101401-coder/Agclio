@@ -260,7 +260,10 @@ class ClaudeChatBackend(
     internal var historyLoadOwner: Any? = null
     internal var socket: ClaudeSocket? = null
     internal var socketJob: Job? = null
-    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 40, { emitNow() })
+    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 40L, { emitNow(forceTelemetry = false) })
+    internal var lastTelemetryEmitAtMs = 0L
+    internal var lastTelemetryConversationId: String? = null
+    internal var lastTelemetryTurnActive: Boolean? = null
     internal var lastSeq = -1L
     internal var processLive = false
     internal val outbox = ArrayDeque<String>()

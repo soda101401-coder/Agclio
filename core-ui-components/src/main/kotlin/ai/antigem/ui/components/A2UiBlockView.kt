@@ -54,8 +54,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -104,7 +107,18 @@ fun A2UiBlockView(
         return
     }
 
-    val parseResult = remember(json) { parseA2UiDocumentDetailed(json) }
+    val parseResultState by produceState<A2UiParseResult?>(initialValue = null, json) {
+        value = withContext(Dispatchers.Default) { parseA2UiDocumentDetailed(json) }
+    }
+    val parseResult = parseResultState
+    if (parseResult == null) {
+        A2UiAppCard(modifier) {
+            Box(Modifier.padding(AgclioDesign.spacing.md)) {
+                DsLoadingRow(label = stringResource(R.string.a2ui_loading))
+            }
+        }
+        return
+    }
     val document = parseResult.document
     if (document == null) {
         Column(

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -51,7 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Modern Markdown table aligned with [ChatStyle] presets:
@@ -95,17 +99,39 @@ fun MarkdownTableView(
 
     val muted = LocalChatContentMuted.current
     val palette = chatContentColors()
-    val cachedHeaders = remember(normalizedHeaders, isDark, palette, density, muted, literalCells) {
-        normalizedHeaders.map { header ->
-            if (literalCells) FormattedInlineResult(AnnotatedString(header), emptyMap())
-            else buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
+    val plainHeaders = remember(normalizedHeaders) {
+        normalizedHeaders.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) }
+    }
+    val plainRows = remember(normalizedRows) {
+        normalizedRows.map { row -> row.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } }
+    }
+    val cachedHeaders by produceState(
+        initialValue = plainHeaders,
+        normalizedHeaders, isDark, palette, density, muted, literalCells
+    ) {
+        if (literalCells) {
+            value = plainHeaders
+        } else {
+            value = withContext(Dispatchers.Default) {
+                normalizedHeaders.map { header ->
+                    buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
+                }
+            }
         }
     }
-    val cachedRows = remember(normalizedRows, isDark, palette, density, muted, literalCells) {
-        normalizedRows.map { row ->
-            row.map { cell ->
-                if (literalCells) FormattedInlineResult(AnnotatedString(cell), emptyMap())
-                else buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
+    val cachedRows by produceState(
+        initialValue = plainRows,
+        normalizedRows, isDark, palette, density, muted, literalCells
+    ) {
+        if (literalCells) {
+            value = plainRows
+        } else {
+            value = withContext(Dispatchers.Default) {
+                normalizedRows.map { row ->
+                    row.map { cell ->
+                        buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
+                    }
+                }
             }
         }
     }
@@ -174,8 +200,6 @@ fun MarkdownTableView(
         }
 
         val scrollState = rememberScrollState()
-        val showLeftFade = scrollState.value > 2
-        val showRightFade = scrollState.maxValue > 2 && scrollState.value < scrollState.maxValue - 2
         val dividerColor = scheme.outlineVariant.copy(alpha = if (grid) 0.50f else 0.38f)
         val rowDividerColor = scheme.outlineVariant.copy(alpha = if (grid) 0.34f else 0.24f)
         val headerFillAlpha = style?.tableHeaderFill ?: 0f
@@ -289,43 +313,45 @@ fun MarkdownTableView(
                     }
                 }
 
-                if (showLeftFade) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .matchParentSize()
+                ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .matchParentSize()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .fillMaxHeight()
-                                .width(24.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(fadeBaseColor.copy(alpha = 0.95f), Color.Transparent)
-                                    )
+                            .fillMaxHeight()
+                            .width(24.dp)
+                            .graphicsLayer {
+                                alpha = if (scrollState.value > 2) 1f else 0f
+                            }
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(fadeBaseColor.copy(alpha = 0.95f), Color.Transparent)
                                 )
-                        )
-                    }
+                            )
+                    )
                 }
-                if (showRightFade) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .matchParentSize()
+                ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .matchParentSize()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .fillMaxHeight()
-                                .width(24.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color.Transparent, fadeBaseColor.copy(alpha = 0.95f))
-                                    )
+                            .fillMaxHeight()
+                            .width(24.dp)
+                            .graphicsLayer {
+                                alpha = if (scrollState.maxValue > 2 && scrollState.value < scrollState.maxValue - 2) 1f else 0f
+                            }
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, fadeBaseColor.copy(alpha = 0.95f))
                                 )
-                        )
-                    }
+                            )
+                    )
                 }
 
                 if (grid) {

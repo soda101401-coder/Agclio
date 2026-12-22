@@ -342,7 +342,9 @@ class OpenCodeChatBackend(
     internal var loopJob: Job? = null
     internal var eventsJob: Job? = null
     internal val foregroundReconnectRevision = MutableStateFlow(0L)
-    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, { emitNow() })
+    internal var lastSlowTelemetryAtMs: Long = 0L
+    internal val slowTelemetryPublisher = AgentCoalescingTask(backendScope, worker, 200) { emitSlowTelemetryNow() }
+    internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 40) { emitNow(forceSlowTelemetry = false) }
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshSessions() }
     private val _focusedEventStreamConnected = MutableStateFlow(false)
     val focusedEventStreamConnected: StateFlow<Boolean> = _focusedEventStreamConnected.asStateFlow()

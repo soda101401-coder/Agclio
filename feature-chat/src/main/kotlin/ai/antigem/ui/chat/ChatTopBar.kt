@@ -222,7 +222,7 @@ internal fun ChatTopBar(
             var statusMenuOpen by remember { mutableStateOf(false) }
 
             remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-            val allAcpProviders by viewModel.acpProviders.collectAsState()
+            val allAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
             val dshAcpProvider = remember(allAcpProviders) {
                 allAcpProviders.firstOrNull {
                     it.enabled && !it.usesAgyAccount && nativeAgentForCustomAcp(it) == ai.antigem.domain.model.AgentKind.DSH

@@ -63,7 +63,8 @@ fun ChatScreen(
     val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
-    val quotas by viewModel.quotas.collectAsStateWithLifecycle()
+    val rawQuotas by viewModel.quotas.collectAsStateWithLifecycle()
+    val quotas = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawQuotas)
     val conversationError by viewModel.conversationError.collectAsStateWithLifecycle()
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsStateWithLifecycle()
     val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsStateWithLifecycle()
@@ -78,11 +79,15 @@ fun ChatScreen(
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     val systemConnectionState by viewModel.systemConnectionState.collectAsStateWithLifecycle()
-    val activeRunSnapshots by viewModel.activeRunStates.collectAsStateWithLifecycle()
+    val rawActiveRunSnapshots by viewModel.activeRunStates.collectAsStateWithLifecycle()
+    val activeRunSnapshots = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveRunSnapshots)
     val activeRunState = focusedChatRunSnapshot(currentConv, activeRunSnapshots)
-    val activeContextState by viewModel.activeContextState.collectAsStateWithLifecycle()
-    val activeSessionUsage by viewModel.activeSessionUsage.collectAsStateWithLifecycle()
-    val activeReportedUsage by viewModel.activeReportedUsage.collectAsStateWithLifecycle()
+    val rawActiveContextState by viewModel.activeContextState.collectAsStateWithLifecycle()
+    val activeContextState = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveContextState)
+    val rawActiveSessionUsage by viewModel.activeSessionUsage.collectAsStateWithLifecycle()
+    val activeSessionUsage = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveSessionUsage)
+    val rawActiveReportedUsage by viewModel.activeReportedUsage.collectAsStateWithLifecycle()
+    val activeReportedUsage = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveReportedUsage)
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsStateWithLifecycle()
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsStateWithLifecycle()
     val cloudProjects by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsStateWithLifecycle()
@@ -93,7 +98,6 @@ fun ChatScreen(
     val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
-    val activeSideQuestion by viewModel.agyBackend.activeSideQuestion.collectAsStateWithLifecycle()
 
     val mode = ChatAgentMode(currentConv, newChatAgent)
     val listedConversationId = remember(conversations, currentConv?.id) {
@@ -157,6 +161,9 @@ fun ChatScreen(
         viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
+    val paseoNativeMessageIds = remember(canonicalMessages, paseoSubmissions) {
+        if (paseoSubmissions.isEmpty()) emptySet() else canonicalMessages.mapTo(HashSet()) { it.id }
+    }
     val paseoPermission by viewModel.focusedPaseoPermission.collectAsStateWithLifecycle()
     val paseoSelection = paseoConfig.selection
     val paseoChatUsage = if (mode.isPaseo) {
@@ -286,7 +293,6 @@ fun ChatScreen(
     val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
         viewModel = viewModel,
     )
-    val teamDotState by teamDotController.uiState.collectAsStateWithLifecycle()
     val dotVoiceBridge = remember(teamDotController) {
         DotVoiceBridge(
             canSend = teamDotController::canDispatchVoiceTurn,
@@ -708,13 +714,12 @@ fun ChatScreen(
                 }
             }
 
-            ChatBtwSideQuestionCard(
-                sideQuestion = activeSideQuestion,
-                visible = teamDotPagerState.currentPage == 0 &&
-                    activeSideQuestion?.parentConversationId == currentConv?.id &&
+            ChatBtwSideQuestionOverlayHost(
+                viewModel = viewModel,
+                currentConvId = currentConv?.id,
+                visibleBase = teamDotPagerState.currentPage == 0 &&
                     isVisible && dialogs.settingsRequest == null &&
                     !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open,
-                onDismiss = viewModel.agyBackend::dismissSideQuestion,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).zIndex(5f),
             )
 
@@ -768,37 +773,16 @@ fun ChatScreen(
                 )
             }
 
-            ChatVoiceOverlayHost(
-                visible = voice.session.phase != VoiceSessionPhase.IDLE && !voice.minimized,
-                state = voice.session,
-                onToggleMute = voice.controller::toggleMute,
-                onInterrupt = voice.controller::interrupt,
-                onSubmit = voice.controller::submitTranscript,
-                onEnd = voice.controller::stop,
-                onRetry = voice.startSession,
-                activeVoiceName = voice.activeVoiceName,
-                availableVoices = voice.availableVoices,
-                captionsVisible = voice.captionsVisible,
-                onSelectVoice = voice.selectVoice,
-                onToggleCaptions = voice.toggleCaptions,
-                onToggleDiscussOnly = voice.toggleDiscussOnly,
-                onMinimize = { voice.setMinimized(true) },
+            ChatVoiceOverlayBridge(
+                voice = voice,
+                teamDotController = teamDotController,
+                isTeamDotPage = teamDotPagerState.currentPage == 1,
+                fallbackAgent = currentConv?.agent ?: newChatAgent,
                 onOpenVoiceSettings = {
                     dialogs.settingsRequest = ChatSettingsRequest(
                         section = ai.antigem.ui.settings.SettingsSection.VOICE
                     )
                 },
-                activeAgent = if (teamDotPagerState.currentPage == 1) {
-                    teamDotState.coordinatorAgent
-                } else {
-                    currentConv?.agent ?: newChatAgent
-                },
-                callTitle = if (teamDotPagerState.currentPage == 1) {
-                    teamDotState.coordinatorDisplayName.ifBlank { "Dot" }
-                } else {
-                    null
-                },
-                onSendTextInCall = voice.controller::submitTextTurn
             )
 
             VoiceModelSetupGuideDialog(
@@ -829,6 +813,54 @@ fun ChatScreen(
         }
     }
 } // End of fun ChatScreen
+
+
+@Composable
+private fun ChatBtwSideQuestionOverlayHost(
+    viewModel: ChatViewModel,
+    currentConvId: String?,
+    visibleBase: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val activeSideQuestion by viewModel.agyBackend.activeSideQuestion.collectAsStateWithLifecycle()
+    ChatBtwSideQuestionCard(
+        sideQuestion = activeSideQuestion,
+        visible = visibleBase && activeSideQuestion?.parentConversationId == currentConvId,
+        onDismiss = viewModel.agyBackend::dismissSideQuestion,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ChatVoiceOverlayBridge(
+    voice: ChatVoiceBinding,
+    teamDotController: ai.antigem.ui.team.TeamDotController,
+    isTeamDotPage: Boolean,
+    fallbackAgent: AgentKind,
+    onOpenVoiceSettings: () -> Unit,
+) {
+    val teamDotState = if (isTeamDotPage) teamDotController.uiState.collectAsStateWithLifecycle().value else null
+    ChatVoiceOverlayHost(
+        visible = voice.session.phase != VoiceSessionPhase.IDLE && !voice.minimized,
+        state = voice.session,
+        onToggleMute = voice.controller::toggleMute,
+        onInterrupt = voice.controller::interrupt,
+        onSubmit = voice.controller::submitTranscript,
+        onEnd = voice.controller::stop,
+        onRetry = voice.startSession,
+        activeVoiceName = voice.activeVoiceName,
+        availableVoices = voice.availableVoices,
+        captionsVisible = voice.captionsVisible,
+        onSelectVoice = voice.selectVoice,
+        onToggleCaptions = voice.toggleCaptions,
+        onToggleDiscussOnly = voice.toggleDiscussOnly,
+        onMinimize = { voice.setMinimized(true) },
+        onOpenVoiceSettings = onOpenVoiceSettings,
+        activeAgent = teamDotState?.coordinatorAgent ?: fallbackAgent,
+        callTitle = teamDotState?.coordinatorDisplayName?.ifBlank { "Dot" },
+        onSendTextInCall = voice.controller::submitTextTurn,
+    )
+}
 
 // Ignore unavailable history entries while preserving the empty-history loading fallback.
 internal fun conversationBackTargetIndex(

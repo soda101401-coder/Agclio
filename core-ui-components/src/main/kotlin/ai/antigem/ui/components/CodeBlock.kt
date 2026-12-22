@@ -76,6 +76,8 @@ fun isPreviewableCode(code: String, language: String): Boolean {
             (trimmed.contains("<style", ignoreCase = true) && trimmed.contains("</style>", ignoreCase = true))
 }
 
+private val HTML_HEAD_OPEN_REGEX = Regex("<head>", RegexOption.IGNORE_CASE)
+
 /**
  * Builds standard responsive HTML wrapper for previewing code artifacts.
  */
@@ -112,7 +114,7 @@ fun prepareHtmlForPreview(rawCode: String, isDark: Boolean): String {
     if (trimmed.contains("<head", ignoreCase = true)) {
         if (!trimmed.contains("viewport", ignoreCase = true)) {
             return trimmed.replace(
-                Regex("<head>", RegexOption.IGNORE_CASE),
+                HTML_HEAD_OPEN_REGEX,
                 "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes\">"
             )
         }
@@ -184,17 +186,55 @@ fun CodeBlock(
         }
     }
 
-    val palette = SyntaxPalette.current()
-    // A live tool can stream thousands of lines. Only tokenize/linkify the visible prefix
-    // until the user opens the full reader; never cache successive snapshots of a live tool.
+    val palette = remember(isDark, chatStyle) { SyntaxPalette.current() }
     val cachedCode = if (readOnly) {
         val rawSummary = remember(code) { summarizeCode(AnnotatedString(code)) }
         val visibleCode = if (isFullscreen) code else rawSummary.previewText.text
-        val linkedText = if (plainText) rememberLinkedOutput(visibleCode) else null
-        remember(visibleCode, language, palette, linkedText, rawSummary.lineCount) {
-            val formatted = linkedText ?: highlightSourceCode(visibleCode, language, palette)
-            summarizeCode(formatted).copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
+        val fileLinkHandler = LocalFileLinkHandler.current
+        val linkColor = chatContentColors().linkMuted
+        val cacheKeyLang = if (plainText) "__linked_output__" else language
+        val syncHit = remember(visibleCode, cacheKeyLang, palette, plainText, fileLinkHandler, linkColor) {
+            if (plainText) {
+                CodeBlockCache.peekLinked(visibleCode, fileLinkHandler, linkColor)
+            } else {
+                CodeBlockCache.peek(visibleCode, language, palette)
+            }
         }
+        val plainFallback = remember(visibleCode, rawSummary.lineCount, rawSummary.isLongCode) {
+            summarizeCode(AnnotatedString(visibleCode)).copy(
+                lineCount = rawSummary.lineCount,
+                isLongCode = rawSummary.isLongCode
+            )
+        }
+        val asyncReadOnly by produceState(
+            initialValue = syncHit ?: plainFallback,
+            visibleCode, language, palette, plainText, fileLinkHandler, linkColor, rawSummary.lineCount, rawSummary.isLongCode
+        ) {
+            val hit = if (plainText) {
+                CodeBlockCache.peekLinked(visibleCode, fileLinkHandler, linkColor)
+            } else {
+                CodeBlockCache.peek(visibleCode, language, palette)
+            }
+            if (hit != null) {
+                value = hit.copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
+            } else {
+                val computed = withContext(Dispatchers.Default) {
+                    val formatted = if (plainText) {
+                        linkifyOutput(visibleCode, fileLinkHandler, linkColor)
+                    } else {
+                        highlightSourceCode(visibleCode, language, palette)
+                    }
+                    summarizeCode(formatted).copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
+                }
+                value = computed
+                if (plainText) {
+                    CodeBlockCache.putLinked(visibleCode, fileLinkHandler, linkColor, computed)
+                } else {
+                    CodeBlockCache.put(visibleCode, language, palette, computed)
+                }
+            }
+        }
+        (syncHit ?: asyncReadOnly).copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
     } else {
         val syncHit = remember(code, language, palette) { CodeBlockCache.peek(code, language, palette) }
         val latestCode by rememberUpdatedState(code)
@@ -697,7 +737,9 @@ data class CachedCodeBlock(
 
 object CodeBlockCache {
     private data class CacheKey(val code: String, val language: String, val palette: SyntaxPalette)
+    private data class LinkedCacheKey(val code: String, val handlerHash: Int, val color: Color)
     private val cache = android.util.LruCache<CacheKey, CachedCodeBlock>(400)
+    private val linkedCache = android.util.LruCache<LinkedCacheKey, CachedCodeBlock>(160)
 
     fun prewarm(code: String, language: String) {
         getOrCompute(code, language)
@@ -705,6 +747,7 @@ object CodeBlockCache {
 
     fun trimMemory(maxEntries: Int = 64) {
         cache.trimToSize(maxEntries)
+        linkedCache.trimToSize(maxEntries.coerceAtMost(32))
     }
 
     fun peek(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock? {
@@ -713,6 +756,14 @@ object CodeBlockCache {
 
     fun put(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current(), value: CachedCodeBlock) {
         cache.put(CacheKey(code, CodeSyntax.normalize(language), palette), value)
+    }
+
+    internal fun peekLinked(code: String, handler: FileLinkHandler, color: Color): CachedCodeBlock? {
+        return linkedCache.get(LinkedCacheKey(code, handler.hashCode(), color))
+    }
+
+    internal fun putLinked(code: String, handler: FileLinkHandler, color: Color, value: CachedCodeBlock) {
+        linkedCache.put(LinkedCacheKey(code, handler.hashCode(), color), value)
     }
 
     fun getOrCompute(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock {

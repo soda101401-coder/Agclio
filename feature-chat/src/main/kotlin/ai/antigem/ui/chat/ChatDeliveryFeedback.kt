@@ -39,3 +39,13 @@ internal fun mergeLocalDeliveryMessages(canonical: List<ChatMessage>, localMessa
         }
     }
 }
+
+internal suspend fun mergeLocalDeliveryMessagesOffMain(
+    canonical: List<ChatMessage>,
+    localMessages: List<ChatMessage>,
+): List<ChatMessage> {
+    if (localMessages.isEmpty()) return canonical
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        mergeLocalDeliveryMessages(canonical, localMessages)
+    }
+}

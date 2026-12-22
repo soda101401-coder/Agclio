@@ -609,13 +609,8 @@ internal suspend fun CodexChatBackend.handleNotification(method: String, p: Json
         }
         "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { conversationCatalog.rename(tid, it) }
         "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
-            if (controlsDefault(binding)) _rateLimits.value = limits
-            val current = _focusedNativeAccount.value
-            if (current != null && binding != null &&
-                RustCodexRuntime.isActiveBinding(application, binding) &&
-                nativeRuntimeId(current.first) == binding.runtime.id) {
-                _focusedNativeAccount.compareAndSet(current, current.first to current.second.copy(limits = limits))
-            }
+            pendingRateLimits = limits to binding
+            rateLimitsPublisher.schedule()
         }
         "account/updated" -> {
             if (controlsDefault(binding)) {
@@ -795,7 +790,29 @@ internal fun CodexChatBackend.scheduleHistoryRefresh(binding: RustCodexRuntime.B
 
 internal fun CodexChatBackend.scheduleRefresh() = historyPublisher.schedule()
 
-internal fun CodexChatBackend.emitNowImpl() {
+internal fun CodexChatBackend.flushRateLimits() {
+    val pending = pendingRateLimits ?: return
+    pendingRateLimits = null
+    val (limits, binding) = pending
+    if (controlsDefault(binding)) _rateLimits.value = limits
+    val current = _focusedNativeAccount.value
+    if (current != null && binding != null &&
+        RustCodexRuntime.isActiveBinding(application, binding) &&
+        nativeRuntimeId(current.first) == binding.runtime.id) {
+        _focusedNativeAccount.compareAndSet(current, current.first to current.second.copy(limits = limits))
+    }
+}
+
+internal fun CodexChatBackend.emitSlowTelemetryNow(id: String? = attachedId) {
+    val resolvedId = id ?: return
+    if (wantedId != null && wantedId != resolvedId) return
+    if (loadingHistory === historyFocus) return
+    lastSlowTelemetryAtMs = System.currentTimeMillis()
+    _contextState.value = transcript.buildContextWindowState()
+    _sessionUsage.value = transcript.buildSessionUsageSummary(resolvedId)
+}
+
+internal fun CodexChatBackend.emitNowImpl(forceSlowTelemetry: Boolean = true) {
     val id = attachedId ?: return
     // a chat opened before the one now wanted: nothing of it goes on screen
     if (wantedId != null && wantedId != id) return
@@ -816,8 +833,13 @@ internal fun CodexChatBackend.emitNowImpl() {
     _isStreaming.value = turnActive
     _lastPlan.value = if (turnActive) null else transcript.lastPlan
     _runState.value = transcript.buildRunSnapshot(id, awaiting, question, _notice.value)
-    _contextState.value = transcript.buildContextWindowState()
-    _sessionUsage.value = transcript.buildSessionUsageSummary(id)
+    val nowMs = System.currentTimeMillis()
+    if (forceSlowTelemetry || !turnActive || nowMs - lastSlowTelemetryAtMs >= 200L) {
+        slowTelemetryPublisher.cancel()
+        emitSlowTelemetryNow(id)
+    } else {
+        slowTelemetryPublisher.schedule()
+    }
 }
 
 /** The common questionnaire preserves Codex's native IDs and response order. */

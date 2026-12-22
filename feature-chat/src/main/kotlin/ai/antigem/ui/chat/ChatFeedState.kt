@@ -212,7 +212,13 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
         var previousInput: FeedInput? = null
         var previousWindow = emptyList<ChatMessage>()
         var previousFeed: List<ChatFeedItem> = emptyList()
+        var lastProjectionNanos = 0L
         snapshotFlow { keyedInput }.conflate().collect { (currentConvKey, currentInput) ->
+            if (currentConvKey == activeConvKey && lastProjectionNanos != 0L) {
+                val elapsedMs = (System.nanoTime() - lastProjectionNanos) / 1_000_000L
+                val remainingMs = 16L - elapsedMs
+                if (remainingMs > 0L) kotlinx.coroutines.delay(remainingMs)
+            }
             if (currentConvKey != activeConvKey) {
                 activeConvKey = currentConvKey
                 awaitingSelectedMessages = true
@@ -264,6 +270,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                 }
             }
             value = currentConvKey to itemsForKey
+            lastProjectionNanos = System.nanoTime()
         }
     }
     // Inline text keys include actual display density and handlers. A null-density warmup

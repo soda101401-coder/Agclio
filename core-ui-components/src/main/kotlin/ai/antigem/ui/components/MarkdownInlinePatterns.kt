@@ -16,9 +16,14 @@ data class FormattedInlineResult(
     val inlineContent: Map<String, InlineTextContent>
 )
 
+private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+private val HEX_0X_COLOR_REGEX = Regex("^(?:Color\\()?0x([0-9a-fA-F]{6,8})\\)?$")
+private val HEX_0X_PREFIX_REGEX = Regex("^(?:Color\\()?0x")
+private val RGB_COLOR_REGEX = Regex("^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)$", RegexOption.IGNORE_CASE)
+
 fun parseHexOrRgbColor(str: String): Color? {
     val clean = str.trim()
-    if (clean.matches(Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"))) {
+    if (clean.matches(HEX_COLOR_REGEX)) {
         return try {
             val hex = clean.removePrefix("#")
             val argb = when (hex.length) {
@@ -33,14 +38,14 @@ fun parseHexOrRgbColor(str: String): Color? {
             Color(argb)
         } catch (_: Exception) { null }
     }
-    if (clean.matches(Regex("^(?:Color\\()?0x([0-9a-fA-F]{6,8})\\)?$"))) {
+    if (clean.matches(HEX_0X_COLOR_REGEX)) {
         return try {
-            val hex = clean.replace(Regex("^(?:Color\\()?0x"), "").removeSuffix(")")
+            val hex = clean.replace(HEX_0X_PREFIX_REGEX, "").removeSuffix(")")
             val argb = if (hex.length == 6) "FF$hex".toLong(16) else hex.toLong(16)
             Color(argb)
         } catch (_: Exception) { null }
     }
-    val rgbMatch = Regex("^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)$", RegexOption.IGNORE_CASE).find(clean)
+    val rgbMatch = RGB_COLOR_REGEX.find(clean)
     if (rgbMatch != null) {
         return try {
             val r = rgbMatch.groupValues[1].toInt().coerceIn(0, 255)
@@ -66,29 +71,35 @@ private val OUTPUT_REFERENCE = Regex(
     RegexOption.IGNORE_CASE
 )
 
+internal fun linkifyOutput(
+    text: String,
+    handler: FileLinkHandler,
+    color: Color
+): AnnotatedString = AnnotatedString.Builder(text).apply {
+    OUTPUT_REFERENCE.findAll(text).forEach { match ->
+        val raw = match.value
+        val isWeb = WEB_LINK.matches(raw)
+        val target = if (isWeb || FILE_URI_REFERENCE.matches(raw)) trimBareWebLink(raw) else raw
+        if (target.isNotEmpty()) {
+            val start = match.range.first
+            val end = start + target.length
+            val style = TextLinkStyles(style = SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+            if (isWeb) addLink(LinkAnnotation.Url(webLinkTarget(target), style), start, end)
+            else if (GIT_HASH.matches(target)) handler.onOpenCommit?.let { openCommit ->
+                addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { openCommit(target) }), start, end)
+            }
+            else addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { handler.onOpenFile(target) }), start, end)
+        }
+    }
+}.toAnnotatedString()
+
 /** Linkify literal tool/log output without interpreting its Markdown, changing spaces or touching code. */
 @Composable
 fun rememberLinkedOutput(text: String): AnnotatedString {
     val handler = LocalFileLinkHandler.current
     val color = chatContentColors().linkMuted
     return remember(text, handler, color) {
-        AnnotatedString.Builder(text).apply {
-            OUTPUT_REFERENCE.findAll(text).forEach { match ->
-                val raw = match.value
-                val isWeb = WEB_LINK.matches(raw)
-                val target = if (isWeb || FILE_URI_REFERENCE.matches(raw)) trimBareWebLink(raw) else raw
-                if (target.isNotEmpty()) {
-                    val start = match.range.first
-                    val end = start + target.length
-                    val style = TextLinkStyles(style = SpanStyle(color = color, textDecoration = TextDecoration.Underline))
-                    if (isWeb) addLink(LinkAnnotation.Url(webLinkTarget(target), style), start, end)
-                    else if (GIT_HASH.matches(target)) handler.onOpenCommit?.let { openCommit ->
-                        addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { openCommit(target) }), start, end)
-                    }
-                    else addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { handler.onOpenFile(target) }), start, end)
-                }
-            }
-        }.toAnnotatedString()
+        linkifyOutput(text, handler, color)
     }
 }
 

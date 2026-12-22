@@ -78,11 +78,18 @@ object LocalServerManager {
     internal fun hubInstance(runtimeId: String): HubInstance =
         hubInstances.getOrPut(runtimeId) { HubInstance(runtimeId) }
 
-    internal fun selectHub(context: Context, runtimeId: String): Unit = synchronized(hubProjectionLock) {
-        if (RuntimeEnvironments.current(context).id == runtimeId) {
-            val instance = hubInstance(runtimeId)
-            foregroundHub = instance
-            _agyHubPreviewStatus.value = instance.status
+    internal fun selectHub(context: Context, runtimeId: String) {
+        val updatedStatus = synchronized(hubProjectionLock) {
+            if (RuntimeEnvironments.current(context).id == runtimeId) {
+                val instance = hubInstance(runtimeId)
+                foregroundHub = instance
+                instance.status
+            } else {
+                null
+            }
+        }
+        if (updatedStatus != null) {
+            _agyHubPreviewStatus.value = updatedStatus
         }
     }
 

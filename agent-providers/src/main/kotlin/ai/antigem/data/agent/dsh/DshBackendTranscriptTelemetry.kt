@@ -105,10 +105,28 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
         val streamPublisher = AgentCoalescingTask(
             scope = this,
             context = transcriptWorker,
-            intervalMs = 50L
+            intervalMs = 40L
         ) {
             publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = false, hydrateImages = hydrateImages)
         }
+        val heavyMetadataPublisher = AgentCoalescingTask(
+            scope = this,
+            context = transcriptWorker,
+            intervalMs = 200L
+        ) {
+            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true, hydrateImages = hydrateImages)
+        }
+        val immediateHeavyEventTypes = setOf(
+            "turn/end",
+            "turn/error",
+            "session/error",
+            "action-cards/decision",
+            "permission/preset",
+            "approval/policy",
+            "plan/mode",
+            "plan-mode/entered",
+            "plan/enter",
+        )
         var reconnectBackoffMs = 500L
         try {
             while (true) {
@@ -121,15 +139,34 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                         if (activeTranscript !== transcript || rpc !== client || _currentConversation.value?.id != sessionId) return@collect
                         receivedFrame = true
                         reconnectBackoffMs = 500L
-                        val frameType = (frame as? JsonObject)
+                        val frameObj = frame as? JsonObject
+                        val frameType = frameObj
                             ?.get("type")
                             ?.let { (it as? JsonPrimitive)?.contentOrNull }
-                        transcript.applyLocalFollowFrame(frame, linkRuntimeId, client)
-                        if (frameType == "assistant-stream") {
-                            streamPublisher.schedule()
+                        val nestedEventType = if (frameType == "event") {
+                            ((frameObj?.get("event") as? JsonObject) ?: frameObj)
+                                ?.get("type")
+                                ?.let { (it as? JsonPrimitive)?.contentOrNull }
                         } else {
-                            streamPublisher.cancel()
-                            publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true, hydrateImages = hydrateImages)
+                            null
+                        }
+                        val wasRunning = transcript.isRunning
+                        transcript.applyLocalFollowFrame(frame, linkRuntimeId, client)
+                        val becameIdle = wasRunning && !transcript.isRunning
+                        val isImmediateHeavy = frameType == "snapshot" ||
+                            becameIdle ||
+                            (nestedEventType != null && nestedEventType in immediateHeavyEventTypes)
+                        when {
+                            frameType == "assistant-stream" -> streamPublisher.schedule()
+                            isImmediateHeavy -> {
+                                streamPublisher.cancel()
+                                heavyMetadataPublisher.cancel()
+                                publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true, hydrateImages = hydrateImages)
+                            }
+                            else -> {
+                                streamPublisher.schedule()
+                                heavyMetadataPublisher.schedule()
+                            }
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -145,11 +182,13 @@ internal fun DshBackendService.startFollowingSession(sessionId: String) {
                     }
                 }
                 streamPublisher.cancel()
+                heavyMetadataPublisher.cancel()
                 delay(reconnectBackoffMs)
                 reconnectBackoffMs = if (receivedFrame) 500L else (reconnectBackoffMs * 2).coerceAtMost(8_000L)
             }
         } finally {
             streamPublisher.cancel()
+            heavyMetadataPublisher.cancel()
         }
     }
 }

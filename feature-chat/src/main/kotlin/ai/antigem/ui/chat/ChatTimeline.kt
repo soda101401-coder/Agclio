@@ -156,24 +156,30 @@ internal fun ChatTimeline(
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
     val renderExecutionRecord = executionRecordRenderer(viewModel, state, callbacks)
-    val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
+    val chatFontScale by viewModel.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
 
     val currentConv = state.currentConv
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
     val canonicalMessageIds = state.canonicalMessageIds
     val feedItems = state.feedItems
-    val hiddenTailDiffSummaryKey = remember(feedItems, state.isActivelyRunning) {
-        if (!state.isActivelyRunning) null else {
-            feedItems.asReversed().asSequence()
-                .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
-                .firstOrNull { it is ChatFeedItem.TurnDiffSummary }
-                ?.key
+    val timelineDerived by produceState(
+        initialValue = Pair<String?, ChatTimelineRowMetadata>(null, ChatTimelineRowMetadata(emptyMap(), emptySet(), emptySet())),
+        feedItems,
+        state.isActivelyRunning,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val hiddenTailKey = if (!state.isActivelyRunning) null else {
+                feedItems.asReversed().asSequence()
+                    .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
+                    .firstOrNull { it is ChatFeedItem.TurnDiffSummary }
+                    ?.key
+            }
+            hiddenTailKey to chatTimelineRowMetadata(feedItems)
         }
     }
-    val (artifactGroups, hiddenArtifactRows, diagnosticFooterIds) = remember(feedItems) {
-        chatTimelineRowMetadata(feedItems)
-    }
+    val hiddenTailDiffSummaryKey = timelineDerived.first
+    val (artifactGroups, hiddenArtifactRows, diagnosticFooterIds) = timelineDerived.second
     val artifacts = state.artifacts
     val messageCheckpoints = state.messageCheckpoints
     val expandedToolRuns = state.expandedToolRuns
@@ -209,12 +215,15 @@ internal fun ChatTimeline(
                     val latestMessages by rememberUpdatedState(messages)
                     val messagesProvider = remember { { latestMessages } }
                     val userEnterTracker = remember { ChatUserEnterTracker() }
-                    userEnterTracker.onFeedUpdated(
-                        conversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new",
-                        feedItems = feedItems,
-                        isExistingConversation = isExistingConversation,
-                        isLoadingConversation = isLoadingConversation
-                    )
+                    val trackerConversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new"
+                    LaunchedEffect(trackerConversationKey, feedItems, isExistingConversation, isLoadingConversation) {
+                        userEnterTracker.onFeedUpdated(
+                            conversationKey = trackerConversationKey,
+                            feedItems = feedItems,
+                            isExistingConversation = isExistingConversation,
+                            isLoadingConversation = isLoadingConversation
+                        )
+                    }
                     val engineStatus = state.engineStatus?.takeUnless { it.isReady }
                     val acpStripHandlesError = currentConv?.acpProvider != null && !isReadOnlyChat
                     val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null && !acpStripHandlesError }
@@ -724,10 +733,17 @@ internal fun ChatTimeline(
                     }
 
                     if (feedItems.isNotEmpty()) {
+                        val feedIndexByKey = remember(feedItems) {
+                            HashMap<String, Int>(feedItems.size).apply {
+                                for (i in feedItems.indices) {
+                                    putIfAbsent(feedItems[i].key, i)
+                                }
+                            }
+                        }
                         MessageAnchorScrubber(
                             feedItems = feedItems, listState = listState,
                             onJump = { key ->
-                                val index = feedItems.indexOfFirst { it.key == key }
+                                val index = feedIndexByKey[key] ?: -1
                                 if (index >= 0) {
                                     callbacks.onPauseFollowTail()
                                     scope.launch { listState.scrollToItem(index) }

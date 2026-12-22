@@ -193,13 +193,16 @@ internal class ChatListScrollState(
     val chatInputFocusRequester: androidx.compose.ui.focus.FocusRequester,
     val isAtBottom: Boolean,
     val showScrollButton: Boolean,
-    val showWorkspaceCapsule: Boolean,
+    val showWorkspaceCapsuleState: State<Boolean>,
     val shouldAutoScroll: Boolean,
     val isUserDragging: Boolean,
     val onResumeFollowTail: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onUserSentMessage: () -> Unit,
-)
+) {
+    val showWorkspaceCapsule: Boolean
+        get() = showWorkspaceCapsuleState.value
+}
 
 @Composable
 internal fun rememberChatListScrollState(
@@ -218,6 +221,13 @@ internal fun rememberChatListScrollState(
             firstVisibleItemScrollOffset = initialSavedPos?.offset?.coerceAtLeast(0) ?: 0
         )
     }
+    val isScrollInProgress by remember(listState) {
+        derivedStateOf { listState.isScrollInProgress }
+    }
+    ai.antigem.ui.designsystem.DsRouteMotionToken(
+        active = isScrollInProgress,
+        kind = ai.antigem.ui.designsystem.DsRouteMotionKind.Gesture,
+    )
     val density = LocalDensity.current
     val scrollAwayThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
     val isAtBottom by remember(listState) {
@@ -235,7 +245,7 @@ internal fun rememberChatListScrollState(
             overflowPx > scrollAwayThresholdPx
         }
     }
-    var showWorkspaceCapsule by remember(listState) { mutableStateOf(true) }
+    val showWorkspaceCapsuleState = remember(listState) { mutableStateOf(true) }
     var shouldAutoScroll by remember(listState) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
@@ -287,7 +297,7 @@ internal fun rememberChatListScrollState(
         }.collect { (index, offset, canScrollForward) ->
             if (!canScrollForward) {
                 if (!isUserDragging) {
-                    showWorkspaceCapsule = true
+                    showWorkspaceCapsuleState.value = true
                 }
                 accumUpPx = 0f
                 accumDownPx = 0f
@@ -296,14 +306,14 @@ internal fun rememberChatListScrollState(
                 accumUpPx += delta
                 accumDownPx = 0f
                 if (accumUpPx >= hideWorkspaceThresholdPx) {
-                    showWorkspaceCapsule = false
+                    showWorkspaceCapsuleState.value = false
                 }
             } else if (listState.isScrollInProgress && (index > prevIndex || (index == prevIndex && offset > prevOffset))) {
                 val delta = if (index > prevIndex) showWorkspaceThresholdPx else (offset - prevOffset).toFloat()
                 accumDownPx += delta
                 accumUpPx = 0f
                 if (accumDownPx >= showWorkspaceThresholdPx) {
-                    showWorkspaceCapsule = true
+                    showWorkspaceCapsuleState.value = true
                 }
             }
             prevIndex = index
@@ -311,14 +321,14 @@ internal fun rememberChatListScrollState(
         }
     }
     // Do not resume while a drag or its fling is still moving the viewport.
-    LaunchedEffect(isAtBottom, isUserDragging, listState.isScrollInProgress) {
-        if (isAtBottom && !isUserDragging && !listState.isScrollInProgress) {
+    LaunchedEffect(isAtBottom, isUserDragging, isScrollInProgress) {
+        if (isAtBottom && !isUserDragging && !isScrollInProgress) {
             shouldAutoScroll = true
-            showWorkspaceCapsule = true
+            showWorkspaceCapsuleState.value = true
         }
     }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) {
+    LaunchedEffect(isScrollInProgress) {
+        if (!isScrollInProgress) {
             isUserDragging = false
         }
     }
@@ -335,13 +345,13 @@ internal fun rememberChatListScrollState(
         chatInputFocusRequester = chatInputFocusRequester,
         isAtBottom = isAtBottom,
         showScrollButton = isAwayFromBottom && !shouldAutoScroll,
-        showWorkspaceCapsule = showWorkspaceCapsule,
+        showWorkspaceCapsuleState = showWorkspaceCapsuleState,
         shouldAutoScroll = shouldAutoScroll && pendingSendFeed !== feedItems,
         isUserDragging = isUserDragging,
         onResumeFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = true
-            showWorkspaceCapsule = true
+            showWorkspaceCapsuleState.value = true
         },
         onPauseFollowTail = {
             pendingSendFeed = null
@@ -352,7 +362,7 @@ internal fun rememberChatListScrollState(
         onUserSentMessage = {
             if (!shouldAutoScroll && latestFeed.isNotEmpty()) pendingSendFeed = latestFeed
             shouldAutoScroll = true
-            showWorkspaceCapsule = true
+            showWorkspaceCapsuleState.value = true
         },
     )
 }

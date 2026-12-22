@@ -50,6 +50,7 @@ fun FullScreenImageDialog(
     val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    val isZoomed by remember { derivedStateOf { scale != 1f } }
 
     val dialogSnackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -106,12 +107,12 @@ fun FullScreenImageDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(16.dp)
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
                                 translationY = offset.y
-                            )
+                            }
                     )
                 }
             }
@@ -170,7 +171,7 @@ fun FullScreenImageDialog(
                 val downloadDesc = stringResource(R.string.full_screen_image_dialog_download)
                 DsTopBarActionCapsule(
                     actions = buildList {
-                        if (scale != 1f) {
+                        if (isZoomed) {
                             add(
                                 DsTopBarCapsuleAction(
                                     icon = DsRoundedIcons.Refresh,

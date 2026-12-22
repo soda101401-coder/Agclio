@@ -99,46 +99,71 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                     var latestTurns: List<ChatTurn>? = null
                     var pendingHistoryChunk = false
                     var hasUnpublishedFrame = false
+                    var frameRevision = 0L
+                    var lastPublishedRevision = -1L
+                    var lastSlowLaneAtMs = 0L
                     var lastPublishedRunning: Boolean? = null
                     var lastPublishedWaiting: Boolean? = null
                     var lastPublishedFullyIdle: Boolean? = null
+                    val slowLaneIntervalMs = 200L
 
-                    suspend fun publishState() {
+                    suspend fun publishState(forceSlowLane: Boolean = false) {
                         if (activeStreamConversationId != conversationId) return
+                        val historyChunk = pendingHistoryChunk
+                        val rev = frameRevision
+                        if (!historyChunk && !forceSlowLane && rev == lastPublishedRevision && !hasUnpublishedFrame) {
+                            return
+                        }
                         val turns = latestTurns ?: trajectoryEngine.getTurns()
                         val msgs = trajectoryEngine.toChatMessages(conversationId, turns)
                         val isRunning = trajectoryEngine.isRunning
                         val isWaiting = trajectoryEngine.isWaitingInteraction
                         val fullyIdle = trajectoryEngine.fullyIdle
-                        val historyChunk = pendingHistoryChunk
+                        val turnBoundary = historyChunk ||
+                            fullyIdle != lastPublishedFullyIdle ||
+                            (!isRunning && lastPublishedRunning == true) ||
+                            (isWaiting && lastPublishedWaiting != true)
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        val runSlowLane = forceSlowLane ||
+                            turnBoundary ||
+                            lastSlowLaneAtMs == 0L ||
+                            nowMs - lastSlowLaneAtMs >= slowLaneIntervalMs
+                        if (runSlowLane) lastSlowLaneAtMs = nowMs
+
                         pendingHistoryChunk = false
                         hasUnpublishedFrame = false
+                        lastPublishedRevision = rev
                         lastPublishedRunning = isRunning
                         lastPublishedWaiting = isWaiting
                         lastPublishedFullyIdle = fullyIdle
 
                         withContext(Dispatchers.Main) {
                             if (activeStreamConversationId != conversationId) return@withContext
-                            _isServerOnline.value = true
-                            _conversationError.value = null
-                            _isLoadingConversation.value = false
-                            _isReconnecting.value = false
+                            if (_isServerOnline.value != true) _isServerOnline.value = true
+                            if (_conversationError.value != null) _conversationError.value = null
+                            if (_isLoadingConversation.value) _isLoadingConversation.value = false
+                            if (_isReconnecting.value) _isReconnecting.value = false
 
-                            _isStreaming.value = isRunning && !isWaiting
-                            _streamRun.value = StreamRunState(conversationId, isRunning, fullyIdle)
+                            val streaming = isRunning && !isWaiting
+                            if (_isStreaming.value != streaming) _isStreaming.value = streaming
+                            val nextStreamRun = StreamRunState(conversationId, isRunning, fullyIdle)
+                            if (_streamRun.value != nextStreamRun) _streamRun.value = nextStreamRun
+                            // SSOT: reconcile optimistic send atomically with _messages in the same Main commit
                             _optimisticSend.value?.let { o ->
                                 // the sent message started (loop running) or already finished (its step is there)
                                 if (o.conversationId == conversationId && (isRunning || trajectoryEngine.hasSeenClientTag(o.tag))) {
                                     clearOptimisticSend()
                                 }
                             }
-                            refreshQueuedMessages(conversationId)
+                            if (runSlowLane) refreshQueuedMessages(conversationId)
 
                             Log.d("CHAT_OPEN_DEBUG", "✨ [ChatViewModel State Update] convId=$conversationId, turnsCount=${turns.size}, msgsCount=${msgs.size}, isRunning=$isRunning, isWaiting=$isWaiting")
 
                             _messages.value = msgs
-                            reconcileSupplements(conversationId, msgs)
-                            settleSupplementAfterIdle(conversationId, fullyIdle)
+                            if (runSlowLane || pendingSupplements.value.isNotEmpty()) {
+                                reconcileSupplements(conversationId, msgs)
+                                settleSupplementAfterIdle(conversationId, fullyIdle)
+                            }
                             if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
                         }
                     }
@@ -146,8 +171,8 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                     val messagePublisher = AgentCoalescingTask(
                         scope = this,
                         context = streamWorker,
-                        intervalMs = 50L,
-                        action = { publishState() },
+                        intervalMs = 33L,
+                        action = { publishState(forceSlowLane = false) },
                     )
 
                     val collectJob = launch(streamWorker) {
@@ -178,35 +203,40 @@ internal fun AgyChatBackend.startPersistentStreamImpl(conversationId: String) {
                                         }.getOrNull()
                                         if (!steps.isNullOrEmpty() && activeStreamConversationId == conversationId) {
                                             latestTurns = trajectoryEngine.ingestBackfilledHistory(steps)
+                                            frameRevision++
                                             pendingHistoryChunk = true
                                             messagePublisher.cancel()
-                                            publishState()
+                                            publishState(forceSlowLane = true)
                                         }
                                     }
                                 }
                                 latestTurns = turns
+                                frameRevision++
                                 hasUnpublishedFrame = true
 
                                 val isRunning = trajectoryEngine.isRunning
                                 val isWaiting = trajectoryEngine.isWaitingInteraction
                                 val fullyIdle = trajectoryEngine.fullyIdle
+                                // Reserve immediate flush strictly for true terminal/interactive boundaries;
+                                // route non-terminal isRunning/isWaiting oscillations through the 33ms coalescer.
+                                val enteringIdle = fullyIdle && lastPublishedFullyIdle != true
+                                val enteringTerminal = !isRunning && lastPublishedRunning == true
+                                val enteringInteraction = isWaiting && lastPublishedWaiting != true
                                 val immediateFlush = historyChunk ||
-                                    !isRunning ||
-                                    isWaiting ||
-                                    isRunning != lastPublishedRunning ||
-                                    isWaiting != lastPublishedWaiting ||
-                                    fullyIdle != lastPublishedFullyIdle
+                                    enteringIdle ||
+                                    enteringTerminal ||
+                                    enteringInteraction
 
                                 if (immediateFlush) {
                                     messagePublisher.cancel()
-                                    publishState()
+                                    publishState(forceSlowLane = true)
                                 } else {
                                     messagePublisher.schedule()
                                 }
                             }
                             if (hasUnpublishedFrame && activeStreamConversationId == conversationId) {
                                 messagePublisher.cancel()
-                                publishState()
+                                publishState(forceSlowLane = true)
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e

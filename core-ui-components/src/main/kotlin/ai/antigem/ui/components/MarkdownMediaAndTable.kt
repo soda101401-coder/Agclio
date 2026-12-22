@@ -201,9 +201,12 @@ fun MarkdownImageView(
                     source.substringAfterLast('/').substringBefore('?').ifBlank { "Image" }
                 }
                 val downloadKey = remember(source, displayTitle) { ArtifactDownloadHelper.downloadKey("image", source, displayTitle) }
-                val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
-                val downloadState = receipts[downloadKey]?.state ?: MediaDownloadState.IDLE
-                val savedDownload = receipts[downloadKey]?.saved
+                val receiptFlow = remember(downloadKey) {
+                    ArtifactDownloadHelper.receipts.map { it[downloadKey] }.distinctUntilChanged()
+                }
+                val receipt by receiptFlow.collectAsStateWithLifecycle(initialValue = ArtifactDownloadHelper.receipts.value[downloadKey])
+                val downloadState = receipt?.state ?: MediaDownloadState.IDLE
+                val savedDownload = receipt?.saved
                 DsHairlineDivider()
                 Row(
                     modifier = Modifier

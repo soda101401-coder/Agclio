@@ -21,6 +21,10 @@ internal val CHOICE_REGEX = Regex("<(ask_choices|user_choice)>([\\s\\S]*?)</(ask
 internal val EXEC_CMD_REGEX = Regex("<execute_command>([\\s\\S]*?)</execute_command>")
 internal val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
 internal val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
+private val THOUGHT_BLOCK_REGEX = Regex(THOUGHT_START_REGEX.pattern + "[\\s\\S]*?" + THOUGHT_END_REGEX.pattern, RegexOption.IGNORE_CASE)
+private val ERROR_BLOCK_REGEX = Regex(ERROR_START_REGEX.pattern + "[\\s\\S]*?" + ERROR_END_REGEX.pattern, RegexOption.IGNORE_CASE)
+private val THOUGHT_DURATION_REGEX = Regex("""(?:duration=|:)([0-9]+)""", RegexOption.IGNORE_CASE)
+private val SUMMARY_TAG_REGEX = Regex("</?summary>", RegexOption.IGNORE_CASE)
 /** Response actions use the answer projection, never the complete execution transcript.
  * Unknown prose remains visible for providers without reliable phase metadata. */
 fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
@@ -68,11 +72,8 @@ fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String
         }.toList()
         for (match in matches.asReversed()) content = content.removeRange(match.range)
     }
-    fun removeDelimited(start: Regex, end: Regex) {
-        removeMarkers(Regex(start.pattern + "[\\s\\S]*?" + end.pattern, RegexOption.IGNORE_CASE))
-    }
-    removeDelimited(THOUGHT_START_REGEX, THOUGHT_END_REGEX)
-    removeDelimited(ERROR_START_REGEX, ERROR_END_REGEX)
+    removeMarkers(THOUGHT_BLOCK_REGEX)
+    removeMarkers(ERROR_BLOCK_REGEX)
     for (marker in listOf(TOOL_MARKER_REGEX, UNIFIED_TOOL_REGEX, CHOICE_REGEX,
         EXEC_CMD_REGEX, WEB_SEARCH_REGEX, READ_URL_REGEX)) removeMarkers(marker)
     return MemoryBlocks.strip(content).trim()
@@ -232,7 +233,7 @@ internal fun parseMarkdownBlocksBody(
             val thoughtStartMatch = THOUGHT_START_REGEX.find(line)
             if (thoughtStartMatch != null) {
                 val isExplicitStreaming = line.contains(":streaming", ignoreCase = true) || line.contains(" streaming", ignoreCase = true)
-                val durationMs = Regex("""(?:duration=|:)([0-9]+)""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                val durationMs = THOUGHT_DURATION_REGEX.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()
                     ?: thoughtStartMatch.groupValues.getOrNull(2)?.toLongOrNull()
                 val thoughtLines = mutableListOf<String>()
 
@@ -470,7 +471,7 @@ internal fun parseMarkdownBlocksBody(
             while (i < lines.size && !lines[i].trimStart().startsWith("</details>", ignoreCase = true)) {
                 val currLine = lines[i]
                 if (currLine.trimStart().startsWith("<summary>", ignoreCase = true)) {
-                    summary = currLine.replace(Regex("</?summary>", RegexOption.IGNORE_CASE), "").trim()
+                    summary = currLine.replace(SUMMARY_TAG_REGEX, "").trim()
                 } else {
                     bodyLines.add(currLine)
                 }

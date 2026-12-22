@@ -553,6 +553,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     internal val recallSendGate = Mutex()
+    internal val sendEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     internal val pendingAcpUploads = mutableSetOf<String>()
     internal val pendingAcpFirstSend = MutableStateFlow<PendingAcpFirstSend?>(null)
     enum class ChatContextMode { STANDARD, DOT_IM }

@@ -80,6 +80,21 @@ import ai.antigem.data.agent.claude.ClaudeChatBackend.Companion.providerOf
 import ai.antigem.data.agent.claude.ClaudeChatBackend.Companion.rawModel
 
 private val seqGapBackoffMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+private const val TELEMETRY_THROTTLE_MS = 200L
+private val IMMEDIATE_SYSTEM_SUBTYPES = setOf(
+    "init",
+    "status",
+    "compact_boundary",
+    "api_retry",
+    "session_title_changed",
+)
+
+private fun isImmediateClaudeFrame(type: String, data: JsonObject): Boolean = when (type) {
+    "result", "error", "control_request", "control_cancel_request", "user" -> true
+    "assistant" -> (data["error"] as? JsonPrimitive)?.contentOrNull != null
+    "system" -> data["subtype"]?.jsonPrimitive?.contentOrNull in IMMEDIATE_SYSTEM_SUBTYPES
+    else -> false
+}
 
 /** Loads the session list and model info and keeps the list fresh (Claude Code is enabled). */
 internal fun ClaudeChatBackend.startImpl() {
@@ -585,7 +600,7 @@ internal fun ClaudeChatBackend.handleFrame(frame: BridgeFrame, staleAwaiting: Bo
                     }
                 }
             }
-            if (type == "stream_event") messagePublisher.schedule() else emitNow()
+            if (isImmediateClaudeFrame(type, data)) emitNow() else messagePublisher.schedule()
         }
         "bridge_state" -> {
             val st = frame.state ?: return
@@ -791,9 +806,12 @@ internal fun ClaudeChatBackend.detachLocked() {
     replayUntilSeq = null
     replayDeadline?.cancel()
     replayDeadline = null
+    lastTelemetryEmitAtMs = 0L
+    lastTelemetryConversationId = null
+    lastTelemetryTurnActive = null
 }
 
-internal fun ClaudeChatBackend.emitNow() {
+internal fun ClaudeChatBackend.emitNow(forceTelemetry: Boolean = true) {
     messagePublisher.cancel()
     if (replayUntilSeq != null) return
     val id = attachedId ?: return
@@ -801,19 +819,44 @@ internal fun ClaudeChatBackend.emitNow() {
     val msgs = transcript.toChatMessages()
     _messages.value = msgs
     val active = transcript.isTurnActive
-    _runState.value = transcript.runSnapshot(_isCompacting.value)
-    _isTurnActive.value = active
-    _conversations.updateConversationRow(id) { if (it.isRunning == active) it else it.copy(isRunning = active) }
-    _isStreaming.value = active && !transcript.hasPending()
-    _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
-    _cacheInfo.value = transcript.cacheInfo
-    // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
-    _rateLimits.value = transcript.rateLimits.takeUnless { it === supersededLimits }.orEmpty()
-    if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
-    _needsLogin.value = transcript.needsLogin
-    transcript.sessionModel?.let { _activeModel.value = it }
-    _sessionUsage.value = transcript.buildSessionUsageSummary(id)
-    publishContextState()
+    val runSnapshot = transcript.runSnapshot(_isCompacting.value)
+    if (_runState.value != runSnapshot) _runState.value = runSnapshot
+    if (_isTurnActive.value != active) _isTurnActive.value = active
+    val streaming = active && !transcript.hasPending()
+    if (_isStreaming.value != streaming) _isStreaming.value = streaming
+    val pending = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
+    if (_pendingPermissions.value != pending) _pendingPermissions.value = pending
+    val needsLogin = transcript.needsLogin
+    if (_needsLogin.value != needsLogin) _needsLogin.value = needsLogin
+
+    // Slow-lane telemetry: throttle to >= 200ms during active streaming ticks,
+    // and always flush on explicit immediate calls, conversation switch, or turn completion/boundary.
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    val turnBoundary = active != lastTelemetryTurnActive || !active
+    val conversationChanged = id != lastTelemetryConversationId
+    val shouldFlushTelemetry = forceTelemetry ||
+        turnBoundary ||
+        conversationChanged ||
+        lastTelemetryEmitAtMs == 0L ||
+        nowMs - lastTelemetryEmitAtMs >= TELEMETRY_THROTTLE_MS
+    if (shouldFlushTelemetry) {
+        lastTelemetryEmitAtMs = nowMs
+        lastTelemetryConversationId = id
+        lastTelemetryTurnActive = active
+        _conversations.updateConversationRow(id) { if (it.isRunning == active) it else it.copy(isRunning = active) }
+        val cache = transcript.cacheInfo
+        if (_cacheInfo.value != cache) _cacheInfo.value = cache
+        // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
+        val limits = transcript.rateLimits.takeUnless { it === supersededLimits }.orEmpty()
+        if (_rateLimits.value != limits) _rateLimits.value = limits
+        if (transcript.sessionCostUsd > 0 && _sessionCost.value != transcript.sessionCostUsd) {
+            _sessionCost.value = transcript.sessionCostUsd
+        }
+        transcript.sessionModel?.let { if (_activeModel.value != it) _activeModel.value = it }
+        val summary = transcript.buildSessionUsageSummary(id)
+        if (_sessionUsage.value != summary) _sessionUsage.value = summary
+        publishContextState()
+    }
 }
 
 internal fun ClaudeChatBackend.publishContextState() {
