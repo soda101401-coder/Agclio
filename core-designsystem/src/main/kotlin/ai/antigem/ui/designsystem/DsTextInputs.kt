@@ -486,7 +486,8 @@ fun DsSearchField(
     }
     val targetFill = when {
         !enabled -> disabledFill
-        focused -> dsFocusedFieldFill(baseFill)
+        // Floating search pills stay bright like adjacent floating icon buttons instead of darkening into the canvas.
+        focused && !floating -> dsFocusedFieldFill(baseFill)
         else -> baseFill
     }
     val animatedFill by animateColorAsState(
@@ -497,9 +498,9 @@ fun DsSearchField(
     val focusBorder = if (focused && enabled) dsKeyboardFocusBorder() else Color.Transparent
     val materialStyle = ThemeManager.glassMaterialStyle
     val canvasBackground = dsGroupedCanvasColor()
-    val isFloatingGlass = floating && dsMaterialHasBackdrop()
+    val isFloatingGlass = floating && dsMaterialHasBackdrop() && materialStyle == GlassMaterialStyle.LIQUID_GLASS
     val referenceFill = if (floating) {
-        dsMaterialCardColor(animatedFill)
+        animatedFill
     } else {
         dsInsetMaterialFillColor(base = animatedFill, canvasBackground = canvasBackground, isDark = isDark)
     }
@@ -516,11 +517,7 @@ fun DsSearchField(
     val cursorColor = dsReadableForeground(referenceFill, dsHighContrastFill(), 3f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
     val tactile = rememberDsTactileState(DsTactilePreset.CARD)
-    val liquidFocusTint = if (isFloatingGlass && materialStyle == GlassMaterialStyle.LIQUID_GLASS && focused && enabled) {
-        (if (isDark) Color.White else colors.onSurface).copy(alpha = if (isDark) 0.08f else 0.035f)
-    } else {
-        Color.Transparent
-    }
+    val floatingOutlineColor = colors.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
     val pillSurfaceModifier = if (isFloatingGlass) {
         Modifier
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
@@ -528,19 +525,17 @@ fun DsSearchField(
                 shape = CircleShape,
                 base = animatedFill,
                 pressedScale = 1.015f,
-                adaptiveLuminance = true,
+                adaptiveLuminance = false,
                 observePress = enabled,
             )
-            .then(
-                if (liquidFocusTint != Color.Transparent) Modifier.background(liquidFocusTint, CircleShape)
-                else Modifier
-            )
+            .border(AgclioDesign.borders.hairline, floatingOutlineColor, CircleShape)
     } else if (floating) {
         Modifier
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
             .clip(CircleShape)
             .background(referenceFill)
             .dsFloatingInnerRim(CircleShape, enabled = true)
+            .border(AgclioDesign.borders.hairline, floatingOutlineColor, CircleShape)
     } else {
         Modifier.dsInsetMaterialSurface(
             shape = CircleShape,
