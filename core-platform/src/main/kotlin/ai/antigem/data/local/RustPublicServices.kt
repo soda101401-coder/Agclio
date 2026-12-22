@@ -48,6 +48,8 @@ object RustPublicServices {
     data class MemoryRequest(val scope: String, val namespace: String = "default")
     data class ConversationRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
+    data class ModelCatalogRequest(val scope: String, val allowColdStart: Boolean = false)
+    data class UsageLedgerRequest(val scope: String, val allowColdStart: Boolean = false)
     data class MemoryMcpEndpoint(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
@@ -76,6 +78,11 @@ object RustPublicServices {
             }
 
     fun active(): Boolean = app?.let { managesLocal(it) } == true
+
+    fun hasActiveCapability(capability: String): Boolean =
+        !AuthPreferences.isRemoteEndpoint() &&
+            !LocalServerManager.rustHostPaused &&
+            LocalServerManager.activeRustHost()?.capabilities?.contains(capability) == true
 
     /**
      * Resolves the real loopback HTTP endpoint and required auth/scope headers for external
@@ -332,11 +339,37 @@ object RustPublicServices {
         val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
         val cp = request.tag(CheckpointRequest::class.java)
         val conversation = request.tag(ConversationRequest::class.java)
+        val modelCatalog = request.tag(ModelCatalogRequest::class.java)
+        val usageLedger = request.tag(UsageLedgerRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
-        if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null && conversation == null) return null
-        val context = app ?: if (memory != null || conversation != null || request.header("X-Agclio-Home-Mutation") != null ||
+        if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile &&
+            memory == null && conversation == null && modelCatalog == null && usageLedger == null) return null
+        val context = app ?: if (memory != null || conversation != null || modelCatalog != null || usageLedger != null ||
+            request.header("X-Agclio-Home-Mutation") != null ||
             (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
             throw IOException("本地存储尚未初始化。") else return null
+        if (modelCatalog != null) {
+            if (!isPersistenceScopeCurrent(modelCatalog.scope)) throw IOException("模型目录存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效模型目录连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("模型目录请求连接已切换。")
+            if (url.encodedPath !in setOf("/api/models/catalog", "/api/models/catalogs"))
+                throw IOException("无效模型目录请求。")
+            return sharedModelCatalogRoute(context, request, modelCatalog)
+        }
+        if (usageLedger != null) {
+            if (!isPersistenceScopeCurrent(usageLedger.scope)) throw IOException("用量账本存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效用量账本连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("用量账本请求连接已切换。")
+            if (url.encodedPath !in setOf("/api/usage/list", "/api/usage/get", "/api/usage/record", "/api/usage/delete"))
+                throw IOException("无效用量账本请求。")
+            return sharedUsageLedgerRoute(context, request, usageLedger)
+        }
         if (conversation != null) {
             if (!isPersistenceScopeCurrent(conversation.scope)) throw IOException("历史存储配置已切换，请重试。")
             val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
