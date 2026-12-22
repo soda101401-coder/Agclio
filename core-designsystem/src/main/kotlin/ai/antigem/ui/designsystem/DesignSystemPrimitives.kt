@@ -486,11 +486,12 @@ fun DsSettingsRow(
 @Composable
 fun DsInsetDivider(
     modifier: Modifier = Modifier,
-    startIndent: Dp = 54.dp
+    startIndent: Dp = 54.dp,
+    endIndent: Dp = AgclioDesign.spacing.lg
 ) {
     val isDark = isAppInDarkTheme()
     HorizontalDivider(
-        modifier = modifier.padding(start = startIndent, end = AgclioDesign.spacing.lg),
+        modifier = modifier.padding(start = startIndent, end = endIndent),
         thickness = AgclioDesign.borders.hairline,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.16f else 0.135f)
     )
