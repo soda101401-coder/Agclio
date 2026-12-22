@@ -5,6 +5,9 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -42,13 +45,16 @@ fun MediaDownloadCircleButton(
         MediaDownloadState.IDLE -> scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.06f)
     }
 
+    val interactive = enabled && state != MediaDownloadState.DOWNLOADING
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(36.dp)
+            .dsElasticPress(enabled = interactive, highlightShape = CircleShape)
             .clip(CircleShape)
             .background(backgroundColor)
+            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.TACTILE, enabled = true)
             .clickable(
-                enabled = enabled && state != MediaDownloadState.DOWNLOADING,
+                enabled = interactive,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,

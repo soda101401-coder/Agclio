@@ -1,41 +1,67 @@
 package ai.antigem.ui.drawer
 
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
-import ai.antigem.ui.components.AttachmentTypeBadge
-import ai.antigem.ui.components.attachmentThumbnailChrome
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.ArtifactDownloadHelper
+import ai.antigem.ui.components.AttachmentTypeBadge
 import ai.antigem.ui.components.FullScreenImageDialog
 import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.LocalSnackbarHostState
+import ai.antigem.ui.components.MediaDownloadCircleButton
+import ai.antigem.ui.components.MediaDownloadState
+import ai.antigem.ui.components.buildAgclioImageRequest
+import ai.antigem.ui.components.rememberMarkdownMediaSource
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsSurfaceRimTier
+import ai.antigem.ui.designsystem.dsElasticPress
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import android.text.format.Formatter
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -43,8 +69,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import java.io.File
 
 private val GENERATED_MEDIA_NAME_REGEX = Regex("^media_\\d+_[0-9a-fA-F]+$", RegexOption.IGNORE_CASE)
@@ -61,7 +87,7 @@ fun ArtifactsDrawerContent(
     val snackbarHostState = LocalSnackbarHostState.current
     val fileLinkHandler = LocalFileLinkHandler.current
 
-    var selectedImageForPreview by remember { mutableStateOf<ArtifactSnapshot?>(null) }
+    var selectedImageForPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val (mediaArtifacts, docArtifacts) = remember(artifacts) {
         artifacts.partition { isImageArtifact(it) }
@@ -71,12 +97,13 @@ fun ArtifactsDrawerContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(max = 580.dp)
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-            .padding(top = AgclioDesign.spacing.screenHorizontal, bottom = AgclioDesign.spacing.lg)
     ) {
-        // V1 compact card header: pageTitle + numeric count pill + close circle button
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = AgclioDesign.spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -96,12 +123,10 @@ fun ArtifactsDrawerContent(
                 icon = DsRoundedIcons.Close,
                 contentDescription = stringResource(R.string.accounts_ui_close),
                 onClick = onClose,
-                size = 36.dp,
-                iconSize = 18.dp
+                size = 34.dp,
+                iconSize = 17.dp
             )
         }
-
-        Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
         if (artifacts.isEmpty()) {
             Box(
@@ -117,12 +142,31 @@ fun ArtifactsDrawerContent(
                 )
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            DsSheetScrollColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = AgclioDesign.spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
             ) {
+                if (mediaArtifacts.isNotEmpty()) {
+                    ArtifactMediaGridSection(
+                        header = if (showSectionHeaders) stringResource(R.string.artifacts_drawer_section_media) else null,
+                        items = mediaArtifacts,
+                        onOpen = { resolvedUrl, title ->
+                            if (!canInteract()) return@ArtifactMediaGridSection
+                            selectedImageForPreview = resolvedUrl to title
+                        },
+                        onDownload = { artifact ->
+                            if (!canInteract()) return@ArtifactMediaGridSection
+                            ArtifactDownloadHelper.downloadArtifact(
+                                context = context,
+                                artifact = artifact,
+                                coroutineScope = coroutineScope,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                    )
+                }
+
                 if (docArtifacts.isNotEmpty()) {
                     ArtifactGroupSection(
                         header = if (showSectionHeaders) stringResource(R.string.artifacts_drawer_section_documents) else null,
@@ -143,36 +187,267 @@ fun ArtifactsDrawerContent(
                         }
                     )
                 }
-
-                if (mediaArtifacts.isNotEmpty()) {
-                    ArtifactGroupSection(
-                        header = if (showSectionHeaders) stringResource(R.string.artifacts_drawer_section_media) else null,
-                        items = mediaArtifacts,
-                        onOpen = { artifact ->
-                            if (!canInteract()) return@ArtifactGroupSection
-                            selectedImageForPreview = artifact
-                        },
-                        onDownload = { artifact ->
-                            if (!canInteract()) return@ArtifactGroupSection
-                            ArtifactDownloadHelper.downloadArtifact(
-                                context = context,
-                                artifact = artifact,
-                                coroutineScope = coroutineScope,
-                                snackbarHostState = snackbarHostState
-                            )
-                        }
-                    )
-                }
             }
         }
     }
 
-    selectedImageForPreview?.let { imgArtifact ->
+    selectedImageForPreview?.let { (resolvedUrl, title) ->
         FullScreenImageDialog(
-            imageUrl = imgArtifact.absoluteUri.ifBlank { imgArtifact.name },
-            title = imgArtifact.name,
+            imageUrl = resolvedUrl,
+            title = title,
             onDismiss = { selectedImageForPreview = null }
         )
+    }
+}
+
+@Composable
+private fun ArtifactMediaGridSection(
+    header: String?,
+    items: List<ArtifactSnapshot>,
+    onOpen: (resolvedUrl: String, title: String) -> Unit,
+    onDownload: (ArtifactSnapshot) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!header.isNullOrBlank()) {
+            Text(
+                text = header,
+                style = AgclioDesign.typography.sectionTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = AgclioDesign.spacing.sm)
+            )
+        }
+        val rows = remember(items) { items.chunked(2) }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            rows.forEachIndexed { rowIndex, rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEachIndexed { colIndex, artifact ->
+                        val mediaIndex = rowIndex * 2 + colIndex + 1
+                        ArtifactMediaTile(
+                            artifact = artifact,
+                            mediaIndex = mediaIndex,
+                            onOpen = onOpen,
+                            onDownload = { onDownload(artifact) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactMediaTile(
+    artifact: ArtifactSnapshot,
+    mediaIndex: Int,
+    onOpen: (resolvedUrl: String, title: String) -> Unit,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme()
+    val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
+    val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
+    val dlKey = ArtifactDownloadHelper.downloadKey("artifact", rawUri, artifact.name)
+    val receipt = receipts[dlKey]
+    val downloadState = receipt?.state ?: MediaDownloadState.IDLE
+    val sourceResult by rememberMarkdownMediaSource(rawUri)
+    val resolvedSource = sourceResult?.getOrNull()?.takeIf { it.isNotBlank() }
+
+    var retryNonce by remember(resolvedSource) { mutableIntStateOf(0) }
+    val imageRequest = remember(context, resolvedSource, retryNonce) {
+        resolvedSource?.let {
+            buildAgclioImageRequest(
+                context = context,
+                source = it,
+                crossfade = true,
+                retryNonce = retryNonce,
+            )
+        }
+    }
+    var isLoading by remember(resolvedSource, retryNonce, imageRequest) {
+        mutableStateOf(imageRequest != null || sourceResult == null)
+    }
+    var isError by remember(resolvedSource, retryNonce, imageRequest) {
+        mutableStateOf(false)
+    }
+
+    val rawFileName = remember(artifact.name, artifact.absoluteUri) {
+        artifact.name.ifBlank { artifact.absoluteUri }.substringAfterLast("/").substringBefore("?")
+    }
+    val baseNameNoExt = rawFileName.substringBeforeLast(".")
+    val isAutoGeneratedMedia = GENERATED_MEDIA_NAME_REGEX.matches(baseNameNoExt)
+    val displayTitle = if (isAutoGeneratedMedia) {
+        stringResource(R.string.artifacts_drawer_generated_image, mediaIndex)
+    } else {
+        rawFileName
+    }
+    val fileSizeText = remember(artifact.absoluteUri, artifact.name) {
+        resolveLocalArtifactSize(context, artifact)
+    }
+
+    val tileShape = RoundedCornerShape(16.dp)
+    val placeholderBg = if (isDark) {
+        scheme.surfaceContainerHigh
+    } else {
+        scheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(4f / 3f)
+            .dsElasticPress(highlightShape = tileShape)
+            .clip(tileShape)
+            .background(placeholderBg)
+            .dsSurfaceInnerRim(shape = tileShape, tier = DsSurfaceRimTier.TACTILE)
+            .clickable {
+                if (isError) {
+                    retryNonce++
+                } else {
+                    onOpen(resolvedSource ?: rawUri, displayTitle)
+                }
+            }
+    ) {
+        if (imageRequest != null) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = displayTitle,
+                contentScale = ContentScale.Crop,
+                onLoading = {
+                    isLoading = true
+                    isError = false
+                },
+                onSuccess = {
+                    isLoading = false
+                    isError = false
+                },
+                onError = {
+                    isLoading = false
+                    isError = true
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isLoading && !isError) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                DsActivityIndicator(
+                    color = scheme.onSurfaceVariant,
+                    diameter = 18.dp,
+                    delayMillis = 0,
+                )
+            }
+        } else if (isError || (sourceResult != null && imageRequest == null)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Image,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        // Bottom soft readability scrim with title & size
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.62f),
+                        )
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = displayTitle,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!fileSizeText.isNullOrBlank()) {
+                    Text(
+                        text = fileSizeText,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Floating dark-glass circular download button at TopEnd with live state
+        val dlInteractive = downloadState != MediaDownloadState.DOWNLOADING
+        val dlBg = when (downloadState) {
+            MediaDownloadState.DONE -> AppColors.success.copy(alpha = 0.88f)
+            MediaDownloadState.DOWNLOADING -> Color.Black.copy(alpha = 0.66f)
+            MediaDownloadState.IDLE -> Color.Black.copy(alpha = 0.54f)
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(7.dp)
+                .size(30.dp)
+                .dsElasticPress(enabled = dlInteractive, highlightShape = CircleShape)
+                .clip(CircleShape)
+                .background(dlBg)
+                .border(0.75.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                .clickable(enabled = dlInteractive) {
+                    if (downloadState == MediaDownloadState.DONE) {
+                        receipt?.saved?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                            ?: onDownload()
+                    } else {
+                        onDownload()
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when (downloadState) {
+                MediaDownloadState.DOWNLOADING -> DsActivityIndicator(
+                    color = Color.White,
+                    diameter = 13.dp,
+                    delayMillis = 0,
+                )
+                MediaDownloadState.DONE -> Icon(
+                    imageVector = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.artifact_download_open),
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+                MediaDownloadState.IDLE -> Icon(
+                    imageVector = DsRoundedIcons.Download,
+                    contentDescription = stringResource(R.string.artifacts_drawer_content_download_to_downloads),
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
     }
 }
 
@@ -189,7 +464,7 @@ private fun ArtifactGroupSection(
                 text = header,
                 style = AgclioDesign.typography.sectionTitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, bottom = AgclioDesign.spacing.sm)
+                modifier = Modifier.padding(start = 4.dp, bottom = AgclioDesign.spacing.sm)
             )
         }
         val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
@@ -205,11 +480,10 @@ private fun ArtifactGroupSection(
             Column(modifier = Modifier.fillMaxWidth()) {
                 items.forEachIndexed { index, artifact ->
                     if (index > 0) {
-                        DsInsetDivider(startIndent = 74.dp)
+                        DsInsetDivider(startIndent = 66.dp)
                     }
                     ArtifactObjectRow(
                         artifact = artifact,
-                        mediaIndex = index + 1,
                         onOpen = { onOpen(artifact) },
                         onDownload = { onDownload(artifact) }
                     )
@@ -222,42 +496,33 @@ private fun ArtifactGroupSection(
 @Composable
 private fun ArtifactObjectRow(
     artifact: ArtifactSnapshot,
-    mediaIndex: Int,
     onOpen: () -> Unit,
     onDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val isImage = isImageArtifact(artifact)
+    val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
+    val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
+    val dlKey = ArtifactDownloadHelper.downloadKey("artifact", rawUri, artifact.name)
+    val receipt = receipts[dlKey]
+    val downloadState = receipt?.state ?: MediaDownloadState.IDLE
     val isPlan = artifact.name.contains("plan", ignoreCase = true) || artifact.absoluteUri.contains("plan", ignoreCase = true)
     val isWalkthrough = artifact.name.contains("walkthrough", ignoreCase = true) || artifact.absoluteUri.contains("walkthrough", ignoreCase = true)
 
     val rawFileName = remember(artifact.name, artifact.absoluteUri) {
-        val candidate = artifact.name.ifBlank { artifact.absoluteUri }.substringAfterLast("/").substringBefore("?")
-        candidate
+        artifact.name.ifBlank { artifact.absoluteUri }.substringAfterLast("/").substringBefore("?")
     }
     val extension = remember(rawFileName) {
         rawFileName.substringAfterLast(".", "").uppercase().takeIf { it.length in 1..6 }
     }
     val fileSizeText = remember(artifact.absoluteUri, artifact.name) {
-        val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
-        val localFile = when {
-            rawUri.startsWith("file://") -> File(rawUri.removePrefix("file://"))
-            rawUri.startsWith("/") -> File(rawUri)
-            else -> null
-        }
-        localFile?.takeIf { it.isFile && it.length() > 0L }?.let {
-            Formatter.formatShortFileSize(context, it.length())
-        }
+        resolveLocalArtifactSize(context, artifact)
     }
 
     val baseNameNoExt = rawFileName.substringBeforeLast(".")
-    val isAutoGeneratedMedia = isImage && GENERATED_MEDIA_NAME_REGEX.matches(baseNameNoExt)
-
     val displayTitle = when {
         isPlan -> stringResource(R.string.main_ui_implementation_plan)
         isWalkthrough -> stringResource(R.string.main_ui_walkthrough)
-        isAutoGeneratedMedia -> stringResource(R.string.artifacts_drawer_generated_image, mediaIndex)
         baseNameNoExt.isNotBlank() -> baseNameNoExt
             .replace("_", " ")
             .replace("-", " ")
@@ -267,84 +532,35 @@ private fun ArtifactObjectRow(
         else -> rawFileName
     }
 
-    val secondaryMeta = remember(fileSizeText, rawFileName, displayTitle, isAutoGeneratedMedia) {
-        when {
-            !fileSizeText.isNullOrBlank() -> fileSizeText
-            !isAutoGeneratedMedia && rawFileName.isNotBlank() && !rawFileName.equals(displayTitle, ignoreCase = true) -> rawFileName
-            else -> null
+    val subtitleText = remember(extension, fileSizeText, rawFileName, displayTitle) {
+        buildList {
+            if (!extension.isNullOrBlank()) add(extension)
+            if (!fileSizeText.isNullOrBlank()) add(fileSizeText)
+        }.joinToString(" · ").ifBlank {
+            rawFileName.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }.orEmpty()
         }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .dsElasticPress()
             .clickable { onOpen() }
-            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isImage) {
-                val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
-                val resolvedModel = if (rawUri.startsWith("file://")) File(rawUri.removePrefix("file://")) else rawUri
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .attachmentThumbnailChrome(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val fallback: @Composable () -> Unit = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Image,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(resolvedModel)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        loading = { fallback() },
-                        error = { fallback() },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            } else {
-                if (isPlan) {
-                    val icon = DsRoundedIcons.Agent
-                    val iconShape = RoundedCornerShape(12.dp)
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(iconShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                iconShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                } else {
-                    AttachmentTypeBadge(name = artifact.name, uri = artifact.absoluteUri, size = 44.dp)
-                }
-            }
+            AttachmentTypeBadge(
+                name = artifact.name,
+                uri = artifact.absoluteUri,
+                size = 40.dp,
+            )
 
-            Spacer(modifier = Modifier.width(AgclioDesign.spacing.md))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -357,66 +573,65 @@ private fun ArtifactObjectRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (extension != null || secondaryMeta != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (extension != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = extension,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        if (secondaryMeta != null) {
-                            Text(
-                                text = secondaryMeta,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                if (subtitleText.isNotBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
-            DsIconButton(
-                icon = DsIconKind.Download.vector,
-                label = stringResource(R.string.artifacts_drawer_content_download_to_downloads),
-                onClick = onDownload,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = 20.dp,
-                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
+            Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
+            MediaDownloadCircleButton(
+                state = downloadState,
+                enabled = true,
+                onClick = {
+                    if (downloadState == MediaDownloadState.DONE) {
+                        receipt?.saved?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                            ?: onDownload()
+                    } else {
+                        onDownload()
+                    }
+                },
+                contentDescription = stringResource(
+                    if (downloadState == MediaDownloadState.DONE) R.string.artifact_download_open
+                    else R.string.artifacts_drawer_content_download_to_downloads
+                ),
             )
         }
 
         if (artifact.summary.isNotBlank()) {
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
             Text(
                 text = artifact.summary,
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 60.dp, end = 8.dp)
+                modifier = Modifier.padding(start = 52.dp, end = 8.dp)
             )
         }
     }
 }
 
+private fun resolveLocalArtifactSize(context: android.content.Context, artifact: ArtifactSnapshot): String? {
+    val rawUri = artifact.absoluteUri.ifBlank { artifact.name }
+    val localFile = when {
+        rawUri.startsWith("file://") -> File(rawUri.removePrefix("file://"))
+        rawUri.startsWith("/") -> File(rawUri)
+        else -> null
+    }
+    return localFile?.takeIf { it.isFile && it.length() > 0L }?.let {
+        Formatter.formatShortFileSize(context, it.length())
+    }
+}
+
 private fun isImageArtifact(artifact: ArtifactSnapshot): Boolean {
-    val str = "${artifact.name} ${artifact.absoluteUri}".lowercase()
-    return str.endsWith(".png") || str.endsWith(".jpg") || str.endsWith(".jpeg") ||
-            str.endsWith(".webp") || str.endsWith(".gif") || str.endsWith(".bmp") ||
-            str.contains(".png?") || str.contains(".jpg?") || str.contains(".jpeg?")
+    val cleanName = artifact.name.substringBefore('?').substringBefore('#').lowercase()
+    val cleanUri = artifact.absoluteUri.substringBefore('?').substringBefore('#').lowercase()
+    val exts = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic", ".heif", ".avif")
+    return exts.any { cleanName.endsWith(it) || cleanUri.endsWith(it) }
 }

@@ -18,4 +18,31 @@ class UnifiedAttachmentAppearanceTest {
         assertEquals("IMG", attachmentTypeTag("", "C:\\project\\preview.jpg"))
         assertEquals("FILE", attachmentTypeTag("README"))
     }
+
+    @Test fun formatsDisplayMetaWithoutLeakingRawUri() {
+        assertEquals(
+            "PDF · 2.4 MB",
+            attachmentDisplayMeta(
+                name = "quarterly-report.pdf",
+                uri = "file:///working_dir/c_123/quarterly-report.pdf",
+                formattedSize = "2.4 MB",
+            ),
+        )
+        assertEquals(
+            "DIFF",
+            attachmentDisplayMeta(
+                name = "fix.patch",
+                uri = "/tmp/fix.patch",
+            ),
+        )
+        assertEquals(
+            "3 files updated",
+            attachmentDisplayMeta(
+                name = "fix.patch",
+                uri = "/tmp/fix.patch",
+                summary = "  3 files updated  ",
+                formattedSize = "12 KB",
+            ),
+        )
+    }
 }

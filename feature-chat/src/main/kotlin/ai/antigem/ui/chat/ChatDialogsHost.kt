@@ -458,68 +458,21 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Centered Floating Artifacts Card Modal (V1 sheet-radius card, hugs content height)
+    // Native Bottom Half-Screen Artifacts Sheet (reuses DsBottomSheet spring & drag-to-dismiss)
     val drawerSession = artifactsDrawerSession()
     val canInteract = { drawerSession != null && artifactsDrawerSession() === drawerSession }
     val dismissArtifactsDrawer: () -> Unit = { if (canInteract()) onDismissArtifactsDrawer() }
-    AnimatedVisibility(
-        visible = drawerSession != null,
-        enter = AppMotion.Transitions.sidePanelScrimEnter(LocalReducedMotion.current),
-        exit = AppMotion.Transitions.sidePanelScrimExit(LocalReducedMotion.current),
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(90000f)
-            .then(if (drawerSession != null) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.48f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = dismissArtifactsDrawer,
-                )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xxl),
-            contentAlignment = Alignment.Center
+    if (drawerSession != null) {
+        ai.antigem.ui.designsystem.DsBottomSheet(
+            onDismiss = dismissArtifactsDrawer,
+            skipPartiallyExpanded = false,
+            containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
         ) {
-            val modalShape = RoundedCornerShape(AgclioDesign.radii.sheet)
-            val modalIsDark = isAppInDarkTheme()
-            Surface(
-                modifier = Modifier
-                    .animateEnterExit(
-                        enter = AppMotion.Transitions.modalEnter(LocalReducedMotion.current),
-                        exit = AppMotion.Transitions.modalExit(LocalReducedMotion.current)
-                    )
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = 580.dp)
-                    .dsSoftPopoverShadow(
-                        elevation = if (modalIsDark) 16.dp else 18.dp,
-                        cornerRadius = AgclioDesign.radii.sheet,
-                        isDark = modalIsDark,
-                        alphaScale = 1f,
-                    )
-                    .dsSurfaceInnerRim(shape = modalShape, tier = DsSurfaceRimTier.FLOATING)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { /* Absorb clicks */ },
-                shape = modalShape,
-                color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
-                border = null,
-                shadowElevation = AgclioDesign.elevation.flat,
-                tonalElevation = AgclioDesign.elevation.flat
-            ) {
-                ArtifactsDrawerContent(
-                    artifacts = artifacts,
-                    onClose = dismissArtifactsDrawer,
-                    canInteract = canInteract,
-                )
-            }
+            ArtifactsDrawerContent(
+                artifacts = artifacts,
+                onClose = dismissArtifactsDrawer,
+                canInteract = canInteract,
+            )
         }
     }
 

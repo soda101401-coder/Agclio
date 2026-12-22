@@ -2,12 +2,13 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.StructuredBlock
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.chatContentColors
-import ai.antigem.ui.designsystem.DsCompactRow
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsElasticPress
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private fun artifactDownloadKey(block: StructuredBlock.ArtifactDelivery): String =
@@ -58,6 +63,8 @@ fun ArtifactDeliveryGroupFrame(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val isDark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
     val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
     val keyed = blocks.map { it to artifactDownloadKey(it) }
     val allDone = keyed.isNotEmpty() && keyed.all { receipts[it.second]?.state == MediaDownloadState.DONE }
@@ -69,32 +76,36 @@ fun ArtifactDeliveryGroupFrame(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = AgclioDesign.spacing.lg,
-                        vertical = AgclioDesign.spacing.sm,
+                        start = 14.dp,
+                        end = 12.dp,
+                        top = 10.dp,
+                        bottom = 10.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Folder,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.size(15.dp),
+                )
                 Text(
                     text = stringResource(R.string.agclio_delivery_files_count, count),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.weight(1f))
                 if (blocks.size > 1) {
-                    Text(
-                        text = stringResource(
-                            if (allDone) R.string.agclio_delivery_all_saved
-                            else R.string.agclio_delivery_download_all
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (allDone) AppColors.success else MaterialTheme.colorScheme.primary,
+                    val actionTint = if (allDone) AppColors.success else scheme.primary
+                    val pillBg = actionTint.copy(alpha = if (isDark) 0.16f else 0.10f)
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .clip(CircleShape)
+                            .background(pillBg)
                             .clickable(enabled = !allDone && !anyDownloading) {
                                 keyed.forEach { (block, key) ->
                                     if (receipts[key] == null && (block.uri.isNotBlank() || block.name.isNotBlank())) {
@@ -102,11 +113,30 @@ fun ArtifactDeliveryGroupFrame(
                                     }
                                 }
                             }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (allDone) DsRoundedIcons.Check else DsRoundedIcons.Download,
+                            contentDescription = null,
+                            tint = actionTint,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (allDone) R.string.agclio_delivery_all_saved
+                                else R.string.agclio_delivery_download_all
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = actionTint,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = 14.dp, endIndent = 14.dp)
             CompositionLocalProvider(
                 LocalGroupedArtifactDelivery provides true,
                 content = content,
@@ -119,7 +149,7 @@ fun ArtifactDeliveryGroupFrame(
 private fun ArtifactDeliveryFrame(modifier: Modifier, content: @Composable () -> Unit) {
     AttachmentCardFrame(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
+        cornerRadius = 18.dp,
         elevated = true,
         content = content,
     )
@@ -161,6 +191,7 @@ fun ArtifactDeliveryCard(
     }
 
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val canOpen = block.uri.isNotBlank() && onOpenUri != null
     val grouped = LocalGroupedArtifactDelivery.current
     val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
@@ -176,34 +207,69 @@ fun ArtifactDeliveryCard(
         }
     }
 
-    val subtitle = if (rowState == MediaDownloadState.DONE) {
+    val isSaved = rowState == MediaDownloadState.DONE
+    val subtitle = if (isSaved) {
         stringResource(R.string.agclio_delivery_saved_open)
     } else {
-        block.summary.ifBlank { block.uri.takeIf { it.isNotBlank() } }
-    }
-    val row: @Composable () -> Unit = {
-        DsCompactRow(
-            title = block.name,
-            titleColor = if (canOpen) chatContentColors().link else null,
-            subtitle = subtitle,
-            onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
-            enabled = canOpen,
-            leading = {
-                AttachmentTypeBadge(
-                    name = block.name,
-                    uri = block.uri,
-                    size = 32.dp,
-                )
-            },
-            trailing = {
-                MediaDownloadCircleButton(
-                    state = rowState,
-                    enabled = target.isNotBlank(),
-                    onClick = ::triggerDownload,
-                )
-            },
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
+        attachmentDisplayMeta(
+            name = block.name,
+            uri = block.uri,
+            summary = block.summary,
         )
     }
-    if (grouped) Box(modifier) { row() } else ArtifactDeliveryFrame(modifier, row)
+
+    val row: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = canOpen) {
+                    if (canOpen) onOpenUri?.invoke(block.uri)
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AttachmentTypeBadge(
+                name = block.name,
+                uri = block.uri,
+                size = 40.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = block.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    fontWeight = if (isSaved) FontWeight.Medium else FontWeight.Normal,
+                    color = if (isSaved) AppColors.success else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            MediaDownloadCircleButton(
+                state = rowState,
+                enabled = target.isNotBlank(),
+                onClick = ::triggerDownload,
+            )
+        }
+    }
+
+    if (grouped) {
+        Box(modifier) { row() }
+    } else {
+        val cardShape = RoundedCornerShape(18.dp)
+        ArtifactDeliveryFrame(
+            modifier = modifier.dsElasticPress(enabled = canOpen, highlightShape = cardShape),
+            content = row,
+        )
+    }
 }

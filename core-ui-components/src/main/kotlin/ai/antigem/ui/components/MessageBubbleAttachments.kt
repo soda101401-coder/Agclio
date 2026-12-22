@@ -3,12 +3,15 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsCompactRow
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.DsInsetDivider
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -197,24 +200,53 @@ private fun UserMessageDocumentRow(
         }
     }
 
-    DsCompactRow(
-        title = displayName,
-        subtitle = subtitle,
-        onClick = ::openAttachment,
-        onLongClick = onLongClick,
-        leading = {
-            AttachmentTypeBadge(name = displayName, uri = iconTarget)
-        },
-        trailing = {
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+    val metaLine = remember(displayName, iconTarget, subtitle) {
+        attachmentDisplayMeta(name = displayName, uri = iconTarget, formattedSize = subtitle)
+    }
+    @OptIn(ExperimentalFoundationApi::class)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = ::openAttachment,
+                onLongClick = onLongClick,
             )
-        },
-        modifier = modifier.padding(horizontal = AgclioDesign.spacing.xs),
-    )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AttachmentTypeBadge(
+            name = displayName,
+            uri = iconTarget,
+            size = 38.dp,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = metaLine,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = DsRoundedIcons.Right,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+        )
+    }
 }
 
 /** Unified user-sent file card matching ArtifactDeliveryCard's surface, border, and semantic file badge. */
@@ -225,18 +257,27 @@ internal fun UserMessageDocumentsCard(
     modifier: Modifier = Modifier,
 ) {
     if (attachments.isEmpty()) return
-    AttachmentCardFrame(modifier = modifier, maxWidth = 310.dp) {
+    val cardShape = RoundedCornerShape(18.dp)
+    AttachmentCardFrame(
+        modifier = modifier.dsElasticPress(enabled = attachments.size == 1, highlightShape = cardShape),
+        cornerRadius = 18.dp,
+        maxWidth = 310.dp,
+    ) {
         Column {
             if (attachments.size > 1) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            horizontal = AgclioDesign.spacing.lg,
-                            vertical = AgclioDesign.spacing.sm,
-                        ),
+                        .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        modifier = Modifier.size(15.dp),
+                    )
                     Text(
                         text = stringResource(R.string.agclio_delivery_files_count, attachments.size),
                         style = MaterialTheme.typography.labelMedium,
@@ -246,11 +287,11 @@ internal fun UserMessageDocumentsCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                DsHairlineDivider()
+                DsInsetDivider(startIndent = 14.dp, endIndent = 14.dp)
             }
             attachments.forEachIndexed { index, doc ->
                 if (index > 0) {
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = 62.dp, endIndent = 12.dp)
                 }
                 UserMessageDocumentRow(
                     attachment = doc,

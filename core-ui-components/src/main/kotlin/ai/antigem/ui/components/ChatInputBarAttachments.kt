@@ -2,23 +2,28 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsElasticPress
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,11 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +58,7 @@ internal fun ChatInputBarAttachmentChip(
 ) {
     val context = LocalContext.current
     val isImg = isImageAttachment(att)
+    val removeLabel = stringResource(R.string.browser_screen_remove)
     val imgSource = remember(att) {
         when {
             !att.localUri.isNullOrBlank() -> att.localUri
@@ -61,14 +69,89 @@ internal fun ChatInputBarAttachmentChip(
         }
     }
 
-    AttachmentCardFrame(cornerRadius = AgclioDesign.radii.md, elevated = false) {
+    if (isImg && imgSource != null) {
+        val thumbCorner = 14.dp
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .dsElasticPress(highlightShape = RoundedCornerShape(thumbCorner))
+                .attachmentThumbnailChrome(cornerRadius = thumbCorner)
+                .clickable { onPreviewImage(imgSource) },
+        ) {
+            AsyncImage(
+                model = imgSource,
+                contentDescription = att.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (copyProgress != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .padding(horizontal = 5.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (copyProgress < 0f) {
+                        DsActivityIndicator(
+                            color = Color.White,
+                            diameter = 14.dp,
+                            delayMillis = 0,
+                        )
+                    } else {
+                        DsProgress(
+                            progress = copyProgress,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = removeLabel,
+                        onClick = onRemove,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Close,
+                    contentDescription = removeLabel,
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+        return
+    }
+
+    val chipCorner = 14.dp
+    val metaText = remember(att.name, att.path, att.size) {
+        attachmentDisplayMeta(
+            name = att.name,
+            uri = att.path,
+            formattedSize = if (att.size > 0) ai.antigem.data.files.FileKinds.formatSize(att.size) else null,
+        )
+    }
+
+    AttachmentCardFrame(
+        modifier = Modifier.dsElasticPress(highlightShape = RoundedCornerShape(chipCorner)),
+        cornerRadius = chipCorner,
+        elevated = false,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
+                    .clip(RoundedCornerShape(chipCorner))
                     .clickable {
                         when {
-                            isImg && imgSource != null -> onPreviewImage(imgSource)
                             att.reference && att.path.isNotBlank() -> onOpenPath(att.path)
                             !att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank() -> onOpenLocal()
                             att.path.isNotBlank() -> onOpenPath(att.path)
@@ -79,45 +162,30 @@ internal fun ChatInputBarAttachmentChip(
                             )
                         }
                     }
-                    .padding(start = 5.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 7.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isImg && imgSource != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .attachmentThumbnailChrome(),
-                    ) {
-                        AsyncImage(
-                            model = imgSource,
-                            contentDescription = att.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                } else {
-                    AttachmentTypeBadge(
-                        name = att.name,
-                        uri = att.path,
-                        isAudio = att.isAudio,
-                        size = 28.dp,
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.widthIn(max = 130.dp)) {
+                AttachmentTypeBadge(
+                    name = att.name,
+                    uri = att.path,
+                    isAudio = att.isAudio,
+                    size = 34.dp,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.widthIn(max = 138.dp)) {
                     Text(
                         text = att.name,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (copyProgress != null) {
                         if (copyProgress < 0f) {
-                            ai.antigem.ui.designsystem.DsLoadingRow(
+                            DsLoadingRow(
                                 label = stringResource(R.string.incoming_share_dialog_saving),
-                                modifier = Modifier.widthIn(max = 120.dp),
+                                modifier = Modifier.widthIn(max = 124.dp),
                             )
                         } else {
                             Text(
@@ -131,26 +199,39 @@ internal fun ChatInputBarAttachmentChip(
                                 modifier = Modifier.width(110.dp).padding(top = 2.dp),
                             )
                         }
-                    } else if (att.reference && att.size > 0) {
+                    } else if (metaText.isNotBlank()) {
                         Text(
-                            text = ai.antigem.data.files.FileKinds.formatSize(att.size),
+                            text = metaText,
                             fontSize = 10.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.width(2.dp))
-            DsIconButton(
-                icon = DsRoundedIcons.Close,
-                label = stringResource(R.string.browser_screen_remove),
-                onClick = onRemove,
-                modifier = Modifier.size(24.dp).padding(end = 4.dp),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                iconSize = 13.dp,
-            )
+            Box(
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = removeLabel,
+                        onClick = onRemove,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Close,
+                    contentDescription = removeLabel,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
         }
     }
 }
