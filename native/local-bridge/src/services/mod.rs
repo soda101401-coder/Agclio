@@ -1,5 +1,7 @@
 pub mod fs;
+mod acp_discovery;
 mod acp_history;
+mod prompt_pipeline;
 mod unified_history;
 mod model_catalog;
 mod usage_ledger;
@@ -198,6 +200,8 @@ impl PublicServices {
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())
+            .merge(acp_discovery::routes(self.home_dir.clone()))
+            .merge(prompt_pipeline::routes(self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)
     }

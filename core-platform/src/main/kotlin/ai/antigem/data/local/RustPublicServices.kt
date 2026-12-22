@@ -349,7 +349,7 @@ object RustPublicServices {
         val protocolAdapter = request.tag(ProtocolAdapterRequest::class.java)
         val trajectory = request.tag(TrajectoryRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
-        val sessionV2 = request.url.encodedPath.startsWith("/api/v2/sessions") ||
+        val sessionV2 = request.url.encodedPath.startsWith("/api/v2/") ||
             request.url.encodedPath.startsWith("/api/local/team/control/")
         if (sessionV2) {
             if (AuthPreferences.isRemoteEndpoint()) return null

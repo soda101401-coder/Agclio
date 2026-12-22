@@ -1,0 +1,539 @@
+//! Unified Rust provider authentication and quota contract for SessionRuntime.
+//!
+//! Caches and serves per-`(profile, provider)` authentication snapshots across
+//! Codex, Claude, OpenCode, ACP, AGY, DSH, and Paseo without ever storing or
+//! returning raw credentials.
+
+use super::types::{now_ms, valid_profile, ProviderId};
+use crate::services::storage::resolve_profile;
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
+
+/// Normalized authentication lifecycle phase shared across all providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthPhase {
+    #[default]
+    Unknown,
+    SignedOut,
+    SigningIn,
+    SignedIn,
+    Expired,
+    Error,
+}
+
+/// Normalized usage/rate-limit window (e.g. Codex primary/secondary, Claude 5h/7d).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaWindow {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_duration_mins: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<i64>,
+}
+
+/// Unified per-`(profile, provider)` authentication and quota snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderAuthStatus {
+    pub provider: ProviderId,
+    pub profile: String,
+    pub phase: AuthPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quotas: Vec<QuotaWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub native_ext: Value,
+    pub updated_at_ms: i64,
+}
+
+impl ProviderAuthStatus {
+    pub fn unknown(profile: impl Into<String>, provider: ProviderId) -> Self {
+        Self {
+            provider,
+            profile: profile.into(),
+            phase: AuthPhase::Unknown,
+            account_label: None,
+            email: None,
+            plan: None,
+            balance: None,
+            quotas: Vec::new(),
+            auth_mode: None,
+            login_url: None,
+            error: None,
+            native_ext: Value::Null,
+            updated_at_ms: now_ms(),
+        }
+    }
+}
+
+/// Request payload for `POST /api/v2/auth/status` (update or read-only probe).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatusUpdate {
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub provider: ProviderId,
+    #[serde(default)]
+    pub phase: Option<AuthPhase>,
+    #[serde(default)]
+    pub account_label: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub balance: Option<Value>,
+    #[serde(default)]
+    pub quotas: Option<Vec<QuotaWindow>>,
+    #[serde(default)]
+    pub auth_mode: Option<String>,
+    #[serde(default)]
+    pub login_url: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub native_ext: Option<Value>,
+    #[serde(default)]
+    pub probe_only: bool,
+}
+
+/// Request payload for `POST /api/v2/auth/login`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthLoginRequest {
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub provider: ProviderId,
+    #[serde(default)]
+    pub auth_mode: Option<String>,
+    #[serde(default)]
+    pub login_url: Option<String>,
+    #[serde(default)]
+    pub account_label: Option<String>,
+    #[serde(default)]
+    pub native_ext: Option<Value>,
+}
+
+/// Request payload for `POST /api/v2/auth/logout`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthLogoutRequest {
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub provider: ProviderId,
+    #[serde(default)]
+    pub native_ext: Option<Value>,
+}
+
+type AuthKey = (String, ProviderId);
+
+/// Profile-isolated in-memory catalog of provider auth & quota snapshots.
+#[derive(Clone, Default)]
+pub struct AuthCatalog {
+    entries: Arc<RwLock<HashMap<AuthKey, ProviderAuthStatus>>>,
+}
+
+impl AuthCatalog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
+        let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
+        guard.get(&(profile.to_owned(), provider)).cloned()
+    }
+
+    pub fn get_or_unknown(&self, profile: &str, provider: ProviderId) -> ProviderAuthStatus {
+        self.get(profile, provider)
+            .unwrap_or_else(|| ProviderAuthStatus::unknown(profile, provider))
+    }
+
+    pub fn list_for_profile(
+        &self,
+        profile: &str,
+        provider: Option<ProviderId>,
+    ) -> Vec<ProviderAuthStatus> {
+        if let Some(provider) = provider {
+            return vec![self.get_or_unknown(profile, provider)];
+        }
+        let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
+        let mut items: Vec<ProviderAuthStatus> = guard
+            .iter()
+            .filter(|((p, _), _)| p == profile)
+            .map(|(_, v)| v.clone())
+            .collect();
+        items.sort_by(|a, b| a.provider.as_str().cmp(b.provider.as_str()));
+        items
+    }
+
+    pub fn upsert(&self, mut status: ProviderAuthStatus) -> ProviderAuthStatus {
+        if status.updated_at_ms <= 0 {
+            status.updated_at_ms = now_ms();
+        }
+        let key = (status.profile.clone(), status.provider);
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        guard.insert(key, status.clone());
+        status
+    }
+
+    pub fn apply_update(&self, profile: &str, update: AuthStatusUpdate) -> ProviderAuthStatus {
+        if update.probe_only {
+            return self.get_or_unknown(profile, update.provider);
+        }
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        let entry = guard
+            .entry((profile.to_owned(), update.provider))
+            .or_insert_with(|| ProviderAuthStatus::unknown(profile, update.provider));
+
+        if let Some(phase) = update.phase {
+            entry.phase = phase;
+            match phase {
+                AuthPhase::SignedIn => {
+                    if update.login_url.is_none() { entry.login_url = None; }
+                    if update.error.is_none() { entry.error = None; }
+                }
+                AuthPhase::SignedOut => {
+                    entry.account_label = None;
+                    entry.email = None;
+                    entry.plan = None;
+                    entry.balance = None;
+                    entry.quotas.clear();
+                    entry.login_url = None;
+                    entry.error = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(v) = update.account_label { entry.account_label = non_empty(v); }
+        if let Some(v) = update.email { entry.email = non_empty(v); }
+        if let Some(v) = update.plan { entry.plan = non_empty(v); }
+        if let Some(v) = update.balance { entry.balance = (!v.is_null()).then_some(v); }
+        if let Some(v) = update.quotas { entry.quotas = v; }
+        if let Some(v) = update.auth_mode { entry.auth_mode = non_empty(v); }
+        if let Some(v) = update.login_url { entry.login_url = non_empty(v); }
+        if let Some(v) = update.error { entry.error = non_empty(v); }
+        if let Some(ext) = update.native_ext { merge_native_ext(&mut entry.native_ext, ext); }
+        entry.updated_at_ms = now_ms();
+        entry.clone()
+    }
+
+    pub fn begin_login(&self, profile: &str, req: AuthLoginRequest) -> ProviderAuthStatus {
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        let entry = guard
+            .entry((profile.to_owned(), req.provider))
+            .or_insert_with(|| ProviderAuthStatus::unknown(profile, req.provider));
+        entry.phase = AuthPhase::SigningIn;
+        entry.error = None;
+        if let Some(mode) = req.auth_mode { entry.auth_mode = non_empty(mode); }
+        if let Some(url) = req.login_url { entry.login_url = non_empty(url); }
+        if let Some(label) = req.account_label { entry.account_label = non_empty(label); }
+        if let Some(ext) = req.native_ext { merge_native_ext(&mut entry.native_ext, ext); }
+        entry.updated_at_ms = now_ms();
+        entry.clone()
+    }
+
+    pub fn logout(
+        &self,
+        profile: &str,
+        provider: ProviderId,
+        native_ext: Option<Value>,
+    ) -> ProviderAuthStatus {
+        let mut next = ProviderAuthStatus::unknown(profile, provider);
+        next.phase = AuthPhase::SignedOut;
+        next.native_ext = native_ext.unwrap_or(Value::Null);
+        next.updated_at_ms = now_ms();
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        guard.insert((profile.to_owned(), provider), next.clone());
+        next
+    }
+
+    pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
+        Router::new()
+            .route(
+                "/api/v2/auth/status",
+                get(get_auth_status).post(post_auth_status),
+            )
+            .route("/api/v2/auth/login", post(post_auth_login))
+            .route("/api/v2/auth/logout", post(post_auth_logout))
+            .with_state(self.clone())
+    }
+}
+
+fn non_empty(raw: String) -> Option<String> {
+    let trimmed = raw.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn merge_native_ext(target: &mut Value, patch: Value) {
+    match (target, patch) {
+        (slot, Value::Null) => *slot = Value::Null,
+        (Value::Object(dst), Value::Object(src)) => {
+            for (k, v) in src {
+                if v.is_null() {
+                    dst.remove(&k);
+                } else {
+                    dst.insert(k, v);
+                }
+            }
+        }
+        (slot, other) => *slot = other,
+    }
+}
+
+fn resolve_request_profile(
+    headers: &HeaderMap,
+    profile_override: Option<&str>,
+) -> Result<String, Response> {
+    match profile_override {
+        Some(raw) if valid_profile(raw.trim()) => Ok(raw.trim().to_owned()),
+        Some(_) => Err(bad_request("Invalid profile")),
+        None => resolve_profile(headers).map_err(|err| bad_request(&err.to_string())),
+    }
+}
+
+fn bad_request(message: &str) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "success": false, "error": message })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusQuery {
+    profile: Option<String>,
+    provider: Option<String>,
+}
+
+async fn get_auth_status(
+    State(catalog): State<AuthCatalog>,
+    headers: HeaderMap,
+    Query(query): Query<StatusQuery>,
+) -> Response {
+    let profile = match resolve_request_profile(&headers, query.profile.as_deref()) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let provider = match query.provider.as_deref() {
+        Some(raw) => match ProviderId::parse(raw) {
+            Some(p) => Some(p),
+            None => return bad_request("Unsupported provider"),
+        },
+        None => None,
+    };
+    let statuses = catalog.list_for_profile(&profile, provider);
+    let body = if provider.is_some() {
+        json!({ "success": true, "profile": profile, "status": statuses.first(), "statuses": statuses })
+    } else {
+        json!({ "success": true, "profile": profile, "statuses": statuses })
+    };
+    Json(body).into_response()
+}
+
+async fn post_auth_status(
+    State(catalog): State<AuthCatalog>,
+    headers: HeaderMap,
+    Json(req): Json<AuthStatusUpdate>,
+) -> Response {
+    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
+        return bad_request("Invalid profile");
+    };
+    let status = catalog.apply_update(&profile, req);
+    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+}
+
+async fn post_auth_login(
+    State(catalog): State<AuthCatalog>,
+    headers: HeaderMap,
+    Json(req): Json<AuthLoginRequest>,
+) -> Response {
+    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
+        return bad_request("Invalid profile");
+    };
+    let status = catalog.begin_login(&profile, req);
+    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+}
+
+async fn post_auth_logout(
+    State(catalog): State<AuthCatalog>,
+    headers: HeaderMap,
+    Json(req): Json<AuthLogoutRequest>,
+) -> Response {
+    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
+        return bad_request("Invalid profile");
+    };
+    let status = catalog.logout(&profile, req.provider, req.native_ext);
+    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::storage::ENV_HEADER;
+
+    fn update_from(value: Value) -> AuthStatusUpdate {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn isolates_auth_state_strictly_across_profiles() {
+        let catalog = AuthCatalog::new();
+        catalog.apply_update("work", update_from(json!({
+            "provider": "codex", "phase": "signedIn", "accountLabel": "Work Codex",
+            "email": "dev@work.example", "plan": "pro", "authMode": "chatgpt",
+            "nativeExt": { "workspace": "corp" }
+        })));
+        catalog.apply_update("personal", update_from(json!({ "provider": "codex", "phase": "signedOut" })));
+
+        let work = catalog.get_or_unknown("work", ProviderId::Codex);
+        let personal = catalog.get_or_unknown("personal", ProviderId::Codex);
+        let default_status = catalog.get_or_unknown("default", ProviderId::Codex);
+
+        assert_eq!(work.phase, AuthPhase::SignedIn);
+        assert_eq!(work.email.as_deref(), Some("dev@work.example"));
+        assert_eq!(personal.phase, AuthPhase::SignedOut);
+        assert!(personal.email.is_none());
+        assert_eq!(default_status.phase, AuthPhase::Unknown);
+        assert!(catalog.list_for_profile("default", None).is_empty());
+        assert_eq!(catalog.list_for_profile("work", None).len(), 1);
+    }
+
+    #[test]
+    fn login_and_logout_state_transitions_clear_stale_fields() {
+        let catalog = AuthCatalog::new();
+        let signing_in = catalog.begin_login("default", serde_json::from_value(json!({
+            "provider": "claude", "authMode": "claudeai",
+            "loginUrl": "https://claude.ai/oauth/authorize?state=abc",
+            "nativeExt": { "loginId": "lg-1" }
+        })).unwrap());
+        assert_eq!(signing_in.phase, AuthPhase::SigningIn);
+        assert_eq!(signing_in.login_url.as_deref(), Some("https://claude.ai/oauth/authorize?state=abc"));
+
+        let signed_in = catalog.apply_update("default", update_from(json!({
+            "provider": "claude", "phase": "signedIn", "accountLabel": "Claude Max",
+            "email": "alice@example.com", "plan": "max",
+            "quotas": [{ "id": "5h", "label": "5-hour window", "usedPercent": 42.5, "remainingPercent": 57.5, "windowDurationMins": 300, "resetsAtMs": 1760000000000_i64 }],
+            "nativeExt": { "orgId": "org-9" }
+        })));
+        assert_eq!(signed_in.phase, AuthPhase::SignedIn);
+        assert!(signed_in.login_url.is_none());
+        assert_eq!(signed_in.auth_mode.as_deref(), Some("claudeai"));
+        assert_eq!(signed_in.native_ext["loginId"], "lg-1");
+        assert_eq!(signed_in.native_ext["orgId"], "org-9");
+
+        let expired = catalog.apply_update("default", update_from(json!({
+            "provider": "claude", "phase": "expired", "error": "OAuth token expired"
+        })));
+        assert_eq!(expired.phase, AuthPhase::Expired);
+        assert_eq!(expired.error.as_deref(), Some("OAuth token expired"));
+
+        let signed_out = catalog.logout("default", ProviderId::Claude, None);
+        assert_eq!(signed_out.phase, AuthPhase::SignedOut);
+        assert!(signed_out.account_label.is_none() && signed_out.email.is_none() && signed_out.plan.is_none());
+        assert!(signed_out.quotas.is_empty() && signed_out.login_url.is_none() && signed_out.error.is_none());
+        assert!(signed_out.native_ext.is_null());
+    }
+
+    #[test]
+    fn preserves_multi_provider_quotas_balance_and_native_ext() {
+        let catalog = AuthCatalog::new();
+        catalog.apply_update("default", update_from(json!({
+            "provider": "codex", "phase": "signedIn", "accountLabel": "Codex Plus",
+            "email": "codex@example.com", "plan": "plus", "authMode": "chatgptDeviceCode",
+            "quotas": [
+                { "id": "primary", "label": "5h", "usedPercent": 18.0, "remainingPercent": 82.0, "windowDurationMins": 300, "resetsAtMs": 1760000123000_i64 },
+                { "id": "secondary", "label": "7d", "usedPercent": 35.0, "remainingPercent": 65.0, "windowDurationMins": 10080, "resetsAtMs": 1760500000000_i64 }
+            ],
+            "nativeExt": { "userCode": "ABCD-1234" }
+        })));
+        catalog.apply_update("default", update_from(json!({
+            "provider": "dsh", "phase": "signedIn", "accountLabel": "DeepSeek Official",
+            "balance": { "currency": "CNY", "totalBalance": "48.50" },
+            "authMode": "oauth",
+            "nativeExt": { "stage": "finishing", "topUpUrl": "https://platform.deepseek.com" }
+        })));
+
+        let list = catalog.list_for_profile("default", None);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].provider, ProviderId::Codex);
+        assert_eq!(list[0].quotas.len(), 2);
+        assert_eq!(list[0].native_ext["userCode"], "ABCD-1234");
+        assert_eq!(list[1].provider, ProviderId::Dsh);
+        assert_eq!(list[1].balance.as_ref().unwrap()["totalBalance"], "48.50");
+        assert_eq!(list[1].native_ext["topUpUrl"], "https://platform.deepseek.com");
+    }
+
+    #[tokio::test]
+    async fn http_routes_enforce_profile_isolation_and_lifecycle() {
+        let catalog = AuthCatalog::new();
+        let app: Router = catalog.routes();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+        let client = reqwest::Client::new();
+
+        let login_res: Value = client
+            .post(format!("{base}/api/v2/auth/login"))
+            .header(ENV_HEADER, "shared:team-a")
+            .json(&json!({
+                "provider": "opencode",
+                "authMode": "oauth",
+                "loginUrl": "https://example.com/device",
+                "nativeExt": { "attemptId": "att-1", "userCode": "43D3-E418" }
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(login_res["success"], true);
+        assert_eq!(login_res["profile"], "team-a");
+        assert_eq!(login_res["status"]["phase"], "signingIn");
+        assert_eq!(login_res["status"]["nativeExt"]["userCode"], "43D3-E418");
+
+        let probe_other: Value = client
+            .get(format!("{base}/api/v2/auth/status?provider=opencode"))
+            .header(ENV_HEADER, "shared:team-b")
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(probe_other["profile"], "team-b");
+        assert_eq!(probe_other["status"]["phase"], "unknown");
+
+        let logout_res: Value = client
+            .post(format!("{base}/api/v2/auth/logout"))
+            .header(ENV_HEADER, "shared:team-a")
+            .json(&json!({ "provider": "opencode" }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(logout_res["status"]["phase"], "signedOut");
+
+        server.abort();
+    }
+}

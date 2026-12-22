@@ -1,6 +1,7 @@
 //! Unified Rust SessionRuntime: single source of truth for sessions, projections,
 //! and provider command execution across all clients.
 
+pub mod auth_catalog;
 pub mod driver;
 pub mod drivers;
 pub mod store;
@@ -33,6 +34,7 @@ const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
 pub struct SessionRuntime {
     store: SessionStore,
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
+    auth: auth_catalog::AuthCatalog,
 }
 
 impl SessionRuntime {
@@ -69,6 +71,7 @@ impl SessionRuntime {
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         let runtime = self.clone();
         let store = self.store.clone();
+        let auth = self.auth.clone();
         Router::new()
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
@@ -86,6 +89,7 @@ impl SessionRuntime {
                     .route("/api/v2/sessions/ws", get(stream::serve_ws))
                     .with_state(store),
             )
+            .merge(auth.routes())
     }
 }
 
@@ -108,6 +112,7 @@ impl SessionRuntimeBuilder {
         SessionRuntime {
             store: self.store,
             drivers: Arc::new(self.drivers),
+            auth: auth_catalog::AuthCatalog::new(),
         }
     }
 }

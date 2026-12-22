@@ -1,0 +1,506 @@
+//! Unified Rust prompt pipeline: slash command expansion, global context injection,
+//! and profile-isolated atomic persistence under `<home>/.agclio/prompts/<profile>.json`.
+
+use super::{
+    fs::atomic_save,
+    mcp_memory::persistence_scope::shared_profile,
+    storage::{reply_err, resolve_profile, ProfileLocks},
+};
+use axum::{
+    extract::{DefaultBodyLimit, State},
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{fs, io, path::{Path, PathBuf}};
+
+const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+const EXPANSION_TAG: &str = "antigem-expansion";
+
+fn default_true() -> bool { true }
+fn invalid_input(msg: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, msg) }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SlashCommandEntry {
+    pub name: String,
+    #[serde(default)] pub description: String,
+    pub template: String,
+    #[serde(default)] pub builtin: bool,
+    #[serde(default, alias = "providerScope")] pub provider_scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextFrequency {
+    #[default]
+    FirstTurn,
+    EveryTurn,
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GlobalContextEntry {
+    pub id: String,
+    #[serde(default)] pub title: String,
+    pub content: String,
+    #[serde(default = "default_true")] pub enabled: bool,
+    #[serde(default)] pub frequency: ContextFrequency,
+    #[serde(default, alias = "updatedAtMs")] pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpandPromptRequest {
+    #[serde(default)] pub profile: Option<String>,
+    #[serde(default)] pub provider: Option<String>,
+    #[serde(default, alias = "conversationId")] pub conversation_id: Option<String>,
+    #[serde(alias = "rawText")] pub raw_text: String,
+    #[serde(default, alias = "isFirstTurn")] pub is_first_turn: bool,
+    #[serde(default, alias = "memorySnippets")] pub memory_snippets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExpandPromptResponse {
+    pub expanded_text: String,
+    pub matched_slash: Option<String>,
+    pub injected_context_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum SlashMutationRequest {
+    Delete { delete: String },
+    Replace { commands: Vec<SlashCommandEntry> },
+    Upsert { command: SlashCommandEntry },
+    Direct(SlashCommandEntry),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ContextMutationRequest {
+    Delete { #[serde(alias = "deleteId", alias = "delete")] delete_id: String },
+    Replace { #[serde(alias = "contexts")] entries: Vec<GlobalContextEntry> },
+    Upsert { entry: GlobalContextEntry },
+    Direct(GlobalContextEntry),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ProfilePromptStore {
+    #[serde(default)] slash_commands: Vec<SlashCommandEntry>,
+    #[serde(default)] global_contexts: Vec<GlobalContextEntry>,
+}
+
+impl Default for ProfilePromptStore {
+    fn default() -> Self {
+        Self { slash_commands: builtin_slash_commands(), global_contexts: Vec::new() }
+    }
+}
+
+pub fn builtin_slash_commands() -> Vec<SlashCommandEntry> {
+    vec![SlashCommandEntry {
+        name: "automation".to_owned(),
+        description: "使用安卓自动化 MCP 控制此手机（读取屏幕、点击、输入、打开应用）".to_owned(),
+        template: concat!(
+            "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
+            "If that is empty or unclear, first ask the user what they want done, then continue.\n\n",
+            "1. Verify Android Automation MCP (android_automation_mcp: android_get_ui_tree, android_screenshot, android_tap).\n",
+            "2. Start with android_get_status; if off/locked, ask the user to unlock.\n",
+            "3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n",
+            "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."
+        ).to_owned(),
+        builtin: true,
+        provider_scope: None,
+    }]
+}
+
+fn validate_profile(raw: &str) -> io::Result<String> {
+    let trimmed = raw.trim();
+    let profile = trimmed.strip_prefix("shared:").unwrap_or(trimmed);
+    if !shared_profile(profile) { return Err(invalid_input("invalid shared profile")); }
+    Ok(profile.to_owned())
+}
+
+fn resolve_request_profile(headers: &HeaderMap, body_profile: Option<&str>) -> io::Result<String> {
+    match body_profile.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => validate_profile(raw),
+        None => resolve_profile(headers),
+    }
+}
+
+fn validate_slash_entry(entry: &SlashCommandEntry) -> io::Result<()> {
+    let name = entry.name.trim();
+    let ok = !name.is_empty()
+        && name.len() <= 48
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if !ok { return Err(invalid_input("slash command name must be 1-48 ASCII letters, digits, '_' or '-'")); }
+    if name.eq_ignore_ascii_case("plu") { return Err(invalid_input("/plu is reserved for custom Agclio plugins")); }
+    if entry.template.trim().is_empty() { return Err(invalid_input("slash command template must not be empty")); }
+    Ok(())
+}
+
+fn validate_context_entry(entry: &GlobalContextEntry) -> io::Result<()> {
+    if entry.id.trim().is_empty() || entry.id.len() > 128 {
+        return Err(invalid_input("global context id must be 1-128 characters"));
+    }
+    Ok(())
+}
+
+fn normalize_scope(scope: Option<&str>) -> Option<String> {
+    scope.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all")).map(str::to_ascii_lowercase)
+}
+
+fn provider_matches(scope: Option<&str>, provider: Option<&str>) -> bool {
+    match normalize_scope(scope) {
+        None => true,
+        Some(target) => provider.map(str::trim).filter(|p| !p.is_empty()).is_some_and(|p| p.eq_ignore_ascii_case(&target)),
+    }
+}
+
+fn expansion_block(command: &str, body: &str) -> String {
+    let attr = command.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+    let safe_body = body.replace(&format!("</{EXPANSION_TAG}>"), &format!("</{EXPANSION_TAG}\u{2060}>"));
+    format!("<{EXPANSION_TAG} command=\"{attr}\">\n{safe_body}\n</{EXPANSION_TAG}>")
+}
+
+fn expand_slash_command(
+    raw_text: &str,
+    commands: &[SlashCommandEntry],
+    provider: Option<&str>,
+) -> (String, Option<String>) {
+    let trimmed = raw_text.trim_start();
+    if !trimmed.starts_with('/') { return (raw_text.to_owned(), None); }
+    let (token, args) = match trimmed.find(char::is_whitespace) {
+        Some(idx) => (&trimmed[..idx], trimmed[idx..].trim()),
+        None => (trimmed, ""),
+    };
+    let name = &token[1..];
+    if name.is_empty() { return (raw_text.to_owned(), None); }
+
+    // Prefer an explicit provider-scoped match over an unscoped fallback.
+    let matched = commands
+        .iter()
+        .find(|c| {
+            c.name.eq_ignore_ascii_case(name)
+                && normalize_scope(c.provider_scope.as_deref()).is_some()
+                && provider_matches(c.provider_scope.as_deref(), provider)
+        })
+        .or_else(|| {
+            commands.iter().find(|c| {
+                c.name.eq_ignore_ascii_case(name) && normalize_scope(c.provider_scope.as_deref()).is_none()
+            })
+        });
+    let Some(cmd) = matched else { return (raw_text.to_owned(), None); };
+
+    let has_placeholder = cmd.template.contains("$ARGUMENTS") || cmd.template.contains("{{args}}");
+    let expanded = if has_placeholder {
+        let body = cmd.template.replace("$ARGUMENTS", args).replace("{{args}}", args);
+        let label = if args.is_empty() { token.to_owned() } else { format!("{token} {args}") };
+        expansion_block(&label, &body)
+    } else if args.is_empty() {
+        expansion_block(token, &cmd.template)
+    } else {
+        format!("{} {args}", expansion_block(token, &cmd.template))
+    };
+    (expanded, Some(cmd.name.clone()))
+}
+
+fn build_context_block(
+    entries: &[GlobalContextEntry],
+    is_first_turn: bool,
+    memory_snippets: &[String],
+) -> (Option<String>, Vec<String>) {
+    let mut injected_ids = Vec::new();
+    let mut blocks = Vec::new();
+
+    for entry in entries {
+        if !entry.enabled || entry.content.trim().is_empty() { continue; }
+        let include = match entry.frequency {
+            ContextFrequency::FirstTurn => is_first_turn,
+            ContextFrequency::EveryTurn => true,
+            ContextFrequency::Manual => false,
+        };
+        if !include { continue; }
+        injected_ids.push(entry.id.clone());
+        blocks.push(if entry.title.trim().is_empty() {
+            entry.content.trim().to_owned()
+        } else {
+            format!("### {}\n{}", entry.title.trim(), entry.content.trim())
+        });
+    }
+
+    let mut sections = Vec::new();
+    if !blocks.is_empty() { sections.push(format!("## User instructions\n{}", blocks.join("\n\n"))); }
+    let memories: Vec<String> = memory_snippets
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("- {s}"))
+        .collect();
+    if !memories.is_empty() { sections.push(format!("## Relevant memory\n{}", memories.join("\n"))); }
+
+    let wrapped = (!sections.is_empty()).then(|| expansion_block("", &sections.join("\n\n")));
+    (wrapped, injected_ids)
+}
+
+#[derive(Clone)]
+pub struct PromptPipelineService {
+    home_dir: PathBuf,
+    locks: ProfileLocks,
+}
+
+impl PromptPipelineService {
+    pub fn new(home_dir: PathBuf) -> Self {
+        Self { home_dir, locks: ProfileLocks::new() }
+    }
+
+    pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+        let limit = DefaultBodyLimit::max(MAX_BODY_BYTES);
+        Router::new()
+            .route("/api/v2/prompts/slash", get(get_slash_commands).post(post_slash_commands).layer(limit))
+            .route("/api/v2/prompts/context", get(get_global_context).post(post_global_context).layer(limit))
+            .route("/api/v2/prompts/expand", post(post_expand_prompt).layer(limit))
+            .with_state(self)
+    }
+
+    fn store_path(&self, profile: &str) -> PathBuf {
+        self.home_dir.join(".agclio").join("prompts").join(format!("{profile}.json"))
+    }
+
+    fn read_store_sync(path: &Path) -> io::Result<ProfilePromptStore> {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ProfilePromptStore::default()),
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn read_store(&self, profile: &str) -> io::Result<ProfilePromptStore> {
+        let profile = validate_profile(profile)?;
+        let lock = self.locks.for_profile(&profile);
+        let _guard = lock.read().await;
+        let path = self.store_path(&profile);
+        tokio::task::spawn_blocking(move || Self::read_store_sync(&path)).await.map_err(io::Error::other)?
+    }
+
+    async fn update_store<F, R>(&self, profile: &str, f: F) -> io::Result<R>
+    where
+        F: FnOnce(&mut ProfilePromptStore) -> io::Result<R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let profile = validate_profile(profile)?;
+        let lock = self.locks.for_profile(&profile);
+        let _guard = lock.write().await;
+        let path = self.store_path(&profile);
+        tokio::task::spawn_blocking(move || {
+            let mut store = Self::read_store_sync(&path)?;
+            let out = f(&mut store)?;
+            let bytes = serde_json::to_vec_pretty(&store).map_err(io::Error::other)?;
+            atomic_save(&path, &bytes)?;
+            Ok(out)
+        }).await.map_err(io::Error::other)?
+    }
+
+    pub async fn list_slash(&self, profile: &str) -> io::Result<Vec<SlashCommandEntry>> {
+        Ok(self.read_store(profile).await?.slash_commands)
+    }
+
+    pub async fn mutate_slash(&self, profile: &str, mutation: SlashMutationRequest) -> io::Result<Vec<SlashCommandEntry>> {
+        self.update_store(profile, move |store| {
+            match mutation {
+                SlashMutationRequest::Delete { delete } => {
+                    store.slash_commands.retain(|c| !c.name.eq_ignore_ascii_case(delete.trim()));
+                }
+                SlashMutationRequest::Replace { commands } => {
+                    for cmd in &commands { validate_slash_entry(cmd)?; }
+                    store.slash_commands = commands;
+                }
+                SlashMutationRequest::Upsert { command } | SlashMutationRequest::Direct(command) => {
+                    validate_slash_entry(&command)?;
+                    let scope = normalize_scope(command.provider_scope.as_deref());
+                    if let Some(slot) = store.slash_commands.iter_mut().find(|c| {
+                        c.name.eq_ignore_ascii_case(&command.name) && normalize_scope(c.provider_scope.as_deref()) == scope
+                    }) {
+                        *slot = command;
+                    } else {
+                        store.slash_commands.push(command);
+                    }
+                }
+            }
+            Ok(store.slash_commands.clone())
+        }).await
+    }
+
+    pub async fn list_context(&self, profile: &str) -> io::Result<Vec<GlobalContextEntry>> {
+        Ok(self.read_store(profile).await?.global_contexts)
+    }
+
+    pub async fn mutate_context(&self, profile: &str, mutation: ContextMutationRequest) -> io::Result<Vec<GlobalContextEntry>> {
+        let now_ms = Utc::now().timestamp_millis();
+        self.update_store(profile, move |store| {
+            match mutation {
+                ContextMutationRequest::Delete { delete_id } => {
+                    store.global_contexts.retain(|e| e.id != delete_id.trim());
+                }
+                ContextMutationRequest::Replace { mut entries } => {
+                    for entry in &mut entries {
+                        validate_context_entry(entry)?;
+                        if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
+                    }
+                    store.global_contexts = entries;
+                }
+                ContextMutationRequest::Upsert { mut entry } | ContextMutationRequest::Direct(mut entry) => {
+                    validate_context_entry(&entry)?;
+                    if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
+                    if let Some(slot) = store.global_contexts.iter_mut().find(|e| e.id == entry.id) {
+                        *slot = entry;
+                    } else {
+                        store.global_contexts.push(entry);
+                    }
+                }
+            }
+            Ok(store.global_contexts.clone())
+        }).await
+    }
+
+    pub async fn expand(&self, profile: &str, req: &ExpandPromptRequest) -> io::Result<ExpandPromptResponse> {
+        let store = self.read_store(profile).await?;
+        let (body, matched_slash) =
+            expand_slash_command(&req.raw_text, &store.slash_commands, req.provider.as_deref());
+        let (prefix, injected_context_ids) =
+            build_context_block(&store.global_contexts, req.is_first_turn, &req.memory_snippets);
+        let expanded_text = match prefix { Some(p) => format!("{p}\n{body}"), None => body };
+        Ok(ExpandPromptResponse { expanded_text, matched_slash, injected_context_ids })
+    }
+}
+
+pub fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> {
+    PromptPipelineService::new(home_dir).routes()
+}
+
+fn reply_list<T: Serialize>(profile: &str, key: &str, res: io::Result<Vec<T>>) -> Response {
+    match res {
+        Ok(items) => Json(json!({ "success": true, "profile": profile, key: items })).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+async fn get_slash_commands(State(svc): State<PromptPipelineService>, headers: HeaderMap) -> Response {
+    match resolve_profile(&headers) { Ok(p) => reply_list(&p, "commands", svc.list_slash(&p).await), Err(e) => reply_err(e) }
+}
+
+async fn post_slash_commands(State(svc): State<PromptPipelineService>, headers: HeaderMap, Json(req): Json<SlashMutationRequest>) -> Response {
+    match resolve_profile(&headers) { Ok(p) => reply_list(&p, "commands", svc.mutate_slash(&p, req).await), Err(e) => reply_err(e) }
+}
+
+async fn get_global_context(State(svc): State<PromptPipelineService>, headers: HeaderMap) -> Response {
+    match resolve_profile(&headers) { Ok(p) => reply_list(&p, "entries", svc.list_context(&p).await), Err(e) => reply_err(e) }
+}
+
+async fn post_global_context(State(svc): State<PromptPipelineService>, headers: HeaderMap, Json(req): Json<ContextMutationRequest>) -> Response {
+    match resolve_profile(&headers) { Ok(p) => reply_list(&p, "entries", svc.mutate_context(&p, req).await), Err(e) => reply_err(e) }
+}
+
+async fn post_expand_prompt(State(svc): State<PromptPipelineService>, headers: HeaderMap, Json(req): Json<ExpandPromptRequest>) -> Response {
+    let profile = match resolve_request_profile(&headers, req.profile.as_deref()) { Ok(p) => p, Err(e) => return reply_err(e) };
+    match svc.expand(&profile, &req).await { Ok(resp) => Json(resp).into_response(), Err(e) => reply_err(e) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::storage::ENV_HEADER;
+    use axum::http::HeaderValue;
+
+    fn expand_req(raw_text: &str, provider: Option<&str>, is_first_turn: bool, memory: &[&str]) -> ExpandPromptRequest {
+        ExpandPromptRequest {
+            profile: None, provider: provider.map(str::to_owned), conversation_id: Some("conv-1".to_owned()),
+            raw_text: raw_text.to_owned(), is_first_turn, memory_snippets: memory.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    fn ctx(id: &str, title: &str, content: &str, enabled: bool, frequency: ContextFrequency) -> GlobalContextEntry {
+        GlobalContextEntry { id: id.to_owned(), title: title.to_owned(), content: content.to_owned(), enabled, frequency, updated_at_ms: 1000 }
+    }
+
+    #[tokio::test]
+    async fn slash_expansion_replaces_arguments_and_respects_provider_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+
+        let builtin = svc.expand("default", &expand_req("/automation open wifi settings", Some("codex"), false, &[])).await.unwrap();
+        assert_eq!(builtin.matched_slash.as_deref(), Some("automation"));
+        assert!(builtin.expanded_text.contains("open wifi settings"));
+        assert!(!builtin.expanded_text.contains("$ARGUMENTS"));
+
+        svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
+            name: "review".to_owned(), description: "Review patch".to_owned(),
+            template: "Inspect carefully: {{args}}".to_owned(), builtin: false, provider_scope: Some("claude".to_owned()),
+        })).await.unwrap();
+
+        let matched = svc.expand("default", &expand_req("/review src/main.rs", Some("claude"), false, &[])).await.unwrap();
+        assert_eq!(matched.matched_slash.as_deref(), Some("review"));
+        assert!(matched.expanded_text.contains("Inspect carefully: src/main.rs"));
+        assert!(!matched.expanded_text.contains("{{args}}"));
+
+        let wrong = svc.expand("default", &expand_req("/review src/main.rs", Some("codex"), false, &[])).await.unwrap();
+        assert_eq!(wrong.matched_slash, None);
+        assert_eq!(wrong.expanded_text, "/review src/main.rs");
+    }
+
+    #[tokio::test]
+    async fn context_frequency_filters_first_vs_subsequent_turns_and_merges_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+
+        svc.mutate_context("default", ContextMutationRequest::Replace {
+            entries: vec![
+                ctx("ctx-first", "Intro", "Only on first turn", true, ContextFrequency::FirstTurn),
+                ctx("ctx-every", "Rule", "Always concise", true, ContextFrequency::EveryTurn),
+                ctx("ctx-manual", "Manual", "Do not auto inject", true, ContextFrequency::Manual),
+                ctx("ctx-disabled", "Off", "Disabled content", false, ContextFrequency::EveryTurn),
+            ],
+        }).await.unwrap();
+
+        let first = svc.expand("default", &expand_req("hello", None, true, &["User prefers Rust", "  "])).await.unwrap();
+        assert_eq!(first.injected_context_ids, vec!["ctx-first", "ctx-every"]);
+        assert!(first.expanded_text.contains("Only on first turn"));
+        assert!(first.expanded_text.contains("Always concise"));
+        assert!(first.expanded_text.contains("User prefers Rust"));
+        assert!(!first.expanded_text.contains("Do not auto inject"));
+        assert!(!first.expanded_text.contains("Disabled content"));
+
+        let next = svc.expand("default", &expand_req("follow up", None, false, &[])).await.unwrap();
+        assert_eq!(next.injected_context_ids, vec!["ctx-every"]);
+        assert!(!next.expanded_text.contains("Only on first turn"));
+        assert!(next.expanded_text.contains("Always concise"));
+        assert!(next.expanded_text.ends_with("follow up"));
+    }
+
+    #[tokio::test]
+    async fn profile_isolation_persists_separately_and_rejects_invalid_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+
+        svc.mutate_context("work", ContextMutationRequest::Direct(
+            ctx("w1", "Work", "Work guidelines", true, ContextFrequency::EveryTurn),
+        )).await.unwrap();
+        svc.mutate_context("personal", ContextMutationRequest::Direct(
+            ctx("p1", "Personal", "Personal notes", true, ContextFrequency::EveryTurn),
+        )).await.unwrap();
+
+        assert!(dir.path().join(".agclio/prompts/work.json").is_file());
+        assert!(dir.path().join(".agclio/prompts/personal.json").is_file());
+        assert_eq!(svc.list_context("work").await.unwrap()[0].id, "w1");
+        assert_eq!(svc.list_context("personal").await.unwrap()[0].id, "p1");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(ENV_HEADER, HeaderValue::from_static("shared:work"));
+        assert_eq!(resolve_request_profile(&headers, None).unwrap(), "work");
+        assert!(svc.list_context("../escape").await.is_err());
+        assert!(svc.list_context("").await.is_err());
+    }
+}
