@@ -6,8 +6,10 @@ import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalSettingsGlyphPalette
 import ai.antigem.theme.SettingsGlyphTone
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMaterialPreset
+import ai.antigem.ui.designsystem.dsScreenCanvasBackground
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsReadableForeground
@@ -94,7 +96,8 @@ internal fun AppearanceLivePreview(
                 material = manager.glassMaterialStyle,
                 frostedTransparency = manager.cardTransparency / 100f,
                 filledIcons = filledIcons,
-                chatFontScale = chatFontScale
+                chatFontScale = chatFontScale,
+                deepChroma = isAppInDarkTheme() && manager.deepChromaEnabled
             )
         }
         Text(
@@ -116,7 +119,8 @@ private fun MiniPhoneMockup(
     material: GlassMaterialStyle,
     frostedTransparency: Float,
     filledIcons: Boolean,
-    chatFontScale: Float
+    chatFontScale: Float,
+    deepChroma: Boolean = false
 ) {
     val isGlass = material != GlassMaterialStyle.SOLID
     val phoneShape = RoundedCornerShape(24.dp)
@@ -142,7 +146,7 @@ private fun MiniPhoneMockup(
             .width(172.dp)
             .aspectRatio(9f / 16f)
             .clip(phoneShape)
-            .background(scheme.background)
+            .dsScreenCanvasBackground(scheme.background, forceDeepChroma = deepChroma)
             .border(
                 width = AgclioDesign.borders.focus,
                 color = scheme.outlineVariant.copy(alpha = 0.75f),

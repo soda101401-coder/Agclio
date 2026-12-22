@@ -42,6 +42,15 @@ enum class PopupMotionStyle {
     JELLY
 }
 
+enum class DarkSurfaceStyle {
+    /** Soft neutral dark charcoal elevation. */
+    STANDARD,
+    /** True #000000 OLED canvas background. */
+    PURE_BLACK,
+    /** Deep graphite canvas with subtle four-corner ambient chroma glows for glass refraction. */
+    DEEP_CHROMA
+}
+
 /**
  * Scoped theme colors provided by [GeminiTheme] and [DarkWorkspaceTheme], defaulting to [ThemeManager.colors].
  * Ensures fixed-dark subtrees ([DarkWorkspaceTheme]) never leak light-mode colors.
@@ -81,8 +90,12 @@ object ThemeManager {
     var popupMotionStyle by mutableStateOf(PopupMotionStyle.BOUNCY)
         private set
 
-    var pureBlackEnabled by mutableStateOf(false)
+    var darkSurfaceStyle by mutableStateOf(DarkSurfaceStyle.STANDARD)
         private set
+    val pureBlackEnabled: Boolean
+        get() = darkSurfaceStyle == DarkSurfaceStyle.PURE_BLACK
+    val deepChromaEnabled: Boolean
+        get() = darkSurfaceStyle == DarkSurfaceStyle.DEEP_CHROMA
     var colorStyle by mutableStateOf(ThemeColorStyle.VIVID)
         private set
     var customAccentArgb by mutableStateOf<Long?>(null)
@@ -98,12 +111,19 @@ object ThemeManager {
         optimisticThemeMode = mode
     }
 
-    fun updatePureBlackEnabled(enabled: Boolean) {
-        if (pureBlackEnabled != enabled) {
-            pureBlackEnabled = enabled
+    fun updateDarkSurfaceStyle(style: DarkSurfaceStyle) {
+        if (darkSurfaceStyle != style) {
+            darkSurfaceStyle = style
             cachedColors = null
-            prefs?.edit()?.putBoolean("pure_black_enabled", enabled)?.apply()
+            prefs?.edit()
+                ?.putString("dark_surface_style", style.name)
+                ?.putBoolean("pure_black_enabled", style == DarkSurfaceStyle.PURE_BLACK)
+                ?.apply()
         }
+    }
+
+    fun updatePureBlackEnabled(enabled: Boolean) {
+        updateDarkSurfaceStyle(if (enabled) DarkSurfaceStyle.PURE_BLACK else DarkSurfaceStyle.STANDARD)
     }
 
     fun updateColorStyle(style: ThemeColorStyle) {
@@ -266,7 +286,11 @@ object ThemeManager {
         popupMotionStyle = runCatching {
             p.getString("popup_motion_style", null)?.let { PopupMotionStyle.valueOf(it) }
         }.getOrNull() ?: PopupMotionStyle.BOUNCY
-        pureBlackEnabled = p.getBoolean("pure_black_enabled", false)
+        val savedDarkSurface = runCatching {
+            p.getString("dark_surface_style", null)?.let { DarkSurfaceStyle.valueOf(it) }
+        }.getOrNull()
+        darkSurfaceStyle = savedDarkSurface
+            ?: if (p.getBoolean("pure_black_enabled", false)) DarkSurfaceStyle.PURE_BLACK else DarkSurfaceStyle.STANDARD
         colorStyle = runCatching {
             p.getString("color_style", null)?.let { ThemeColorStyle.valueOf(it) }
         }.getOrNull() ?: ThemeColorStyle.VIVID

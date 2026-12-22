@@ -298,29 +298,33 @@ class DesignSystemTest {
     }
 
     @Test
-    fun frostedOpticalSpec_preservesDiagonalSpecularAndConcentricInnerGroove() {
-        val dark = dsFrostedOpticalSpec(isDark = true)
-        val light = dsFrostedOpticalSpec(isDark = false)
+    fun frostedAndLiquidOpticalSpecs_useSingleLayerChromaticRimWithRestrainedDarkHighlights() {
+        val frostedDark = dsFrostedOpticalSpec(isDark = true)
+        val frostedLight = dsFrostedOpticalSpec(isDark = false)
+        val liquidDark = dsLiquidOpticalRimSpec(isDark = true)
+        val liquidLight = dsLiquidOpticalRimSpec(isDark = false)
 
-        // Backdrop saturation boost and OLED dark graphite lift
-        assertTrue(dark.backdropSaturation > 1.25f)
-        assertTrue(light.backdropSaturation > 1.15f)
-        assertTrue(dark.graphiteLiftAlpha > 0f)
-        assertEquals(0f, light.graphiteLiftAlpha, 0.0001f)
+        // Frosted backdrop saturation boost and OLED dark graphite lift
+        assertTrue(frostedDark.backdropSaturation > 1.25f)
+        assertTrue(frostedLight.backdropSaturation > 1.15f)
+        assertTrue(frostedDark.graphiteLiftAlpha > 0f)
+        assertEquals(0f, frostedLight.graphiteLiftAlpha, 0.0001f)
 
-        // 45-degree dual-specular outer ring: top-left primary > bottom-right secondary > unbroken mid-arc
-        assertTrue(dark.outerPrimaryAlpha in 0.35f..0.46f)
-        assertTrue(dark.outerPrimaryAlpha > dark.outerSecondaryAlpha)
-        assertTrue(dark.outerSecondaryAlpha > dark.outerMidAlpha && dark.outerMidAlpha > 0f)
+        // Restrained dark-mode specular + chromatic color-dodge rim (zero over-bright neon glow)
+        assertTrue(frostedDark.specularPrimaryAlpha <= 0.24f)
+        assertTrue(frostedDark.specularPrimaryAlpha > frostedDark.specularSecondaryAlpha)
+        assertTrue(frostedDark.chromaticPrimaryAlpha > frostedDark.chromaticSecondaryAlpha)
+        assertTrue(frostedDark.chromaticSecondaryAlpha > frostedDark.chromaticMidAlpha && frostedDark.chromaticMidAlpha > 0f)
 
-        assertTrue(light.outerPrimaryAlpha >= 0.88f)
-        assertTrue(light.outerPrimaryAlpha > light.outerSecondaryAlpha)
-        assertTrue(light.outerSecondaryAlpha > light.outerMidAlpha && light.outerMidAlpha >= 0.40f)
+        // Crisp light-mode rim
+        assertTrue(frostedLight.specularPrimaryAlpha >= 0.88f)
+        assertTrue(frostedLight.chromaticPrimaryAlpha > frostedLight.chromaticSecondaryAlpha)
 
-        // Concentric inner soft recessed groove nested inside the outer bright ring
-        assertTrue(dark.grooveCoreAlpha > dark.grooveMidAlpha && dark.grooveMidAlpha > dark.grooveOuterAlpha)
-        assertTrue(light.grooveCoreAlpha > light.grooveMidAlpha && light.grooveMidAlpha > light.grooveOuterAlpha)
-        assertEquals(0f, light.lightEdgeGuardAlpha, 0.0001f)
+        // Liquid glass shares the same single-layer chromatic grammar with slightly sharper specular edge
+        assertTrue(liquidDark.specularPrimaryAlpha <= 0.26f)
+        assertTrue(liquidDark.chromaticPrimaryAlpha > frostedDark.chromaticPrimaryAlpha)
+        assertTrue(liquidLight.chromaticPrimaryAlpha > frostedLight.chromaticPrimaryAlpha)
+        assertTrue(liquidLight.specularPrimaryAlpha > liquidLight.specularSecondaryAlpha)
     }
 
     @Test

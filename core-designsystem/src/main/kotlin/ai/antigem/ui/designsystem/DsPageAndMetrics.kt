@@ -1,6 +1,8 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +51,17 @@ fun DsPageFrame(
     overlayHeader: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Surface(modifier.fillMaxSize(), color = containerColor, contentColor = contentColor) {
+    val deepChroma = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
+    val surfaceModifier = if (deepChroma) {
+        modifier.fillMaxSize().dsDeepChromaSurfaceBackdrop()
+    } else {
+        modifier.fillMaxSize()
+    }
+    Surface(
+        modifier = surfaceModifier,
+        color = if (deepChroma) Color.Transparent else containerColor,
+        contentColor = contentColor
+    ) {
         if (overlayHeader) {
             DsMaterialHost(sourceFill = containerColor) {
                 SubcomposeLayout(

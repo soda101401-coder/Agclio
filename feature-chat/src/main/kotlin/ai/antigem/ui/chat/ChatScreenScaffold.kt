@@ -18,6 +18,7 @@ import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.ui.designsystem.dsScreenCanvasBackground
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -174,7 +175,7 @@ internal fun ChatScreenScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .dsScreenCanvasBackground(MaterialTheme.colorScheme.background)
         ) {
             Scaffold(
                 snackbarHost = {},

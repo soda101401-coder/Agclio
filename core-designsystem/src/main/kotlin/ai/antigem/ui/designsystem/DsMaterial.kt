@@ -104,9 +104,15 @@ fun DsMaterialHost(
     // while turning blur off or leaving the route releases the full-screen GraphicsLayer.
     // The canvas can sit outside the captured content subtree. Record its actual fill behind it.
     val currentBackdropFill by rememberUpdatedState(sourceFill)
+    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
+    val currentDeepChroma by rememberUpdatedState(deepChromaActive)
     val cachedLiquidBackdrop = if (useBackdrop) {
         rememberLayerBackdrop {
-            drawRect(currentBackdropFill)
+            if (currentDeepChroma) {
+                drawDsDeepChromaBackdrop()
+            } else {
+                drawRect(currentBackdropFill)
+            }
             drawContent()
         }
     } else {
@@ -476,6 +482,13 @@ fun Modifier.dsSurfaceInnerRim(
 ): Modifier {
     if (!enabled) return this
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    if (tier == DsSurfaceRimTier.FLOATING) {
+        when (ThemeManager.glassMaterialStyle) {
+            GlassMaterialStyle.FROSTED -> return dsFrostedOpticalRim(shape = shape, isDark = isDark)
+            GlassMaterialStyle.LIQUID_GLASS -> return dsLiquidOpticalRim(shape = shape, isDark = isDark)
+            GlassMaterialStyle.SOLID -> Unit
+        }
+    }
     val hairlineAlphas = dsPrismHairlineAlphas(isDark = isDark, tier = tier)
     return drawWithCache {
         if (size.width <= 0f || size.height <= 0f) {
@@ -546,9 +559,9 @@ internal fun Modifier.dsFloatingInnerRim(
  * Call on an overlay outside the captured layout, not on the text or its background source.
  * Honors both [ThemeManager.glassBlurRadius] and [ThemeManager.cardTransparency].
  * - Blur OFF: draws the surface tint and subtle rim highlight.
- * - LIQUID_GLASS + [LayerBackdrop]: renders Kyant interactive liquid glass with lens refraction,
- *   5x5 luminance adaptation, directional rim highlight, and pointer-following press glow.
- * - FROSTED: applies optical frosted blur + 2.5D concentric bright outer ring and inner recessed groove.
+ * - LIQUID_GLASS + [LayerBackdrop]: renders interactive liquid glass with lens refraction,
+ *   5x5 luminance adaptation, single-layer chromatic rim, and pointer-following press glow.
+ * - FROSTED: applies optical frosted blur + single-layer chromatic optical rim.
  */
 @Composable
 fun Modifier.dsMaterialBackdrop(
@@ -577,7 +590,7 @@ fun Modifier.dsMaterialBackdrop(
         return if (material == GlassMaterialStyle.FROSTED) {
             baseModifier.dsFrostedOpticalRim(shape = shape, isDark = isDark)
         } else {
-            baseModifier.dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.FLOATING, enabled = true)
+            baseModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark)
         }
     }
     if (material == GlassMaterialStyle.LIQUID_GLASS) {
@@ -595,11 +608,7 @@ fun Modifier.dsMaterialBackdrop(
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
         )
-        return glassModifier.dsSurfaceInnerRim(
-            shape = shape,
-            tier = DsSurfaceRimTier.FLOATING,
-            enabled = true,
-        )
+        return glassModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark)
     }
     val radius = frostedBackdropRadius()
     val tintAlpha = rawTintAlpha.coerceIn(
@@ -678,36 +687,39 @@ fun Modifier.dsEdgeMaterial(
     @Suppress("UNUSED_PARAMETER") backdrop: Boolean = true,
     solidFraction: Float = 0f
 ): Modifier {
+    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
+    val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else base
     val clampedSolid = solidFraction.coerceIn(0f, 0.72f)
     val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
         ThemeManager.cardTransparency / 100f
     } else 0f
-    val alphaScale = (1f - transparencyRatio * 0.35f).coerceIn(0.76f, 1f)
+    val baseAlphaScale = (1f - transparencyRatio * 0.35f).coerceIn(0.76f, 1f)
+    val alphaScale = if (deepChromaActive) baseAlphaScale * 0.72f else baseAlphaScale
     // Pure multi-stop ease-out veil in the exact canvas color: mathematically zero color shift
     // or horizontal seam over uniform backgrounds, while smoothly dissolving scrolled content.
-    val fade = remember(base, edge, clampedSolid, alphaScale) {
+    val fade = remember(effectiveBase, edge, clampedSolid, alphaScale) {
         fun stopAt(t: Float): Float = clampedSolid + (1f - clampedSolid) * t
         val a0 = 0.98f * alphaScale
         when (edge) {
             DsEdge.Top -> Brush.verticalGradient(
-                0.00f to base.copy(alpha = a0),
-                stopAt(0.15f) to base.copy(alpha = 0.94f * alphaScale),
-                stopAt(0.32f) to base.copy(alpha = 0.82f * alphaScale),
-                stopAt(0.48f) to base.copy(alpha = 0.64f * alphaScale),
-                stopAt(0.64f) to base.copy(alpha = 0.42f * alphaScale),
-                stopAt(0.78f) to base.copy(alpha = 0.22f * alphaScale),
-                stopAt(0.90f) to base.copy(alpha = 0.07f * alphaScale),
-                1.00f to base.copy(alpha = 0f),
+                0.00f to effectiveBase.copy(alpha = a0),
+                stopAt(0.15f) to effectiveBase.copy(alpha = 0.94f * alphaScale),
+                stopAt(0.32f) to effectiveBase.copy(alpha = 0.82f * alphaScale),
+                stopAt(0.48f) to effectiveBase.copy(alpha = 0.64f * alphaScale),
+                stopAt(0.64f) to effectiveBase.copy(alpha = 0.42f * alphaScale),
+                stopAt(0.78f) to effectiveBase.copy(alpha = 0.22f * alphaScale),
+                stopAt(0.90f) to effectiveBase.copy(alpha = 0.07f * alphaScale),
+                1.00f to effectiveBase.copy(alpha = 0f),
             )
             DsEdge.Bottom -> Brush.verticalGradient(
-                0.00f to base.copy(alpha = 0f),
-                (1f - stopAt(0.90f)) to base.copy(alpha = 0.07f * alphaScale),
-                (1f - stopAt(0.78f)) to base.copy(alpha = 0.22f * alphaScale),
-                (1f - stopAt(0.64f)) to base.copy(alpha = 0.42f * alphaScale),
-                (1f - stopAt(0.48f)) to base.copy(alpha = 0.64f * alphaScale),
-                (1f - stopAt(0.32f)) to base.copy(alpha = 0.82f * alphaScale),
-                (1f - stopAt(0.15f)) to base.copy(alpha = 0.94f * alphaScale),
-                1.00f to base.copy(alpha = a0),
+                0.00f to effectiveBase.copy(alpha = 0f),
+                (1f - stopAt(0.90f)) to effectiveBase.copy(alpha = 0.07f * alphaScale),
+                (1f - stopAt(0.78f)) to effectiveBase.copy(alpha = 0.22f * alphaScale),
+                (1f - stopAt(0.64f)) to effectiveBase.copy(alpha = 0.42f * alphaScale),
+                (1f - stopAt(0.48f)) to effectiveBase.copy(alpha = 0.64f * alphaScale),
+                (1f - stopAt(0.32f)) to effectiveBase.copy(alpha = 0.82f * alphaScale),
+                (1f - stopAt(0.15f)) to effectiveBase.copy(alpha = 0.94f * alphaScale),
+                1.00f to effectiveBase.copy(alpha = a0),
             )
         }
     }
@@ -730,17 +742,21 @@ fun Modifier.dsFloatingChromeEdgeScrim(
     base: Color,
     edge: DsEdge = DsEdge.Top
 ): Modifier {
-    val veil = remember(base, edge) {
+    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
+    val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else base
+    val peakAlpha = if (deepChromaActive) 0.42f else 0.56f
+    val midAlpha = if (deepChromaActive) 0.16f else 0.24f
+    val veil = remember(effectiveBase, edge, peakAlpha, midAlpha) {
         when (edge) {
             DsEdge.Top -> Brush.verticalGradient(
-                0f to base.copy(alpha = 0.56f),
-                0.48f to base.copy(alpha = 0.24f),
-                1f to base.copy(alpha = 0f)
+                0f to effectiveBase.copy(alpha = peakAlpha),
+                0.48f to effectiveBase.copy(alpha = midAlpha),
+                1f to effectiveBase.copy(alpha = 0f)
             )
             DsEdge.Bottom -> Brush.verticalGradient(
-                0f to base.copy(alpha = 0f),
-                0.52f to base.copy(alpha = 0.22f),
-                1f to base.copy(alpha = 0.56f)
+                0f to effectiveBase.copy(alpha = 0f),
+                0.52f to effectiveBase.copy(alpha = midAlpha),
+                1f to effectiveBase.copy(alpha = peakAlpha)
             )
         }
     }

@@ -1,9 +1,12 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -15,7 +18,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -24,11 +26,118 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 
+/** Base canvas color for [ai.antigem.theme.DarkSurfaceStyle.DEEP_CHROMA]. */
+val DS_DEEP_CHROMA_BASE_COLOR: Color = Color(0xFF0B0D12)
+
 /**
- * Optical tuning parameters for Agclio's 2.5D frosted glass material:
+ * Draws the Deep Chroma ambient dark backdrop: a deep obsidian base with four soft corner
+ * radial glows (cobalt, warm amber-coral, emerald, violet) calibrated so text stays high-contrast
+ * while frosted and liquid-glass chrome naturally picks up chromatic rim tinting.
+ */
+internal fun DrawScope.drawDsDeepChromaBackdrop() {
+    if (size.width <= 0f || size.height <= 0f) return
+    drawRect(DS_DEEP_CHROMA_BASE_COLOR)
+    val maxDim = maxOf(size.width, size.height)
+    val glows = listOf(
+        Triple(Offset(size.width * 0.18f, size.height * 0.15f), maxDim * 0.56f, Color(0xFF3B82F6).copy(alpha = 0.40f)),
+        Triple(Offset(size.width * 0.82f, size.height * 0.28f), maxDim * 0.52f, Color(0xFFEC7648).copy(alpha = 0.34f)),
+        Triple(Offset(size.width * 0.22f, size.height * 0.76f), maxDim * 0.54f, Color(0xFF10B981).copy(alpha = 0.32f)),
+        Triple(Offset(size.width * 0.84f, size.height * 0.84f), maxDim * 0.54f, Color(0xFFA855F7).copy(alpha = 0.34f)),
+    )
+    for ((center, radius, color) in glows) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to color,
+                    0.58f to color.copy(alpha = color.alpha * 0.22f),
+                    1.0f to Color.Transparent,
+                ),
+                center = center,
+                radius = radius.coerceAtLeast(1f),
+            ),
+        )
+    }
+}
+
+/**
+ * Renders the Deep Chroma radial backdrop directly in a cached draw node (zero per-frame
+ * Brush allocation), suitable for full-screen canvases and appearance thumbnails.
+ */
+internal fun Modifier.dsDeepChromaSurfaceBackdrop(): Modifier = drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val maxDim = maxOf(size.width, size.height)
+        val brushes = listOf(
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFF3B82F6).copy(alpha = 0.40f),
+                    0.58f to Color(0xFF3B82F6).copy(alpha = 0.088f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(size.width * 0.18f, size.height * 0.15f),
+                radius = (maxDim * 0.56f).coerceAtLeast(1f),
+            ),
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFFEC7648).copy(alpha = 0.34f),
+                    0.58f to Color(0xFFEC7648).copy(alpha = 0.075f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(size.width * 0.82f, size.height * 0.28f),
+                radius = (maxDim * 0.52f).coerceAtLeast(1f),
+            ),
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFF10B981).copy(alpha = 0.32f),
+                    0.58f to Color(0xFF10B981).copy(alpha = 0.070f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(size.width * 0.22f, size.height * 0.76f),
+                radius = (maxDim * 0.54f).coerceAtLeast(1f),
+            ),
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFFA855F7).copy(alpha = 0.34f),
+                    0.58f to Color(0xFFA855F7).copy(alpha = 0.075f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(size.width * 0.84f, size.height * 0.84f),
+                radius = (maxDim * 0.54f).coerceAtLeast(1f),
+            ),
+        )
+        onDrawBehind {
+            drawRect(DS_DEEP_CHROMA_BASE_COLOR)
+            for (brush in brushes) {
+                drawRect(brush)
+            }
+        }
+    }
+}
+
+/**
+ * Unified root screen background modifier: renders the Deep Chroma ambient canvas when
+ * dark mode + [ai.antigem.theme.DarkSurfaceStyle.DEEP_CHROMA] are active, otherwise paints
+ * [fallbackColor].
+ */
+@Composable
+fun Modifier.dsScreenCanvasBackground(
+    fallbackColor: Color,
+    forceDeepChroma: Boolean? = null,
+): Modifier {
+    val active = forceDeepChroma ?: (isAppInDarkTheme() && ThemeManager.deepChromaEnabled)
+    return if (active) {
+        this.dsDeepChromaSurfaceBackdrop()
+    } else {
+        this.background(fallbackColor)
+    }
+}
+
+/**
+ * Single-layer chromatic optical rim parameters for Agclio's frosted glass material:
  * - Backdrop tone controls (saturation lift + gentle brightness/contrast balancing)
- * - Outer 45-degree diagonal dual-specular bright ring
- * - Concentric inner soft recessed groove immediately inside the outer bright ring
+ * - ColorDodge chromatic pass picking up underlying backdrop hues along the 45-degree edge
+ * - Crisp, restrained 45-degree dual-specular highlight arc (zero inner dark groove double-layer)
  */
 internal data class DsFrostedOpticalSpec(
     val backdropBrightness: Float,
@@ -38,19 +147,15 @@ internal data class DsFrostedOpticalSpec(
     val graphiteLiftAlpha: Float,
     val innerSheenTopAlpha: Float,
     val innerSheenBottomAlpha: Float,
-    val outerRingWidth: Dp,
-    val outerPrimaryAlpha: Float,
-    val outerShoulderAlpha: Float,
-    val outerMidAlpha: Float,
-    val outerBounceShoulderAlpha: Float,
-    val outerSecondaryAlpha: Float,
-    val grooveOuterFeatherWidth: Dp,
-    val grooveMidWidth: Dp,
-    val grooveCoreWidth: Dp,
-    val grooveOuterAlpha: Float,
-    val grooveMidAlpha: Float,
-    val grooveCoreAlpha: Float,
-    val lightEdgeGuardAlpha: Float,
+    val chromaticRimWidth: Dp,
+    val chromaticPrimaryAlpha: Float,
+    val chromaticMidAlpha: Float,
+    val chromaticSecondaryAlpha: Float,
+    val specularRimWidth: Dp,
+    val specularPrimaryAlpha: Float,
+    val specularShoulderAlpha: Float,
+    val specularMidAlpha: Float,
+    val specularSecondaryAlpha: Float,
 )
 
 internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (isDark) {
@@ -62,21 +167,17 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         graphiteLiftAlpha = 0.22f,
         innerSheenTopAlpha = 0.045f,
         innerSheenBottomAlpha = 0.02f,
-        outerRingWidth = 1.15.dp,
-        // Restrained OLED 45-degree dual-specular outer ring
-        outerPrimaryAlpha = 0.42f,
-        outerShoulderAlpha = 0.18f,
-        outerMidAlpha = 0.06f,
-        outerBounceShoulderAlpha = 0.13f,
-        outerSecondaryAlpha = 0.21f,
-        // Subtle seamless inner recessed bevel directly inside the specular rim
-        grooveOuterFeatherWidth = 4.2.dp,
-        grooveMidWidth = 2.6.dp,
-        grooveCoreWidth = 1.4.dp,
-        grooveOuterAlpha = 0.020f,
-        grooveMidAlpha = 0.034f,
-        grooveCoreAlpha = 0.046f,
-        lightEdgeGuardAlpha = 0f,
+        // Restrained ColorDodge chromatic pickup: tints on colorful backdrops without blowing out OLED black
+        chromaticRimWidth = 1.1.dp,
+        chromaticPrimaryAlpha = 0.28f,
+        chromaticMidAlpha = 0.06f,
+        chromaticSecondaryAlpha = 0.16f,
+        // Delicate smoky 45-degree specular highlight
+        specularRimWidth = 0.95.dp,
+        specularPrimaryAlpha = 0.20f,
+        specularShoulderAlpha = 0.07f,
+        specularMidAlpha = 0.025f,
+        specularSecondaryAlpha = 0.09f,
     )
 } else {
     DsFrostedOpticalSpec(
@@ -87,26 +188,64 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         graphiteLiftAlpha = 0f,
         innerSheenTopAlpha = 0.12f,
         innerSheenBottomAlpha = 0.05f,
-        outerRingWidth = 1.15.dp,
-        // Crisp unbroken pure-white outer ring with 45-degree specular emphasis
-        outerPrimaryAlpha = 0.94f,
-        outerShoulderAlpha = 0.68f,
-        outerMidAlpha = 0.46f,
-        outerBounceShoulderAlpha = 0.56f,
-        outerSecondaryAlpha = 0.72f,
-        // Whisper-soft seamless inner recessed bevel inside the outer white ring
-        grooveOuterFeatherWidth = 4.4.dp,
-        grooveMidWidth = 2.8.dp,
-        grooveCoreWidth = 1.5.dp,
-        grooveOuterAlpha = 0.010f,
-        grooveMidAlpha = 0.016f,
-        grooveCoreAlpha = 0.020f,
-        lightEdgeGuardAlpha = 0f,
+        // Luminous single-layer light chromatic rim
+        chromaticRimWidth = 1.15.dp,
+        chromaticPrimaryAlpha = 0.68f,
+        chromaticMidAlpha = 0.34f,
+        chromaticSecondaryAlpha = 0.52f,
+        // Clean porcelain-white 45-degree specular outer ring
+        specularRimWidth = 1.0.dp,
+        specularPrimaryAlpha = 0.92f,
+        specularShoulderAlpha = 0.56f,
+        specularMidAlpha = 0.28f,
+        specularSecondaryAlpha = 0.62f,
     )
 }
 
 /**
- * Agclio native 2.5D frosted glass backdrop: applies Gaussian blur + optical color balancing
+ * Single-layer chromatic optical rim parameters for Agclio's liquid-glass material,
+ * replacing the stacked two-layer [dsSurfaceInnerRim] stroke so lens refraction stays pure.
+ */
+internal data class DsLiquidOpticalRimSpec(
+    val chromaticRimWidth: Dp,
+    val chromaticPrimaryAlpha: Float,
+    val chromaticMidAlpha: Float,
+    val chromaticSecondaryAlpha: Float,
+    val specularRimWidth: Dp,
+    val specularPrimaryAlpha: Float,
+    val specularShoulderAlpha: Float,
+    val specularMidAlpha: Float,
+    val specularSecondaryAlpha: Float,
+)
+
+internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = if (isDark) {
+    DsLiquidOpticalRimSpec(
+        chromaticRimWidth = 1.1.dp,
+        chromaticPrimaryAlpha = 0.34f,
+        chromaticMidAlpha = 0.08f,
+        chromaticSecondaryAlpha = 0.20f,
+        specularRimWidth = 0.9.dp,
+        specularPrimaryAlpha = 0.24f,
+        specularShoulderAlpha = 0.07f,
+        specularMidAlpha = 0.025f,
+        specularSecondaryAlpha = 0.12f,
+    )
+} else {
+    DsLiquidOpticalRimSpec(
+        chromaticRimWidth = 1.2.dp,
+        chromaticPrimaryAlpha = 0.85f,
+        chromaticMidAlpha = 0.28f,
+        chromaticSecondaryAlpha = 0.68f,
+        specularRimWidth = 0.9.dp,
+        specularPrimaryAlpha = 0.78f,
+        specularShoulderAlpha = 0.16f,
+        specularMidAlpha = 0.06f,
+        specularSecondaryAlpha = 0.52f,
+    )
+}
+
+/**
+ * Agclio native frosted glass backdrop: applies Gaussian blur + optical color balancing
  * (boosting backdrop saturation while lifting pure-black shadows / preserving clean light mist)
  * before compositing the theme veil and a subtle 45-degree interior volume sheen.
  */
@@ -164,115 +303,109 @@ internal fun Modifier.dsDrawFrostedBackdrop(
 }
 
 /**
- * 2.5D concentric optical frosted glass rim (zero offscreen layer allocation):
- * 1) Concentric inner soft recessed dark groove tucked immediately inside the outer ring,
- *    built from three feathered inset bands to create physical chamfered glass thickness;
- * 2) Crisp 45-degree diagonal dual-specular bright outer ring (strong top-left primary,
- *    secondary bottom-right bounce, unbroken mid-arc);
- * 3) Whisper-thin light-mode exterior edge guard so pure-white outer rings remain distinct
- *    even on flat #FFFFFF surfaces.
+ * Single-layer chromatic optical rim shared by [dsFrostedOpticalRim] and [dsLiquidOpticalRim]
+ * (zero offscreen layer allocation):
+ * 1) 45-degree [BlendMode.ColorDodge] pass that illuminates the underlying blurred backdrop's
+ *    own hue along the perimeter (blue over blue, warm amber over warm, restrained smoke on black);
+ * 2) Clean 45-degree dual-specular white highlight arc directly on the same contour, with zero
+ *    secondary inner dark ring.
  */
+private fun Modifier.dsSingleLayerChromaticRim(
+    shape: Shape,
+    chromaticRimWidth: Dp,
+    chromaticPrimaryAlpha: Float,
+    chromaticMidAlpha: Float,
+    chromaticSecondaryAlpha: Float,
+    specularRimWidth: Dp,
+    specularPrimaryAlpha: Float,
+    specularShoulderAlpha: Float,
+    specularMidAlpha: Float,
+    specularSecondaryAlpha: Float,
+): Modifier = drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) {
+        onDrawWithContent { drawContent() }
+    } else {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val clipOutlinePath = Path().apply { addOutline(outline) }
+        val diagEnd = Offset(size.width, size.height)
+
+        val chromaticStroke = Stroke(width = (chromaticRimWidth * 2f).toPx())
+        val chromaticBrush = Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = chromaticPrimaryAlpha),
+            0.48f to Color.White.copy(alpha = chromaticMidAlpha),
+            1.00f to Color.White.copy(alpha = chromaticSecondaryAlpha),
+            start = Offset.Zero,
+            end = diagEnd,
+        )
+
+        val specularStroke = Stroke(width = (specularRimWidth * 2f).toPx())
+        val specularBrush = Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = specularPrimaryAlpha),
+            0.30f to Color.White.copy(alpha = specularShoulderAlpha),
+            0.54f to Color.White.copy(alpha = specularMidAlpha),
+            1.00f to Color.White.copy(alpha = specularSecondaryAlpha),
+            start = Offset.Zero,
+            end = diagEnd,
+        )
+
+        onDrawWithContent {
+            drawContent()
+            clipPath(clipOutlinePath) {
+                drawOutline(
+                    outline = outline,
+                    brush = chromaticBrush,
+                    style = chromaticStroke,
+                    blendMode = BlendMode.ColorDodge,
+                )
+                drawOutline(
+                    outline = outline,
+                    brush = specularBrush,
+                    style = specularStroke,
+                    blendMode = DrawScope.DefaultBlendMode,
+                )
+            }
+        }
+    }
+}
+
+/** Single-layer chromatic optical rim for frosted glass surfaces. */
 internal fun Modifier.dsFrostedOpticalRim(
     shape: Shape,
     isDark: Boolean,
 ): Modifier {
     val spec = dsFrostedOpticalSpec(isDark)
-    return drawWithCache {
-        if (size.width <= 0f || size.height <= 0f) {
-            onDrawWithContent { drawContent() }
-        } else {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val clipOutlinePath = Path().apply { addOutline(outline) }
+    return dsSingleLayerChromaticRim(
+        shape = shape,
+        chromaticRimWidth = spec.chromaticRimWidth,
+        chromaticPrimaryAlpha = spec.chromaticPrimaryAlpha,
+        chromaticMidAlpha = spec.chromaticMidAlpha,
+        chromaticSecondaryAlpha = spec.chromaticSecondaryAlpha,
+        specularRimWidth = spec.specularRimWidth,
+        specularPrimaryAlpha = spec.specularPrimaryAlpha,
+        specularShoulderAlpha = spec.specularShoulderAlpha,
+        specularMidAlpha = spec.specularMidAlpha,
+        specularSecondaryAlpha = spec.specularSecondaryAlpha,
+    )
+}
 
-            val outerRingInsetPx = spec.outerRingWidth.toPx()
-            val outerRingStroke = Stroke(width = outerRingInsetPx * 2f)
-            val outerRingBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = spec.outerPrimaryAlpha),
-                0.25f to Color.White.copy(alpha = spec.outerShoulderAlpha),
-                0.50f to Color.White.copy(alpha = spec.outerMidAlpha),
-                0.77f to Color.White.copy(alpha = spec.outerBounceShoulderAlpha),
-                1.00f to Color.White.copy(alpha = spec.outerSecondaryAlpha),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            val outerBlendMode = if (isDark) BlendMode.Screen else DrawScope.DefaultBlendMode
-
-            val innerSize = Size(
-                (size.width - outerRingInsetPx * 2f).coerceAtLeast(0f),
-                (size.height - outerRingInsetPx * 2f).coerceAtLeast(0f),
-            )
-            val innerOutline = if (innerSize.width > 1f && innerSize.height > 1f) {
-                shape.createOutline(innerSize, layoutDirection, this)
-            } else {
-                null
-            }
-            val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
-            val grooveTint = if (isDark) Color.Black else Color(0xFF10141C)
-            val innerEnd = Offset(innerSize.width.coerceAtLeast(1f), innerSize.height.coerceAtLeast(1f))
-
-            fun grooveBrush(baseAlpha: Float): Brush = Brush.linearGradient(
-                0.00f to grooveTint.copy(alpha = baseAlpha),
-                0.50f to grooveTint.copy(alpha = baseAlpha * 0.84f),
-                1.00f to grooveTint.copy(alpha = baseAlpha * 0.68f),
-                start = Offset.Zero,
-                end = innerEnd,
-            )
-
-            val grooveOuterStroke = Stroke(width = (spec.grooveOuterFeatherWidth * 2f).toPx())
-            val grooveMidStroke = Stroke(width = (spec.grooveMidWidth * 2f).toPx())
-            val grooveCoreStroke = Stroke(width = (spec.grooveCoreWidth * 2f).toPx())
-            val grooveOuterBrush = grooveBrush(spec.grooveOuterAlpha)
-            val grooveMidBrush = grooveBrush(spec.grooveMidAlpha)
-            val grooveCoreBrush = grooveBrush(spec.grooveCoreAlpha)
-
-            val edgeGuardStroke = if (spec.lightEdgeGuardAlpha > 0f) {
-                Stroke(width = (0.45.dp * 2f).toPx())
-            } else {
-                null
-            }
-            val edgeGuardColor = Color.Black.copy(alpha = spec.lightEdgeGuardAlpha)
-
-            onDrawWithContent {
-                drawContent()
-                clipPath(clipOutlinePath) {
-                    if (innerOutline != null && innerClipPath != null) {
-                        inset(outerRingInsetPx) {
-                            clipPath(innerClipPath) {
-                                drawOutline(
-                                    outline = innerOutline,
-                                    brush = grooveOuterBrush,
-                                    style = grooveOuterStroke,
-                                )
-                                drawOutline(
-                                    outline = innerOutline,
-                                    brush = grooveMidBrush,
-                                    style = grooveMidStroke,
-                                )
-                                drawOutline(
-                                    outline = innerOutline,
-                                    brush = grooveCoreBrush,
-                                    style = grooveCoreStroke,
-                                )
-                            }
-                        }
-                    }
-                    drawOutline(
-                        outline = outline,
-                        brush = outerRingBrush,
-                        style = outerRingStroke,
-                        blendMode = outerBlendMode,
-                    )
-                    if (edgeGuardStroke != null) {
-                        drawOutline(
-                            outline = outline,
-                            color = edgeGuardColor,
-                            style = edgeGuardStroke,
-                        )
-                    }
-                }
-            }
-        }
-    }
+/** Single-layer chromatic optical rim for liquid-glass surfaces. */
+internal fun Modifier.dsLiquidOpticalRim(
+    shape: Shape,
+    isDark: Boolean,
+): Modifier {
+    val spec = dsLiquidOpticalRimSpec(isDark)
+    return dsSingleLayerChromaticRim(
+        shape = shape,
+        chromaticRimWidth = spec.chromaticRimWidth,
+        chromaticPrimaryAlpha = spec.chromaticPrimaryAlpha,
+        chromaticMidAlpha = spec.chromaticMidAlpha,
+        chromaticSecondaryAlpha = spec.chromaticSecondaryAlpha,
+        specularRimWidth = spec.specularRimWidth,
+        specularPrimaryAlpha = spec.specularPrimaryAlpha,
+        specularShoulderAlpha = spec.specularShoulderAlpha,
+        specularMidAlpha = spec.specularMidAlpha,
+        specularSecondaryAlpha = spec.specularSecondaryAlpha,
+    )
 }
 
 /**

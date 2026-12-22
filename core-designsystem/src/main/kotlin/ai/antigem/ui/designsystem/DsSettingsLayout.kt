@@ -138,7 +138,8 @@ fun DsMiniScreenThumb(
     glassStyle: Boolean = false,
     splitDarkSurface: Color? = null,
     splitDarkCard: Color? = null,
-    splitDarkAccent: Color? = null
+    splitDarkAccent: Color? = null,
+    deepChroma: Boolean = false
 ) {
     val thumbShape = RoundedCornerShape(9.dp)
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
@@ -147,7 +148,13 @@ fun DsMiniScreenThumb(
         modifier = modifier
             .size(width = 44.dp, height = 30.dp)
             .clip(thumbShape)
-            .background(surfaceColor)
+            .then(
+                if (deepChroma && splitDarkSurface == null) {
+                    Modifier.dsDeepChromaSurfaceBackdrop()
+                } else {
+                    Modifier.background(surfaceColor)
+                }
+            )
             .border(AgclioDesign.borders.hairline, borderColor, thumbShape)
     ) {
         if (splitDarkSurface != null) {

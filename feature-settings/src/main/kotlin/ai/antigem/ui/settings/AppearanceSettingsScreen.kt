@@ -15,6 +15,7 @@ import ai.antigem.data.preferences.ComposerGlowPrefs
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.CapsuleSelectorStyle
+import ai.antigem.theme.DarkSurfaceStyle
 import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
@@ -33,6 +34,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DS_DEEP_CHROMA_BASE_COLOR
 import ai.antigem.ui.designsystem.DsMiniScreenThumb
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPreviewChoice
@@ -235,7 +237,8 @@ private fun AppearanceSubScreen(
                             surfaceColor = activeDarkPreviewScheme.background,
                             cardColor = activeDarkPreviewScheme.surfaceContainerLow,
                             accentColor = activeDarkPreviewScheme.primary,
-                            glassStyle = isGlass
+                            glassStyle = isGlass,
+                            deepChroma = manager.deepChromaEnabled
                         )
                     }
                 )
@@ -245,9 +248,14 @@ private fun AppearanceSubScreen(
             cardBg = cardBg
         )
 
-        // 3. Dark Surface preview selector (Standard vs Pure Black OLED)
+        // 3. Dark Surface preview selector (Standard vs Pure Black OLED vs Deep Chroma)
         val oledSubtitle = if (isCurrentlyDark) {
             stringResource(R.string.prism_dark_surface_oled_desc)
+        } else {
+            stringResource(R.string.prism_dark_surface_light_mode_hint)
+        }
+        val deepChromaSubtitle = if (isCurrentlyDark) {
+            stringResource(R.string.prism_dark_surface_deep_chroma_desc)
         } else {
             stringResource(R.string.prism_dark_surface_light_mode_hint)
         }
@@ -255,7 +263,7 @@ private fun AppearanceSubScreen(
             title = stringResource(R.string.prism_section_dark_surface),
             choices = listOf(
                 DsPreviewChoice(
-                    value = false,
+                    value = DarkSurfaceStyle.STANDARD,
                     label = stringResource(R.string.prism_dark_surface_standard),
                     subtitle = stringResource(R.string.prism_dark_surface_standard_desc),
                     preview = {
@@ -268,7 +276,7 @@ private fun AppearanceSubScreen(
                     }
                 ),
                 DsPreviewChoice(
-                    value = true,
+                    value = DarkSurfaceStyle.PURE_BLACK,
                     label = stringResource(R.string.prism_dark_surface_oled),
                     subtitle = oledSubtitle,
                     preview = {
@@ -279,10 +287,24 @@ private fun AppearanceSubScreen(
                             glassStyle = isGlass
                         )
                     }
+                ),
+                DsPreviewChoice(
+                    value = DarkSurfaceStyle.DEEP_CHROMA,
+                    label = stringResource(R.string.prism_dark_surface_deep_chroma),
+                    subtitle = deepChromaSubtitle,
+                    preview = {
+                        DsMiniScreenThumb(
+                            surfaceColor = DS_DEEP_CHROMA_BASE_COLOR,
+                            cardColor = standardDarkScheme.surfaceContainerLow.copy(alpha = 0.78f),
+                            accentColor = standardDarkScheme.primary,
+                            glassStyle = true,
+                            deepChroma = true
+                        )
+                    }
                 )
             ),
-            selected = manager.pureBlackEnabled,
-            onSelect = { manager.updatePureBlackEnabled(it) },
+            selected = manager.darkSurfaceStyle,
+            onSelect = { manager.updateDarkSurfaceStyle(it) },
             cardBg = cardBg
         )
 
