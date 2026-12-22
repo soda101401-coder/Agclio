@@ -65,7 +65,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 ### 运行与数据
 
-- 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话运行时契约：`GET /api/v2/sessions`（列表）、`GET /api/v2/sessions/snapshot`（单会话快照）、`POST /api/v2/sessions/command`（create/resume/send/cancel/approve/setConfig）及 `GET /api/v2/sessions/ws`（单连接热切换实时投影流）。所有内存状态、查询与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime`，保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。
+- 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话运行时契约：`GET /api/v2/sessions`（列表）、`GET /api/v2/sessions/snapshot`（单会话快照）、`POST /api/v2/sessions/command`（create/resume/send/cancel/approve/setConfig）及 `GET /api/v2/sessions/ws`（单连接热切换实时投影流）。所有内存状态、查询与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime`，保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
 
 - `confirmed-projection-v1` 接收 AGY 真实进程更新产生的已确认消息和遥测。Android 在后台合并提交，发送、取消和审批继续沿用原生回执。跨平台客户端可读取 `GET /api/trajectory/confirmed?provider=agy&conversationId=…`，或通过同一路径加 `/ws` 订阅最新完整快照。服务按请求头确定存储 profile，每条连接固定到一个 provider 与会话，重连直接读取当前快照。
 
