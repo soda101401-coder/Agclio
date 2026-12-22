@@ -122,7 +122,8 @@ internal fun DsLiquidSwitchImpl(
         }
     }
 
-    val useGlassLift = dsMaterialUsesControlLift(reducedMotion)
+    val useGlassLift = dsMaterialUsesGlassControlLift(reducedMotion)
+    val useFrostedLift = dsMaterialUsesFrostedControlLift(reducedMotion)
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
@@ -289,10 +290,14 @@ internal fun DsLiquidSwitchImpl(
             thumbGeometry?.update(left, top, thumbW, thumbH, thumbRadius, lift)
 
             val baseThumb = lerp(uncheckedThumb, checkedThumb, on)
-            val nonGlassThumb = lerp(baseThumb, Color.White, lift)
-            val solidAlpha = if (useGlassLift) (1f - lift * 1.15f).coerceIn(0f, 1f) else 1f
+            val nonGlassThumb = lerp(baseThumb, Color.White, if (useFrostedLift) lift * 0.72f else lift)
+            val solidAlpha = when {
+                useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
+                useFrostedLift -> lerpFloat(1f, if (isDark) 0.74f else 0.80f, lift)
+                else -> 1f
+            }
             if (solidAlpha > 0.01f) {
-                val drawColor = (if (useGlassLift) baseThumb else nonGlassThumb)
+                val drawColor = if (useGlassLift) baseThumb else nonGlassThumb
                 drawRoundRect(
                     color = drawColor.copy(alpha = drawColor.alpha * solidAlpha * alphaScale),
                     topLeft = Offset(left, top),
@@ -307,9 +312,9 @@ internal fun DsLiquidSwitchImpl(
                     width = thumbW,
                     height = thumbH,
                     radiusPx = thumbRadius,
-                    liftProgress = lift * 0.65f,
+                    liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
                     isDark = isDark,
-                    highlightGain = 0.7f,
+                    highlightGain = if (useFrostedLift) 0.90f else 0.70f,
                     strokeWidthPx = 1.dp.toPx(),
                 )
             }
@@ -366,7 +371,8 @@ internal fun DsLiquidSliderImpl(
     }
 
     val liftAnim = remember { Animatable(0f) }
-    val useGlassLift = dsMaterialUsesControlLift(reducedMotion)
+    val useGlassLift = dsMaterialUsesGlassControlLift(reducedMotion)
+    val useFrostedLift = dsMaterialUsesFrostedControlLift(reducedMotion)
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
@@ -548,7 +554,11 @@ internal fun DsLiquidSliderImpl(
 
             thumbGeometry?.update(left, top, thumbW, thumbH, thumbRadius, lift)
 
-            val solidAlpha = if (useGlassLift) (1f - lift * 1.15f).coerceIn(0f, 1f) else 1f
+            val solidAlpha = when {
+                useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
+                useFrostedLift -> lerpFloat(1f, if (isDark) 0.72f else 0.78f, lift)
+                else -> 1f
+            }
             if (solidAlpha > 0.01f) {
                 drawRoundRect(
                     color = restingThumbColor.copy(alpha = restingThumbColor.alpha * solidAlpha * alphaScale),
@@ -571,9 +581,9 @@ internal fun DsLiquidSliderImpl(
                     width = thumbW,
                     height = thumbH,
                     radiusPx = thumbRadius,
-                    liftProgress = lift * 0.65f,
+                    liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
                     isDark = isDark,
-                    highlightGain = 0.7f,
+                    highlightGain = if (useFrostedLift) 0.90f else 0.70f,
                     strokeWidthPx = 1.dp.toPx(),
                 )
             }

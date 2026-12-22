@@ -121,13 +121,17 @@ private fun MiniPhoneMockup(
     val phoneShape = RoundedCornerShape(24.dp)
     val miniCardBg = when (material) {
         GlassMaterialStyle.SOLID -> scheme.surfaceContainerLow
-        GlassMaterialStyle.FROSTED, GlassMaterialStyle.LIQUID_GLASS ->
+        GlassMaterialStyle.FROSTED ->
             scheme.surfaceContainerHigh.copy(alpha = (1f - frostedTransparency * 0.35f).coerceIn(0.92f, 1f))
+        GlassMaterialStyle.LIQUID_GLASS ->
+            scheme.surfaceContainerHigh.copy(alpha = 0.92f)
     }
     val miniChromeBg = when (material) {
         GlassMaterialStyle.SOLID -> scheme.surfaceContainerHigh
-        GlassMaterialStyle.FROSTED, GlassMaterialStyle.LIQUID_GLASS ->
+        GlassMaterialStyle.FROSTED ->
             scheme.surfaceContainerHigh.copy(alpha = (1f - frostedTransparency).coerceIn(0.64f, 0.96f))
+        GlassMaterialStyle.LIQUID_GLASS ->
+            scheme.surfaceContainerHigh.copy(alpha = 0.72f)
     }
     val tabTitle = when (selectedTab) {
         AppearancePreviewTab.CHAT -> stringResource(R.string.prism_preview_tab_chat)

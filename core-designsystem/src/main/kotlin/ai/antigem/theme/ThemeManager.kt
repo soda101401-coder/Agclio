@@ -227,7 +227,7 @@ object ThemeManager {
     }
 
     fun updateGlassRadius(radius: Int, persist: Boolean = true) {
-        val value = radius.coerceIn(2, 64)
+        val value = radius.coerceIn(2, 28)
         if (glassBlurRadius == value) return
         glassBlurRadius = value
         if (persist) prefs?.edit()?.putInt("glass_blur_radius", value)?.apply()
@@ -258,7 +258,7 @@ object ThemeManager {
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
         ChatPaletteSettings.init(p)
-        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 64)
+        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(2, 28)
         glassMaterialStyle = readGlassMaterialStyle(p)
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }

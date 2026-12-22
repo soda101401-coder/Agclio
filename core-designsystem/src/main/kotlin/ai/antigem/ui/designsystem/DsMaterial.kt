@@ -57,6 +57,9 @@ private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.64f
 private const val MAX_FROSTED_TINT_ALPHA_DARK = 0.94f
 private const val MAX_FROSTED_TINT_ALPHA_LIGHT = 0.96f
 private const val MIN_SURFACE_ALPHA = 0.40f
+/** Fixed optical fallback/inset tint alphas for LIQUID_GLASS (independent of hidden FROSTED sliders). */
+private const val LIQUID_GLASS_FLOATING_TINT_ALPHA_DARK = 0.56f
+private const val LIQUID_GLASS_FLOATING_TINT_ALPHA_LIGHT = 0.72f
 
 private fun frostedBackdropRadius(): Dp = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
 
@@ -171,15 +174,20 @@ internal fun dsMaterialHandlesOwnPress(): Boolean =
     LocalLiquidBackdrop.current != null && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
 
 @Composable
-internal fun dsMaterialUsesControlLift(reducedMotion: Boolean): Boolean =
-    !reducedMotion && ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID
+internal fun dsMaterialUsesGlassControlLift(reducedMotion: Boolean): Boolean =
+    !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+
+@Composable
+internal fun dsMaterialUsesFrostedControlLift(reducedMotion: Boolean): Boolean =
+    !reducedMotion && ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED
 
 /**
  * Single source of truth for non-backdrop tinted surface colors across all three modes.
  * - [GlassMaterialStyle.SOLID] and [DsMaterialTier.STATIC]: always return [base] unchanged.
- * - [DsMaterialTier.EXPANDED]: synchronized across both FROSTED and LIQUID_GLASS with a strict
- *   readability floor (`minDarkAlpha` / `minLightAlpha`) matching FlClash's `menu`/`alert` tier.
- * - [DsMaterialTier.FLOATING]: synchronized across both FROSTED and LIQUID_GLASS fallback fills.
+ * - [GlassMaterialStyle.FROSTED]: honors user `cardTransparency` with a strict readability floor
+ *   (`minDarkAlpha` / `minLightAlpha`) on [DsMaterialTier.EXPANDED].
+ * - [GlassMaterialStyle.LIQUID_GLASS]: shares identical tier coverage as FROSTED but uses fixed
+ *   optical preset alphas so hidden frosted sliders never leak into liquid-glass rendering.
  */
 @Composable
 fun dsMaterialSurfaceColor(
@@ -191,14 +199,25 @@ fun dsMaterialSurfaceColor(
 ): Color {
     val style = ThemeManager.glassMaterialStyle
     if (style == GlassMaterialStyle.SOLID || tier == DsMaterialTier.STATIC) return base
-    val tinted = base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
-    return when (tier) {
-        DsMaterialTier.FLOATING -> tinted
-        DsMaterialTier.EXPANDED -> {
-            val floor = if (isDark) minDarkAlpha else minLightAlpha
-            tinted.copy(alpha = tinted.alpha.coerceAtLeast(floor))
+    val floor = if (isDark) minDarkAlpha else minLightAlpha
+    return when (style) {
+        GlassMaterialStyle.FROSTED -> {
+            val tinted = base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+            when (tier) {
+                DsMaterialTier.FLOATING -> tinted
+                DsMaterialTier.EXPANDED -> tinted.copy(alpha = tinted.alpha.coerceAtLeast(floor))
+                DsMaterialTier.STATIC -> base
+            }
         }
-        DsMaterialTier.STATIC -> base
+        GlassMaterialStyle.LIQUID_GLASS -> when (tier) {
+            DsMaterialTier.FLOATING -> {
+                val preset = if (isDark) LIQUID_GLASS_FLOATING_TINT_ALPHA_DARK else LIQUID_GLASS_FLOATING_TINT_ALPHA_LIGHT
+                base.copy(alpha = (base.alpha * preset).coerceIn(MIN_SURFACE_ALPHA, 1f))
+            }
+            DsMaterialTier.EXPANDED -> base.copy(alpha = floor)
+            DsMaterialTier.STATIC -> base
+        }
+        GlassMaterialStyle.SOLID -> base
     }
 }
 
@@ -673,7 +692,7 @@ fun Modifier.dsEdgeMaterial(
 ): Modifier {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
-    val transparencyRatio = if (ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID) {
+    val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
         ThemeManager.cardTransparency / 100f
     } else 0f
     val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
