@@ -15,6 +15,7 @@ import ai.antigem.data.files.FileOpener
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.ui.components.FullScreenImageDialog
 import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.ui.chat.HudPull
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -189,6 +190,7 @@ internal fun TeamDotConversation(
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
+    val dotHudPull = remember { HudPull() }
     var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -402,8 +404,9 @@ internal fun TeamDotConversation(
         Modifier
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     DsPageFrame(
-        modifier = modifier.fillMaxSize().then(blurModifier),
+        modifier = Modifier.fillMaxSize().then(blurModifier),
         overlayHeader = true,
         header = {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -430,6 +433,7 @@ internal fun TeamDotConversation(
                             showHubSheet = true
                         }
                     },
+                    hudPull = dotHudPull,
                 )
                 if (inGroup) {
                     TeamDotGroupBanners(
@@ -620,6 +624,23 @@ internal fun TeamDotConversation(
                 }
             }
         }
+    }
+
+        TeamDotPullDownHudOverlay(
+            pull = dotHudPull,
+            state = state,
+            members = members,
+            onSwitchMode = controller::setMode,
+            onOpenSettings = {
+                if (inGroup) {
+                    showGroupInfoSheet = true
+                } else {
+                    hubInitialPage = DotHubPage.PROFILE
+                    showHubSheet = true
+                }
+            },
+            onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+        )
     }
 
     contextTarget?.let { target ->

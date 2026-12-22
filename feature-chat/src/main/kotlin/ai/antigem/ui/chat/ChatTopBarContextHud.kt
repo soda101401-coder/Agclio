@@ -119,7 +119,6 @@ internal fun TopBarMorphingContextHudOverlay(
     val scope = rememberCoroutineScope()
     val reduced = AgclioDesign.reducedMotion
     val dark = isAppInDarkTheme()
-    val duoShader = rememberDuoFoldShader()
     val motionStyle = ai.antigem.theme.rememberPopupMotionStyle()
     val dismiss = remember(pull, reduced, scope, motionStyle) {
         { pull.finish(scope, open = false, reduced = reduced, motionStyle = motionStyle) }
@@ -158,53 +157,32 @@ internal fun TopBarMorphingContextHudOverlay(
                 .fillMaxWidth()
                 .dsReportButtonAnchor { pull.panel = it }
         ) {
-            Column(
-                Modifier.fillMaxWidth()
+            val panelShape = RoundedCornerShape(corner)
+            val scroll = rememberScrollState()
+            val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .topBarPullDownContextHud(enabled = true, hudState = state, fromPanel = true)
-            ) {
-                // 1. Anchored Top Header Half: morphs from top-bar capsule -> full HUD header
-                val headerShape = RoundedCornerShape(topStart = corner, topEnd = corner)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            pull.applyHeaderMorph(this, corner.toPx(), reduced)
-                        }
-                        .dsSurfaceInnerRim(shape = headerShape, tier = DsSurfaceRimTier.FLOATING),
-                    shape = headerShape,
-                    color = surfaceColor,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shadowElevation = 0.dp,
-                ) {
-                    Box(Modifier.padding(horizontal = spacing.lg)) {
-                        HudHeader(state)
+                    .graphicsLayer {
+                        pull.applyFluidContainerMorph(this, corner.toPx(), reduced)
                     }
-                }
-
-                // 2. Lower 3D Hinged Half: iPhone Duo fold (3D rotationX + single-pass AGSL progressive blur & glass shadow)
-                val scroll = rememberScrollState()
-                val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
-                val lowerShape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .graphicsLayer {
-                            pull.applyDuoFoldLower(
-                                layer = this,
-                                endRadius = corner.toPx(),
-                                reduced = reduced,
-                                isDark = dark,
-                                shader = duoShader,
-                            )
-                        }
-                        .dsSurfaceInnerRim(shape = lowerShape, tier = DsSurfaceRimTier.FLOATING),
-                    shape = lowerShape,
-                    color = surfaceColor,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shadowElevation = 0.dp,
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
+                    .dsSurfaceInnerRim(shape = panelShape, tier = DsSurfaceRimTier.FLOATING),
+                shape = panelShape,
+                color = surfaceColor,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 0.dp,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
+                    HudHeader(state)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .graphicsLayer {
+                                pull.applyFluidContentMotion(this, reduced)
+                            }
+                    ) {
                         DsHairlineDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
                         )
@@ -226,7 +204,6 @@ internal fun TopBarMorphingContextHudOverlay(
                         Box(
                             Modifier.align(Alignment.CenterHorizontally)
                                 .padding(vertical = spacing.sm)
-                                .graphicsLayer { alpha = hudBodyAlpha(pull.progress) }
                                 .size(32.dp, 4.dp)
                                 .background(
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled),
