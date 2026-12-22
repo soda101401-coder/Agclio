@@ -9,6 +9,7 @@
 - 快捷面板放可直接选择的模式和一键切换的功能，同时显示额度与当前模型。输入框加号保留需要选择附件、目标或配置的入口，例如 ACP 会话设置、目标、技能和 MCP。权限不猜当前值、不预选高权限；明确单轮范围并按能力提供撤销。AGY 的完整权限须提示自动命令和工作区外访问。
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时，右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；服务日志入口在调试版本或当前错误、中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
+- 聊天正文内所有可点击行内引用（本地文件/目录、Git Commit、会话链接 `conversation://`、网页链接 `https://`）统一通过 `MarkdownReferencePills.kt` 渲染为「语义彩色图标 + `hairline` 描边 + 圆角胶囊」，与不可点击的普通无边框浅灰底行内代码（如 `` `main` ``）明确区分；裸网页 URL 自动缩为域名标签，点击打开原地址。
 - 聊天内嵌的状态与结果汇总卡片（更改文件汇总 `TurnFileDiffSummaryBar`、上下文记忆 `ActiveContextSummaryCard`、正在压缩 `LiveSummarizingCard`、上下文断点 `ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`14.dp` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态统一配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
 - 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 颜色与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时时回退为波形图标）统一打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
 - Dot 用户气泡使用主题 primaryContainer 和 onPrimaryContainer，模型气泡使用中性表面。群聊中同一发送者连续发言只在首条气泡上方显示头像和身份；引用用公共 Reply 图标与单行摘要，放在对应气泡下方。长按菜单共用公共操作行及矢量。聊天信息依次展示成员、共享内容、发言规则和管理操作，共享内容使用带分隔线的平面设置行。

@@ -148,20 +148,6 @@ internal fun trimBareWebLink(value: String): String {
     return value.substring(0, end)
 }
 
-private fun webLinkTarget(target: String): String = when {
-        target.startsWith("www.", true) -> "https://$target"
-        target.startsWith("localhost:", true) || target.startsWith("127.0.0.1:") -> "http://$target"
-        else -> target
-    }
-
-private fun AnnotatedString.Builder.appendWebLink(label: String, target: String, color: Color) {
-    pushLink(LinkAnnotation.Url(url = webLinkTarget(target)))
-    pushStyle(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
-    append(label)
-    pop()
-    pop()
-}
-
 private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     // a link to a file relative to the chat's project folder ([Foo.kt](src/Foo.kt#L42), as VS Code chats write them):
     // no scheme, and a "/" or "." in it so plain words in parentheses stay text
@@ -438,173 +424,6 @@ fun FormattedInlineText(
 private fun strikethroughColor(isDark: Boolean): Color =
     if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
 
-private val filePillMeasurePaint = ThreadLocal.withInitial {
-    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, 500, false)
-        } else {
-            android.graphics.Typeface.MONOSPACE
-        }
-    }
-}
-
-internal fun compactFileLabel(label: String, density: Density? = null): String {
-    val singleLine = label.replace('\n', ' ')
-    if (estimateFilePillWidthSp(singleLine, hasIcon = true, density = density) <= 236f) return singleLine
-    val leaf = singleLine.trimEnd('/').substringAfterLast('/')
-    return if ('/' in singleLine && leaf.isNotEmpty()) "…/$leaf" else singleLine
-}
-
-private val LINE_COL_SUFFIX_REGEX = Regex(""":\d+(?::\d+)?$""")
-
-internal fun isDirectoryReference(path: String): Boolean {
-    if (path.isBlank()) return false
-    val withoutQueryOrFragment = path.substringBefore('#').substringBefore('?')
-    if (LINE_COL_SUFFIX_REGEX.containsMatchIn(withoutQueryOrFragment)) return false
-    val leaf = withoutQueryOrFragment.substringAfterLast('/')
-    return leaf.isEmpty() || leaf in setOf(".git", ".cargo", ".github") ||
-        ('/' in withoutQueryOrFragment && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
-}
-
-private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
-    val chromeDp = (if (hasIcon) 17f else 0f) + 16f // icon 13dp + gap 4dp + hPadding 14dp + border/safety 2dp
-    val paint = filePillMeasurePaint.get()!!
-    if (density != null) {
-        paint.textSize = with(density) { 12.2.sp.toPx() }
-        val measuredPx = try { paint.measureText(label) } catch (_: Throwable) { 0f }
-        val textPx = if (measuredPx > 0f || label.isEmpty()) measuredPx else with(density) { (label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()).sp.toPx() }
-        val totalPx = textPx + with(density) { chromeDp.dp.toPx() }
-        return with(density) { totalPx.coerceIn(32.dp.toPx(), 236.dp.toPx()).toSp().value }
-    }
-    paint.textSize = 12.2f
-    val measuredSp = try { paint.measureText(label) } catch (_: Throwable) { 0f }
-    val textSp = if (measuredSp > 0f || label.isEmpty()) measuredSp else label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()
-    return (textSp + chromeDp).coerceIn(32f, 236f)
-}
-
-internal fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
-    if (isDir) return if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-    val clean = targetPath
-        .substringBefore('#')
-        .substringBefore('?')
-        .replace(LINE_COL_SUFFIX_REGEX, "")
-        .trimEnd('/')
-    val leaf = clean.substringAfterLast('/')
-    val ext = when {
-        '.' in leaf -> leaf.substringAfterLast('.', "").lowercase()
-        leaf.equals("Dockerfile", ignoreCase = true) -> "dockerfile"
-        else -> ""
-    }
-    return when (ext) {
-        "kt", "kts" -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
-        "md", "markdown", "mdx", "txt", "rst", "docx", "doc" -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
-        "pdf" -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
-        "apk", "aab", "dex", "apks", "xapk" -> if (isDark) Color(0xFF3DDC84) else Color(0xFF15803D)
-        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "jar" -> if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
-        "log", "diff", "patch" -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
-        "html", "htm", "xml", "svg", "pptx", "ppt" -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
-        "css", "scss", "sass", "less" -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        "json", "jsonl", "yaml", "yml", "toml", "gradle", "properties", "ini", "conf", "env", "cfg", "lock" ->
-            if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
-        "csv", "tsv", "xlsx", "xls" -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-        "sql", "db", "sqlite" -> if (isDark) Color(0xFF22D3EE) else Color(0xFF0891B2)
-        "py", "sh", "bash", "zsh", "rs", "go", "java", "c", "cpp", "h",
-        "swift", "dart", "vue", "svelte", "rb", "php", "lua", "zig", "proto", "dockerfile" ->
-            if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
-        "png", "jpg", "jpeg", "webp", "gif" -> if (isDark) Color(0xFFF472B6) else Color(0xFFDB2777)
-        "mp4", "mkv", "mov", "webm", "avi" -> if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
-        "mp3", "wav", "flac", "ogg", "m4a", "aac" -> if (isDark) Color(0xFFE879F9) else Color(0xFFC026D3)
-        else -> fallback
-    }
-}
-
-/**
- * Renders a clickable local file, directory or Git commit reference as a unified neutral full-capsule pill
- * (`AgclioDesign.radii.pill` + `AgclioDesign.borders.hairline`) with a file-type-colored
- * Phosphor Duotone icon, cleanly separating interactive file links from plain inline code.
- * Compact labels retain the original target and copy text.
- */
-private fun appendReferencePill(
-    builder: AnnotatedString.Builder,
-    displayLabel: String,
-    targetPath: String,
-    isDark: Boolean,
-    muted: Boolean,
-    directoryHint: String? = null,
-    openCommit: ((String) -> Unit)? = null,
-    isCommit: Boolean = openCommit != null,
-    density: Density? = null,
-    fileLinkHandler: FileLinkHandler?,
-    inlineContentMap: MutableMap<String, InlineTextContent>
-) {
-    val original = displayLabel.trim()
-    if (original.isEmpty()) return
-    val trimmed = if (isCommit) original.take(12) else compactFileLabel(original, density)
-    val isDir = isDirectoryReference(targetPath)
-    val pillId = "file_pill_${isCommit}_${inlineContentMap.size}_${directoryHint}_${targetPath}_${original}"
-    val widthSp = estimateFilePillWidthSp(trimmed, hasIcon = !isCommit, density = density)
-    builder.appendInlineContent(pillId, alternateText = original)
-    inlineContentMap[pillId] = InlineTextContent(
-        placeholder = Placeholder(
-            width = widthSp.sp,
-            height = 21.sp,
-            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
-        )
-    ) {
-        val localHandler = LocalFileLinkHandler.current
-        val scheme = MaterialTheme.colorScheme
-        val pillShape = RoundedCornerShape(50)
-        val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.055f)
-        val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.40f)
-        val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
-        val baseIconTint = fileTypeIconColor(targetPath, isDir, isDark, scheme.onSurfaceVariant)
-        val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(pillShape)
-                    .background(bg)
-                    .border(AgclioDesign.borders.hairline, borderColor, pillShape)
-                    .clickable {
-                        if (isCommit) {
-                            (openCommit ?: localHandler.onOpenCommit ?: ActiveFileLinkHandlerHolder.current?.onOpenCommit)?.invoke(targetPath)
-                            return@clickable
-                        }
-                        val handler = fileLinkHandler ?: localHandler
-                        val contextual = handler.onOpenFileInDirectory ?: ActiveFileLinkHandlerHolder.current?.onOpenFileInDirectory
-                        if (contextual != null && directoryHint != null) contextual(targetPath, directoryHint)
-                        else handler.onOpenFile(targetPath)
-                    }
-                    .padding(horizontal = 7.dp, vertical = 1.5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (!isCommit) Icon(
-                    imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = trimmed,
-                    color = fg,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.2.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
 private fun appendFormattedContent(
     builder: AnnotatedString.Builder,
     content: String,
@@ -703,25 +522,16 @@ internal fun buildRichAnnotatedString(
                     "Chat #${convId.take(8)}"
                 }
 
-                builder.pushLink(
-                    LinkAnnotation.Clickable(
-                        tag = linkUrl,
-                        linkInteractionListener = {
-                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                            handler?.onOpenConversation?.invoke(convId)
-                        }
-                    )
+                appendConversationPill(
+                    builder = builder,
+                    displayLabel = displayLabel,
+                    convId = convId,
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline
-                    )
-                )
-                builder.append(displayLabel)
-                builder.pop()
-                builder.pop()
             } else if (isFile) {
                 val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
                 val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
@@ -742,17 +552,16 @@ internal fun buildRichAnnotatedString(
                     inlineContentMap = inlineContentMap
                 )
             } else {
-                builder.pushLink(LinkAnnotation.Url(url = linkUrl))
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.SemiBold,
-                        textDecoration = TextDecoration.Underline
-                    )
+                appendWebPill(
+                    builder = builder,
+                    displayLabel = linkTitle.ifBlank { linkUrl },
+                    targetUrl = linkUrl,
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.append(linkTitle)
-                builder.pop()
-                builder.pop()
             }
         } else if (fullMatch.startsWith("<a", ignoreCase = true)) {
             // HTML Link <a href="url">title</a>
@@ -769,25 +578,16 @@ internal fun buildRichAnnotatedString(
                     "Chat #${convId.take(8)}"
                 }
 
-                builder.pushLink(
-                    LinkAnnotation.Clickable(
-                        tag = linkUrl,
-                        linkInteractionListener = {
-                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                            handler?.onOpenConversation?.invoke(convId)
-                        }
-                    )
+                appendConversationPill(
+                    builder = builder,
+                    displayLabel = displayLabel,
+                    convId = convId,
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline
-                    )
-                )
-                builder.append(displayLabel)
-                builder.pop()
-                builder.pop()
             } else if (isFile) {
                 val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
                 val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
@@ -803,48 +603,29 @@ internal fun buildRichAnnotatedString(
                     inlineContentMap = inlineContentMap
                 )
             } else {
-                builder.pushLink(LinkAnnotation.Url(url = linkUrl))
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.SemiBold,
-                        textDecoration = TextDecoration.Underline
-                    )
+                appendWebPill(
+                    builder = builder,
+                    displayLabel = linkTitle.ifBlank { linkUrl },
+                    targetUrl = linkUrl,
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.append(linkTitle)
-                builder.pop()
-                builder.pop()
             }
         } else if (fullMatch.startsWith("<") && fullMatch.endsWith(">") && WEB_LINK.matches(fullMatch.substring(1, fullMatch.length - 1))) {
             val target = fullMatch.substring(1, fullMatch.length - 1)
-            builder.appendWebLink(target, target, palette.reference(muted))
+            appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
         } else if (WEB_LINK.matches(fullMatch)) {
             val target = trimBareWebLink(fullMatch)
-            builder.appendWebLink(target, target, palette.reference(muted))
+            appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
             builder.append(fullMatch.substring(target.length))
         } else if (fullMatch.startsWith("conversation://", ignoreCase = true)) {
             // Bare conversation link
             val convId = fullMatch.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
             val displayLabel = "Chat #${convId.take(8)}"
-            builder.pushLink(
-                LinkAnnotation.Clickable(
-                    tag = fullMatch,
-                    linkInteractionListener = {
-                        val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                        handler?.onOpenConversation?.invoke(convId)
-                    }
-                )
-            )
-            builder.pushStyle(
-                SpanStyle(
-                    color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline
-                )
-            )
-            builder.append(displayLabel)
-            builder.pop()
-            builder.pop()
+            appendConversationPill(builder, displayLabel, convId, isDark, muted, density, fileLinkHandler, inlineContentMap)
         } else if (GIT_HASH.matches(fullMatch)) {
             if (!hasCommitHandler) {
                 val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
@@ -879,7 +660,7 @@ internal fun buildRichAnnotatedString(
                 fileCandidate.indexOf('/', 1) > 1 && !fileCandidate.contains('\n')) || ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
-                builder.appendWebLink(fileCandidate, fileCandidate, palette.reference(muted))
+                appendWebPill(builder, fileCandidate, fileCandidate, isDark, muted, density, fileLinkHandler, inlineContentMap)
             } else if (GIT_HASH.matches(fileCandidate) && hasCommitHandler) {
                 appendReferencePill(builder, fileCandidate, fileCandidate, isDark, muted,
                     openCommit = fileLinkHandler?.onOpenCommit, isCommit = true, density = density, fileLinkHandler = fileLinkHandler,
