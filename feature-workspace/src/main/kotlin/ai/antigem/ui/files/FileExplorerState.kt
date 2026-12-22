@@ -4,6 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.preferences.AuthPreferences
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -50,6 +55,19 @@ internal data class DestRequest(
 
 /** One tab of the Files screen: a folder on the bridge's machine or (server / PC) this phone. */
 internal data class ExplorerTabState(val id: Long, val side: ExplorerSide, val path: String)
+
+internal class ExplorerGitTarget(
+    val path: String,
+    val runtime: RuntimeEnvironment,
+    private val executorRevision: Long,
+    private val connection: String,
+    private val homeMarker: String?,
+) {
+    fun matches(other: ExplorerGitTarget): Boolean =
+        path == other.path && runtime.identity == other.runtime.identity &&
+            executorRevision == other.executorRevision && connection == other.connection &&
+            homeMarker == other.homeMarker
+}
 
 private var tabIds = 0L
 internal fun nextTabId() = ++tabIds
@@ -208,7 +226,19 @@ internal class FileExplorerState(
     var menuOpen by mutableStateOf(false)
     var selMenuOpen by mutableStateOf(false)
     var placesOpen by mutableStateOf(false)
-    var gitWorkbenchOpen by mutableStateOf(false)
+    var gitWorkbenchTarget by mutableStateOf<ExplorerGitTarget?>(null)
+
+    fun currentGitTarget(): ExplorerGitTarget? {
+        if (pickingFolder || side != ExplorerSide.BRIDGE || AuthPreferences.isRemoteEndpoint()) return null
+        val directory = path
+        return ExplorerGitTarget(
+            directory,
+            RuntimeEnvironments.current(context),
+            LinuxEnvironmentManager.executorChanges.value,
+            RustPublicServices.editorConnectionScope(),
+            RustPublicServices.homeMutationMarker(listOf(directory)),
+        )
+    }
     var dockPage by mutableStateOf(FileDockPage.HOME)
     var viewOptionsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)

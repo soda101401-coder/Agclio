@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -215,6 +216,14 @@ internal suspend fun AcpChatBackend.connectSession(
                 }
                 val returnedId = resolveAcpSessionIdentity(response.str("sessionId"),
                     conversation.sessionId.takeIf { executor.restoring })
+                // The complete setup snapshot follows any queued config from before the reply.
+                // Only the same session's superseded config is dropped; newer pushes remain live.
+                if (response["configOptions"] is JsonArray) {
+                    executor.pendingSessionUpdates = executor.pendingSessionUpdates?.filterNot {
+                        acpEnvelopeHasSession(it, returnedId) &&
+                            it.obj("params")?.obj("update")?.text("sessionUpdate") == "config_option_update"
+                    }
+                }
                 if (record.provider.id == "agy") {
                     val projection = executor.subagents ?: newSubagentProjection(id, returnedId, AcpChildSetup.NEW)
                         .also { executor.subagents = it }

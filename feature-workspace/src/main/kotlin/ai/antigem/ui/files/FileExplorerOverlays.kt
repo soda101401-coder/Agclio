@@ -4,15 +4,22 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.files.*
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 @Composable
@@ -25,16 +32,39 @@ internal fun FileExplorerOverlays(
         derivedStateOf { state.entries.map { it.name }.toSet() }
     }
 
-    if (state.gitWorkbenchOpen) {
-        ai.antigem.ui.git.GitWorkbenchSheet(
-            workspacePath = state.path,
-            onSelectWorkspace = { path, _ ->
-                state.gitWorkbenchOpen = false
-                state.go(path)
-                true
-            },
-            onDismiss = { state.gitWorkbenchOpen = false },
-        )
+    state.gitWorkbenchTarget?.let { target ->
+        fun isCurrent(): Boolean =
+            state.gitWorkbenchTarget === target && state.currentGitTarget()?.let(target::matches) == true
+
+        fun close() {
+            if (state.gitWorkbenchTarget === target) state.gitWorkbenchTarget = null
+        }
+
+        val auth = remember(context) { AuthPreferences.getInstance(context) }
+        LaunchedEffect(state, target, state.path, state.side) {
+            merge(
+                RuntimeEnvironments.observeCurrent(context).map { Unit },
+                auth.observeRemoteMode().map { Unit },
+                auth.agyBridgeHttpUrl.map { Unit },
+                auth.agyHubUrl.map { Unit },
+            ).collect { if (!isCurrent()) close() }
+        }
+
+        key(target) {
+            ai.antigem.ui.git.GitWorkbenchSheet(
+                workspacePath = target.path,
+                isTargetCurrent = ::isCurrent,
+                boundRuntime = target.runtime,
+                onSelectWorkspace = { path, _ ->
+                    if (!isCurrent()) false else {
+                        close()
+                        state.go(path)
+                        true
+                    }
+                },
+                onDismiss = ::close,
+            )
+        }
     }
 
     if (state.placesOpen) {

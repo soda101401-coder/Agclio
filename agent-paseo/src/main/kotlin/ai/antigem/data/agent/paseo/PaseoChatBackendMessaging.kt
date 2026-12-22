@@ -153,8 +153,7 @@ internal suspend fun PaseoChatBackend.createAgentImpl(
     store.messages.value = emptyList()
     store.currentConversation.value = conv.copy(firstPromptHandoff = handoff)
     try {
-        client.request("agent.timeline.set_subscription.request",
-            JSONObject().put("agentIds", JSONArray(listOf(conv.id))), expectedSocket = target)
+        subscribeFocusedTimeline(target, conv.id)
     } catch (timeout: TimeoutCancellationException) {
         reportConversationError(conv.id, "Paseo 已创建 Agent，但订阅聊天记录超时。")
     } catch (cancelled: CancellationException) {
@@ -237,10 +236,10 @@ internal fun PaseoChatBackend.selectConversationImpl(id: String) {
     currentId = id
     store.currentConversation.value = conv
     store.messages.value = timelineReplicas[id]?.publishedMessages.orEmpty()
+    val target = client.captureConnectedSocket()
     scope.launch {
         try {
-            client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(id))))
-            refreshTimeline(id)
+            if (subscribeFocusedTimeline(target, id) == id) refreshTimeline(id)
         } catch (timeout: TimeoutCancellationException) {
             reportConversationError(id, "读取 Paseo 会话超时。")
         } catch (cancelled: CancellationException) {

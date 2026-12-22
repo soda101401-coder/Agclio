@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.WebSocket
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -514,6 +516,27 @@ internal fun PaseoChatBackend.finishTimelineTurn(id: String) {
         if (changed) replica.revision++
     }
     publishTimeline(id)
+}
+
+/** The daemon replaces its entire subscription; serialize writes and read the focus at send time. */
+internal suspend fun PaseoChatBackend.subscribeFocusedTimeline(
+    originSocket: WebSocket?, requestedId: String? = null,
+): String? {
+    if (originSocket == null) client.awaitHandshake()
+    val target = originSocket ?: client.captureConnectedSocket() ?: return null
+    return timelineSubscriptionMutex.withLock {
+        if (!client.ownsSocket(target)) return@withLock null
+        val id = store.currentConversation.value?.takeIf { it.paseo }?.id
+            ?.takeIf { candidate -> _conversations.value.any { it.id == candidate } }
+        if (requestedId != null && requestedId != id) return@withLock null
+        client.request(
+            "agent.timeline.set_subscription.request",
+            JSONObject().put("agentIds", if (id == null) JSONArray() else JSONArray(listOf(id))),
+            expectedSocket = target,
+        )
+        id?.takeIf { client.ownsSocket(target) &&
+            store.currentConversation.value?.let { it.paseo && it.id == id } == true }
+    }
 }
 
 internal suspend fun PaseoChatBackend.refreshTimeline(id: String) = withContext(Dispatchers.IO) {

@@ -202,6 +202,7 @@ class PaseoChatBackend(
     @Volatile private var closed = false
     private var reconnectJob: Job? = null
     internal val syncMutex = Mutex()
+    internal val timelineSubscriptionMutex = Mutex()
     internal val coreMutex = Mutex()
     internal val orchestrationMutex = Mutex()
     internal val workspaceMutex = Mutex()

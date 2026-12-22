@@ -506,10 +506,9 @@ internal suspend fun PaseoChatBackend.syncAgents(reconnect: Boolean = false, sta
         _sessionControls.update { controls -> controls.filterKeys { it in entries } }
         _teamDirectoryReady.value = true
         val mapped = _conversations.value
-        val visibleId = store.currentConversation.value?.takeIf { it.paseo }?.id
-        client.request("agent.timeline.set_subscription.request", JSONObject()
-            .put("agentIds", if (visibleId != null && mapped.any { it.id == visibleId }) JSONArray(listOf(visibleId)) else JSONArray()))
-        if (visibleId != null && mapped.any { it.id == visibleId }) timelineRefreshes.trySend(visibleId)
+        val visibleId = subscribeFocusedTimeline(directorySocket)
+        if (!client.ownsSocket(directorySocket)) return@withLock
+        visibleId?.let { timelineRefreshes.trySend(it) }
         val unsupported = buildList {
             val features = client.serverInfo?.features.orEmpty()
             if ("connectedHosts" !in features) add("Host CRUD / remote routing")

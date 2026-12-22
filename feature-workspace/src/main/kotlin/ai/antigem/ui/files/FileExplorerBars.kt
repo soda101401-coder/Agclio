@@ -307,11 +307,18 @@ internal fun FileExplorerTopBar(
                                                     onClick = { closeThen { state.onOpenFolderInIde?.invoke(state.path) } }
                                                 )
                                             }
-                                            if (!state.pickingFolder && state.side == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                                            if (!state.pickingFolder && state.side == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
                                                 DsActionItem(
                                                     text = { Text(stringResource(R.string.agclio_git_workbench_title)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Code, null) },
-                                                    onClick = { closeThen { state.gitWorkbenchOpen = true } }
+                                                    onClick = {
+                                                        val target = state.currentGitTarget()
+                                                        closeThen {
+                                                            if (target != null &&
+                                                                state.currentGitTarget()?.let(target::matches) == true
+                                                            ) state.gitWorkbenchTarget = target
+                                                        }
+                                                    }
                                                 )
                                             }
                                             DsActionItem(
