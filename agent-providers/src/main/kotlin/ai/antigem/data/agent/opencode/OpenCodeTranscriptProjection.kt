@@ -471,12 +471,14 @@ internal fun OpenCodeTranscript.buildContextWindowStateImpl(
     var lastWithTokens: Msg? = null
     var activeModel: String? = null
     var summaryCount = 0
+    val compacted = postCompactionContext
     for (message in messages.reversed().values) {
         when (message.role) {
             "summary" -> summaryCount++
             "assistant" -> {
                 if (activeModel == null) activeModel = message.model
                 if (lastWithTokens == null &&
+                    (compacted == null || message.created >= compacted.endedAtMs) &&
                     (message.inputTokens > 0L || message.cacheRead > 0L || message.cacheWrite > 0L)
                 ) {
                     lastWithTokens = message
@@ -489,7 +491,7 @@ internal fun OpenCodeTranscript.buildContextWindowStateImpl(
         val ts = lastWithTokens.completed ?: lastWithTokens.created
         if (lastWithTokens.completed != null) MetricValue.exact(ctxTokens, ts) else MetricValue.lastKnown(ctxTokens, ts)
     } else {
-        MetricValue.unknown()
+        compacted?.usage ?: MetricValue.unknown()
     }
     val maxMetric = maxContextTokens?.takeIf { it > 0 }?.let { MetricValue.exact(it) } ?: MetricValue.unknown()
     val thresholdMetric = if (autoCompactionThresholdTokens.isKnown) {

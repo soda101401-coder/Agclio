@@ -6,6 +6,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MetricValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -234,6 +235,24 @@ internal suspend fun OpenCodeChatBackend.readNativeContextImpl(id: String): Resu
         NativeContextSnapshot(id, entries.size, entries.takeLast(20),
             location.isNativeConnected, location)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+}
+
+internal fun OpenCodeChatBackend.refreshPostCompactionContext(id: String, scope: OpenCodeBridgeClient.McpLocation) {
+    val epoch = transcript.postCompactionContext ?: return
+    backendScope.launch(worker) {
+        if (!isCurrentNativeSession(id) || !ownsFocusedSession(scope) || transcript.postCompactionContext !== epoch) return@launch
+        val data = client.get("/experimental/session/$id/context/usage", scope).getOrNull().obj().o("data") ?: return@launch
+        if (data.str("sessionID") != id || data.long("compactionCount")?.let { it > 0L } != true) return@launch
+        val current = runCatching { client.mcpLocation(null, id, existingObservedOnly = true) }.getOrNull()
+        if (!client.sameServer(current, scope) || !isCurrentNativeSession(id) ||
+            !ownsFocusedSession(scope) || transcript.postCompactionContext !== epoch) return@launch
+        // The provider has not measured the new epoch yet after standalone /compact.
+        val measured = data.o("window").long("measured")?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+        val estimated = data.long("estimatedTotal")?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+        val usage = measured?.let { MetricValue.exact(it) } ?: estimated?.let { MetricValue.estimated(it) } ?: return@launch
+        transcript.postCompactionContext = epoch.copy(usage = usage)
+        emitNow()
+    }
 }
 
 /** Let OpenCode queue and execute its own summary; do not synthesize a prompt. */

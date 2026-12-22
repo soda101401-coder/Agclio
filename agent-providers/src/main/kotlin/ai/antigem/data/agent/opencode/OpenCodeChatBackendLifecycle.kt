@@ -697,7 +697,7 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
         startWatchdog()
     }
     val wasTurnActive = transcript.isTurnActive
-    val changed = transcript.apply(type, d)
+    val changed = transcript.apply(type, d, e.long("created") ?: System.currentTimeMillis())
     if (changed && (type == "session.inbox.delivered" || type == "session.inbox.cancelled")) {
         val itemId = d.str("inboxID")
         if (itemId != null) {
@@ -713,6 +713,11 @@ internal suspend fun OpenCodeChatBackend.handleEvent(e: JsonObject, scope: OpenC
     if (changed && type == "permission.asked") permissionScope = scope
     if (changed && type == "form.created") formScope = scope
     when (type) {
+        "session.compaction.ended" -> if (changed) {
+            emitNow()
+            refreshPostCompactionContext(sid, scope)
+            return
+        }
         "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted" -> {
             emitNow()
             if (type == "session.execution.succeeded") titleIfMissing(sid)

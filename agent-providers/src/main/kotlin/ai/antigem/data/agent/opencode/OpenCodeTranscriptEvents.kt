@@ -176,7 +176,7 @@ private fun OpenCodeTranscript.applyStored(m: JsonObject) {
 
 // ------------------------------------------------------------------ live events
 
-internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean {
+internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject, eventAtMs: Long): Boolean {
     if (type.startsWith("session.inbox.") && d.str("sessionID")?.let { sessionId.isNotEmpty() && it != sessionId } == true) return false
     when (type) {
         "session.execution.started" -> {
@@ -298,7 +298,9 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
             msg.completed = System.currentTimeMillis()
             applyTokens(msg, d.o("tokens"), d.dbl("cost"))
             val ctxAfter = (msg.inputTokens + msg.cacheRead + msg.cacheWrite).toInt()
-            if (ctxAfter > 0 && compactionRecords.isNotEmpty() && compactionRecords.last().afterTokens == null) {
+            val isCurrentContext = postCompactionContext?.let { msg.created >= it.endedAtMs && eventAtMs >= it.endedAtMs } ?: true
+            if (ctxAfter > 0 && isCurrentContext) postCompactionContext = null
+            if (ctxAfter > 0 && isCurrentContext && compactionRecords.isNotEmpty() && compactionRecords.last().afterTokens == null) {
                 val lastRec = compactionRecords.last()
                 compactionRecords[compactionRecords.lastIndex] = lastRec.copy(afterTokens = ctxAfter)
             }
@@ -382,14 +384,15 @@ internal fun OpenCodeTranscript.applyImpl(type: String, d: JsonObject): Boolean 
         }
         "session.compaction.started" -> {
             compacting = true
-            compactionBeforeTokens = latestContextTokens()
+            compactionBeforeTokens = buildContextWindowState().currentTokens.value
         }
         "session.compaction.ended" -> {
             cachedUsageSummary = null
             compacting = false
+            postCompactionContext = OpenCodeTranscript.PostCompactionContext(eventAtMs)
             compactionRecords.add(
                 ContextCompactionRecord(
-                    timestampMs = System.currentTimeMillis(),
+                    timestampMs = eventAtMs,
                     beforeTokens = compactionBeforeTokens,
                     afterTokens = null,
                     summary = "上下文已压缩"

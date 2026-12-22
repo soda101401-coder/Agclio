@@ -164,6 +164,8 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
 
     internal val compactionRecords = mutableListOf<ContextCompactionRecord>()
     internal var compactionBeforeTokens: Int? = null
+    internal data class PostCompactionContext(val endedAtMs: Long, val usage: MetricValue<Int> = MetricValue.unknown())
+    internal var postCompactionContext: PostCompactionContext? = null
     internal var lastTurnOutcome: String? = null
     internal var executionTurnId: String? = null
     internal var executionSeq: Long? = null
@@ -196,6 +198,7 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
         lastTitle = null
         compactionRecords.clear()
         compactionBeforeTokens = null
+        postCompactionContext = null
         lastTurnOutcome = null
         executionTurnId = null
         executionSeq = null
@@ -290,7 +293,8 @@ class OpenCodeTranscript(var sessionId: String = "", internal val attachmentCont
     }
 
     /** Applies one event of this session; returns true when something visible changed. */
-    fun apply(type: String, d: JsonObject): Boolean = applyImpl(type, d)
+    fun apply(type: String, d: JsonObject, eventAtMs: Long = System.currentTimeMillis()): Boolean =
+        applyImpl(type, d, eventAtMs)
 
     fun addPermission(p: Permission) {
         pendingPermissions[p.id] = p

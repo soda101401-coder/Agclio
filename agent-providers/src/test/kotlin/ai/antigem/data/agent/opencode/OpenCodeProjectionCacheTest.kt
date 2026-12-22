@@ -2,6 +2,7 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.StructuredBlock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -271,5 +272,30 @@ class OpenCodeProjectionCacheTest {
         val blocks = replies(transcript).single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
         assertEquals(listOf(true, false), blocks.map { it.isIntermediate })
         assertEquals(listOf(false, true), blocks.map { it.isFinal })
+    }
+
+    @Test
+    fun completedCompactionDoesNotReusePreCompactionAssistantTokens() {
+        val t = OpenCodeTranscript("chat")
+        val old = obj("""{"id":"old","type":"assistant","time":{"created":10,"completed":12},"tokens":{"input":1000}}""")
+        val summary = obj("""{"id":"compact","type":"compaction","status":"completed","time":{"created":15},"text":"summary"}""")
+        t.loadHistory(listOf(old), false)
+        assertEquals(1000, t.buildContextWindowState().currentTokens.value)
+        t.apply("session.compaction.started", obj("{}"), 15)
+        t.apply("session.compaction.ended", obj("""{"tokens":{"input":5000}}"""), 20)
+        assertNull(t.buildContextWindowState().currentTokens.value)
+        val epoch = checkNotNull(t.postCompactionContext)
+        t.postCompactionContext = epoch.copy(usage = MetricValue.estimated(80))
+        assertEquals(80, t.buildContextWindowState().currentTokens.value)
+        t.loadHistory(listOf(old, summary), false)
+        assertEquals(80, t.buildContextWindowState().currentTokens.value)
+        t.apply("session.step.ended", obj("""{"assistantMessageID":"old","tokens":{"input":1000}}"""))
+        assertEquals(80, t.buildContextWindowState().currentTokens.value)
+        t.apply("session.step.started", obj("""{"assistantMessageID":"next","started":20}"""))
+        t.apply("session.step.ended", obj("""{"assistantMessageID":"next","tokens":{"input":90}}"""))
+        assertNull(t.postCompactionContext)
+        assertEquals(90, t.buildContextWindowState().currentTokens.value)
+        t.reset("other")
+        assertNull(t.postCompactionContext)
     }
 }
