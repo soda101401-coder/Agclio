@@ -224,7 +224,6 @@ impl ProviderDriver for AgyDriver {
 }
 
 /// Projects an AGY trajectory/step event directly into `SessionStore`.
-#[allow(dead_code)]
 pub(crate) fn project_agy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
         Some("message") => {

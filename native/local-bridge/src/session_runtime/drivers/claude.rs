@@ -12,15 +12,46 @@ use crate::{
     },
 };
 use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
 
 pub struct ClaudeDriver {
     host: claude_stdio::Host,
     store: SessionStore,
+    attached: Arc<Mutex<HashSet<(u64, SessionKey)>>>,
 }
 
 impl ClaudeDriver {
     pub fn new(host: claude_stdio::Host, store: SessionStore) -> Self {
-        Self { host, store }
+        Self {
+            host,
+            store,
+            attached: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    async fn ensure_event_bridge(&self, key: &SessionKey) {
+        let Ok((generation, mut rx)) = self.host.watch_events(&key.conversation_id).await else {
+            return;
+        };
+        let guard_key = (generation, key.clone());
+        {
+            let mut guard = self.attached.lock().unwrap();
+            if !guard.insert(guard_key.clone()) {
+                return;
+            }
+        }
+        let store = self.store.clone();
+        let attached = self.attached.clone();
+        let session_key = key.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                project_claude_stream_event(&store, &session_key, &ev);
+            }
+            attached.lock().unwrap().remove(&guard_key);
+        });
     }
 }
 
@@ -86,6 +117,7 @@ impl ProviderDriver for ClaudeDriver {
                     project_claude_stream_event(&self.store, key, ev);
                 }
             }
+            self.ensure_event_bridge(key).await;
             Ok(self.store.snapshot_or_empty(key))
         })
     }
@@ -124,6 +156,7 @@ impl ProviderDriver for ClaudeDriver {
                     },
                 },
             );
+            self.ensure_event_bridge(key).await;
             self.host
                 .send_frame(&key.conversation_id, frame)
                 .await
@@ -192,6 +225,7 @@ impl ProviderDriver for ClaudeDriver {
                 "type": "control_response",
                 "response": response
             });
+            self.ensure_event_bridge(key).await;
             self.host
                 .send_frame(&key.conversation_id, frame)
                 .await
@@ -221,6 +255,7 @@ impl ProviderDriver for ClaudeDriver {
                 "request_id": format!("cfg-{}", now_ms()),
                 "request": patch
             });
+            self.ensure_event_bridge(key).await;
             self.host
                 .send_frame(&key.conversation_id, frame)
                 .await

@@ -705,6 +705,50 @@ impl Host {
         Ok(stream.replay.iter().map(|(_, _, v)| (**v).clone()).collect())
     }
 
+    pub(crate) async fn watch_events(
+        &self,
+        id: &str,
+    ) -> io::Result<(u64, tokio::sync::mpsc::Receiver<Value>)> {
+        let instance = self
+            .sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        let generation = instance.generation;
+        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        tokio::spawn(async move {
+            let mut cursor = 0u64;
+            let mut changed = instance.changed.subscribe();
+            loop {
+                let (batch, live) = {
+                    let stream = instance.stream.lock().await;
+                    let batch: Vec<(u64, Value)> = stream
+                        .replay
+                        .iter()
+                        .filter(|(seq, _, _)| *seq >= cursor)
+                        .map(|(seq, _, v)| (*seq, (**v).clone()))
+                        .collect();
+                    (batch, stream.live)
+                };
+                for (seq, ev) in batch {
+                    cursor = seq.saturating_add(1);
+                    if tx.send(ev).await.is_err() {
+                        return;
+                    }
+                }
+                if !live {
+                    break;
+                }
+                if changed.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok((generation, rx))
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let sessions = {
             let sessions = self.sessions.lock().await;

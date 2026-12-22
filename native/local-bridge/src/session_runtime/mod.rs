@@ -54,6 +54,18 @@ impl SessionRuntime {
         })
     }
 
+    pub fn ingest_native_event(&self, key: &SessionKey, event: &serde_json::Value) {
+        match key.provider {
+            ProviderId::Codex => drivers::codex::project_codex_bridge_frame(&self.store, &key.profile, event),
+            ProviderId::Claude => drivers::claude::project_claude_stream_event(&self.store, key, event),
+            ProviderId::Opencode => drivers::opencode::project_opencode_sse_event(&self.store, &key.profile, event),
+            ProviderId::Acp => drivers::acp::project_acp_update(&self.store, key, event),
+            ProviderId::Agy => drivers::agy::project_agy_event(&self.store, key, event),
+            ProviderId::Dsh => drivers::dsh::project_dsh_event(&self.store, key, event),
+            ProviderId::Paseo => drivers::paseo::project_paseo_event(&self.store, key, event),
+        }
+    }
+
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         let runtime = self.clone();
         let store = self.store.clone();
@@ -63,6 +75,10 @@ impl SessionRuntime {
             .route(
                 "/api/v2/sessions/command",
                 post(dispatch_command).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
+            )
+            .route(
+                "/api/v2/sessions/ingest",
+                post(ingest_event).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
             )
             .with_state(runtime)
             .merge(
@@ -197,6 +213,33 @@ async fn get_snapshot(
     };
     let snapshot = runtime.store.snapshot_or_empty(&key);
     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IngestRequest {
+    profile: Option<String>,
+    provider: ProviderId,
+    conversation_id: String,
+    event: serde_json::Value,
+}
+
+async fn ingest_event(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Json(req): Json<IngestRequest>,
+) -> Response {
+    let ctx = match extract_context(&headers, req.profile) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    let key = match SessionKey::validated(&ctx.profile, req.provider, req.conversation_id) {
+        Ok(k) => k,
+        Err(e) => return err_response(DriverError::bad_request(e)),
+    };
+    runtime.ingest_native_event(&key, &req.event);
+    let revision = runtime.store.snapshot(&key).map_or(0, |s| s.revision);
+    Json(json!({ "success": true, "revision": revision })).into_response()
 }
 
 async fn dispatch_command(

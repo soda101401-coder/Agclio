@@ -498,3 +498,44 @@ fn projects_agy_dsh_and_paseo_native_events_preserving_extensions() {
     assert_eq!(paseo_snap.messages[0].text, "Paseo direct");
     assert_eq!(paseo_snap.run_state.phase, RunPhase::Running);
 }
+
+#[test]
+fn projects_opencode_sse_stream_and_unified_ingest_across_all_providers() {
+    let runtime = SessionRuntime::builder().build();
+
+    let oc_key = SessionKey::validated("work", ProviderId::Opencode, "oc-live").unwrap();
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "session.status",
+            "properties": { "sessionID": "oc-live", "status": { "type": "busy" } }
+        }),
+    );
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "message.part.updated",
+            "properties": {
+                "part": { "sessionID": "oc-live", "messageID": "m1", "type": "text" },
+                "delta": "Streaming SSE"
+            }
+        }),
+    );
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({
+            "type": "permission.updated",
+            "properties": { "sessionID": "oc-live", "id": "perm-1", "type": "bash", "title": "Run bash" }
+        }),
+    );
+    let snap = runtime.store().snapshot(&oc_key).unwrap();
+    assert_eq!(snap.messages[0].text, "Streaming SSE");
+    assert_eq!(snap.run_state.phase, RunPhase::WaitingApproval);
+    assert_eq!(snap.pending_approvals.len(), 1);
+
+    runtime.ingest_native_event(
+        &oc_key,
+        &json!({ "type": "session.idle", "properties": { "sessionID": "oc-live" } }),
+    );
+    assert_eq!(runtime.store().snapshot(&oc_key).unwrap().run_state.phase, RunPhase::Idle);
+}

@@ -191,7 +191,6 @@ impl ProviderDriver for DshDriver {
 }
 
 /// Projects native DSH events into `SessionStore`, preserving `suggestedActions` and `planMode`.
-#[allow(dead_code)]
 pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
         Some("message_delta") => {

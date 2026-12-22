@@ -207,7 +207,6 @@ impl ProviderDriver for PaseoDriver {
 }
 
 /// Projects native Paseo timeline events into `SessionStore`.
-#[allow(dead_code)]
 pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     match ev["type"].as_str() {
         Some("message") => {

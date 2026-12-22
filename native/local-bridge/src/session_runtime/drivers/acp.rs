@@ -155,7 +155,6 @@ impl ProviderDriver for AcpDriver {
 }
 
 /// Projects a standard ACP `session/update` notification directly into `SessionStore`.
-#[allow(dead_code)]
 pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update: &Value) {
     match update["sessionUpdate"].as_str() {
         Some("agent_message_chunk") => {
