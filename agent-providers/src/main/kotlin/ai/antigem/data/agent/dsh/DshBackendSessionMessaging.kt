@@ -87,11 +87,15 @@ internal fun DshBackendService.resolveValidatedReasoningEffort(
     return resolved
 }
 
+private fun DshBackendService.localPermissionPresetOverride(presets: List<DshPermissionPreset>): String? =
+    preferences.defaultPermissionPreset.value.trim().takeIf { saved ->
+        saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })
+    }
+
 internal fun DshBackendService.resolvePreferredPermissionPreset(
     presets: List<DshPermissionPreset> = _permissionPresets.value
 ): String {
-    val saved = preferences.defaultPermissionPreset.value.trim()
-    if (saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })) return saved
+    localPermissionPresetOverride(presets)?.let { return it }
     val catalogDefault = catalogDefaultPermissionPreset.value.trim()
     if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
     return presets.firstOrNull { it.id == "workspace-write" }?.id
@@ -350,7 +354,9 @@ internal suspend fun DshBackendService.createAndSelectSessionImpl(
             discardUnconfirmed(failure)
         }
     }
-    val desiredPerm = if (dotProfile?.disableTools == true) "read-only" else (draftPermission ?: resolvePreferredPermissionPreset())
+    // With no explicit app override, session/create already applies the host's default.
+    val desiredPerm = if (dotProfile?.disableTools == true) "read-only"
+        else draftPermission ?: localPermissionPresetOverride(_permissionPresets.value).orEmpty()
     val confirmed = if (draftPermission != null || dotProfile?.disableTools == true) {
         try {
             client.setTypedPermissionPreset(created.sessionId, desiredPerm).also {

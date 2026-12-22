@@ -18,6 +18,7 @@ import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -373,7 +374,9 @@ object ChatCompletionMonitor {
 
     private fun onFinished(completion: ChatTurnCompletion) {
         if (_vibrate.value) buzz()
-        _events.tryEmit(completion)
+        if (!_events.tryEmit(completion)) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { _events.emit(completion) }
+        }
     }
 
     @Suppress("DEPRECATION")

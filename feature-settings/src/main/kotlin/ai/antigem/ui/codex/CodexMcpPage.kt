@@ -98,7 +98,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     var loading by remember(target, threadId) { mutableStateOf(false) }
     var error by remember(target, threadId) { mutableStateOf<String?>(null) }
     var draft by remember(target, threadId) { mutableStateOf<McpDraft?>(null) }
-    var pendingRemoveName by remember { mutableStateOf<String?>(null) }
+    var pendingRemoveName by remember(backend, target, threadId) { mutableStateOf<String?>(null) }
     val showAddCard = draft != null
 
     suspend fun reload() {
