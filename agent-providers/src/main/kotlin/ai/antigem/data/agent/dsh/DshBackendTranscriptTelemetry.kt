@@ -478,7 +478,11 @@ internal fun DshBackendService.resolveHydratedImagePath(sessionId: String, attac
     }
     val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
     val safeId = attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    val existing = dir.listFiles()?.firstOrNull { it.nameWithoutExtension == safeId && it.isFile }
+    val existing = dir.listFiles { _, name ->
+        val extension = name.lastIndexOf('.')
+        val stemEnd = if (extension < 0) name.length else extension
+        stemEnd == safeId.length && name.startsWith(safeId)
+    }?.firstOrNull(File::isFile)
     if (existing != null) {
         hydratedImagePaths[key] = existing.absolutePath
         return existing.absolutePath
