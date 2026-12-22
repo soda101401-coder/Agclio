@@ -9,7 +9,10 @@
 //! - Caps stored models to `MAX_CACHED_MODELS = 100`
 //! - Emits v1 `ModelCatalogSnapshot` / `ModelCatalogCleared` envelopes on `WsHub`
 
-use super::{mcp_memory::persistence_scope::shared_profile, ws_hub::WsHub};
+use super::{
+    storage::{JsonCache, ProfileLocks, reply_err, resolve_profile, write_json_atomic},
+    ws_hub::WsHub,
+};
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode},
@@ -24,26 +27,19 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
 };
-use tokio::sync::RwLock;
 
-const ENV_HEADER: &str = "x-agclio-persistence-environment";
-const DEFAULT_PROFILE: &str = "default";
 const MAX_CACHED_MODELS: usize = 100;
 const MAX_PROVIDER_LEN: usize = 64;
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 struct ModelCatalogState {
     home_dir: PathBuf,
     ws_hub: WsHub,
-    lock: Arc<RwLock<()>>,
+    locks: ProfileLocks,
+    cache: Arc<JsonCache<ModelCatalogSnapshot>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -101,7 +97,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     let state = ModelCatalogState {
         home_dir,
         ws_hub,
-        lock: Arc::new(RwLock::new(())),
+        locks: ProfileLocks::new(),
+        cache: Arc::new(JsonCache::new(32)),
     };
     Router::new()
         .route(
@@ -113,23 +110,6 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
         )
         .route("/api/models/catalogs", get(list_catalogs))
         .with_state(state)
-}
-
-fn resolve_profile(headers: &HeaderMap) -> io::Result<String> {
-    match headers.get(ENV_HEADER).and_then(|v| v.to_str().ok()) {
-        Some(raw) => {
-            let candidate = raw.strip_prefix("shared:").unwrap_or(raw);
-            if shared_profile(candidate) {
-                Ok(candidate.to_owned())
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid shared model catalog profile",
-                ))
-            }
-        }
-        None => Ok(DEFAULT_PROFILE.to_owned()),
-    }
 }
 
 fn resolve_catalog_dir(base: &Path, profile: &str) -> io::Result<PathBuf> {
@@ -176,26 +156,6 @@ fn provider_filename(provider: &str) -> String {
         .map(|c| if c == ':' { '_' } else { c })
         .collect();
     format!("{safe}.json")
-}
-
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("catalog.json");
-    let tmp = path.with_file_name(format!(".{file_name}.{pid}.{seq}.tmp"));
-    fs::write(&tmp, bytes)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
 }
 
 fn normalize_model_value(
@@ -385,7 +345,7 @@ fn upsert_catalog_in_dir(
             .updated_at_ms
             .filter(|&ts| ts > 0)
             .unwrap_or_else(|| Utc::now().timestamp_millis()),
-        revision: previous_rev + 1,
+        revision: previous_rev.saturating_add(1),
         models,
     };
 
@@ -413,19 +373,6 @@ fn list_catalogs_in_dir(dir: &Path) -> io::Result<Vec<ModelCatalogSnapshot>> {
     Ok(snapshots)
 }
 
-fn reply_err(err: io::Error) -> Response {
-    let status = match err.kind() {
-        io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
-        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(json!({ "success": false, "error": err.to_string() })),
-    )
-        .into_response()
-}
-
 async fn get_catalog(
     State(state): State<ModelCatalogState>,
     headers: HeaderMap,
@@ -450,11 +397,13 @@ async fn get_catalog(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.read().await;
+    let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
+    let cache = state.cache.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Option<ModelCatalogSnapshot>> {
+        let _guard = _guard;
         let dir = resolve_catalog_dir(&home_dir, &profile)?;
-        read_snapshot_file(&dir.join(provider_filename(&provider)))
+        Ok(cache.read(&dir.join(provider_filename(&provider)))?.as_deref().cloned())
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
@@ -478,9 +427,10 @@ async fn list_catalogs(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.read().await;
+    let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Vec<ModelCatalogSnapshot>> {
+        let _guard = _guard;
         let dir = resolve_catalog_dir(&home_dir, &profile)?;
         list_catalogs_in_dir(&dir)
     })
@@ -507,21 +457,22 @@ async fn upsert_catalog(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let profile_for_io = profile.clone();
+    let hub = state.ws_hub.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<ModelCatalogSnapshot> {
+        let _guard = _guard;
         let dir = resolve_catalog_dir(&home_dir, &profile_for_io)?;
-        upsert_catalog_in_dir(&dir, req)
+        let snapshot = upsert_catalog_in_dir(&dir, req)?;
+        hub.broadcast_v1(&profile_for_io, "ModelCatalogSnapshot", &snapshot);
+        Ok(snapshot)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
 
     match outcome {
         Ok(snapshot) => {
-            state
-                .ws_hub
-                .broadcast_v1(&profile, "ModelCatalogSnapshot", &snapshot);
             (
                 StatusCode::OK,
                 Json(json!({ "success": true, "snapshot": snapshot })),
@@ -556,11 +507,12 @@ async fn delete_catalog(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let profile_for_io = profile.clone();
     let provider_for_io = provider.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<bool> {
+        let _guard = _guard;
         let dir = resolve_catalog_dir(&home_dir, &profile_for_io)?;
         let path = dir.join(provider_filename(&provider_for_io));
         match fs::remove_file(&path) {
@@ -693,7 +645,7 @@ mod tests {
         assert_eq!(sanitize_provider("acp:gemini").unwrap(), "acp:gemini");
 
         let mut headers = HeaderMap::new();
-        headers.insert(ENV_HEADER, "shared:../escape".parse().unwrap());
+        headers.insert(super::super::storage::ENV_HEADER, "shared:../escape".parse().unwrap());
         assert!(resolve_profile(&headers).is_err());
     }
 }

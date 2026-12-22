@@ -643,6 +643,20 @@ pub enum ProjectedBlock {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectedAttachment {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub is_image: bool,
+    pub is_audio: bool,
+    pub duration_seconds: i32,
+    pub mime_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base64: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectedMessage {
@@ -658,6 +672,10 @@ pub struct ProjectedMessage {
     pub tool_calls: Vec<ProjectedToolCall>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_usage: Option<TurnUsageStats>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ProjectedAttachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

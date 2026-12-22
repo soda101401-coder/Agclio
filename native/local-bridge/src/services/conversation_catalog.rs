@@ -10,7 +10,10 @@
 //! - Supports `rename`, `archive`, `setRunning`, and `delete` mutations
 //! - Emits v1 `ConversationCatalogSnapshot` envelopes on `WsHub`
 
-use super::{mcp_memory::persistence_scope::shared_profile, ws_hub::WsHub};
+use super::{
+    storage::{JsonCache, ProfileLocks, reply_err, resolve_profile, write_json_atomic},
+    ws_hub::WsHub,
+};
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode},
@@ -25,15 +28,9 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
 };
-use tokio::sync::RwLock;
 
-const ENV_HEADER: &str = "x-agclio-persistence-environment";
-const DEFAULT_PROFILE: &str = "default";
 const DEFAULT_TITLE: &str = "New Chat";
 const MAX_CATALOG_ROWS: usize = 2_000;
 const MAX_ID_LEN: usize = 256;
@@ -43,13 +40,12 @@ const MAX_QUERY_LIMIT: usize = 500;
 const DEFAULT_QUERY_LIMIT: usize = 200;
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
 #[derive(Clone)]
 struct ConversationCatalogState {
     home_dir: PathBuf,
     ws_hub: WsHub,
-    lock: Arc<RwLock<()>>,
+    locks: ProfileLocks,
+    cache: Arc<JsonCache<ConversationCatalogSnapshot>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -154,7 +150,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     let state = ConversationCatalogState {
         home_dir,
         ws_hub,
-        lock: Arc::new(RwLock::new(())),
+        locks: ProfileLocks::new(),
+        cache: Arc::new(JsonCache::new(8)),
     };
     Router::new()
         .route("/api/catalog/conversations", get(list_conversations))
@@ -167,23 +164,6 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
             post(mutate_conversation).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
         .with_state(state)
-}
-
-fn resolve_profile(headers: &HeaderMap) -> io::Result<String> {
-    match headers.get(ENV_HEADER).and_then(|v| v.to_str().ok()) {
-        Some(raw) => {
-            let candidate = raw.strip_prefix("shared:").unwrap_or(raw);
-            if shared_profile(candidate) {
-                Ok(candidate.to_owned())
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid shared conversation catalog profile",
-                ))
-            }
-        }
-        None => Ok(DEFAULT_PROFILE.to_owned()),
-    }
 }
 
 fn resolve_catalog_path(base: &Path, profile: &str) -> io::Result<PathBuf> {
@@ -378,26 +358,6 @@ fn sort_and_cap_rows(rows: &mut Vec<ConversationCatalogRow>) {
     }
 }
 
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("conversation_catalog.json");
-    let tmp = path.with_file_name(format!(".{file_name}.{pid}.{seq}.tmp"));
-    fs::write(&tmp, bytes)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
-}
-
 fn read_snapshot(path: &Path, profile: &str) -> io::Result<ConversationCatalogSnapshot> {
     match fs::read(path) {
         Ok(bytes) => {
@@ -531,6 +491,7 @@ fn mutate_in_path(
                 .find(|r| r.id == id)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.archived = archived;
+            row.updated_at_ms = row.updated_at_ms.max(now);
             row.revision = row.revision.saturating_add(1);
             changed = true;
         }
@@ -541,6 +502,7 @@ fn mutate_in_path(
                 .find(|r| r.id == id)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.is_running = is_running;
+            row.updated_at_ms = row.updated_at_ms.max(now);
             row.revision = row.revision.saturating_add(1);
             changed = true;
         }
@@ -621,19 +583,6 @@ fn filter_snapshot(
     snapshot
 }
 
-fn reply_err(err: io::Error) -> Response {
-    let status = match err.kind() {
-        io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
-        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(json!({ "success": false, "error": err.to_string() })),
-    )
-        .into_response()
-}
-
 async fn list_conversations(
     State(state): State<ConversationCatalogState>,
     headers: HeaderMap,
@@ -647,20 +596,25 @@ async fn list_conversations(
     let workspace_uri = query.get("workspaceUri").cloned();
     let include_archived = query
         .get("includeArchived")
-        .map(|s| matches!(s.as_str(), "true" | "1"))
+        .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
         .unwrap_or(false);
     let q = query.get("q").cloned();
+    let cache = state.cache.clone();
     let limit = query
         .get("limit")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(DEFAULT_QUERY_LIMIT)
         .clamp(1, MAX_QUERY_LIMIT);
 
-    let _guard = state.lock.read().await;
+    let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<ConversationCatalogSnapshot> {
+        let _guard = _guard;
         let path = resolve_catalog_path(&home_dir, &profile)?;
-        let snapshot = read_snapshot(&path, &profile)?;
+        let snapshot = match cache.read(&path)? {
+            Some(snapshot) => (*snapshot).clone(),
+            None => read_snapshot(&path, &profile)?,
+        };
         Ok(filter_snapshot(
             snapshot,
             agent.as_deref(),
@@ -693,21 +647,22 @@ async fn upsert_conversations(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let profile_for_io = profile.clone();
+    let hub = state.ws_hub.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<ConversationCatalogSnapshot> {
+        let _guard = _guard;
         let path = resolve_catalog_path(&home_dir, &profile_for_io)?;
-        upsert_in_path(&path, &profile_for_io, req)
+        let snapshot = upsert_in_path(&path, &profile_for_io, req)?;
+        hub.broadcast_v1(&profile_for_io, "ConversationCatalogSnapshot", &snapshot);
+        Ok(snapshot)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
 
     match outcome {
         Ok(snapshot) => {
-            state
-                .ws_hub
-                .broadcast_v1(&profile, "ConversationCatalogSnapshot", &snapshot);
             (
                 StatusCode::OK,
                 Json(json!({ "success": true, "snapshot": snapshot })),
@@ -728,24 +683,25 @@ async fn mutate_conversation(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let profile_for_io = profile.clone();
+    let hub = state.ws_hub.clone();
     let outcome =
         tokio::task::spawn_blocking(move || -> io::Result<(ConversationCatalogSnapshot, bool, bool)> {
+            let _guard = _guard;
             let path = resolve_catalog_path(&home_dir, &profile_for_io)?;
-            mutate_in_path(&path, &profile_for_io, req)
+            let (snapshot, deleted, changed) = mutate_in_path(&path, &profile_for_io, req)?;
+            if changed {
+                hub.broadcast_v1(&profile_for_io, "ConversationCatalogSnapshot", &snapshot);
+            }
+            Ok((snapshot, deleted, changed))
         })
         .await
         .unwrap_or_else(|e| Err(io::Error::other(e)));
 
     match outcome {
-        Ok((snapshot, deleted, changed)) => {
-            if changed {
-                state
-                    .ws_hub
-                    .broadcast_v1(&profile, "ConversationCatalogSnapshot", &snapshot);
-            }
+        Ok((snapshot, deleted, _)) => {
             (
                 StatusCode::OK,
                 Json(json!({ "success": true, "snapshot": snapshot, "deleted": deleted })),
@@ -974,10 +930,10 @@ mod tests {
     #[test]
     fn rejects_path_traversal_profiles_and_invalid_ids() {
         let mut headers = HeaderMap::new();
-        headers.insert(ENV_HEADER, "shared:../escape".parse().unwrap());
+        headers.insert(super::super::storage::ENV_HEADER, "shared:../escape".parse().unwrap());
         assert!(resolve_profile(&headers).is_err());
 
-        headers.insert(ENV_HEADER, "../escape".parse().unwrap());
+        headers.insert(super::super::storage::ENV_HEADER, "../escape".parse().unwrap());
         assert!(resolve_profile(&headers).is_err());
 
         assert!(sanitize_id("   ").is_err());

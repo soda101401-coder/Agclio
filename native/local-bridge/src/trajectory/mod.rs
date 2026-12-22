@@ -3,18 +3,21 @@ pub mod ingestion;
 pub mod metrics;
 pub mod projection;
 pub mod types;
+mod step_details;
 
 use crate::services::ws_hub::WsHub;
 use crate::trajectory::metrics::{
     derive_run_state, update_context_window_state, update_session_usage_summary,
 };
-use crate::trajectory::projection::project_steps_to_messages;
+use crate::trajectory::projection::{project_steps_from, project_steps_to_messages};
+use crate::trajectory::ingestion::is_user_input_step;
 use crate::trajectory::types::{
     AgentRunSnapshot, CascadeRunStatus, ContextWindowState, ExecutorTerminationReason,
     ProjectedMessage, RawAgentStateUpdate, RawStep, SessionUsageSnapshot,
 };
 use axum::extract::{DefaultBodyLimit, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
+use crate::services::storage::{ENV_HEADER, resolve_profile};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -72,7 +75,11 @@ impl SessionState {
         if !update.trajectory_id.trim().is_empty() {
             self.trajectory_id = update.trajectory_id;
         }
-        self.status = update.status;
+        if !matches!(update.status, CascadeRunStatus::Unspecified | CascadeRunStatus::Unknown) {
+            self.status = update.status;
+        }
+        let mut dirty_step = None;
+        let mut rebuild = !update.turn_cost_by_key.is_empty();
         if matches!(
             update.status,
             CascadeRunStatus::Running | CascadeRunStatus::Busy | CascadeRunStatus::Canceling
@@ -82,13 +89,17 @@ impl SessionState {
 
         if let Some(main) = update.main_trajectory_update {
             if let Some(su) = main.steps_update {
+                let mut next_index = self.active_steps.last_key_value()
+                    .map_or(0, |(&index, _)| index.saturating_add(1));
                 for (pos, step) in su.steps.into_iter().enumerate() {
                     let idx = su
                         .indices
                         .get(pos)
                         .copied()
                         .or(step.step_index)
-                        .unwrap_or(pos as i32);
+                        .unwrap_or(next_index);
+                    next_index = next_index.max(idx.saturating_add(1));
+                    dirty_step = Some(dirty_step.map_or(idx, |previous: i32| previous.min(idx)));
                     self.active_steps.insert(idx, step);
                 }
             }
@@ -102,6 +113,7 @@ impl SessionState {
         }
 
         for (k, v) in update.step_hooks {
+            dirty_step = Some(dirty_step.map_or(k, |previous| previous.min(k)));
             self.step_hooks.insert(k, v);
         }
         for (k, v) in update.turn_cost_by_key {
@@ -114,7 +126,11 @@ impl SessionState {
         // Enforce bounded step map size
         while self.active_steps.len() > MAX_ACTIVE_STEPS_PER_SESSION {
             if let Some(&first_key) = self.active_steps.keys().next() {
+                rebuild = true;
                 self.active_steps.remove(&first_key);
+                self.step_hooks.remove(&first_key);
+                self.user_responded_steps.remove(&first_key);
+                self.seen_compacted_steps.remove(&first_key);
             } else {
                 break;
             }
@@ -149,15 +165,26 @@ impl SessionState {
             now,
         );
 
-        self.messages = project_steps_to_messages(
+        let tail_start = if rebuild {
+            i32::MIN
+        } else {
+            let before = dirty_step.unwrap_or(i32::MAX);
+            self.active_steps.range(..before).rev()
+                .find(|(_, step)| is_user_input_step(step))
+                .map_or(i32::MIN, |(&index, _)| index)
+        };
+        self.messages.retain(|message| message.end_step_index < tail_start);
+        let assistant_offset = self.messages.iter().filter(|message| message.role == "assistant").count();
+        self.messages.extend(project_steps_from(
             &self.conversation_id,
-            &self.active_steps,
+            self.active_steps.range(tail_start..).map(|(&index, step)| (index, step)),
             &self.step_hooks,
             &self.user_responded_steps,
             &self.turn_cost_by_key,
             is_running,
             self.run_state.is_waiting_interaction,
-        );
+            assistant_offset,
+        ));
 
         self.session_usage = update_session_usage_summary(
             &self.conversation_id,
@@ -171,15 +198,16 @@ impl SessionState {
 
 #[derive(Default)]
 struct StoreInner {
-    sessions: HashMap<String, SessionState>,
+    sessions: HashMap<(String, String), SessionState>,
     access_seq: u64,
 }
 
 impl StoreInner {
-    fn touch_or_create(&mut self, conv_id: &str) -> &mut SessionState {
+    fn touch_or_create(&mut self, profile: &str, conv_id: &str) -> &mut SessionState {
+        let key = (profile.to_owned(), conv_id.to_owned());
         self.access_seq = self.access_seq.saturating_add(1);
         let seq = self.access_seq;
-        if !self.sessions.contains_key(conv_id) {
+        if !self.sessions.contains_key(&key) {
             if self.sessions.len() >= MAX_SESSIONS {
                 if let Some(evict_key) = self
                     .sessions
@@ -191,9 +219,9 @@ impl StoreInner {
                 }
             }
             self.sessions
-                .insert(conv_id.to_string(), SessionState::new(conv_id.to_string()));
+                .insert(key.clone(), SessionState::new(conv_id.to_string()));
         }
-        let s = self.sessions.get_mut(conv_id).expect("session just inserted");
+        let s = self.sessions.get_mut(&key).expect("session just inserted");
         s.last_access_seq = seq;
         s
     }
@@ -249,6 +277,8 @@ struct ProjectRequest {
 #[serde(rename_all = "camelCase")]
 struct ConvQuery {
     conversation_id: String,
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -272,8 +302,27 @@ struct IngestResponse {
     messages: Vec<ProjectedMessage>,
 }
 
+fn trajectory_profile(headers: &HeaderMap, explicit: Option<&str>) -> std::io::Result<String> {
+    let profile = resolve_profile(headers)?;
+    let Some(explicit) = explicit.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(profile);
+    };
+    let mut declared = HeaderMap::new();
+    declared.insert(ENV_HEADER, explicit.parse().map_err(std::io::Error::other)?);
+    let declared_profile = resolve_profile(&declared)?;
+    if headers.contains_key(ENV_HEADER) && profile != declared_profile {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "trajectory profile mismatch"));
+    }
+    Ok(declared_profile)
+}
+
+fn bad_profile() -> (StatusCode, Json<Value>) {
+    (StatusCode::BAD_REQUEST, Json(json!({ "success": false, "error": "invalid trajectory profile" })))
+}
+
 async fn handle_ingest(
     State(store): State<TrajectoryStore>,
+    headers: HeaderMap,
     Json(req): Json<IngestRequest>,
 ) -> (StatusCode, Json<Value>) {
     let conv_id = req.conversation_id.trim().to_string();
@@ -283,17 +332,13 @@ async fn handle_ingest(
             Json(json!({ "success": false, "error": "invalid conversationId" })),
         );
     }
-    let profile = req
-        .profile
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("default")
-        .to_string();
+    let Ok(profile) = trajectory_profile(&headers, req.profile.as_deref()) else {
+        return bad_profile();
+    };
 
     let (resp, prev_phase) = {
         let mut guard = store.inner.write().await;
-        let session = guard.touch_or_create(&conv_id);
+        let session = guard.touch_or_create(&profile, &conv_id);
         let prev_phase = session.run_state.phase;
         session.apply_update(req.update, now_ms());
         let resp = IngestResponse {
@@ -366,10 +411,14 @@ async fn handle_project(Json(req): Json<ProjectRequest>) -> (StatusCode, Json<Va
 
 async fn handle_get(
     State(store): State<TrajectoryStore>,
+    headers: HeaderMap,
     Query(q): Query<ConvQuery>,
 ) -> (StatusCode, Json<Value>) {
+    let Ok(profile) = trajectory_profile(&headers, q.profile.as_deref()) else {
+        return bad_profile();
+    };
     let guard = store.inner.read().await;
-    let Some(session) = guard.sessions.get(q.conversation_id.trim()) else {
+    let Some(session) = guard.sessions.get(&(profile, q.conversation_id.trim().to_owned())) else {
         return (
             StatusCode::NOT_FOUND,
             Json(json!({ "success": false, "error": "conversation not found" })),
@@ -391,10 +440,14 @@ async fn handle_get(
 
 async fn handle_metrics(
     State(store): State<TrajectoryStore>,
+    headers: HeaderMap,
     Query(q): Query<ConvQuery>,
 ) -> (StatusCode, Json<Value>) {
+    let Ok(profile) = trajectory_profile(&headers, q.profile.as_deref()) else {
+        return bad_profile();
+    };
     let guard = store.inner.read().await;
-    let Some(session) = guard.sessions.get(q.conversation_id.trim()) else {
+    let Some(session) = guard.sessions.get(&(profile, q.conversation_id.trim().to_owned())) else {
         return (
             StatusCode::NOT_FOUND,
             Json(json!({ "success": false, "error": "conversation not found" })),
@@ -415,33 +468,31 @@ async fn handle_metrics(
 
 async fn handle_reset(
     State(store): State<TrajectoryStore>,
+    headers: HeaderMap,
     Json(req): Json<ResetRequest>,
 ) -> (StatusCode, Json<Value>) {
     let conv_id = req.conversation_id.trim().to_string();
-    if conv_id.is_empty() {
+    if conv_id.is_empty() || conv_id.len() > 256 {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "success": false, "error": "invalid conversationId" })),
         );
     }
-    let profile = req
-        .profile
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("default")
-        .to_string();
+    let Ok(profile) = trajectory_profile(&headers, req.profile.as_deref()) else {
+        return bad_profile();
+    };
 
     let revision = {
         let mut guard = store.inner.write().await;
+        let key = (profile.clone(), conv_id.clone());
         let next_rev = guard
             .sessions
-            .get(&conv_id)
+            .get(&key)
             .map(|s| s.revision.saturating_add(1))
             .unwrap_or(1);
         let mut fresh = SessionState::new(conv_id.clone());
         fresh.revision = next_rev;
-        guard.sessions.insert(conv_id.clone(), fresh);
+        guard.sessions.insert(key, fresh);
         next_rev
     };
 
@@ -495,6 +546,7 @@ mod tests {
 
         let (status, Json(body)) = handle_ingest(
             State(store.clone()),
+            HeaderMap::new(),
             Json(IngestRequest {
                 profile: None,
                 conversation_id: "c1".to_string(),
@@ -508,6 +560,7 @@ mod tests {
 
         let (reset_status, Json(reset_body)) = handle_reset(
             State(store),
+            HeaderMap::new(),
             Json(ResetRequest {
                 profile: None,
                 conversation_id: "c1".to_string(),

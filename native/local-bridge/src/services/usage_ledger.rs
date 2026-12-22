@@ -9,7 +9,10 @@
 //! - Idempotent `replace` snapshot upsert for migration dual-write
 //! - Emits v1 `UsageSummary` envelopes on `WsHub`
 
-use super::{mcp_memory::persistence_scope::shared_profile, ws_hub::WsHub};
+use super::{
+    storage::{JsonCache, ProfileLocks, reply_err, resolve_profile, write_json_atomic},
+    ws_hub::WsHub,
+};
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode},
@@ -24,24 +27,17 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
 };
-use tokio::sync::RwLock;
 
-const ENV_HEADER: &str = "x-agclio-persistence-environment";
-const DEFAULT_PROFILE: &str = "default";
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 struct UsageLedgerState {
     home_dir: PathBuf,
     ws_hub: WsHub,
-    lock: Arc<RwLock<()>>,
+    locks: ProfileLocks,
+    cache: Arc<JsonCache<UsageSummary>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -192,7 +188,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     let state = UsageLedgerState {
         home_dir,
         ws_hub,
-        lock: Arc::new(RwLock::new(())),
+        locks: ProfileLocks::new(),
+        cache: Arc::new(JsonCache::new(128)),
     };
     Router::new()
         .route("/api/usage/list", get(list_usage))
@@ -203,23 +200,6 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
         )
         .route("/api/usage/delete", delete(delete_usage))
         .with_state(state)
-}
-
-fn resolve_profile(headers: &HeaderMap) -> io::Result<String> {
-    match headers.get(ENV_HEADER).and_then(|v| v.to_str().ok()) {
-        Some(raw) => {
-            let candidate = raw.strip_prefix("shared:").unwrap_or(raw);
-            if shared_profile(candidate) {
-                Ok(candidate.to_owned())
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid shared usage ledger profile",
-                ))
-            }
-        }
-        None => Ok(DEFAULT_PROFILE.to_owned()),
-    }
 }
 
 fn resolve_ledger_dir(base: &Path, profile: &str) -> io::Result<PathBuf> {
@@ -258,26 +238,6 @@ fn conversation_file_key(id: &str) -> io::Result<String> {
         prefix.as_str()
     };
     Ok(format!("{safe_prefix}-{hash:016x}.json"))
-}
-
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("usage.json");
-    let tmp = path.with_file_name(format!(".{file_name}.{pid}.{seq}.tmp"));
-    fs::write(&tmp, bytes)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
 }
 
 fn read_summary_file(path: &Path) -> io::Result<Option<UsageSummary>> {
@@ -364,6 +324,15 @@ fn apply_add(summary: &mut UsageSummary, req: &RecordUsageRequest) {
 }
 
 fn apply_prefer_larger_totals(summary: &mut UsageSummary, req: &RecordUsageRequest) {
+    summary.total_requests = summary.total_requests.max(req.requests);
+    summary.total_duration_ms = summary.total_duration_ms.max(req.duration_ms);
+    if let Some(ts) = req.updated_at_ms {
+        summary.updated_at_ms = summary.updated_at_ms.max(ts);
+    }
+    if let Some(cost) = req.cost_usd.filter(|cost| cost.is_finite()) {
+        summary.total_cost_usd = Some(summary.total_cost_usd.unwrap_or(0.0).max(cost));
+    }
+
     let incoming_total = req
         .input_tokens
         .saturating_add(req.output_tokens)
@@ -464,7 +433,7 @@ fn record_usage_in_dir(dir: &Path, req: RecordUsageRequest) -> io::Result<UsageS
             summary.total_cache_write_tokens = req.cache_write_tokens;
             summary.total_requests = req.requests;
             summary.total_duration_ms = req.duration_ms;
-            summary.total_cost_usd = req.cost_usd;
+            summary.total_cost_usd = req.cost_usd.filter(|cost| cost.is_finite());
             if let Some(records) = req.model_records {
                 summary.model_records = records;
             }
@@ -513,19 +482,6 @@ fn list_summaries_in_dir(dir: &Path) -> io::Result<Vec<UsageSummary>> {
     Ok(summaries)
 }
 
-fn reply_err(err: io::Error) -> Response {
-    let status = match err.kind() {
-        io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
-        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(json!({ "success": false, "error": err.to_string() })),
-    )
-        .into_response()
-}
-
 async fn list_usage(
     State(state): State<UsageLedgerState>,
     headers: HeaderMap,
@@ -535,9 +491,10 @@ async fn list_usage(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.read().await;
+    let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Vec<UsageSummary>> {
+        let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
         list_summaries_in_dir(&dir)
     })
@@ -578,12 +535,14 @@ async fn get_usage(
         }
     };
 
-    let _guard = state.lock.read().await;
+    let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
+    let cache = state.cache.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Option<UsageSummary>> {
+        let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
         let key = conversation_file_key(&conversation_id)?;
-        read_summary_file(&dir.join(key))
+        Ok(cache.read(&dir.join(key))?.as_deref().cloned())
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
@@ -608,21 +567,22 @@ async fn record_usage(
         Err(e) => return reply_err(e),
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let profile_for_io = profile.clone();
+    let hub = state.ws_hub.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<UsageSummary> {
+        let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile_for_io)?;
-        record_usage_in_dir(&dir, req)
+        let summary = record_usage_in_dir(&dir, req)?;
+        hub.broadcast_v1(&profile_for_io, "UsageSummary", &summary);
+        Ok(summary)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
 
     match outcome {
         Ok(summary) => {
-            state
-                .ws_hub
-                .broadcast_v1(&profile, "UsageSummary", &summary);
             (
                 StatusCode::OK,
                 Json(json!({ "success": true, "summary": summary })),
@@ -657,9 +617,10 @@ async fn delete_usage(
         }
     };
 
-    let _guard = state.lock.write().await;
+    let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<bool> {
+        let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
         let path = dir.join(conversation_file_key(&conversation_id)?);
         match fs::remove_file(&path) {

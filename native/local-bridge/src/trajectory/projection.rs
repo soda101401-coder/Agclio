@@ -1,5 +1,6 @@
 use crate::trajectory::ingestion::{extract_step_blocks, extract_user_input_text, is_user_input_step};
 use crate::trajectory::metrics::compute_turn_usage_stats;
+use crate::trajectory::step_details::{user_attachments, user_client_id};
 use crate::trajectory::types::{
     ProjectedBlock, ProjectedMessage, ProjectedToolCall, RawStep,
 };
@@ -49,9 +50,24 @@ pub fn project_steps_to_messages(
     is_running: bool,
     is_waiting_interaction: bool,
 ) -> Vec<ProjectedMessage> {
+    project_steps_from(
+        conversation_id, steps.iter().map(|(&idx, step)| (idx, step)), step_hooks,
+        user_responded_steps, turn_cost_by_key, is_running, is_waiting_interaction, 0,
+    )
+}
+
+pub(super) fn project_steps_from<'a>(
+    conversation_id: &str,
+    steps: impl Iterator<Item = (i32, &'a RawStep)>,
+    step_hooks: &BTreeMap<i32, Value>,
+    user_responded_steps: &HashSet<i32>,
+    turn_cost_by_key: &BTreeMap<String, f64>,
+    is_running: bool,
+    is_waiting_interaction: bool,
+    mut assistant_turn_idx: usize,
+) -> Vec<ProjectedMessage> {
     let mut messages = Vec::new();
     let mut current_asst_steps: Vec<(i32, &RawStep)> = Vec::new();
-    let mut assistant_turn_idx: usize = 0;
 
     let flush_assistant = |messages: &mut Vec<ProjectedMessage>,
                            asst_steps: &mut Vec<(i32, &RawStep)>,
@@ -168,12 +184,14 @@ pub fn project_steps_to_messages(
             blocks,
             tool_calls,
             turn_usage,
+            attachments: Vec::new(),
+            client_message_id: None,
         });
         *asst_idx += 1;
         asst_steps.clear();
     };
 
-    for (&step_idx, step) in steps {
+    for (step_idx, step) in steps {
         if is_user_input_step(step) {
             flush_assistant(&mut messages, &mut current_asst_steps, &mut assistant_turn_idx, false);
             let text = extract_user_input_text(step);
@@ -188,6 +206,8 @@ pub fn project_steps_to_messages(
                 blocks: Vec::new(),
                 tool_calls: Vec::new(),
                 turn_usage: None,
+                attachments: user_attachments(step, step_idx),
+                client_message_id: user_client_id(step).map(ToString::to_string),
             });
         } else {
             current_asst_steps.push((step_idx, step));

@@ -1,3 +1,4 @@
+use crate::trajectory::step_details::{first_text, subagent_details, tool_output};
 use crate::trajectory::diff::{basename, extract_file_diff, strip_file_scheme};
 use crate::trajectory::types::{
     CortexErrorDetails, CortexStepStatus, PlanStepItem, ProjectedBlock, ProjectedToolCall,
@@ -32,10 +33,8 @@ pub fn extract_user_input_text(step: &RawStep) -> String {
     let Some(ui) = &step.user_input else {
         return String::new();
     };
-    if let Some(s) = ui.get("userResponse").or_else(|| ui.get("user_response")).and_then(Value::as_str) {
-        if !s.trim().is_empty() {
-            return s.trim().to_string();
-        }
+    if let Some(text) = first_text(ui, &["userResponse", "user_response", "query"]) {
+        return text.trim().to_owned();
     }
     if let Some(items) = ui.get("items").and_then(Value::as_array) {
         let joined: Vec<&str> = items
@@ -417,6 +416,7 @@ pub fn extract_step_blocks(
     if !is_noise_step(step) {
         let (name, tool_type, command) = infer_tool_name_and_type(step);
         let diff = extract_file_diff(step);
+        let output = tool_output(step, diff.as_ref());
         let id = step
             .metadata
             .as_ref()
@@ -438,18 +438,19 @@ pub fn extract_step_blocks(
             status: step_status_str(step.status).to_string(),
             command,
             action_title,
-            output: None,
+            output,
             file_diff: diff.clone(),
         };
 
         if matches!(name.to_lowercase().as_str(), "invoke_subagent" | "browser_subagent") {
+            let (child_conversation_id, role, result_summary) = subagent_details(step, tc.output.as_deref());
             blocks.push(ProjectedBlock::SubagentActivity {
                 id: format!("{turn_id}_subagent_{step_index}"),
                 step_index,
                 tool_name: name,
-                child_conversation_id: None,
-                role: None,
-                result_summary: None,
+                child_conversation_id,
+                role,
+                result_summary,
                 status: tc.status.clone(),
             });
         } else {

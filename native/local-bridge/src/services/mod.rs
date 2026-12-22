@@ -3,6 +3,7 @@ mod acp_history;
 mod unified_history;
 mod model_catalog;
 mod usage_ledger;
+pub(crate) mod storage;
 mod conversation_catalog;
 mod protocol_adapter;
 mod fs_stream;
