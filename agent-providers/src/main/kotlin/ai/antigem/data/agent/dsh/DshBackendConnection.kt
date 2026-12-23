@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.local.DshLocalRuntime
-import ai.antigem.data.remote.ProtocolAdapterBridgeClient
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -215,17 +214,9 @@ internal suspend fun DshBackendService.connectRemoteImpl(
         connectionTransitions.transition(generation) { _error.value = null }
             ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
         val parsedLaunch = DshProtocol.parseLaunchUrl(baseUrlOrLaunchUrl)
-        val rustLaunch = if (parsedLaunch != null && ProtocolAdapterBridgeClient.isAvailable()) {
-            // URL normalization can change the authority used for DSH's saved cookie.
-            ProtocolAdapterBridgeClient.dshParseLaunchUrl(baseUrlOrLaunchUrl).getOrNull()?.takeIf {
-                it.baseUrl == parsedLaunch.baseUrl && it.authority == parsedLaunch.authority &&
-                    it.token == parsedLaunch.token
-            }
-        } else null
-        val baseUrl = rustLaunch?.baseUrl ?: parsedLaunch?.baseUrl ?: baseUrlOrLaunchUrl.trim().trimEnd('/')
-        val token = rustLaunch?.token ?: parsedLaunch?.token
+        val baseUrl = parsedLaunch?.baseUrl ?: baseUrlOrLaunchUrl.trim().trimEnd('/')
+        val token = parsedLaunch?.token
         val effectiveHost = hostHeader?.takeIf { it.isNotBlank() }
-            ?: rustLaunch?.authority
             ?: parsedLaunch?.authority
             ?: DshConnection.extractAuthority(baseUrl)
         if (!restoreSaved) {
@@ -234,11 +225,7 @@ internal suspend fun DshBackendService.connectRemoteImpl(
                 preferences.setRemoteEndpoint(baseUrl, effectiveHost)
             } ?: return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
         }
-        val localCallback = DshProtocol.loopbackCallbackOrigin(baseUrl)
-        val callbackOrigin = if (localCallback != null && ProtocolAdapterBridgeClient.isAvailable()) {
-            ProtocolAdapterBridgeClient.dshLoopbackCallbackOrigin(baseUrl).getOrNull()
-                ?.takeIf { it == localCallback } ?: localCallback
-        } else localCallback
+        val callbackOrigin = DshProtocol.loopbackCallbackOrigin(baseUrl)
         establishConnection(
             baseUrl = baseUrl,
             hostHeader = effectiveHost,
