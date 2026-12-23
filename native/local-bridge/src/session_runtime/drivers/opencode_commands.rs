@@ -448,7 +448,6 @@ impl ProviderDriver for OpenCodeDriver {
             .await?;
             ensure_ok(status, &body, "delete session")?;
             self.configs.lock().unwrap().remove(key);
-            self.store.remove_session(key);
             Ok(json!({ "deleted": true }))
         })
     }

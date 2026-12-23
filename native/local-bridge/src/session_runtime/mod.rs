@@ -417,8 +417,12 @@ async fn dispatch_command(
             };
             match driver.delete_session(&ctx, &key).await {
                 Ok(reply) => {
-                    runtime.store.remove_session(&key);
-                    Json(json!({ "success": true, "result": reply })).into_response()
+                    match runtime.store.remove_session(&key) {
+                        Ok(()) => Json(json!({ "success": true, "result": reply })).into_response(),
+                        Err(error) => err_response(DriverError::internal(format!(
+                            "Session delete command completed, but the local session snapshot could not be removed: {error}"
+                        ))),
+                    }
                 }
                 Err(e) => err_response(e),
             }

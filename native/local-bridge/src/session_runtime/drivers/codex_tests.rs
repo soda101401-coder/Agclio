@@ -97,9 +97,6 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     }
     driver.delete_session(&ctx, &key).await.unwrap();
 
-    let snap_cfg = store.snapshot(&key);
-    assert!(snap_cfg.is_none(), "delete_session must remove session from store");
-
     let recorded = calls.lock().unwrap().clone();
     let methods: Vec<&str> = recorded.iter().map(|(m, _)| m.as_str()).collect();
     for expected in [

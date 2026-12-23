@@ -1,0 +1,201 @@
+//! Durability and deletion regression tests for SessionRuntime.
+
+use super::*;
+
+#[test]
+fn reconnect_reloads_evicted_durable_snapshot_and_advances_revision() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let chosen = SessionKey::validated("work", ProviderId::Dsh, "same-id").unwrap();
+    let same_id_other_profile = SessionKey::validated("personal", ProviderId::Dsh, "same-id").unwrap();
+    let same_id_other_provider = SessionKey::validated("work", ProviderId::Codex, "same-id").unwrap();
+    let mut old = SessionSnapshot::empty(chosen.clone());
+    old.revision = 12;
+    old.native_ext = json!({"value":"durable chosen"});
+    let old = store.replace_snapshot(old);
+    for key in [&same_id_other_profile, &same_id_other_provider] {
+        let mut other = SessionSnapshot::empty(key.clone());
+        other.native_ext = json!({"value":"other scope"});
+        store.replace_snapshot(other);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    for index in 0..258 {
+        let unrelated = SessionKey::validated("work", ProviderId::Dsh, format!("other-{index}")).unwrap();
+        let (_unused_receiver, _) = store.subscribe(&unrelated, None);
+    }
+    assert!(!store.list_keys_for("work", Some(ProviderId::Dsh)).contains(&chosen));
+
+    let snapshot = store.snapshot(&chosen).expect("snapshot read must fall back to disk");
+    assert_eq!(snapshot.key, chosen);
+    assert_eq!(snapshot.revision, old.revision);
+    assert_eq!(snapshot.native_ext, old.native_ext);
+    for key in [&same_id_other_profile, &same_id_other_provider] {
+        assert_eq!(store.snapshot(key).unwrap().native_ext, json!({"value":"other scope"}));
+    }
+    let (mut first, replay) = store.subscribe_with_epoch(&chosen, Some(old.revision-1), Some(old.bridge_epoch));
+    match replay {
+        ReplayResult::FullSnapshot(snapshot) => {
+            assert_eq!(snapshot.revision, old.revision);
+            assert_eq!(snapshot.bridge_epoch, old.bridge_epoch);
+            assert_eq!(snapshot.native_ext, old.native_ext);
+        }
+        ReplayResult::Events(_) => panic!("eviction drops replay deltas; send the restored snapshot"),
+    }
+    let (mut second, replay) = store.subscribe_with_epoch(&chosen, Some(old.revision), Some(old.bridge_epoch));
+    assert!(matches!(replay, ReplayResult::Events(events) if events.is_empty()));
+    let event = store.apply_delta(&chosen, SessionDelta::MessageAppend {
+        message_id: "post-eviction".into(), role: "assistant".into(), turn_id: None, delta: "live".into(),
+    });
+    assert_eq!(event.revision, old.revision+1);
+    assert_eq!(first.try_recv().unwrap().revision, event.revision);
+    assert_eq!(second.try_recv().unwrap().key, chosen);
+
+    store.remove_session(&chosen).unwrap();
+    assert!(store.snapshot(&chosen).is_none());
+    assert_eq!(store.snapshot_or_empty(&chosen).revision, 0);
+}
+
+#[test]
+fn evicted_slot_rejects_corrupt_durable_snapshot_and_does_not_mix_scope() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let chosen = SessionKey::validated("personal", ProviderId::Dsh, "chosen").unwrap();
+    let alternate = SessionKey::validated("work", ProviderId::Dsh, "chosen").unwrap();
+    let mut initial = SessionSnapshot::empty(chosen.clone());
+    initial.native_ext = json!({"value":"original"});
+    store.replace_snapshot(initial);
+    let dir = home.path().join(".agclio/session_runtime");
+    let file = std::fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    for index in 0..256 {
+        let unrelated = SessionKey::validated("work", ProviderId::Codex, format!("other-{index}")).unwrap();
+        let (_unused_receiver, _) = store.subscribe(&unrelated, None);
+    }
+    assert!(!store.list_keys_for("personal", Some(ProviderId::Dsh)).contains(&chosen));
+    std::fs::write(&file, b"truncated{").unwrap();
+    assert!(store.snapshot(&chosen).is_none());
+    let mut wrong = SessionSnapshot::empty(alternate.clone());
+    wrong.native_ext = json!({"value":"other scope"});
+    std::fs::write(&file, serde_json::to_vec(&wrong).unwrap()).unwrap();
+    assert!(store.snapshot(&chosen).is_none());
+    let (_rx, opened) = store.subscribe(&chosen, None);
+    assert!(matches!(opened, ReplayResult::FullSnapshot(snapshot) if snapshot.key == chosen && snapshot.native_ext.is_null()));
+}
+
+#[test]
+fn eviction_keeps_unflushed_and_running_slots_without_subscribers() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let dirty = SessionKey::validated("default", ProviderId::Dsh, "offscreen-dirty").unwrap();
+    let running = SessionKey::validated("default", ProviderId::Codex, "offscreen-running").unwrap();
+    let unchanged = SessionKey::validated("default", ProviderId::Dsh, "idle-evictable").unwrap();
+    store.replace_snapshot(SessionSnapshot::empty(dirty.clone()));
+    store.replace_snapshot(SessionSnapshot::empty(unchanged.clone()));
+    let mut active = SessionSnapshot::empty(running.clone());
+    active.run_state.phase = RunPhase::Running;
+    let active = store.replace_snapshot(active);
+    let append = |chunk: &str| SessionDelta::MessageAppend {
+        message_id: "m".into(), role: "assistant".into(), turn_id: None, delta: chunk.into(),
+    };
+    let dirty_revision = store.apply_delta(&dirty, append("unflushed")).revision;
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    for index in 0..258 {
+        let scratch = SessionKey::validated("default", ProviderId::Dsh, format!("scratch-scope-{index}")).unwrap();
+        let (_rx, _) = store.subscribe(&scratch, None);
+    }
+    assert!(store.list_keys_for("default", Some(ProviderId::Codex)).contains(&running));
+    let restored = store.snapshot(&dirty).unwrap();
+    assert_eq!(restored.revision, dirty_revision);
+    assert_eq!(restored.messages[0].text, "unflushed");
+    assert!(!store.list_keys_for("default", Some(ProviderId::Dsh)).contains(&unchanged));
+    let (_, replay) = store.subscribe_with_epoch(&dirty, Some(dirty_revision), Some(restored.bridge_epoch));
+    assert!(matches!(replay, ReplayResult::Events(events) if events.is_empty()));
+    assert_eq!(store.apply_delta(&dirty, append(" tail")).revision, dirty_revision + 1);
+    assert_eq!(store.snapshot(&running).unwrap().revision, active.revision);
+}
+
+#[test]
+fn failed_snapshot_write_does_not_make_a_revision_evictable() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let chosen = SessionKey::validated("default", ProviderId::Dsh, "write-fails").unwrap();
+    store.replace_snapshot(SessionSnapshot::empty(chosen.clone()));
+    let persist_dir = home.path().join(".agclio/session_runtime");
+    std::fs::remove_dir_all(&persist_dir).unwrap();
+    std::fs::write(&persist_dir, b"not a directory").unwrap();
+    let mut intended = SessionSnapshot::empty(chosen.clone());
+    intended.native_ext = json!({"kept":"last in-memory revision"});
+    let updated = store.replace_snapshot(intended);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    for index in 0..256 {
+        let scratch = SessionKey::validated("default", ProviderId::Dsh, format!("full-{index}")).unwrap();
+        let (_rx, _) = store.subscribe(&scratch, None);
+    }
+    let actual = store.snapshot(&chosen).unwrap();
+    assert_eq!(actual.revision, updated.revision);
+    assert_eq!(actual.native_ext, updated.native_ext);
+}
+
+#[tokio::test]
+async fn delete_reports_native_accept_and_local_unlink_failure_separately() {
+    use axum::{Json, body::to_bytes, extract::State, http::{HeaderMap, StatusCode}};
+    use std::{fs, sync::atomic::Ordering};
+    use super::super::types::SessionCommand;
+
+    async fn delete(runtime: &SessionRuntime, id: &str) -> (StatusCode, Value) {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-agclio-persistence-environment", "shared:work".parse().unwrap());
+        let response = super::super::dispatch_command(
+            State(runtime.clone()),
+            headers,
+            Json(SessionCommand::Delete { provider: ProviderId::Codex, conversation_id: id.into() }),
+        ).await;
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 65536).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let builder = SessionRuntime::builder_with_home(home.path().to_path_buf());
+    let store = builder.store();
+    let runtime = builder.register_driver(Arc::new(MockDriver { provider: ProviderId::Codex, store: store.clone() })).build();
+    let blocked = SessionKey::validated("work", ProviderId::Codex, "blocked").unwrap();
+    let clean = SessionKey::validated("work", ProviderId::Codex, "clean").unwrap();
+    let other = SessionKey::validated("personal", ProviderId::Codex, "clean").unwrap();
+    let refused = SessionKey::validated("work", ProviderId::Codex, "native-rejected").unwrap();
+    for key in [&blocked, &clean, &other, &refused] {
+        store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+    }
+    let dir = home.path().join(".agclio/session_runtime");
+    let start = MOCK_DELETES.load(Ordering::Relaxed);
+
+    // Make the target file exist but be an un-unlinkable directory. This is a
+    // deterministic genuine unlink error even if the host test runs as root.
+    let blocked_file = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()).find(|path| {
+        let snap: SessionSnapshot = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        snap.key == blocked
+    }).unwrap();
+    fs::remove_file(&blocked_file).unwrap();
+    fs::create_dir(&blocked_file).unwrap();
+    let (status, body) = delete(&runtime, &blocked.conversation_id).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["success"], false);
+    assert!(body["error"].as_str().unwrap().contains("Session delete command completed, but the local session snapshot could not be removed"));
+    assert_eq!(MOCK_DELETES.load(Ordering::Relaxed), start + 1);
+    assert!(store.snapshot(&blocked).is_some(), "do not evict the local view on cleanup failure");
+    assert!(blocked_file.is_dir(), "do not attempt to delete the directory recursively");
+
+    let (status, body) = delete(&runtime, &clean.conversation_id).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["result"]["fixtureNativeAccepted"], true);
+    assert!(store.snapshot(&clean).is_none());
+    assert!(store.snapshot(&other).is_some(), "same ID in another profile is untouched");
+
+    let (status, _) = delete(&runtime, "missing-local").await;
+    assert_eq!(status, StatusCode::OK, "missing snapshot is an idempotent local outcome");
+    let (status, body) = delete(&runtime, &refused.conversation_id).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "provider denied the fixture request");
+    assert!(store.snapshot(&refused).is_some());
+    assert_eq!(MOCK_DELETES.load(Ordering::Relaxed), start + 4);
+}

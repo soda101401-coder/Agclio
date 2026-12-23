@@ -13,6 +13,10 @@ use super::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+mod store_tests;
+
+static MOCK_DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 struct MockDriver {
     provider: ProviderId,
     store: SessionStore,
@@ -121,6 +125,20 @@ impl ProviderDriver for MockDriver {
                 },
             );
             Ok(json!({ "resolved": request_id }))
+        })
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        key: &'a SessionKey,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            MOCK_DELETES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if key.conversation_id == "native-rejected" {
+                return Err(DriverError::bad_request("provider denied the fixture request"));
+            }
+            Ok(json!({ "fixtureNativeAccepted": true }))
         })
     }
 

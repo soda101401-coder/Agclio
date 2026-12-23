@@ -290,7 +290,6 @@ impl ProviderDriver for CodexDriver {
                     .await?;
             }
             extract_rpc_result(&reply)?;
-            self.store.remove_session(key);
             Ok(reply)
         })
     }
