@@ -4,7 +4,10 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.CodexGoalV2
+import ai.antigem.data.session.CodexGoalV2Request
+import kotlinx.coroutines.launch
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
@@ -64,15 +67,15 @@ private fun formatTokensCompact(count: Long): String = when {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CodexGoalCardContent(
-    backend: CodexChatBackend,
+    snapshot: CodexGoalV2?,
+    busy: Boolean,
+    loaded: Boolean,
+    error: String?,
     conversationId: String,
     onDismiss: () -> Unit,
+    onDispatch: (argument: String, forceObjective: Boolean, tokenBudget: Long?) -> Unit,
     onRequestClear: () -> Unit = {}
 ) {
-    val snapshot by backend.goal.collectAsState()
-    val busy by backend.goalBusy.collectAsState()
-    val loaded by backend.goalLoaded.collectAsState()
-    val error by backend.goalError.collectAsState()
     val goal = snapshot?.takeIf { it.threadId == conversationId }
 
     var objective by remember(conversationId, goal?.objective) { mutableStateOf(goal?.objective.orEmpty()) }
@@ -81,8 +84,6 @@ internal fun CodexGoalCardContent(
 
     val parsedBudget = budget.trim().toLongOrNull()
     val validBudget = budget.isBlank() || (parsedBudget != null && parsedBudget > 0)
-
-    LaunchedEffect(conversationId) { backend.goalAction("status", quiet = true) }
 
     Column(
         Modifier
@@ -161,7 +162,7 @@ internal fun CodexGoalCardContent(
                 enabled = loaded && !busy && objective.isNotBlank() && validBudget,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    backend.goalAction(objective, objective = true, tokenBudget = parsedBudget)
+                    onDispatch(objective, true, parsedBudget)
                     editing = false
                 }
             )
@@ -244,7 +245,7 @@ internal fun CodexGoalCardContent(
                 primaryEnabled = loaded && !busy,
                 onSecondary = beginEditing,
                 onPrimary = {
-                    backend.goalAction(if (goal.status == "active") "pause" else "resume")
+                    onDispatch(if (goal.status == "active") "pause" else "resume", false, null)
                 }
             )
         } else {
@@ -270,13 +271,48 @@ internal fun CodexGoalCardContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit) {
+internal fun CodexGoalSheet(v2Services: AgclioV2ServicesClient, conversationId: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var snapshot by remember(conversationId) { mutableStateOf<CodexGoalV2?>(null) }
+    var busy by remember(conversationId) { mutableStateOf(false) }
+    var loaded by remember(conversationId) { mutableStateOf(false) }
+    var error by remember(conversationId) { mutableStateOf<String?>(null) }
     var confirmClear by remember(conversationId) { mutableStateOf(false) }
+
+    fun dispatch(argument: String, forceObjective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
+        scope.launch {
+            busy = true
+            if (!quiet) error = null
+            v2Services.dispatchCodexGoal(
+                CodexGoalV2Request(
+                    threadId = conversationId,
+                    argument = argument,
+                    forceObjective = forceObjective,
+                    tokenBudget = tokenBudget,
+                )
+            ).onSuccess { resp ->
+                snapshot = resp.goal
+                loaded = true
+                error = null
+            }.onFailure { err ->
+                loaded = true
+                if (!quiet) error = err.message ?: "Codex goal request failed"
+            }
+            busy = false
+        }
+    }
+
+    LaunchedEffect(conversationId) { dispatch("status", quiet = true) }
+
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         CodexGoalCardContent(
-            backend = backend,
+            snapshot = snapshot,
+            busy = busy,
+            loaded = loaded,
+            error = error,
             conversationId = conversationId,
             onDismiss = onDismiss,
+            onDispatch = { arg, forceObj, budget -> dispatch(arg, forceObj, budget) },
             onRequestClear = { confirmClear = true }
         )
     }
@@ -290,7 +326,7 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
             onDismiss = { confirmClear = false },
             onConfirm = {
                 confirmClear = false
-                backend.goalAction("clear")
+                dispatch("clear")
             }
         )
     }

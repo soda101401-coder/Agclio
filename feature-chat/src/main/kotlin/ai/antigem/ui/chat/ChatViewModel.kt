@@ -59,44 +59,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
         }
     }
-    val paseoBackend = ai.antigem.data.agent.paseo.PaseoChatBackend(application, viewModelScope, store,
-        retainAttachments = { server, agent, message, attachments ->
-            val owner = "paseo:$server:$agent"
-            ai.antigem.data.files.AttachedFiles.rememberMessage(application, owner, owner, message, attachments)
-        },
-        restoreAttachments = { server, agent, message ->
-            val owner = "paseo:$server:$agent"
-            ai.antigem.data.files.AttachedFiles.restoreMessage(application, owner, owner,
-                message, "", emptyList()).second.ifEmpty {
-                // Read attachment records written before native message IDs were scoped to the agent.
-                ai.antigem.data.files.AttachedFiles.restoreMessage(application, owner, "paseo:$server",
-                    message, "", emptyList()).second
-            }
-        },
-        discardAttachments = { attachments ->
-            attachments.forEach { ai.antigem.data.files.AttachedFiles.discardLocal(application, it) }
-        },
-        releaseAttachments = { server, agent, message ->
-            val owner = "paseo:$server:$agent"
-            ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, owner, message)
-            ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, "paseo:$server", message)
-        },
-        v2Bridge = ai.antigem.data.agent.PaseoV2BridgeAdapter(rustSessionHub.v2Services),
+    val paseoBackend = ai.antigem.data.agent.paseo.PaseoV2Controller(
+        context = application,
+        scope = viewModelScope,
+        v2 = rustSessionHub.v2Services,
+        rustBackendProvider = { backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.PASEO) },
     )
-    val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
+    internal val agyHubClient = ai.antigem.data.remote.AgyHubClient()
+    internal val agyBridgeService = ai.antigem.data.remote.AgyBridgeService.instance
+    val agyBackend: AgySessionFacade = AgySessionFacade(
         application = application,
-        backendScope = viewModelScope,
+        scope = viewModelScope,
         authPrefs = authPreferences,
-        store = store,
-        isNetworkConnectedProvider = { isNetworkConnected() },
-        onHubOnline = { if (isAgyEnabled) mcpManager.loadMcpServers() },
-        uiHooks = agentUiHooks
+        rustBackend = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
+        v2Services = rustSessionHub.v2Services,
+        agyHubClient = agyHubClient,
+        agyBridgeService = agyBridgeService,
     )
-    val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(application, viewModelScope, agyBackend.agyHubClient)
-    val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyBackend.agyHubClient, store, mcpManager)
-    val securityManager = agyBackend.securityManager
-    internal val agyHubClient get() = agyBackend.agyHubClient
-    internal val agyBridgeService get() = agyBackend.agyBridgeService
+    val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(application, viewModelScope, agyHubClient)
+    val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyHubClient, store, mcpManager)
+    val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(application, viewModelScope, agyHubClient, store)
 
     // ==================== AGENT ROUTING (Antigravity / Claude Code) ====================
 
@@ -127,11 +109,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val acpBackend = ai.antigem.data.agent.acp.AcpChatBackend.get(application)
     val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
     internal val backendRegistry = AgentBackendRegistry(
-        agy = agyBackend,
+        agy = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
         claude = claudeBackend,
         openCode = openCodeBackend,
         codex = codexBackend,
-        paseo = paseoBackend,
         acp = acpBackend,
         dsh = dshBackend,
         rustHub = rustSessionHub,
@@ -139,7 +120,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
         when (backendRegistry.ownerOf(conversation)) {
-            AgentBackendRegistry.Owner.PASEO -> paseoBackend
             AgentBackendRegistry.Owner.NATIVE -> backendRegistry.backendOf(conversation?.agent ?: draftAgent)
                 as? ai.antigem.data.agent.AgentChatOptionsBackend
             else -> null
@@ -246,7 +226,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
                 else -> native(backendRegistry.backendOf(agent))
             }
-        }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend) as? StateFlow<T>)?.value ?: acpFallback)
+        }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
     }
 
     internal fun conversationFor(id: String): Conversation? =

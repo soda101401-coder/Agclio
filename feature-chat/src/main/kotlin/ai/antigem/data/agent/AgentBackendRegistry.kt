@@ -1,7 +1,6 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.agent.acp.AcpChatBackend
-import ai.antigem.data.agent.paseo.PaseoChatBackend
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.toProviderId
@@ -25,7 +24,6 @@ class AgentBackendRegistry(
     private val claude: AgentChatBackend,
     private val openCode: AgentChatBackend,
     private val codex: AgentChatBackend,
-    private val paseo: PaseoChatBackend,
     val acp: AcpChatBackend,
     private val dsh: AgentChatBackend? = null,
     val rustHub: RustSessionHub? = null,
@@ -108,7 +106,6 @@ class AgentBackendRegistry(
             backend.conversations.value.firstOrNull { it.id == id }?.let { return it }
         }
         acp.sessions.value[id]?.transcript?.conversation?.let { return it }
-        paseo.conversations.value.firstOrNull { it.id == id }?.let { return it }
         for (backend in legacyBackends) {
             backend.conversations.value.firstOrNull {
                 it.id == id && ownerOf(it) == Owner.NATIVE && it.agent == backend.kind
@@ -163,7 +160,6 @@ class AgentBackendRegistry(
         for (backend in legacyBackends) {
             if (backend.kind != keep) backend.detach()
         }
-        if (keep != null) paseo.detach()
         rustHub?.detachAllExcept(keep?.let(::providerOf))
     }
 
@@ -172,7 +168,6 @@ class AgentBackendRegistry(
         for (backend in legacyBackends) {
             if (providerOf(backend.kind) != keepProvider) backend.detach()
         }
-        if (keepProvider != ProviderId.PASEO) paseo.detach()
         rustHub?.detachAllExcept(keepProvider)
     }
 
@@ -184,7 +179,7 @@ class AgentBackendRegistry(
         }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.rename(id, title)
-            Owner.PASEO -> paseo.rename(id, title)
+            Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation.agent).renameConversation(id, title)
         }
     }
@@ -197,7 +192,7 @@ class AgentBackendRegistry(
         }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.archive(id, archived)
-            Owner.PASEO -> if (archived) paseo.archive(id) else return false
+            Owner.PASEO -> return false
             Owner.NATIVE -> backendOf(conversation.agent).setArchived(id, archived)
         }
         return true
@@ -211,7 +206,7 @@ class AgentBackendRegistry(
         }
         when (ownerOf(conversation)) {
             Owner.ACP -> acp.cancel(conversation.id)
-            Owner.PASEO -> paseo.stopAgent(conversation.id)
+            Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation.agent).stopStreaming(conversation)
         }
     }

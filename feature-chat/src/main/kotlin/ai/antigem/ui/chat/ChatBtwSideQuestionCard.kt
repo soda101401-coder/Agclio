@@ -1,7 +1,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.agy.AgyChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
@@ -73,7 +72,7 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 internal fun ChatBtwSideQuestionCard(
-    sideQuestion: AgyChatBackend.SideQuestionState?,
+    sideQuestion: SideQuestionState?,
     visible: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,

@@ -486,8 +486,7 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
 
 internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
     val target = conversationFor(conversationId) ?: return
-    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY &&
-        backendRegistry.backendOf(target.agent) === agyBackend) {
+    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY) {
         agyBackend.startPersistentStream(conversationId)
     }
 }

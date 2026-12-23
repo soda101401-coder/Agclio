@@ -248,7 +248,7 @@ fun AgentsSettingsPage(
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
     onNavigate: (SettingsSection) -> Unit = {},
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
+    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current

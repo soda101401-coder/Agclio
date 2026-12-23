@@ -11,7 +11,7 @@ import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.paseo.PaseoAgentSettings
-import ai.antigem.data.agent.paseo.PaseoChatBackend
+import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
@@ -44,12 +44,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Paseo-specific workspace and child task dialogs.
- * Reads workspaces, providers, and profiles directly from [PaseoChatBackend].
+ * Reads workspaces, providers, and profiles directly from [PaseoV2Controller].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPaseoDialogsHost(
-    paseoBackend: PaseoChatBackend,
+    paseoBackend: PaseoV2Controller,
     currentConv: Conversation?,
     isPaseoChat: Boolean,
     paseoDraft: Boolean,
@@ -223,7 +223,7 @@ internal fun ChatModelSheetsHost(
     codexBackend: CodexChatBackend,
     openCodeBackend: OpenCodeChatBackend,
     dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    paseoBackend: PaseoChatBackend,
+    paseoBackend: PaseoV2Controller,
     selectedModelId: String,
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,

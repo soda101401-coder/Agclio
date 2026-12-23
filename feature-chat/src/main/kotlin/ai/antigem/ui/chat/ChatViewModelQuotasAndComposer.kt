@@ -182,25 +182,6 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
                 ?.headerWindows.orEmpty()
         }
         codexBackend -> codexBackend.chatRateLimits.map { ai.antigem.ui.codex.codexQuotaWindows(it, application.resources) }
-        agyBackend -> combine(agyBackend.enabledModels, agyBackend.quotaSummary, agyBackend.quotas,
-            ModelGroupPrefs.overrides(QuotaAgent.AGY)) { models, summary, quotas, overrides ->
-            val quotaModel = groupModelsByBaseName(models).firstOrNull { family ->
-                family.variants.any { it.model.id == model.id }
-            }?.variants?.firstOrNull()?.model ?: models.firstOrNull { it.id == model.id } ?: model
-            val windows = AgyQuotaGroups.groupOf(quotaModel, AgyQuotaGroups.groups(summary), overrides)
-                ?.headerWindows.orEmpty()
-            windows.ifEmpty {
-                val quota = quotas.firstOrNull { it.modelId == model.id }
-                buildList {
-                    quota?.remainingFraction?.let { fraction ->
-                        add(QuotaWindowUi("5 小时", fraction, resetIso = quota.resetTime, countdown = quota.resetCountdown))
-                    }
-                    quota?.weeklyRemainingFraction?.let { fraction ->
-                        add(QuotaWindowUi("7 天", fraction, countdown = quota.weeklyResetCountdown))
-                    }
-                }
-            }
-        }
         else -> flowOf(emptyList())
     }
 }
@@ -245,7 +226,7 @@ internal fun ChatViewModel.observeQuotaTurnConsumption() {
         isStreaming.collect { streaming ->
             val conv = store.currentConversation.value
             val backend = nativeChatOptionsBackend(conv, newChatAgent.value)
-            val isQuotaBackend = backend === codexBackend || backend === claudeBackend || backend === agyBackend
+            val isQuotaBackend = backend === codexBackend || backend === claudeBackend
             val currentModelId = selectedModelId.value.ifBlank { conv?.modelId.orEmpty() }
             val currentModel = availableModels.value.firstOrNull { it.id == currentModelId }
                 ?: AiModel(id = currentModelId, displayName = currentModelId, family = ModelFamily.OTHER)
@@ -328,7 +309,6 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
                 codexBackend.refreshFocusedNativeAccount(conversationId)
             else codexBackend.refreshRateLimits()
         }
-        agyBackend -> agyBackend.refreshQuotas(force = true, showToastFeedback = false)
         dshBackend -> dshBackend.refreshBalance()
     }
 }

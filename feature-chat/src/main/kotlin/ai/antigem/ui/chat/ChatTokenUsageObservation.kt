@@ -3,7 +3,9 @@ package ai.antigem.ui.chat
 import android.content.Context
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
-import ai.antigem.data.agent.agy.AgyChatBackend
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
@@ -94,14 +96,14 @@ private fun boundTokenObservations(
             backend.sessionUsage.mapNotNull { summary ->
                 val focused = backend.currentConversation.value
                 if (focused?.id != conversation.id || focused.sessionId != conversation.sessionId) return@mapNotNull null
-                sample(backend.kind.name.lowercase(Locale.ROOT), backend.boundUsageRuntime(focused.id), null, summary)
+                sample(backend.kind.name.lowercase(Locale.ROOT), backend.boundUsageRuntime(context, focused.id), null, summary)
             }
         }
     }
 }
 
-private fun AgentChatBackend.boundUsageRuntime(id: String): String? = when (this) {
-    is AgyChatBackend -> nativeRuntimeId(id)
+private fun AgentChatBackend.boundUsageRuntime(context: Context, id: String): String? = when (this) {
+    is RustAgentChatBackend -> if (provider == ProviderId.AGY) LocalServerManager.agyHubCascadeRuntimeId(context, id) else null
     is ClaudeChatBackend -> nativeRuntimeId(id)
     is CodexChatBackend -> nativeRuntimeId(id)
     is DshChatBackend -> nativeRuntimeId(id)

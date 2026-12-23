@@ -94,12 +94,12 @@ import ai.antigem.ui.designsystem.DsTextField
 
 /**
  * Antigravity OAuth login URL & verification/error dialogs.
- * Subscribes directly to [ai.antigem.data.agent.agy.AgyChatBackend] so [ChatScreen] does not
+ * Subscribes directly to [AgySessionFacade] so [ChatScreen] does not
  * capture login dialog state in its drawer content lambda.
  */
 @Composable
 internal fun PendingAgyLoginDialogsHost(
-    agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
+    agyBackend: AgySessionFacade,
     onForwardLoginCallback: (String, (Result<String>) -> Unit) -> Unit
 ) {
     val context = LocalContext.current

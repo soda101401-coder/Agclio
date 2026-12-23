@@ -54,7 +54,7 @@ internal fun MainSettingsMenuScreen(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
+    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val useSshTerminal by authPrefs.useSshTerminal.collectAsStateWithLifecycle(initialValue = false)
@@ -106,13 +106,14 @@ private fun currentSettingsRuntimeLabel(runtime: RuntimeEnvironment): String {
 }
 
 /**
- * Settings → Where agents run (Servers): connects [ServersSubScreen] directly to
- * [AuthPreferences] and [ai.antigem.data.agent.agy.AgyChatBackend].
+ * Settings → Where agents run (Servers): connects [ServersSubScreen] directly to [AuthPreferences].
  */
 @Composable
 internal fun ServersSettingsRoute(
     authPrefs: AuthPreferences,
-    agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
+    isServerOnlineFlow: kotlinx.coroutines.flow.StateFlow<Boolean?>,
+    isBridgeOnlineFlow: kotlinx.coroutines.flow.StateFlow<Boolean?>,
+    onClearCsrfToken: () -> Unit,
     cardBg: Color,
     cardBorder: BorderStroke?,
     onOpenLocalTerminal: () -> Unit = {},
@@ -121,8 +122,8 @@ internal fun ServersSettingsRoute(
 ) {
     val agyHubUrl by authPrefs.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
-    val isServerOnline by agyBackend.isServerOnline.collectAsStateWithLifecycle()
-    val isBridgeOnline by agyBackend.isBridgeOnline.collectAsStateWithLifecycle()
+    val isServerOnline by isServerOnlineFlow.collectAsStateWithLifecycle()
+    val isBridgeOnline by isBridgeOnlineFlow.collectAsStateWithLifecycle()
 
     ServersSubScreen(
         currentHubUrl = agyHubUrl,
@@ -134,7 +135,7 @@ internal fun ServersSettingsRoute(
         onSaveServerUrls = { hubUrl, bridgeUrl ->
             if (hubUrl.isNotBlank()) {
                 authPrefs.saveAgyHubUrl(hubUrl.trim())
-                agyBackend.agyHubClient.clearCsrfToken()
+                onClearCsrfToken()
             }
             if (bridgeUrl.isNotBlank()) authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
         },
@@ -145,15 +146,17 @@ internal fun ServersSettingsRoute(
 }
 
 /**
- * Settings → Antigravity → Account & CLI: reads auth status directly from [ai.antigem.data.agent.agy.AgyChatBackend].
+ * Settings → Antigravity → Account & CLI.
  */
 @Composable
 internal fun AgyCliSettingsRoute(
     useAcp: Boolean? = null,
-    agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
+    agyAuthInfo: kotlinx.coroutines.flow.StateFlow<ai.antigem.data.remote.AgyHubClient.AgyAuthInfo>,
+    onCancelSignIn: () -> Unit,
+    onSignOut: () -> Unit,
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry?
 ) {
-    val agyAuth by agyBackend.agyAuthInfo.collectAsStateWithLifecycle()
+    val agyAuth by agyAuthInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         (useAcp ?: (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"))
@@ -168,7 +171,7 @@ internal fun AgyCliSettingsRoute(
                     agyStatus,
                     agyAuth,
                     onSignOut = { confirmSignOut = true },
-                    onCancelSignIn = { agyBackend.cancelAgyLogin() }
+                    onCancelSignIn = onCancelSignIn
                 )
                 ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
             }
@@ -195,7 +198,7 @@ internal fun AgyCliSettingsRoute(
             destructive = true,
             onConfirm = {
                 confirmSignOut = false
-                agyBackend.logoutFromAgyHub()
+                onSignOut()
             },
             onDismiss = { confirmSignOut = false }
         )
@@ -213,7 +216,7 @@ private fun MainSettingsMenu(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
+    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val c = ai.antigem.theme.AppColors

@@ -6,7 +6,9 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.agy.AgyChatBackend
+import ai.antigem.data.remote.AgyHubClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import ai.antigem.data.agent.agy.AgyMcpManager
 import ai.antigem.data.agent.agy.AgyPluginsManager
 import ai.antigem.data.agent.agy.AgySecuritySettingsManager
@@ -161,7 +163,12 @@ internal val settingsWriteScope = kotlinx.coroutines.CoroutineScope(
 @Composable
 fun SettingsDialog(
     authPreferences: AuthPreferences,
-    agyBackend: AgyChatBackend,
+    agyIsServerOnline: StateFlow<Boolean?> = MutableStateFlow(null),
+    agyIsBridgeOnline: StateFlow<Boolean?> = MutableStateFlow(null),
+    agyAuthInfo: StateFlow<AgyHubClient.AgyAuthInfo> = MutableStateFlow(AgyHubClient.AgyAuthInfo()),
+    onClearAgyCsrfToken: () -> Unit = {},
+    onCancelAgyLogin: () -> Unit = {},
+    onLogoutAgyHub: () -> Unit = {},
     mcpManager: AgyMcpManager,
     pluginsManager: AgyPluginsManager,
     securityManager: AgySecuritySettingsManager,
@@ -169,7 +176,7 @@ fun SettingsDialog(
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
+    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry? = null,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
@@ -465,7 +472,9 @@ fun SettingsDialog(
 
                         SettingsSection.SERVERS -> ServersSettingsRoute(
                             authPrefs = authPreferences,
-                            agyBackend = agyBackend,
+                            isServerOnlineFlow = agyIsServerOnline,
+                            isBridgeOnlineFlow = agyIsBridgeOnline,
+                            onClearCsrfToken = onClearAgyCsrfToken,
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onOpenLocalTerminal = onOpenLocalTerminal,
@@ -600,7 +609,9 @@ fun SettingsDialog(
 
                         SettingsSection.AGY_CLI -> AgyCliSettingsRoute(
                             useAcp = agySettingsUseAcp,
-                            agyBackend = agyBackend,
+                            agyAuthInfo = agyAuthInfo,
+                            onCancelSignIn = onCancelAgyLogin,
+                            onSignOut = onLogoutAgyHub,
                             agyStatus = agyStatus
                         )
 

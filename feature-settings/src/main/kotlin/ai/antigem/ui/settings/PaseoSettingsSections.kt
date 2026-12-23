@@ -3,7 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.paseo.PaseoAuthMode
-import ai.antigem.data.agent.paseo.PaseoChatBackend
+import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.agent.paseo.PaseoOptionControl
 import ai.antigem.data.agent.paseo.PaseoSelectionState
@@ -62,7 +62,7 @@ internal fun PaseoVersionMenu(
     runtimeId: String?,
     compatible: String,
     installReady: Boolean,
-    backend: PaseoChatBackend,
+    backend: PaseoV2Controller,
     onDismiss: () -> Unit,
 ) {
     var attempts by remember { mutableStateOf(0) }
@@ -226,7 +226,7 @@ internal fun PaseoGuideDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
+internal fun PaseoToolsSetting(backend: PaseoV2Controller, connected: Boolean) {
     var enabled by remember { mutableStateOf<Boolean?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -287,7 +287,7 @@ internal fun isValidWsEndpoint(endpoint: String): Boolean {
 /** The daemon supplies both the control definitions and their effective values. */
 @Composable
 internal fun PaseoNativeProviderOptions(
-    backend: PaseoChatBackend,
+    backend: PaseoV2Controller,
     provider: String,
     model: String?,
     cwd: String,

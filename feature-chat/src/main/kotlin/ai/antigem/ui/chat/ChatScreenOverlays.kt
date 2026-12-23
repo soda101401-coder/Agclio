@@ -94,7 +94,12 @@ internal fun ChatSettingsOverlay(
         SettingsDialog(
             isActive = isVisible && visible,
             authPreferences = viewModel.authPreferences,
-            agyBackend = viewModel.agyBackend,
+            agyIsServerOnline = viewModel.agyBackend.isServerOnline,
+            agyIsBridgeOnline = viewModel.agyBackend.isBridgeOnline,
+            agyAuthInfo = viewModel.agyBackend.agyAuthInfo,
+            onClearAgyCsrfToken = { viewModel.agyHubClient.clearCsrfToken() },
+            onCancelAgyLogin = { viewModel.agyBackend.cancelAgyLogin() },
+            onLogoutAgyHub = { viewModel.agyBackend.logoutFromAgyHub() },
             mcpManager = viewModel.mcpManager,
             pluginsManager = viewModel.pluginsManager,
             securityManager = viewModel.securityManager,
@@ -446,7 +451,7 @@ internal fun ChatNativeOverlaysHost(
             CodexBackgroundTerminalsSheet(viewModel.codexBackend, conversationId, onDismissCodexBackgroundTerminals)
         }
         if (showCodexGoal) {
-            CodexGoalSheet(viewModel.codexBackend, conversationId, onDismissCodexGoal)
+            CodexGoalSheet(viewModel.rustSessionHub.v2Services, conversationId, onDismissCodexGoal)
         }
     }
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->

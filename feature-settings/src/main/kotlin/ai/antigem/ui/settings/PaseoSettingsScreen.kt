@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.paseo.PaseoChatBackend
+import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.agent.paseo.PaseoHostInput
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
@@ -74,7 +74,7 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 }
 
 @Composable
-fun PaseoSettingsScreen(backend: PaseoChatBackend) {
+fun PaseoSettingsScreen(backend: PaseoV2Controller) {
     val saved by backend.connectionConfig.collectAsState()
     val localService by backend.localService.collectAsState()
     var showVersions by remember { mutableStateOf(false) }
