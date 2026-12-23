@@ -71,11 +71,16 @@ def opencode_proxy(binary, token):
             with start(binary, *args) as (port, _):
                 base = "/api/opencode/x"
                 assert request(port, base + "/event")[0] == 401
+                assert request(
+                    port, base + "/session",
+                    {**headers, "Origin": "https://fixture.invalid"},
+                    method="POST", body=b'{}',
+                )[0] == 403
                 assert not upstream_calls
                 status, response_headers, body = request(
                     port, base + "/session?directory=%2Fwork%2Ftwo%20words",
                     {**headers, "Authorization": "Bearer fixture",
-                     "Cookie": "private=1", "Origin": "https://fixture.invalid",
+                     "Cookie": "private=1",
                      "Referer": "https://fixture.invalid", "X-Forwarded-For": "fixture",
                      "Connection": "X-Hop", "X-Hop": "private"},
                     method="POST", body=b'{"text":"fixture"}'

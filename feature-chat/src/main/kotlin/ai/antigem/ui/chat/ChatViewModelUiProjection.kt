@@ -7,10 +7,10 @@ import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.claude.ClaudeModelInfo
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoPermission
-import ai.antigem.data.agent.dsh.DshAccountAlert
-import ai.antigem.data.agent.dsh.DshActionCard
-import ai.antigem.data.agent.dsh.DshAgentTeamState
-import ai.antigem.data.agent.dsh.DshBackgroundJob
+import ai.antigem.protocol.dsh.DshAccountAlert
+import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshAgentTeamState
+import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
 import ai.antigem.data.agent.paseo.PaseoConnectionConfig
 import ai.antigem.data.agent.paseo.PaseoProvider
