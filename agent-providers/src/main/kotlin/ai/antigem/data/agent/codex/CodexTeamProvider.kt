@@ -21,7 +21,9 @@ import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
+import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
@@ -67,7 +69,19 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val liveModels = if (existingBinding != null) fetchLiveProfiles(existingBinding) else emptyList()
         if (liveModels.isNotEmpty()) return liveModels
 
-        val cached = CodexBootCache(app).loadCatalogPreferRust(binding.runtime.id)?.models.orEmpty()
+        val cached = ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
+            val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", binding.runtime.id)
+            ModelCatalogBridgeClient.getCatalog(providerKey, scope = scope).getOrNull()?.let { snapshot ->
+                snapshot.models.map { dto ->
+                    dto.toAiModel(
+                        defaultFamily = ModelFamily.OTHER,
+                        defaultKey = { it },
+                        defaultBaseName = "OpenAI",
+                        defaultModelId = snapshot.defaultModelId,
+                    )
+                }
+            }
+        }.orEmpty()
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
             .map { model ->

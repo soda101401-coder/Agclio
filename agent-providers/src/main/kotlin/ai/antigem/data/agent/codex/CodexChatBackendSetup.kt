@@ -305,13 +305,6 @@ internal fun CodexChatBackend.restartServerImpl(onDone: (String?) -> Unit) {
     }
 }
 
-internal fun CodexChatBackend.initCachedCatalog() {
-    val origin = defaultAccountScope()
-    if (restoreCachedCatalog(origin)) {
-        modelCatalogOwner = origin to null
-    }
-}
-
 internal fun CodexChatBackend.appCommandImpl(text: String): AppCommand? = when (text.trim().lowercase()) {
     "/model", "/models" -> AppCommand.MODEL_PICKER
     "/status", "/usage", "/limits", "/account", "/login", "/logout" -> AppCommand.SETTINGS

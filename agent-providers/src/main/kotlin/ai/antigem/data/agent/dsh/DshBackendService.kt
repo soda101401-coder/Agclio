@@ -101,7 +101,6 @@ class DshBackendService(
     val preferences: DshPreferences = DshPreferences(context),
     internal val nativeSettingsOwner: DshNativeChat? = null,
 ) {
-    internal val bootCache = DshBootCache(context)
     val accountManager = DshAccountManager(
         context = context,
         scope = scope,
@@ -312,7 +311,6 @@ class DshBackendService(
     internal var connectedLocalSessionKey: String? = null
 
     init {
-        restoreBootCache()
         scope.launch {
             DshLocalRuntime.status.collect { status ->
                 if (DshLocalRuntime.usesRemoteEndpoint(context)) return@collect

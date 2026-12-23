@@ -2,6 +2,7 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.data.agent.claude.BridgeStartup
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.dbl
@@ -292,21 +293,6 @@ internal fun CodexChatBackend.modelCatalogScope() : String {
         ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
 }
 
-internal fun CodexChatBackend.restoreCachedCatalog(origin: String) : Boolean {
-    val cached = bootCache.loadCatalog(origin) ?: return false
-    modelEfforts = cached.efforts
-    modelEffortDescriptions = cached.effortDescriptions
-    modelDefaultEffort = cached.defaultEfforts
-    _availableModels.value = cached.models
-    val cur = _selectedModelId.value
-    if (cur.isBlank() || cached.models.none { it.id == cur }) {
-        _selectedModelId.value = prefs.model.value.takeIf { p -> cached.models.any { it.id == p } }
-            ?: cached.models.firstOrNull { it.isDefault }?.id.orEmpty()
-    }
-    syncEfforts()
-    return true
-}
-
 internal fun CodexChatBackend.modelCatalogThreadId() : String? = store.currentConversation.value?.takeIf {
     isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
 }?.id
@@ -340,13 +326,11 @@ internal fun CodexChatBackend.refreshModelsImpl() {
         modelCatalogOwner = owner
         nativeModePresets.value = null
         publishNativeServiceTiers(emptyMap())
-        if (threadId != null || !restoreCachedCatalog(origin)) {
-            _availableModels.value = emptyList()
-            modelEfforts = emptyMap()
-            modelEffortDescriptions = emptyMap()
-            modelDefaultEffort = emptyMap()
-            _efforts.value = emptyList()
-        }
+        _availableModels.value = emptyList()
+        modelEfforts = emptyMap()
+        modelEffortDescriptions = emptyMap()
+        modelDefaultEffort = emptyMap()
+        _efforts.value = emptyList()
     }
     backendScope.launch {
         _isRefreshingModels.value = true
@@ -408,7 +392,35 @@ internal fun CodexChatBackend.refreshModelsImpl() {
                     modelDefaultEffort = nextDefaults
                     _availableModels.value = list
                     if (threadId == null && list.isNotEmpty()) {
-                        bootCache.saveCatalog(origin, list, nextEfforts, nextEffortDescriptions, nextDefaults)
+                        ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
+                            val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", origin)
+                            val modelObjs = list.take(100).map { m ->
+                                buildJsonObject {
+                                    put("id", m.id)
+                                    put("key", m.key)
+                                    put("displayName", m.displayName)
+                                    put("baseName", m.baseName)
+                                    put("family", m.family.name)
+                                    put("isDefault", m.isDefault)
+                                    put("supportsImages", m.supportsImages)
+                                    put("efforts", buildJsonArray { nextEfforts[m.id].orEmpty().forEach { add(JsonPrimitive(it)) } })
+                                    put("effortDescriptions", buildJsonObject {
+                                        nextEffortDescriptions[m.id].orEmpty().forEach { (k, v) -> put(k, v) }
+                                    })
+                                    put("defaultEffort", nextDefaults[m.id].orEmpty())
+                                }
+                            }
+                            backendScope.launch(Dispatchers.IO) {
+                                ModelCatalogBridgeClient.upsertCatalog(
+                                    provider = providerKey,
+                                    models = modelObjs,
+                                    defaultFamily = ModelFamily.OTHER.name,
+                                    defaultBaseName = "OpenAI",
+                                    maxCount = 100,
+                                    scope = scope,
+                                )
+                            }
+                        }
                     }
                     publishNativeServiceTiers(tiers)
                     _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null

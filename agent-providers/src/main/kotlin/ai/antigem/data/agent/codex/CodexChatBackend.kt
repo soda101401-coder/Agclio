@@ -356,13 +356,8 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ models, threads
 
-    internal val bootCache = CodexBootCache(application)
     internal val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
     @Volatile internal var modelCatalogOwner: Pair<String, String?>? = null
-
-    init {
-        initCachedCatalog()
-    }
 
     fun refreshModels() = refreshModelsImpl()
 

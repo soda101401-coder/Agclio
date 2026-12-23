@@ -74,13 +74,7 @@ class DshAccountManager(
         val signingIn: Boolean get() = phase == Phase.SIGNING_IN
     }
 
-    private val bootCache = DshBootCache(context)
-
-    private val _state = MutableStateFlow(
-        bootCache.loadAccount()?.let { cached ->
-            State(profile = cached.profile, balance = cached.balance)
-        } ?: State()
-    )
+    private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     @Volatile
@@ -237,7 +231,6 @@ class DshAccountManager(
             profile = mergedProfile,
             balance = mergedBalance
         )
-        bootCache.saveAccount(mergedProfile, mergedBalance)
     }
 
     suspend fun refreshBalanceOnly(): DshAccountBalance? {
@@ -245,7 +238,6 @@ class DshAccountManager(
         if (!_state.value.signedIn) return null
         val balance = runCatching { client.getAccountBalance() }.getOrNull() ?: return null
         _state.value = _state.value.copy(balance = balance)
-        bootCache.saveAccount(_state.value.profile, balance)
         return balance
     }
 
@@ -355,7 +347,6 @@ class DshAccountManager(
         }
         signInPollJob?.cancel()
         signInPollJob = null
-        bootCache.clearAccount()
         _state.value = current.copy(
             phase = Phase.SIGNED_OUT,
             stage = null,

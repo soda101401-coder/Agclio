@@ -42,40 +42,6 @@ internal fun DshBackendService.currentCacheOrigin(): String {
     return "local:$runtimeId"
 }
 
-internal fun DshBackendService.restoreBootCache() {
-    val origin = currentCacheOrigin()
-    if (_modelCatalog.value.providers.isEmpty()) {
-        bootCache.loadModelCatalog(origin)?.let { applyModelCatalog(it, persist = false) }
-    }
-    if (_permissionPresets.value.isEmpty()) {
-        bootCache.loadPermissionPresets(origin)?.let { cached ->
-            _permissionPresets.value = cached.presets
-            if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset.value = cached.defaultId
-            val current = _activePermissionPreset.value
-            if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || cached.presets.none { it.id == current })) {
-                val resolved = resolvePreferredPermissionPreset(cached.presets)
-                if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
-            }
-        }
-    }
-    if (_agentPresets.value.isEmpty()) {
-        val cachedAgents = bootCache.loadAgentPresets(origin)
-        if (cachedAgents.isNotEmpty()) {
-            _agentPresets.value = cachedAgents
-            if (_activeAgentPreset.value.isBlank()) {
-                cachedAgents.firstOrNull { it.isDefault }?.let { _activeAgentPreset.value = it.id }
-            }
-        }
-    }
-    if (_conversations.value.isEmpty()) {
-        val cachedSessions = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(context)
-            .filterMainBranch(bootCache.loadConversations(origin))
-        if (cachedSessions.isNotEmpty()) {
-            _conversations.value = cachedSessions
-        }
-    }
-}
-
 internal fun DshBackendService.localSessionKey(session: DshLocalRuntime.RunningSession): String =
     "${session.runtimeId}:${session.port}:${session.launchToken}"
 

@@ -216,7 +216,6 @@ internal suspend fun DshBackendService.refreshCatalogAndSessionsImpl(coalesce: B
                         dotRegistry.filterMainBranch(mapSessionSummaries(sessions))
                     )
                     _conversations.value = mapped
-                    bootCache.saveConversations(currentCacheOrigin(), mapped)
                 }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
             }
             launch {
@@ -241,7 +240,6 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
             runCatching {
                 val (presets, catalogDefault) = client.listPermissionPresetsWithDefault()
                 _permissionPresets.value = presets
-                bootCache.savePermissionPresets(currentCacheOrigin(), presets, catalogDefault)
                 if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset.value = catalogDefault
                 val current = _activePermissionPreset.value
                 if (_currentConversation.value == null && stagedPermissionPreset == null && (current.isBlank() || presets.none { it.id == current })) {
@@ -254,7 +252,6 @@ internal suspend fun DshBackendService.refreshPresetsImpl() {
             runCatching {
                 val presets = client.listAgentPresets()
                 _agentPresets.value = presets
-                bootCache.saveAgentPresets(currentCacheOrigin(), presets)
                 if (_activeAgentPreset.value.isBlank()) {
                     presets.firstOrNull { it.isDefault }?.let { _activeAgentPreset.value = it.id }
                 }
@@ -821,11 +818,8 @@ internal suspend fun DshBackendService.markSessionUnreadImpl(sessionId: String):
     refreshConversationBadges()
 }
 
-internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog, persist: Boolean = true) {
+internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog) {
     _modelCatalog.value = catalog
-    if (persist && catalog.providers.isNotEmpty()) {
-        bootCache.saveModelCatalog(currentCacheOrigin(), catalog)
-    }
     val models = catalog.providers
         .filter { it.available }
         .flatMap { p ->
