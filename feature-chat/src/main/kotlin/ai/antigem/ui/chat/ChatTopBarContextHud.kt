@@ -1,15 +1,13 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.local.LocalServerStatus
-import ai.antigem.data.local.LocalServerManager
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.data.preferences.AppBuildConfig
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionMcpServer
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
-import ai.antigem.data.agent.codex.readSessionMcpStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ContextWindowState
@@ -82,7 +80,8 @@ import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 internal class TopBarContextHudState {
     val pull = HudPull()
     var conversation by mutableStateOf<Conversation?>(null)
-    var codexBackend by mutableStateOf<CodexSessionFacade?>(null)
+    var loadSessionMcpStatus by mutableStateOf<(suspend (String) -> CodexSessionMcpStatus?)?>(null)
+    var isLocalServerErrorFlow: Flow<Boolean> = flowOf(false)
     var agentLabel by mutableStateOf("")
     var activeAgent by mutableStateOf(AgentKind.AGY)
     var activeAcpBrand by mutableStateOf<ChatAcpBrand?>(null)
@@ -365,8 +364,8 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
 private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
     val inputEnabled = state.pull.interactive
     val conv = state.conversation
-    val backend = state.codexBackend
-    val hasLiveCodex = conv.hasCodexMcpSessionSummary() && backend != null
+    val loadMcpStatus = state.loadSessionMcpStatus
+    val hasLiveCodex = conv.hasCodexMcpSessionSummary() && loadMcpStatus != null
     val threadId = if (hasLiveCodex) conv?.id else null
     val openMcp = state.onOpenMcp
 
@@ -376,13 +375,13 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
     var expanded by remember(threadId) { mutableStateOf(false) }
 
     LaunchedEffect(threadId, state.pull.mounted, refreshSeq) {
-        if (threadId == null || backend == null) {
+        if (threadId == null || loadMcpStatus == null) {
             loading = false
             snapshot = null
             return@LaunchedEffect
         }
         loading = true
-        snapshot = backend.readSessionMcpStatus(threadId)
+        snapshot = loadMcpStatus(threadId)
         loading = false
     }
 
@@ -692,11 +691,11 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     val review = state.onOpenNativeReview
     val terminals = state.onOpenNativeTerminals
     val hasPrimaryActions = review != null || terminals != null
-    val localServerStatus by LocalServerManager.status.collectAsState()
+    val isLocalServerError by state.isLocalServerErrorFlow.collectAsStateWithLifecycle(initialValue = false)
     val phase = state.liveRunSnapshot?.phase
     val showServerLogs = AppBuildConfig.isDebug || state.agentStatus?.color == AppColors.danger ||
         phase == AgentRunPhase.FAILED || phase == AgentRunPhase.INTERRUPTED ||
-        localServerStatus is LocalServerStatus.Error
+        isLocalServerError
     if (!hasPrimaryActions && !showServerLogs) return
     DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     if (hasPrimaryActions) {

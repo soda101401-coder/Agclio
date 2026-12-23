@@ -350,7 +350,7 @@ internal fun ChatComposerArea(
         activeControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING &&
         activeControls.approval == null && acpComposer?.first == null
 
-    val isPlanModeActive = rememberActivePlanMode(viewModel = viewModel, state = state)
+    val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
     val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage
     val hasBlockingComposerOverlay = requestPhase != null ||
         allQueuedMessages.isNotEmpty() ||
@@ -637,17 +637,3 @@ internal fun ChatComposerArea(
     )
 }
 
-@Composable
-private fun rememberActivePlanMode(
-    viewModel: ChatViewModel,
-    state: ChatComposerUiState,
-): Boolean {
-    if (state.isReadOnlyChat) return false
-    return when {
-        state.isDshChat -> viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle().value
-        state.isCodexChat -> viewModel.codexBackend.planMode.collectAsStateWithLifecycle().value == true
-        state.isClaudeChat -> viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle().value.equals("plan", ignoreCase = true)
-        state.isAgyChat -> viewModel.securityManager.isPlanModeActive.collectAsStateWithLifecycle().value
-        else -> false
-    }
-}

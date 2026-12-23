@@ -119,32 +119,13 @@ internal fun ChatHistoryDrawerHost(
     val runStates by viewModel.activeRunStates.collectAsState()
     val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsState()
     val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
-    val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
     val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
     val paseoError by viewModel.paseoBackend.error.collectAsState()
-    val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
-    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
-    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
-    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
-    val connectedAcpIds = remember(acpForkSessions) {
-        acpForkSessions.keys.filterTo(HashSet()) { id ->
-            acpForkSessions[id]?.let { it.connected && !it.connecting } == true
-        }
-    }
-    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
-        buildSet {
-            if (!openCodeConnected) add(AgentKind.OPENCODE)
-            if (!dshConnected) add(AgentKind.DSH)
-        }
-    }
-    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
-        if (!openCodeConnected) emptyMap() else buildMap {
-            for (child in openCodeChildren) {
-                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
-                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
-            }
-        }
-    }
+    val connectivity by viewModel.backendConnectivityState.collectAsStateWithLifecycle()
+    val paseoConnected = connectivity.paseoConnected
+    val connectedAcpIds = connectivity.connectedAcpIds
+    val unavailableNativeAgents = connectivity.unavailableNativeAgents
+    val openCodeChildWaits = connectivity.openCodeChildWaits
     val enabledAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
     var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
@@ -217,7 +198,7 @@ internal fun ChatHistoryDrawerHost(
                 modifier = navigationBarReporter,
                 drawerState = drawerState,
                 conversations = conversations,
-                canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },
+                canForkAcp = { id -> id in connectivity.acpSessionIds && viewModel.acpBackend.canFork(id) },
                 providerCapabilities = providerCapabilities,
                 currentProviderCapabilities = viewModel.backendRegistry::capabilitiesFor,
                 paseoEnabled = paseoConfig.enabled,

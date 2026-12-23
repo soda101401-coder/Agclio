@@ -539,47 +539,21 @@ private fun NeedsYouDrawerBadge(
     modifier: Modifier = Modifier,
 ) {
     val activeRunStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
-    val acpSessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
-    val openCodeConnected by viewModel.openCodeBackend.focusedEventStreamConnected.collectAsStateWithLifecycle()
-    val openCodeChildren by viewModel.openCodeBackend.childInteractions.collectAsStateWithLifecycle()
-    val dshConnected by viewModel.dshBackend.connected.collectAsStateWithLifecycle()
-    val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
-    val connectedAcpIds = remember(acpSessions) {
-        acpSessions.keys.filterTo(HashSet()) { id ->
-            acpSessions[id]?.let { it.connected && !it.connecting } == true
-        }
-    }
-    val unavailableNativeAgents = remember(openCodeConnected, dshConnected) {
-        buildSet {
-            if (!openCodeConnected) add(AgentKind.OPENCODE)
-            if (!dshConnected) add(AgentKind.DSH)
-        }
-    }
-    val openCodeChildWaits = remember(openCodeConnected, openCodeChildren) {
-        if (!openCodeConnected) emptyMap() else buildMap {
-            for (child in openCodeChildren) {
-                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
-                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
-            }
-        }
-    }
+    val connectivity by viewModel.backendConnectivityState.collectAsStateWithLifecycle()
     val needsYouCount = remember(
         conversations,
         activeRunStates,
         currentConversationId,
-        connectedAcpIds,
-        unavailableNativeAgents,
-        paseoConnected,
-        openCodeChildWaits,
+        connectivity,
     ) {
         countNeedsYouSessions(
             conversations = conversations,
             runStates = activeRunStates,
             excludeConversationId = currentConversationId,
-            connectedAcpIds = connectedAcpIds,
-            unavailableNativeAgents = unavailableNativeAgents,
-            paseoConnected = paseoConnected,
-            openCodeChildWaits = openCodeChildWaits,
+            connectedAcpIds = connectivity.connectedAcpIds,
+            unavailableNativeAgents = connectivity.unavailableNativeAgents,
+            paseoConnected = connectivity.paseoConnected,
+            openCodeChildWaits = connectivity.openCodeChildWaits,
         )
     }
     val showNeedsYouBadge = needsYouCount > 0 &&

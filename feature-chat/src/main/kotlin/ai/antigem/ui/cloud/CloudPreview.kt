@@ -123,51 +123,6 @@ fun CloudPausedSurfaceBanner(
     }
 }
 
-/** Inline paused-environment notice for the cloud Artifact Viewer. */
-@Composable
-fun CloudArtifactPausedNotice(
-    conversationId: String,
-    errorText: String? = null,
-    modifier: Modifier = Modifier,
-    onResumed: () -> Unit = {},
-) = CloudPausedSurfaceBanner(
-    conversationId = conversationId,
-    surface = CloudPreviewSurface.ARTIFACT_VIEWER,
-    modifier = modifier,
-    errorText = errorText,
-    onResumed = onResumed
-)
-
-/** Inline paused-environment notice for the cloud Directory Viewer. */
-@Composable
-fun CloudDirectoryPausedNotice(
-    conversationId: String,
-    errorText: String? = null,
-    modifier: Modifier = Modifier,
-    onResumed: () -> Unit = {},
-) = CloudPausedSurfaceBanner(
-    conversationId = conversationId,
-    surface = CloudPreviewSurface.DIRECTORY_VIEWER,
-    modifier = modifier,
-    errorText = errorText,
-    onResumed = onResumed
-)
-
-/** Inline paused-environment notice for the cloud Workspace File Explorer. */
-@Composable
-fun CloudFileExplorerPausedNotice(
-    conversationId: String,
-    errorText: String? = null,
-    modifier: Modifier = Modifier,
-    onResumed: () -> Unit = {},
-) = CloudPausedSurfaceBanner(
-    conversationId = conversationId,
-    surface = CloudPreviewSurface.FILE_EXPLORER,
-    modifier = modifier,
-    errorText = errorText,
-    onResumed = onResumed
-)
-
 private val previewPortPatterns by lazy {
     listOf(
         Regex("""(?:--port|-p|PORT=|--listen)[ =]?(\d{2,5})\b"""),

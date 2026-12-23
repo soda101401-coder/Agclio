@@ -7,6 +7,7 @@ import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoSubmission
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -240,5 +241,92 @@ internal fun ChatViewModel.messageSendActionsFor(
     val backend = backendRegistry.messageDeliveryBackend(active) ?: return null
     return MessageSendActions(active.id) { id ->
         backend.retryMessageDelivery(active.id, id)
+    }
+}
+
+@androidx.compose.runtime.Immutable
+internal data class ChatBackendConnectivityState(
+    val connectedAcpIds: Set<String> = emptySet(),
+    val acpSessionIds: Set<String> = emptySet(),
+    val unavailableNativeAgents: Set<AgentKind> = emptySet(),
+    val paseoConnected: Boolean = false,
+    val openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
+)
+
+internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBackendConnectivityState> {
+    val acpIdsFlow = acpBackend.sessions
+        .map { sessions ->
+            val connected = HashSet<String>()
+            for ((id, session) in sessions) {
+                if (session.connected && !session.connecting) connected.add(id)
+            }
+            connected to sessions.keys.toSet()
+        }
+        .distinctUntilChanged()
+
+    return combine(
+        acpIdsFlow,
+        openCodeBackend.focusedEventStreamConnected,
+        openCodeBackend.childInteractions,
+        dshBackend.connected,
+        paseoBackend.connected,
+    ) { (connectedAcpIds, acpSessionIds), openCodeConnected, openCodeChildren, dshConnected, paseoConnected ->
+        val unavailableNativeAgents = buildSet {
+            if (!openCodeConnected) add(AgentKind.OPENCODE)
+            if (!dshConnected) add(AgentKind.DSH)
+        }
+        val openCodeChildWaits = if (!openCodeConnected) emptyMap() else buildMap {
+            for (child in openCodeChildren) {
+                if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
+                else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)
+            }
+        }
+        ChatBackendConnectivityState(
+            connectedAcpIds = connectedAcpIds,
+            acpSessionIds = acpSessionIds,
+            unavailableNativeAgents = unavailableNativeAgents,
+            paseoConnected = paseoConnected,
+            openCodeChildWaits = openCodeChildWaits,
+        )
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatBackendConnectivityState())
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildFocusedPlanModeActiveFlow(): StateFlow<Boolean> = combine(
+    store.currentConversation,
+    newChatAgent,
+) { conv, draftAgent ->
+    if (conv?.readOnly == true) null
+    else {
+        val mode = ChatAgentMode(conv, draftAgent)
+        when {
+            mode.isDsh -> AgentKind.DSH
+            mode.isCodex -> AgentKind.CODEX
+            mode.isClaude -> AgentKind.CLAUDE
+            mode.isAgy -> AgentKind.AGY
+            else -> null
+        }
+    }
+}.distinctUntilChanged().flatMapLatest { kind ->
+    when (kind) {
+        AgentKind.DSH -> dshBackend.planModeActive
+        AgentKind.CODEX -> codexBackend.planMode.map { it == true }
+        AgentKind.CLAUDE -> claudeBackend.permissionMode.map { it.equals("plan", ignoreCase = true) }
+        AgentKind.AGY -> securityManager.isPlanModeActive
+        else -> flowOf(false)
+    }
+}.distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+internal fun ChatViewModel.exitFocusedPlanModeImpl() {
+    val conv = store.currentConversation.value
+    if (conv?.readOnly == true) return
+    val mode = ChatAgentMode(conv, newChatAgent.value)
+    when {
+        mode.isDsh -> dshBackend.exitPlanMode()
+        mode.isCodex -> codexBackend.setPlanMode(false, conv?.id)
+        mode.isClaude -> claudeBackend.setComposerPlanMode(false)
+        mode.isAgy -> securityManager.setPlanningMode(false)
     }
 }

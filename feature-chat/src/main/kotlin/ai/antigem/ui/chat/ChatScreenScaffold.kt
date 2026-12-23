@@ -1,6 +1,11 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerStatus
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.domain.model.AgentKind
@@ -169,10 +174,18 @@ internal fun ChatScreenScaffold(
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
+    val localServerErrorFlow = remember {
+        LocalServerManager.status.map { it is LocalServerStatus.Error }.distinctUntilChanged()
+    }
+    val loadSessionMcpStatus: suspend (String) -> ai.antigem.data.agent.codex.CodexSessionMcpStatus? =
+        remember(viewModel.codexBackend) {
+            { threadId -> viewModel.codexBackend.readSessionMcpStatus(threadId) }
+        }
     val contextHudState = remember(currentConv?.id, newChatAgent, isTopBarVisible) { TopBarContextHudState() }
     androidx.compose.runtime.SideEffect {
         contextHudState.conversation = currentConv
-        contextHudState.codexBackend = viewModel.codexBackend
+        contextHudState.loadSessionMcpStatus = loadSessionMcpStatus
+        contextHudState.isLocalServerErrorFlow = localServerErrorFlow
         contextHudState.onOpenMcp = onOpenMcp
         contextHudState.liveRunSnapshot = liveRunSnapshot
     }

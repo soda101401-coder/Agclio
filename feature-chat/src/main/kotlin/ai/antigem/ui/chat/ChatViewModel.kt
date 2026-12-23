@@ -744,6 +744,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val focusedPaseoQuota: StateFlow<ModelQuota?> = buildFocusedPaseoQuotaFlow()
     val focusedModelNames: StateFlow<Map<String, String>> = buildFocusedModelNamesFlow()
     val focusedBackendSlashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = buildFocusedBackendSlashCommandsFlow()
+    internal val backendConnectivityState: StateFlow<ChatBackendConnectivityState> = buildBackendConnectivityStateFlow()
+    val isFocusedPlanModeActive: StateFlow<Boolean> = buildFocusedPlanModeActiveFlow()
+    fun exitFocusedPlanMode() = exitFocusedPlanModeImpl()
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================
