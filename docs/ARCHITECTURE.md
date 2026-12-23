@@ -67,6 +67,8 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 - 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话与外围业务契约：会话运行时（`GET /api/v2/sessions`、`GET /api/v2/sessions/snapshot`、`POST /api/v2/sessions/command`、`POST /api/v2/sessions/ingest`、`GET /api/v2/sessions/ws`）、统一账号与配额（`GET/POST /api/v2/auth/status`、`POST /api/v2/auth/login|logout`）、只读 ACP 本地发现与持久化注册表（`GET /api/v2/acp/discover`、`GET/POST /api/v2/acp/registry`）以及斜杠命令/全局上下文/提示词展开管道（`GET/POST /api/v2/prompts/slash|context`、`POST /api/v2/prompts/expand`）。所有状态与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime` 且全部挂接 Rust 后台实时事件泵（stdio / stdout / SSE / NDJSON），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
 
+- 本地与远端共享项目目录统一由 Rust `/api/projects` 枚举；自定义项目名称及顺序以服务回执为准。Android 不另扫项目根目录，会话目录仅补充历史中的工作区，设备上的选中项仍是 UI 偏好。
+
 - Rust 目录和用量服务使用有界的解码缓存，磁盘文件替换或删除后重读。同一 profile 的写入锁由磁盘任务持有。轨迹按 profile 和会话保存，增量更新复投影受影响的尾部，保留附件、工具输出和子代理结果。发送、取消和审批继续由现有 Agent 驱动执行。
 
 - 本机 AGY 和 OpenCode 在模型目录为空时异步回填 Rust 缓存，按发起时的运行环境和存储范围校验结果。AGY 在回合结束且历史前缀齐全时镜像用量至 Rust 账本。同一存储范围及会话的写入按提交顺序执行，账本保留较新的带时间戳快照。AGY 切换会话只重置 Kotlin 展示状态。

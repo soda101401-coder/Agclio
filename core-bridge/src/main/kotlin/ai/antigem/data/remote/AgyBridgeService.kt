@@ -32,11 +32,6 @@ data class AgyConversationSummary(
     val lastActivity: String? = null
 )
 
-data class AgyProjectSummary(
-    val name: String,
-    val path: String
-)
-
 data class AgyActiveInstance(
     val conversationId: String,
     val model: String,
@@ -431,9 +426,6 @@ class AgyBridgeService(
         httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
     ): Result<List<ChatMessage>> =
         fetchConversationMessagesImpl(conversationId, httpBaseUrl)
-
-    suspend fun fetchProjects(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Result<List<AgyProjectSummary>> =
-        fetchProjectsImpl(httpBaseUrl)
 
     suspend fun prewarm(
         conversationId: String?,

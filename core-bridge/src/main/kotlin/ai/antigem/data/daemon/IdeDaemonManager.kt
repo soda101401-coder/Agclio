@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 enum class DaemonStatus {
     STOPPED,
@@ -108,31 +109,30 @@ object IdeDaemonManager {
     private val _openTabs = MutableStateFlow<List<OpenTab>>(emptyList())
     val openTabs: StateFlow<List<OpenTab>> = _openTabs.asStateFlow()
 
+    @Volatile private var projectListScope: String? = null
+    private val projectRead = AtomicLong()
+
     suspend fun loadProjects(conversations: List<ai.antigem.domain.model.Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
-        var daemonList = IdeApiClient.getProjects()
-        if (daemonList.isEmpty() && AuthPreferences.isRemoteEndpoint()) {
-            val httpUrl = AuthPreferences.currentBridgeHttpUrl
-            val res = ai.antigem.data.remote.AgyBridgeService.instance.fetchProjects(httpUrl)
-            if (res.isSuccess) {
-                daemonList = res.getOrThrow().map { ProjectItem(it.name, it.path) }
-            }
+        val read = projectRead.incrementAndGet()
+        val connection = RustPublicServices.editorConnectionScope()
+        val registry = IdeApiClient.getProjects(connection)
+        val current = RustPublicServices.editorConnectionScope()
+        if (read != projectRead.get() || connection != current) {
+            return@withContext _projects.value.takeIf { projectListScope == current }.orEmpty()
         }
+        if (registry == null && projectListScope == connection) return@withContext _projects.value
+
         val context = appContext
         val runtime = context?.takeUnless { AuthPreferences.currentRemoteMode }?.let(RuntimeEnvironments::current)
         val active = _activeProject.value
-        var sharedPrefix: String? = null
         val merged = if (context == null || runtime == null) {
-            mergeProjects(conversations, daemonList, active)
+            mergeProjects(conversations, registry.orEmpty())
         } else {
-            // A renamed project can outlive its directory in both history and preferences.
-            val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context)
-            sharedPrefix = RuntimeEnvironments.appWorkspacePath(context, root.absolutePath) + "/"
-            val discovered = root.listFiles().orEmpty().filter {
-                !it.isHidden && it.isDirectory && !java.nio.file.Files.isSymbolicLink(it.toPath())
-            }.sortedBy { it.name }.map { ProjectItem(it.name, it.absolutePath) }
-            mergeProjects(conversations, daemonList + discovered, active) { raw ->
+            fun displayPath(path: String) = RuntimeEnvironments.appWorkspacePath(context, path)
+            mergeProjects(conversations, registry.orEmpty(), active, ::displayPath) { raw ->
+                // A history entry is not a registered project and can outlive its directory.
                 runCatching {
-                    val appPath = RuntimeEnvironments.appWorkspacePath(context, raw)
+                    val appPath = displayPath(raw)
                     if (!appPath.startsWith("/")) return@runCatching ""
                     val direct = java.io.File(appPath)
                     if (direct.isDirectory && direct.canExecute()) return@runCatching appPath
@@ -142,13 +142,26 @@ object IdeDaemonManager {
                 }.getOrDefault("")
             }
         }
+        val settled = RustPublicServices.editorConnectionScope()
+        if (read != projectRead.get() || connection != settled) {
+            return@withContext _projects.value.takeIf { projectListScope == settled }.orEmpty()
+        }
         _projects.value = merged
-        // A conversation HOME is not a default Git repository.
-        if (active == null) {
-            _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(sharedPrefix.orEmpty()) })
-        } else if (context != null && runtime != null) {
-            val selected = RuntimeEnvironments.appWorkspacePath(context, active.path)
-            _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
+        if (registry != null) {
+            projectListScope = connection
+            // A conversation HOME is not a default Git repository.
+            if (active == null) {
+                val prefix = if (context != null && runtime != null) {
+                    val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context)
+                    RuntimeEnvironments.appWorkspacePath(context, root.absolutePath) + "/"
+                } else ""
+                _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(prefix) })
+            } else if (context != null && runtime != null) {
+                val selected = RuntimeEnvironments.appWorkspacePath(context, active.path)
+                _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
+            }
+        } else {
+            projectListScope = null
         }
         merged
     }

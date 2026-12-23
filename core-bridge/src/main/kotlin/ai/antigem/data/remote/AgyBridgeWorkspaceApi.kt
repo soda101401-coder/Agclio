@@ -397,43 +397,6 @@ internal suspend fun AgyBridgeService.fetchConversationMessagesImpl(
     }
 }
 
-internal suspend fun AgyBridgeService.fetchProjectsImpl(httpBaseUrl: String): Result<List<AgyProjectSummary>> =
-    withContext(Dispatchers.IO) {
-        try {
-            if (!awaitBridgeReady()) {
-                return@withContext Result.failure(Exception("IDE 桥接离线"))
-            }
-            val request = Request.Builder()
-                .url("$httpBaseUrl/api/projects")
-                .get()
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception("HTTP ${response.code}"))
-                }
-                val body = response.body?.string() ?: "{}"
-                val json = JSONObject(body)
-                val arr = json.optJSONArray("projects") ?: JSONArray()
-                val list = mutableListOf<AgyProjectSummary>()
-
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    list.add(
-                        AgyProjectSummary(
-                            name = obj.getString("name"),
-                            path = obj.getString("path")
-                        )
-                    )
-                }
-                Result.success(list)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "fetchProjects failed: ${e.message}")
-            Result.failure(e)
-        }
-    }
-
 internal suspend fun AgyBridgeService.prewarmImpl(
     conversationId: String?,
     model: String,

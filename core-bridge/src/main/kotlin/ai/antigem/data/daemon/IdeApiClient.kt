@@ -1,7 +1,9 @@
 package ai.antigem.data.daemon
 
 import android.util.Log
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,39 +24,30 @@ fun mergeProjects(
     conversations: List<ai.antigem.domain.model.Conversation> = emptyList(),
     daemonProjects: List<ProjectItem> = emptyList(),
     activeProject: ProjectItem? = null,
-    normalizePath: (String) -> String = { it }
+    normalizePath: (String) -> String = { it },
+    normalizeFallbackPath: (String) -> String = normalizePath,
 ): List<ProjectItem> {
-    val list = mutableListOf<ProjectItem>()
-    val seenPaths = mutableSetOf<String>()
-
-    // 1. Add conversations workspace paths (from AGY)
-    conversations.asSequence().map { it.workspaceUri }.filter { it.isNotBlank() }.distinct().forEach { uri ->
-        run {
-            val path = normalizePath(uri.removePrefix("file://").trimEnd('/'))
-            if (path.isNotBlank() && seenPaths.add(path)) {
-                val name = java.io.File(path).name.ifBlank { "Workspace" }
-                list.add(ProjectItem(name = name, path = path, isCustom = false))
-            }
-        }
+    val projects = LinkedHashMap<String, ProjectItem>()
+    for (project in daemonProjects) {
+        val path = normalizePath(project.path)
+        if (path.isNotBlank()) projects.putIfAbsent(path, project.copy(path = path))
     }
 
-    // 2. Add daemon & saved projects
-    daemonProjects.forEach { proj ->
-        val path = normalizePath(proj.path)
-        if (path.isNotBlank() && seenPaths.add(path)) {
-            list.add(proj.copy(path = path))
+    // The project registry owns named entries and order. History only supplements it.
+    for (uri in conversations.asSequence().map { it.workspaceUri }.filter { it.isNotBlank() }.distinct()) {
+        val raw = uri.removePrefix("file://").trimEnd('/')
+        if (normalizePath(raw) in projects) continue
+        val path = normalizeFallbackPath(raw)
+        if (path.isNotBlank() && path !in projects) {
+            val name = java.io.File(path).name.ifBlank { "Workspace" }
+            projects[path] = ProjectItem(name, path)
         }
     }
-
-    // 3. Add active project if not already present
-    activeProject?.let {
-        val path = normalizePath(it.path)
-        if (path.isNotBlank() && seenPaths.add(path)) {
-            list.add(it.copy(path = path))
-        }
+    if (activeProject != null && normalizePath(activeProject.path) !in projects) {
+        val path = normalizeFallbackPath(activeProject.path)
+        if (path.isNotBlank()) projects.putIfAbsent(path, activeProject.copy(path = path))
     }
-
-    return list
+    return projects.values.toList()
 }
 
 data class FsItemNode(
@@ -152,47 +145,31 @@ object IdeApiClient {
         }
     }
 
-    suspend fun getProjects(): List<ProjectItem> = withContext(Dispatchers.IO) {
+    suspend fun getProjects(scope: String): List<ProjectItem>? = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url("$baseUrl/api/projects")
+                .tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string() ?: return@withContext emptyList()
-                val list = mutableListOf<ProjectItem>()
-                if (bodyStr.trim().startsWith("[")) {
-                    val jsonArr = JSONArray(bodyStr)
-                    for (i in 0 until jsonArr.length()) {
-                        val obj = jsonArr.getJSONObject(i)
-                        list.add(
-                            ProjectItem(
-                                name = obj.getString("name"),
-                                path = obj.getString("path"),
-                                isCustom = obj.optBoolean("isCustom", false)
-                            )
-                        )
-                    }
-                } else {
-                    val jsonObj = JSONObject(bodyStr)
-                    val jsonArr = jsonObj.optJSONArray("projects") ?: JSONArray()
-                    for (i in 0 until jsonArr.length()) {
-                        val obj = jsonArr.getJSONObject(i)
-                        list.add(
-                            ProjectItem(
-                                name = obj.getString("name"),
-                                path = obj.getString("path"),
-                                isCustom = obj.optBoolean("isCustom", false)
-                            )
-                        )
-                    }
+                if (!response.isSuccessful) return@withContext null
+                val body = response.body?.string()?.trimStart() ?: return@withContext null
+                val entries = if (body.startsWith("[")) JSONArray(body) else {
+                    val envelope = JSONObject(body)
+                    if (!envelope.optBoolean("success", true)) return@withContext null
+                    envelope.getJSONArray("projects")
                 }
-                list
+                List(entries.length()) { index ->
+                    val item = entries.getJSONObject(index)
+                    ProjectItem(item.getString("name"), item.getString("path"), item.optBoolean("isCustom"))
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching projects", e)
-            emptyList()
+            null
         }
     }
 

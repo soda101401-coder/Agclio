@@ -104,49 +104,37 @@ impl ProjectsState {
     }
 
     pub fn list(&self) -> std::io::Result<Vec<ProjectSummary>> {
+        let root = match self.projects_dir.canonicalize() {
+            Ok(path) => path,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut dirs = Vec::new();
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
+                dirs.push(entry.path());
+            }
+        }
+        dirs.sort();
+
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        let custom = self.load_custom()?;
-        let canonical_root = if custom.is_empty() { None } else { self.projects_dir.canonicalize().ok() };
-        for mut item in custom {
+        for mut item in self.load_custom()? {
             if let Ok(path) = shared_project_directory(&self.projects_dir, Path::new(&item.path)) {
-                if !path.is_dir() || canonical_root.as_ref() == Some(&path) { continue; }
+                if path == root { continue; }
                 item.path = path.to_string_lossy().into_owned();
                 item.is_custom = true;
                 if seen.insert(item.path.clone()) { out.push(item); }
             }
         }
-
-        if let Ok(entries) = fs::read_dir(&self.projects_dir) {
-            let mut dirs: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
-                        && !p
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("")
-                            .starts_with('.')
-                })
-                .collect();
-            dirs.sort();
-            for p in dirs {
-                let s = p.to_string_lossy().into_owned();
-                if seen.insert(s.clone()) {
-                    let name = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| s.clone());
-                    out.push(ProjectSummary {
-                        name,
-                        path: s,
-                        is_custom: false,
-                    });
-                }
+        for dir in dirs {
+            let path = dir.to_string_lossy().into_owned();
+            if seen.insert(path.clone()) {
+                let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                out.push(ProjectSummary { name, path, is_custom: false });
             }
         }
-
         Ok(out)
     }
 }
@@ -327,6 +315,54 @@ fn create_project_sync(state: ProjectsState, req: CreateProjectReq) -> (StatusCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn first_workspace_get_distinguishes_missing_root_from_broken_root() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("projects");
+        let state = ProjectsState { home_dir: home.path().to_owned(), projects_dir: projects.clone() };
+        let app = axum::Router::new()
+            .route("/api/projects", axum::routing::get(list_projects))
+            .route("/api/projects/add", axum::routing::post(add_project))
+            .route("/api/projects/remove", axum::routing::post(remove_project))
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let client = reqwest::Client::new();
+        let list_url = format!("{base}/api/projects");
+        let first = client.get(&list_url).send().await.unwrap();
+        assert_eq!(first.status(), StatusCode::OK, "first launch without a project root");
+        assert_eq!(first.json::<serde_json::Value>().await.unwrap()["projects"], json!([]));
+        assert!(!projects.exists(), "a read must not create the root");
+
+        fs::write(&projects, b"not a directory").unwrap();
+        let broken = client.get(&list_url).send().await.unwrap();
+        assert_eq!(broken.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(broken.json::<serde_json::Value>().await.unwrap()["success"], false);
+
+        fs::remove_file(&projects).unwrap();
+        let nested = projects.join("a/sub");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(projects.join("z")).unwrap();
+        fs::create_dir(projects.join(".hidden")).unwrap();
+        let add = client.post(format!("{base}/api/projects/add"))
+            .json(&json!({"path": nested, "name":"My alias"})).send().await.unwrap();
+        assert_eq!(add.status(), StatusCode::OK);
+        let loaded = client.get(&list_url).send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+        assert_eq!(loaded["projects"].as_array().unwrap().len(), 3);
+        assert_eq!(loaded["projects"][0]["name"], "My alias");
+        assert_eq!(loaded["projects"][0]["isCustom"], true);
+        assert_eq!(loaded["projects"][1]["name"], "a");
+        assert_eq!(loaded["projects"][2]["name"], "z");
+        let remove = client.post(format!("{base}/api/projects/remove"))
+            .json(&json!({"path": nested})).send().await.unwrap();
+        assert_eq!(remove.status(), StatusCode::OK);
+        let loaded = client.get(&list_url).send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+        assert_eq!(loaded["projects"].as_array().unwrap().len(), 2);
+        assert!(nested.is_dir(), "unregister does not delete the project");
+        server.abort();
+    }
 
     #[tokio::test]
     async fn add_project_resolves_once_and_preserves_custom_name() {
