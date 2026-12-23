@@ -59,8 +59,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 
-private const val COORDINATOR_IDLE_ROTATE_MS = 45L * 60L * 1_000L
-private const val COORDINATOR_MAX_TURNS = 24
 private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
 
 internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
@@ -342,18 +340,6 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
     }
     val now = System.currentTimeMillis()
 
-    // Silent idle / turn-cap session rotation for Coordinator (Solo) mode when no child tasks are active.
-    val lastActive = coordinatorLastActiveByThread[threadId] ?: 0L
-    val priorTurns = coordinatorTurnCountByThread[threadId] ?: 0
-    val shouldRotate = _uiState.value.activeNodes.isEmpty() && (
-        (lastActive > 0L && now - lastActive >= COORDINATOR_IDLE_ROTATE_MS) ||
-            priorTurns >= COORDINATOR_MAX_TURNS
-        )
-    if (shouldRotate) {
-        coordinatorTopicEffortByThread.remove(threadId)
-        coordinatorTurnCountByThread.remove(threadId)
-    }
-
     // Dot IM always runs strictly inside its isolated headless DotGroupRuntime session and
     // never borrows or mutates the main Workspace ChatViewModel conversation.
     if (!usesIsolatedSoloRuntime(activeCoordinator)) {
@@ -384,6 +370,7 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         now = now,
         uiAttachments = snapshotUi,
         payloadAttachments = snapshotPayloads,
+        checkRotation = true,
     )
 }
 
@@ -398,25 +385,16 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     payloadAttachments: List<ChatAttachment> = emptyList(),
     voiceDirective: String? = null,
     overrideModelId: String? = null,
+    checkRotation: Boolean = false,
     onVoiceStreamingText: ((String, Boolean) -> Unit)? = null,
     onVoiceEndedWithoutReply: (() -> Unit)? = null,
 ) {
     coordinatorAgent.value = activeCoordinator
-    coordinatorLastActiveByThread[threadId] = now
-    coordinatorTurnCountByThread[threadId] = (coordinatorTurnCountByThread[threadId] ?: 0) + 1
-
-    val desiredEffort = if (
-        coordinatorTopicEffortByThread[threadId] == TeamDotEffortPolicy.EFFORT_HIGH ||
-        TeamDotEffortPolicy.isComplexTaskPrompt(text)
-    ) {
-        TeamDotEffortPolicy.EFFORT_HIGH
-    } else {
-        TeamDotEffortPolicy.EFFORT_LOW
-    }
-    coordinatorTopicEffortByThread[threadId] = desiredEffort
-
+    val previousActiveAt = coordinatorLastActiveByThread[threadId] ?: 0L
+    val previousTurns = coordinatorTurnCountByThread[threadId] ?: 0
+    val stickyHigh = coordinatorTopicEffortByThread[threadId] == TeamDotEffortPolicy.EFFORT_HIGH
+    val hasActiveChildren = _uiState.value.activeNodes.isNotEmpty()
     val config = prefs.config.value
-    val resolvedEffort = config.dotReasoningChoiceId.ifBlank { desiredEffort }
     val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
     val modelId = overrideModelId?.ifBlank { null }
         ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
@@ -494,43 +472,63 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             },
         )
         try {
-            val result = viewModel.teamRuntime.dotGroup.runMemberTurn(
-                roomId = threadId,
-                memberId = "solo:${activeCoordinator.name.lowercase()}",
-                kind = activeCoordinator,
-                modelId = modelId,
-                displayName = displayName,
-                initialPrompt = {
-                    buildIsolatedSoloInitialPrompt(
-                        threadId = threadId,
-                        triggerUserId = userBubbleId,
-                        userText = basePrompt,
-                        outboundPrompt = outboundPrompt,
-                        activeCoordinator = activeCoordinator,
-                        config = config,
-                        enabledPool = enabledPool,
-                        isComplex = desiredEffort == TeamDotEffortPolicy.EFFORT_HIGH,
-                    )
-                },
-                roomPrompt = outboundPrompt,
-                reasoningEffort = resolvedEffort,
-                pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
-                soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
-                attachments = payloadAttachments,
-                onSession = { sessionId ->
-                    ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
-                    convStore.bindBackendConversation(threadId, sessionId)
-                },
-                onText = { raw ->
-                    val cleaned = if (scheduling != null && isDotScheduleReply(raw, streaming = true)) {
-                        ""
-                    } else cleanDotReplyText(raw)
-                    if (cleaned.isNotEmpty()) {
-                        latestStreamed = cleaned
-                        soloCoalescer.enqueue(pendingId, cleaned)
-                    }
-                },
+            val projected = RustTeamDotContext.solo(
+                context = appContext,
+                transcript = convStore.messagesOfThread(threadId),
+                triggerId = userBubbleId,
+                text = text,
+                lastActiveMs = previousActiveAt,
+                nowMs = now,
+                priorTurns = previousTurns,
+                stickyHigh = stickyHigh,
+                hasActiveChildren = hasActiveChildren,
+                checkRotation = checkRotation,
+                manualEffort = config.dotReasoningChoiceId,
             )
+            val result = if (projected == null) {
+                DotGroupTurnResult.Failed(null, appContext.getString(ai.antigem.core.resources.R.string.team_dot_status_offline))
+            } else {
+                if (soloJob !== coroutineContext[Job]) return@launch
+                coordinatorLastActiveByThread[threadId] = now
+                coordinatorTurnCountByThread[threadId] = projected.nextTurns
+                coordinatorTopicEffortByThread[threadId] = if (projected.complex) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
+                viewModel.teamRuntime.dotGroup.runMemberTurn(
+                    roomId = threadId,
+                    memberId = "solo:${activeCoordinator.name.lowercase()}",
+                    kind = activeCoordinator,
+                    modelId = modelId,
+                    displayName = displayName,
+                    initialPrompt = {
+                        buildIsolatedSoloInitialPrompt(
+                            history = projected.history,
+                            userText = basePrompt,
+                            outboundPrompt = outboundPrompt,
+                            activeCoordinator = activeCoordinator,
+                            config = config,
+                            enabledPool = enabledPool,
+                            isComplex = projected.complex,
+                        )
+                    },
+                    roomPrompt = outboundPrompt,
+                    reasoningEffort = projected.effort,
+                    pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                    soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
+                    attachments = payloadAttachments,
+                    onSession = { sessionId ->
+                        ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
+                        convStore.bindBackendConversation(threadId, sessionId)
+                    },
+                    onText = { raw ->
+                        val cleaned = if (scheduling != null && isDotScheduleReply(raw, streaming = true)) {
+                            ""
+                        } else cleanDotReplyText(raw)
+                        if (cleaned.isNotEmpty()) {
+                            latestStreamed = cleaned
+                            soloCoalescer.enqueue(pendingId, cleaned)
+                        }
+                    },
+                )
+            }
             soloCoalescer.flushNow()
             when (result) {
                 is DotGroupTurnResult.Completed -> {
@@ -661,8 +659,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
 }
 
 private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
-    threadId: String,
-    triggerUserId: String,
+    history: String,
     userText: String,
     outboundPrompt: String,
     activeCoordinator: AgentKind,
@@ -687,19 +684,6 @@ private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
         }?.trim()?.takeIf { it.isNotEmpty() }
     } else null
 
-    val transcript = convStore.messagesOfThread(threadId)
-    val topic = transcript.drop(transcript.indexOfLast { it is TeamDotThreadItem.TopicDivider } + 1)
-    val triggerIdx = topic.indexOfFirst { it.id == triggerUserId }.let { if (it < 0) topic.size else it }
-    val prior = topic.take(triggerIdx).filter { item ->
-        when (item) {
-            is TeamDotThreadItem.UserBubble -> item.text.isNotBlank()
-            is TeamDotThreadItem.DotBubble -> !item.failed && item.text.isNotBlank() &&
-                item.groupStatus == GroupBubbleStatus.COMPLETED
-            is TeamDotThreadItem.TopicDivider -> false
-            is TeamDotThreadItem.SystemNotice -> false
-        }
-    }.takeLast(12)
-
     return buildString {
         appendLine(systemContext)
         if (memory != null) {
@@ -707,26 +691,7 @@ private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
             appendLine("Dot personal memory:")
             appendLine(memory)
         }
-        if (prior.isNotEmpty()) {
-            appendLine()
-            appendLine("Recent conversation in this Dot thread:")
-            var chars = 0
-            for (item in prior) {
-                val line = when (item) {
-                    is TeamDotThreadItem.UserBubble -> {
-                        val body = item.replyTo?.let { q ->
-                            "[Replying to ${q.senderName}: \"${q.snippet}\"] ${item.text.trim()}"
-                        } ?: item.text.trim()
-                        "User: $body"
-                    }
-                    is TeamDotThreadItem.DotBubble -> "Dot: ${item.text.trim()}"
-                    is TeamDotThreadItem.TopicDivider, is TeamDotThreadItem.SystemNotice -> continue
-                }
-                if (chars + line.length > 4_000) break
-                appendLine(line)
-                chars += line.length
-            }
-        }
+        append(history)
         appendLine()
         append(outboundPrompt)
     }

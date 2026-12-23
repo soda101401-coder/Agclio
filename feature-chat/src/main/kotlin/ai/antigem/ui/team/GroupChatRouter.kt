@@ -5,6 +5,7 @@ import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
+import ai.antigem.core.resources.R
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -154,152 +155,57 @@ internal class GroupChatRouter(
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
             .lastOrNull { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
             ?.groupMemberId
-        val mentioned = parseMentions(user.text, members)
-        val quotedMember = user.replyTo?.groupMemberId?.let { qid ->
-            members.firstOrNull { it.memberId == qid }
-        }
-        val activePool = members.filterNot { it.isLurker }.ifEmpty { members }
-        val orderedActive = rotateAfter(activePool, lastSpeaker)
+        val routing = RustGroupChatRouting(context, members)
         val policy = config.groupRoutingPolicy
-
-        when (policy) {
-            GroupRoutingPolicy.MENTION_ONLY -> {
-                val targets = when {
-                    mentioned.isNotEmpty() -> mentioned
-                    quotedMember != null -> listOf(quotedMember)
-                    else -> listOfNotNull(orderedActive.firstOrNull())
-                }
-                runMembersParallel(roomId, user, targets, members, config, policy, attachments)
-            }
-
-            GroupRoutingPolicy.ROUND_ROBIN -> {
-                val targets = when {
-                    mentioned.isNotEmpty() -> mentioned
-                    quotedMember != null -> (listOf(quotedMember) + orderedActive.filterNot { it == quotedMember }).take(MAX_AUTO_RESPONDERS)
-                    else -> orderedActive.take(MAX_AUTO_RESPONDERS)
-                }
-                val parallelBroadcast = mentioned.size > 1 ||
-                    (mentioned.isEmpty() && quotedMember == null &&
-                        TeamDotGroupProtocol.isQuickBroadcastPrompt(user.text, attachments.isNotEmpty()))
-                if (parallelBroadcast) {
-                    runMembersParallel(roomId, user, targets, members, config, policy, attachments)
-                } else {
-                    for (member in targets) {
-                        currentCoroutineContext().ensureActive()
-                        runMember(roomId, user, member, members, config, policy, attachments)
-                        // If user interjected mid-round, yield immediately so outer loop handles the fresh wave.
-                        if (hasInterjection(roomId)) return
-                    }
+        val plan = routing.wave(user, config, lastSpeaker, attachments.isNotEmpty()) ?: run {
+            currentCoroutineContext().ensureActive()
+            store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+                id = "group-routing-${UUID.randomUUID()}",
+                timestampMs = System.currentTimeMillis(),
+                text = context.getString(R.string.team_dot_status_offline),
+            ))
+            return
+        }
+        when (plan.shape) {
+            RustGroupChatRouting.Shape.PARALLEL -> runMembersParallel(
+                roomId, user, plan.targets, members, config, policy, attachments,
+                publicDiscussion = plan.publicDiscussion,
+            )
+            RustGroupChatRouting.Shape.SEQUENTIAL -> {
+                for (member in plan.targets) {
+                    currentCoroutineContext().ensureActive()
+                    runMember(roomId, user, member, members, config, policy, attachments)
+                    if (hasInterjection(roomId)) return
                 }
             }
-
-            GroupRoutingPolicy.AUTO_RELAY -> {
-                val maxRounds = config.maxRelayRounds.coerceIn(3, 5)
-                var speaker = mentioned.firstOrNull() ?: quotedMember ?: orderedActive.firstOrNull() ?: return
-                repeat(maxRounds) {
+            RustGroupChatRouting.Shape.RELAY -> {
+                var speaker = plan.targets.firstOrNull() ?: return
+                repeat(plan.maxRounds) { round ->
                     currentCoroutineContext().ensureActive()
                     val reply = runMember(roomId, user, speaker, members, config, policy, attachments) ?: return
-                    if (reply.stop) return
-                    // If user interjected mid-relay, let the outer loop pivot cleanly on the next baton.
+                    if (reply.stop || hasInterjection(roomId) || round + 1 >= plan.maxRounds) return
+                    val next = routing.relay(reply.text, speaker.memberId)?.targets?.firstOrNull() ?: return
                     if (hasInterjection(roomId)) return
-                    speaker = parseMentions(reply.text, members).firstOrNull { it != speaker }
-                        ?: rotateAfter(activePool, speaker.memberId).firstOrNull { it != speaker }
-                        ?: return
+                    speaker = next
                 }
             }
-
-            GroupRoutingPolicy.AUTONOMOUS -> {
-                val intent = TeamDotGroupProtocol.classifyWaveIntent(user.text, attachments.isNotEmpty())
-                val isTaskWave = intent == GroupWaveIntent.TASK_OR_MONITOR
-                val discussion = !isTaskWave && config.dotWorkProfile == DotWorkProfile.PURE_CHAT
-                val explicitTargets = mentioned.ifEmpty { listOfNotNull(quotedMember) }
-
-                // Fast path 1: multi-@ or quick roll-call/greeting broadcasts in one parallel wave.
-                if (explicitTargets.size > 1) {
-                    runMembersParallel(
-                        roomId = roomId,
-                        user = user,
-                        targets = explicitTargets.take(MAX_CONCURRENT_PEERS),
-                        members = members,
-                        config = config,
-                        policy = policy,
-                        attachments = attachments,
-                        allowSilentPass = false,
-                        isTaskOwner = false,
-                        publicDiscussion = discussion,
-                    )
-                    return
-                }
-                if (explicitTargets.isEmpty() &&
-                    TeamDotGroupProtocol.isQuickBroadcastPrompt(user.text, attachments.isNotEmpty())
-                ) {
-                    val broadcastTargets = orderedActive.take(MAX_CONCURRENT_PEERS)
-                    runMembersParallel(
-                        roomId = roomId,
-                        user = user,
-                        targets = broadcastTargets,
-                        members = members,
-                        config = config,
-                        policy = policy,
-                        attachments = attachments,
-                        allowSilentPass = false,
-                        isTaskOwner = false,
-                        publicDiscussion = discussion,
-                    )
-                    return
-                }
-
-                // Stage 1: single primary responder answers immediately.
-                val primary = explicitTargets.firstOrNull()
-                    ?: TeamDotGroupProtocol.selectAutonomousOwner(user.text, members, lastSpeaker)
-                    ?: return
-                val primaryReply = runMember(
-                    roomId = roomId,
-                    user = user,
-                    member = primary,
-                    members = members,
-                    config = config,
-                    policy = policy,
-                    attachments = attachments,
-                    allowSilentPass = !isTaskWave && explicitTargets.isEmpty(),
-                    isTaskOwner = isTaskWave && explicitTargets.isNotEmpty(),
-                    publicDiscussion = discussion,
+            RustGroupChatRouting.Shape.AUTONOMOUS -> {
+                val primary = plan.targets.firstOrNull() ?: return
+                val reply = runMember(
+                    roomId, user, primary, members, config, policy, attachments,
+                    allowSilentPass = plan.allowSilentPass,
+                    isTaskOwner = plan.taskTargeted,
+                    publicDiscussion = plan.publicDiscussion,
                 )
-                if (hasInterjection(roomId)) return
-                if (primaryReply?.stop == true) return
-                if (primaryReply == null && (!discussion || explicitTargets.isNotEmpty())) return
-
-                // Stage 2: remaining non-lurker peers read Stage 1's reply and decide in parallel
-                // whether to chime in or silently [PASS], with zero artificial delay.
-                val spokeIds = mutableSetOf(primary.memberId)
-                val replyMentions = primaryReply?.let { parseMentions(it.text, members) }.orEmpty()
-                if (isTaskWave && explicitTargets.isNotEmpty() && replyMentions.none { it.memberId !in spokeIds }) {
-                    return
-                }
-                val peerLimit = when (config.autonomousChatPace) {
-                    AutonomousChatPace.QUIET -> 2
-                    AutonomousChatPace.BALANCED -> MAX_CONCURRENT_PEERS
-                    AutonomousChatPace.LIVELY -> MAX_CONCURRENT_PEERS
-                }
-                val stage2Peers = TeamDotGroupProtocol.selectAutonomousPeers(
-                    members = members,
-                    excludeIds = spokeIds,
-                    prioritized = replyMentions,
-                    limit = peerLimit,
-                )
-                if (stage2Peers.isEmpty()) return
-
+                if (hasInterjection(roomId) || reply?.stop == true) return
+                if (reply == null && !plan.continueOnSilence) return
+                val peers = routing.peers(
+                    reply?.text.orEmpty(), primary.memberId, plan.taskTargeted, config.autonomousChatPace,
+                )?.targets ?: return
                 runMembersParallel(
-                    roomId = roomId,
-                    user = user,
-                    targets = stage2Peers,
-                    members = members,
-                    config = config,
-                    policy = policy,
-                    attachments = emptyList(),
+                    roomId, user, peers, members, config, policy,
                     allowSilentPass = true,
-                    isTaskOwner = false,
-                    publicDiscussion = discussion,
+                    publicDiscussion = plan.publicDiscussion,
                 )
             }
         }
@@ -421,96 +327,38 @@ internal class GroupChatRouter(
         val publishedTexts: Set<String> = emptySet(),
     )
 
-    private fun buildGroupContext(
+    private suspend fun buildGroupContext(
         roomId: String,
         user: TeamDotThreadItem.UserBubble,
         member: GroupMemberConfig,
         members: List<GroupMemberConfig>,
         config: TeamDotConfig,
         policy: GroupRoutingPolicy,
-        allowSilentPass: Boolean = false,
-        isTaskOwner: Boolean = false,
-        publicDiscussion: Boolean = false,
-    ): GroupContext {
-        val transcript = store.messagesOfThread(roomId)
-        val topic = transcript.drop(transcript.indexOfLast { it is TeamDotThreadItem.TopicDivider } + 1)
-        val trigger = topic.indexOfFirst { it.id == user.id }.let { if (it < 0) topic.size else it }
-        val context = topic.filterIndexed { index, item ->
-            when (item) {
-                is TeamDotThreadItem.UserBubble -> index < trigger && (item.text.isNotBlank() || item.attachments.isNotEmpty())
-                is TeamDotThreadItem.DotBubble -> item.groupMemberId != null && !item.failed &&
-                    item.groupStatus == GroupBubbleStatus.COMPLETED && item.text.isNotBlank()
-                is TeamDotThreadItem.TopicDivider -> false
-                is TeamDotThreadItem.SystemNotice -> false
-            }
-        }
-        val complex = TeamDotEffortPolicy.isComplexTaskPrompt(user.text) || context.any {
-            it is TeamDotThreadItem.UserBubble && TeamDotEffortPolicy.isComplexTaskPrompt(it.text)
-        }
-        val topicEffort = if (complex) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
+        allowSilentPass: Boolean,
+        isTaskOwner: Boolean,
+        publicDiscussion: Boolean,
+    ): GroupContext? {
         val peerList = members.filter { it != member }.joinToString { peer ->
             val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
             "@${peer.mentionHandle}$role"
         }
-        val header = buildDotGroupSystemHeader(
-            config = config,
-            member = member,
-            peerList = peerList,
+        // Preferences are read for every turn, including warm native member sessions.
+        val announcement = TeamDotPreferences.get(context).config.value.groupAnnouncement
+        val projection = RustTeamDotContext.group(
+            context = context,
+            transcript = store.messagesOfThread(roomId),
+            trigger = user,
+            announcement = announcement,
+            owner = config.ownerNickname,
+            peers = peerList,
+            shared = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config),
             policy = policy,
-            isComplex = complex,
-        )
-        // Read the current announcement for each member, including reused native sessions.
-        val announcement = TeamDotPreferences.get(this.context).config.value.groupAnnouncement
-        val sharedContext = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config)
-        val ownerName = config.ownerNickname.trim().ifBlank { "User" }
-
-        val transcriptRefs = linkedMapOf<String, TeamDotReplyRef>()
-        val recentItems = context.takeLast(HISTORY_WINDOW)
-        val roomPrompt = buildString {
-            appendLine(buildDotGroupAnnouncementBlock(announcement))
-            appendLine()
-            if (sharedContext.isNotEmpty()) {
-                appendLine(sharedContext)
-                appendLine()
-            }
-            if (publicDiscussion && peerList.isNotBlank()) appendLine("Other group members: $peerList")
-            appendLine("Recent group chat for context:")
-            appendTranscriptLines(
-                items = recentItems,
-                maxTotalChars = MAX_HISTORY_CHARS,
-                ownerName = ownerName,
-                includeIds = policy == GroupRoutingPolicy.AUTONOMOUS,
-                outRefs = transcriptRefs,
-                memberHandles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
-            )
-            appendLine()
-            appendLine("$ownerName message for this turn:")
-            appendLine(formatUserBubbleWithQuote(user))
-            when {
-                policy == GroupRoutingPolicy.AUTONOMOUS && isTaskOwner -> {
-                    append("You're the only member offered this task. If it fits your role, take ownership and handle it. If it does not, do not start work; reply with ONLY [PASS].")
-                }
-                publicDiscussion -> {
-                    append("Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. ")
-                    if (allowSilentPass) {
-                        append("Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. ")
-                    } else {
-                        append("Answer the person who addressed you without repeating another member's points. ")
-                    }
-                    append("Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.")
-                }
-                policy == GroupRoutingPolicy.AUTONOMOUS && allowSilentPass -> {
-                    append("Only speak if you have something useful to add (optionally starting with [reply:#mX]); otherwise reply with ONLY [PASS].")
-                }
-                policy == GroupRoutingPolicy.AUTONOMOUS -> {
-                    append("Reply naturally in a concise chat bubble. Start with [reply:#mX] if replying to a specific earlier message.")
-                }
-                else -> {
-                    append("Reply to this turn in a short chat bubble and build on any answers already given.")
-                    if (policy == GroupRoutingPolicy.AUTO_RELAY) append(" End with [PASS] if no further peer reply is needed.")
-                }
-            }
-        }
+            publicDiscussion = publicDiscussion,
+            allowSilentPass = allowSilentPass,
+            taskOwner = isTaskOwner,
+            handles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
+        ) ?: return null
+        val header = buildDotGroupSystemHeader(config, member, peerList, policy, projection.effort == "high")
         return GroupContext(
             initialPrompt = {
                 val memory = if (!publicDiscussion && AgentMemory.enabled.value && AgentMemory.canRecall(member.agentKind)) {
@@ -532,15 +380,13 @@ internal class GroupChatRouter(
                         appendLine(memory)
                     }
                     appendLine()
-                    append(roomPrompt)
+                    append(projection.prompt)
                 }
             },
-            roomPrompt = roomPrompt,
-            reasoningEffort = topicEffort,
-            transcriptRefs = transcriptRefs,
-            publishedTexts = if (publicDiscussion) {
-                recentItems.filterIsInstance<TeamDotThreadItem.DotBubble>().map { it.text.trim() }.toSet()
-            } else emptySet(),
+            roomPrompt = projection.prompt,
+            reasoningEffort = projection.effort,
+            transcriptRefs = projection.references,
+            publishedTexts = projection.published,
         )
     }
 
@@ -568,7 +414,14 @@ internal class GroupChatRouter(
             allowSilentPass = allowSilentPass,
             isTaskOwner = isTaskOwner,
             publicDiscussion = publicDiscussion,
-        )
+        ) ?: run {
+            if (!allowSilentPass) store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+                id = "group-context-${UUID.randomUUID()}",
+                timestampMs = System.currentTimeMillis(),
+                text = context.getString(R.string.team_dot_status_offline),
+            ))
+            return null
+        }
         val streamingBubble = TeamDotThreadItem.DotBubble(
             id = "group-${UUID.randomUUID()}",
             text = "",
@@ -737,111 +590,11 @@ internal class GroupChatRouter(
         }
     }
 
-    private fun clipPeerText(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.length <= MAX_MSG_CHARS) return trimmed
-        val head = trimmed.take(CLIP_HEAD_CHARS).trimEnd()
-        val tail = trimmed.takeLast(CLIP_TAIL_CHARS).trimStart()
-        val omitted = (trimmed.length - head.length - tail.length).coerceAtLeast(1)
-        return "$head\n[...$omitted chars omitted...]\n$tail"
-    }
-
-    private fun StringBuilder.appendTranscriptLines(
-        items: List<TeamDotThreadItem>,
-        maxTotalChars: Int,
-        ownerName: String = "User",
-        includeIds: Boolean = false,
-        outRefs: MutableMap<String, TeamDotReplyRef>? = null,
-        memberHandles: Map<String, String> = emptyMap(),
-    ) {
-        var remaining = maxTotalChars
-        val entries = ArrayDeque<Triple<TeamDotThreadItem, String, String>>()
-        for (item in items.asReversed()) {
-            val (sender, body) = when (item) {
-                is TeamDotThreadItem.UserBubble -> ownerName to clipPeerText(formatUserBubbleWithQuote(item))
-                is TeamDotThreadItem.DotBubble -> (item.senderName?.takeIf { it.isNotBlank() } ?: "Dot") to clipPeerText(formatDotBubbleWithQuote(item))
-                is TeamDotThreadItem.TopicDivider -> continue
-                is TeamDotThreadItem.SystemNotice -> continue
-            }
-            if (body.isEmpty()) continue
-            val available = remaining - sender.length - 12
-            if (available <= 0) break
-            val fitted = if (body.length > available) "…" + body.takeLast(available - 1) else body
-            entries.addFirst(Triple(item, sender, fitted))
-            remaining -= sender.length + fitted.length + 12
-        }
-        var lastSender: String? = null
-        var seq = 1
-        for ((item, sender, body) in entries) {
-            if (includeIds) {
-                val shortId = "m${seq++}"
-                val rawSnippet = when (item) {
-                    is TeamDotThreadItem.UserBubble -> item.text
-                    is TeamDotThreadItem.DotBubble -> item.text
-                    else -> ""
-                }.replace(Regex("""\s+"""), " ").trim().take(72)
-                if (rawSnippet.isNotBlank() && outRefs != null) {
-                    val ref = TeamDotReplyRef(
-                        messageId = item.id,
-                        senderName = sender,
-                        snippet = rawSnippet,
-                        groupMemberId = (item as? TeamDotThreadItem.DotBubble)?.groupMemberId,
-                        senderAgent = (item as? TeamDotThreadItem.DotBubble)?.senderAgent,
-                    )
-                    outRefs[shortId] = ref
-                    outRefs["#$shortId"] = ref
-                }
-                val handle = (item as? TeamDotThreadItem.DotBubble)?.groupMemberId?.let { memberHandles[it] }
-                val label = if (handle.isNullOrBlank()) sender else "$sender @$handle"
-                appendLine("[#$shortId][$label] $body")
-            } else {
-                if (lastSender == sender) appendLine(body) else appendLine("[$sender] $body")
-            }
-            lastSender = sender
-        }
-    }
-
     companion object {
-        private const val HISTORY_WINDOW = 8
-        private const val MAX_AUTO_RESPONDERS = 3
-        private const val MAX_CONCURRENT_PEERS = 4
-        private const val MAX_HISTORY_CHARS = 8_000
-        private const val MAX_MSG_CHARS = 2_000
-        private const val CLIP_HEAD_CHARS = 1_300
-        private const val CLIP_TAIL_CHARS = 500
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
 
-        private val mentionPattern = Regex("(?<![\\p{L}\\p{N}_@])@([\\p{L}\\p{N}_-]+)")
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
         private val partialStopTail = Regex("\\s*\\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?)?$", RegexOption.IGNORE_CASE)
-
-        private fun formatUserBubbleWithQuote(user: TeamDotThreadItem.UserBubble): String {
-            val quote = user.replyTo ?: return user.text
-            return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${user.text}"
-        }
-
-        private fun formatDotBubbleWithQuote(dot: TeamDotThreadItem.DotBubble): String {
-            val quote = dot.replyTo ?: return dot.text
-            return "[Replying to ${quote.senderName}: \"${quote.snippet}\"]\n${dot.text}"
-        }
-
-        private fun parseMentions(text: String, members: List<GroupMemberConfig>): List<GroupMemberConfig> {
-            val tokens = mentionPattern.findAll(text).map { it.groupValues[1] }.toList()
-            if (tokens.any { it.equals("all", ignoreCase = true) || it == "所有人" || it == "全体" }) {
-                return members
-            }
-            return tokens.mapNotNull { token ->
-                members.firstOrNull { it.mentionHandle.equals(token, ignoreCase = true) }
-            }.distinctBy { it.memberId }
-        }
-
-        private fun rotateAfter(members: List<GroupMemberConfig>, id: String?): List<GroupMemberConfig> {
-            if (members.size <= 1 || id.isNullOrBlank()) return members
-            val idx = members.indexOfFirst { it.memberId == id }
-            if (idx < 0) return members
-            val start = (idx + 1) % members.size
-            return members.drop(start) + members.take(start)
-        }
 
         private val selfPrefixRegexLock = Any()
         private val selfPrefixRegexCache = object : LinkedHashMap<String, Regex>(32, 0.75f, true) {

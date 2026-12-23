@@ -15,6 +15,8 @@ pub mod model;
 mod dispatch;
 mod nodes;
 mod rooms;
+mod chat_routing;
+mod chat_context;
 pub mod store;
 
 use crate::services::ws_hub::WsHub;
@@ -350,6 +352,9 @@ impl TeamControlPlane {
                 post(handle_checkpoints),
             )
             .route("/api/local/team/control/rooms", post(rooms::handle_rooms))
+            .route("/api/local/team/control/rooms/chat-routing", post(chat_routing::handle))
+            .route("/api/local/team/control/rooms/chat-context",
+                post(chat_context::handle).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
             .with_state(self.clone())
     }
 }

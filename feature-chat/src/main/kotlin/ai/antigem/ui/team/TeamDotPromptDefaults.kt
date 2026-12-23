@@ -121,12 +121,6 @@ internal fun buildDotGroupSystemHeader(
     }
 }
 
-internal fun buildDotGroupAnnouncementBlock(announcement: String): String = buildString {
-    appendLine("[Group Announcement / Global Context]")
-    appendLine("This is the current saved announcement. It replaces any earlier group announcement.")
-    append(announcement.trim().ifBlank { "(No active announcement.)" })
-}
-
 internal fun buildDotGroupSharedContextBlock(config: TeamDotConfig): String = buildString {
     val pins = config.pinnedMessages.take(4)
     if (pins.isNotEmpty()) {

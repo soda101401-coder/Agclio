@@ -1,0 +1,311 @@
+//! Authoritative speaker selection for Dot's group room; no model execution or transcript state here.
+
+use axum::{Json, response::Response};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{collections::HashSet, sync::LazyLock};
+
+const MAX_AUTO_RESPONDERS: usize = 3;
+const MAX_CONCURRENT_PEERS: usize = 4;
+
+const TASK_KEYWORDS: &[&str] = &["查一下", "查下", "帮我查", "搜一下", "搜下", "帮我搜", "调研", "巡检", "监控", "盯着", "盯一下", "定时", "每天", "每小时", "每周", "提醒我", "更新", "新版本", "changelog", "release", "写一个", "帮我写", "改一下", "修复", "排查", "分析", "总结", "对比", "生成", "导出", "运行", "测试", "check ", "search ", "monitor ", "watch ", "schedule ", "every day", "daily ", "hourly ", "find out", "look up", "investigate", "summarize", "build ", "fix ", "debug "];
+const FANOUT_CUES: &[&str] = &["都出来", "大家都", "你们都", "一起说", "一起来", "各说一个", "各讲一个", "讲个笑话", "讲个冷笑话", "说个笑话", "都在干嘛", "你们干嘛", "everyone", "all of you"];
+static QUICK_BROADCAST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:在吗|在么|在不在|有人吗|有人在吗|都在吗|哈喽|你好|你们好|大家好|早|早安|早上好|午安|中午好|晚上好|晚安|冒个泡|报个到|报到|签到|测试|测试一下|hi|hello|hey|yo|ping|test|anyone there|you there)[!！?？~～.。\s]*$").unwrap());
+static MENTIONS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\p{L}\p{N}_-]+)").unwrap());
+static MENTION_PREDECESSOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_@]").unwrap());
+static ROLE_TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s,，、/|()（）:：]+").unwrap());
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Activity { Lurker, Moderate, Chatty }
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum Policy { MentionOnly, AutoRelay, RoundRobin, Autonomous }
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum Pace { Quiet, Balanced, Lively }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Member {
+    id: String,
+    display_name: String,
+    handle: String,
+    role_title: String,
+    persona: String,
+    activity: Activity,
+    mention_only: bool,
+}
+
+impl Member {
+    fn lurks(&self) -> bool { self.mention_only || self.activity == Activity::Lurker }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub(super) enum Request {
+    Wave {
+        members: Vec<Member>,
+        text: String,
+        has_attachments: bool,
+        quoted_member: Option<String>,
+        last_speaker: Option<String>,
+        policy: Policy,
+        pure_chat: bool,
+        max_relay_rounds: i32,
+    },
+    Relay {
+        members: Vec<Member>,
+        text: String,
+        speaker: String,
+    },
+    Peers {
+        members: Vec<Member>,
+        text: String,
+        speaker: String,
+        task_targeted: bool,
+        pace: Pace,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Shape { Parallel, Sequential, Relay, Autonomous }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Plan<'a> {
+    shape: Shape,
+    targets: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_rounds: Option<i32>,
+    public_discussion: bool,
+    allow_silent_pass: bool,
+    task_targeted: bool,
+    continue_on_silence: bool,
+}
+
+impl<'a> Plan<'a> {
+    fn targets(shape: Shape, members: impl IntoIterator<Item = &'a Member>) -> Self {
+        Self {
+            shape, targets: members.into_iter().map(|m| m.id.as_str()).collect(),
+            max_rounds: None, public_discussion: false, allow_silent_pass: false,
+            task_targeted: false, continue_on_silence: false,
+        }
+    }
+}
+
+pub(super) async fn handle(Json(request): Json<Request>) -> Response {
+    super::ok_json(json!({ "plan": plan(&request) }))
+}
+
+fn is_task(text: &str, has_attachments: bool) -> bool {
+    has_attachments || TASK_KEYWORDS.iter().any(|word| text.contains(word))
+}
+
+fn quick_broadcast(text: &str, has_attachments: bool, is_task: bool) -> bool {
+    !has_attachments && !text.is_empty() && text.encode_utf16().count() <= 36
+        && (QUICK_BROADCAST.is_match(text)
+            || (!is_task && FANOUT_CUES.iter().any(|word| text.contains(word))))
+}
+
+fn mentions<'a>(text: &str, members: &'a [Member]) -> Vec<&'a Member> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for found in MENTIONS.captures_iter(text) {
+        let whole = found.get(0).unwrap();
+        if text[..whole.start()].chars().next_back().is_some_and(|ch|
+            MENTION_PREDECESSOR.is_match(ch.encode_utf8(&mut [0; 4]))
+        ) { continue; }
+        let token = &found[1];
+        if ["all", "所有人", "全体"].iter().any(|all| all.eq_ignore_ascii_case(token)) {
+            return members.iter().collect();
+        }
+        if let Some(member) = members.iter().find(|m|
+            m.handle.eq_ignore_ascii_case(token) || m.handle.to_lowercase() == token.to_lowercase()
+        ) {
+            if seen.insert(member.id.as_str()) { out.push(member); }
+        }
+    }
+    out
+}
+
+fn rotate_active<'a>(members: &'a [Member], after: Option<&str>) -> Vec<&'a Member> {
+    let mut active: Vec<_> = members.iter().filter(|member| !member.lurks()).collect();
+    if active.is_empty() { active.extend(members); }
+    if let Some(pos) = active.iter().position(|m| Some(m.id.as_str()) == after) {
+        let start = (pos + 1) % active.len();
+        active.rotate_left(start);
+    }
+    active
+}
+
+fn implicit_owner<'a>(members: &'a [Member], text: &str, last_speaker: Option<&str>) -> Option<&'a Member> {
+    let mut best = None;
+    for member in members.iter().filter(|m| !m.lurks()) {
+        let base = if member.activity == Activity::Chatty { 16 } else { 10 };
+        let variety = if Some(member.id.as_str()) != last_speaker { 8 } else { 0 };
+        let roles = format!("{} {} {}", member.role_title, member.persona, member.display_name).to_lowercase();
+        let matches = ROLE_TOKENS.split(&roles)
+            .filter(|token| token.encode_utf16().count() >= 2 && text.contains(token))
+            .count();
+        let score = base + variety + 28 * matches;
+        if best.is_none_or(|(_, high)| score > high) { best = Some((member, score)); }
+    }
+    best.map(|(member, _)| member)
+}
+
+fn plan(request: &Request) -> Plan<'_> {
+    match request {
+        Request::Wave { members, text, has_attachments, quoted_member, last_speaker, policy, pure_chat, max_relay_rounds } => {
+            let mentioned = mentions(text, members);
+            let quoted = quoted_member.as_deref().and_then(|id| members.iter().find(|member| member.id == id));
+            let active = rotate_active(members, last_speaker.as_deref());
+            let lower = text.trim().to_lowercase();
+            let task = is_task(&lower, *has_attachments);
+            let quick = quick_broadcast(&lower, *has_attachments, task);
+            match policy {
+                Policy::MentionOnly => Plan::targets(Shape::Parallel, if !mentioned.is_empty() {
+                    mentioned
+                } else { quoted.or_else(|| active.first().copied()).into_iter().collect() }),
+                Policy::RoundRobin => {
+                    let parallel = mentioned.len() > 1 || (mentioned.is_empty() && quoted.is_none() && quick);
+                    let targets = if !mentioned.is_empty() { mentioned }
+                        else { quoted.into_iter().chain(active.into_iter().filter(|m| Some(m.id.as_str()) != quoted_member.as_deref()))
+                            .take(MAX_AUTO_RESPONDERS).collect() };
+                    Plan::targets(if parallel { Shape::Parallel } else { Shape::Sequential }, targets)
+                }
+                Policy::AutoRelay => {
+                    let mut plan = Plan::targets(Shape::Relay,
+                        mentioned.first().copied().or(quoted).or_else(|| active.first().copied()));
+                    plan.max_rounds = Some((*max_relay_rounds).clamp(3, 5));
+                    plan
+                }
+                Policy::Autonomous => {
+                    let explicit = if mentioned.is_empty() { quoted.into_iter().collect() } else { mentioned };
+                    let public_discussion = !task && *pure_chat;
+                    if explicit.len() > 1 || (explicit.is_empty() && quick) {
+                        let mut plan = Plan::targets(Shape::Parallel, if explicit.is_empty() { active } else { explicit }
+                            .into_iter().take(MAX_CONCURRENT_PEERS));
+                        plan.public_discussion = public_discussion;
+                        return plan;
+                    }
+                    let addressed = !explicit.is_empty();
+                    let primary = explicit.first().copied().or_else(|| implicit_owner(members, &lower, last_speaker.as_deref()));
+                    let mut plan = Plan::targets(Shape::Autonomous, primary);
+                    plan.public_discussion = public_discussion;
+                    plan.allow_silent_pass = !task && !addressed;
+                    plan.task_targeted = task && addressed;
+                    plan.continue_on_silence = public_discussion && !addressed;
+                    plan
+                }
+            }
+        }
+        Request::Relay { members, text, speaker } => {
+            let next = mentions(text, members).into_iter().find(|m| m.id != *speaker)
+                .or_else(|| rotate_active(members, Some(speaker)).into_iter().find(|m| m.id != *speaker));
+            Plan::targets(Shape::Relay, next)
+        }
+        Request::Peers { members, text, speaker, task_targeted, pace } => {
+            let mut seen = HashSet::from([speaker.as_str()]);
+            let mut targets: Vec<_> = mentions(text, members).into_iter().filter(|m| seen.insert(m.id.as_str())).collect();
+            if *task_targeted && targets.is_empty() {
+                return Plan::targets(Shape::Parallel, []);
+            }
+            let mut active: Vec<_> = members.iter().filter(|m| !m.lurks() && !seen.contains(m.id.as_str())).collect();
+            active.sort_by(|a, b| b.activity.cmp(&a.activity));
+            targets.extend(active.into_iter().filter(|m| seen.insert(m.id.as_str())));
+            targets.truncate(match pace { Pace::Quiet => 2, Pace::Balanced | Pace::Lively => MAX_CONCURRENT_PEERS });
+            Plan::targets(Shape::Parallel, targets)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(id: &str, activity: &str, role: &str) -> serde_json::Value {
+        json!({"id":id,"displayName":id,"handle":id,"roleTitle":role,"persona":"","activity":activity,"mentionOnly":false})
+    }
+
+    fn roster() -> serde_json::Value {
+        json!([member("active","CHATTY","Android"), member("mod","MODERATE","Rust"),
+            member("静默","LURKER",""), member("third","MODERATE",""), member("fourth","MODERATE","")])
+    }
+
+    fn wave(text: &str, policy: &str) -> serde_json::Value {
+        json!({"phase":"wave","members":roster(),"text":text,"policy":policy,"hasAttachments":false,"pureChat":true,"maxRelayRounds":19})
+    }
+
+    fn choose(input: serde_json::Value) -> serde_json::Value {
+        let req = serde_json::from_value(input).unwrap();
+        serde_json::to_value(plan(&req)).unwrap()
+    }
+
+    #[test]
+    fn mentions_take_priority_without_triggering_on_emails_or_duplicate_mentions() {
+        let chosen = choose(wave("mail@active @@third @静默 @MOD @mod", "ROUND_ROBIN"));
+        assert_eq!(chosen["targets"], json!(["静默","mod"]));
+        assert_eq!(chosen["shape"], "parallel");
+        let chosen = choose(wave("@所有人", "MENTION_ONLY"));
+        assert_eq!(chosen["targets"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn rotation_quote_and_relay_preserve_existing_limits() {
+        let mut input = wave("What do you think?", "ROUND_ROBIN");
+        input["lastSpeaker"] = json!("mod");
+        assert_eq!(choose(input.clone())["targets"], json!(["third","fourth","active"]));
+        input["quotedMember"] = json!("静默");
+        assert_eq!(choose(input)["targets"], json!(["静默","third","fourth"]));
+        assert_eq!(choose(wave("go @mod", "AUTO_RELAY"))["maxRounds"], 5);
+        let relay = choose(json!({"phase":"relay","members":roster(),"text":"@mod @静默","speaker":"mod"}));
+        assert_eq!(relay["targets"], json!(["静默"]));
+    }
+
+    #[test]
+    fn autonomous_distinguishes_broadcast_public_chat_and_targeted_task() {
+        let chosen = choose(wave("你好！", "AUTONOMOUS"));
+        assert_eq!(chosen["shape"], "parallel");
+        assert_eq!(chosen["targets"], json!(["active","mod","third","fourth"]));
+        assert!(chosen["publicDiscussion"].as_bool().unwrap());
+        let chosen = choose(wave("I like Rust today", "AUTONOMOUS"));
+        assert_eq!(chosen["targets"], json!(["mod"]));
+        assert_eq!(chosen["continueOnSilence"], true);
+        let chosen = choose(wave("帮我查一下 @mod", "AUTONOMOUS"));
+        assert_eq!(chosen["targets"], json!(["mod"]));
+        assert_eq!(chosen["taskTargeted"], true);
+        assert_eq!(chosen["allowSilentPass"], false);
+        let mut attached = wave("hello", "AUTONOMOUS");
+        attached["hasAttachments"] = json!(true);
+        assert_eq!(choose(attached)["publicDiscussion"], false);
+    }
+
+    #[test]
+    fn task_owner_is_not_repeated_and_quiet_peers_honor_explicit_mentions() {
+        let mut input = json!({"phase":"peers","members":roster(),"text":"I can handle it","speaker":"active","taskTargeted":true,"pace":"QUIET"});
+        assert_eq!(choose(input.clone())["targets"], json!([]));
+        input["text"] = json!("@active @静默");
+        assert_eq!(choose(input)["targets"], json!(["静默","mod"]));
+    }
+
+    #[tokio::test]
+    async fn team_control_room_entry_deserializes_and_returns_native_plan() {
+        use axum::{Router, routing::post};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route("/api/local/team/control/rooms/chat-routing", post(handle));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result: serde_json::Value = reqwest::Client::new()
+            .post(format!("http://{address}/api/local/team/control/rooms/chat-routing"))
+            .json(&wave("@mod", "MENTION_ONLY")).send().await.unwrap()
+            .error_for_status().unwrap().json().await.unwrap();
+        server.abort();
+        assert_eq!(result["ok"], true);
+        assert_eq!(result["plan"]["targets"], json!(["mod"]));
+    }
+}
