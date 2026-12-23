@@ -48,6 +48,9 @@ class ClaudeAccountManager(
     fun observedDefaultUsage(observation: ClaudeUsageInfo?): ClaudeUsageInfo? =
         observation?.takeIf { lastSettingsScope == client.settingsScope() }
 
+    fun currentSettingsCliVersion(): String? =
+        _status.value?.takeIf { lastSettingsScope == client.settingsScope() }?.version
+
     fun refreshSessionAccount(sessionId: String, runtimeId: String, force: Boolean = false) {
         val origin = client.settingsScope()
         val previous = observedSessionAccount(_sessionAccount.value, sessionId, runtimeId)

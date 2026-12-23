@@ -34,6 +34,8 @@ class ClaudeConfigManager(
 
     private val _settings = MutableStateFlow<JsonObject?>(null)
     val settings: StateFlow<JsonObject?> = _settings.asStateFlow()
+    private val _chatDefaults = MutableStateFlow<ClaudeChatDefaults?>(null)
+    val chatDefaults: StateFlow<ClaudeChatDefaults?> = _chatDefaults.asStateFlow()
     private var settingsOrigin: String? = null
 
     private val _settingsPath = MutableStateFlow("")
@@ -72,6 +74,7 @@ class ClaudeConfigManager(
         if (settingsOrigin != origin) {
             settingsOrigin = null
             _settings.value = null
+            _chatDefaults.value = null
             _settingsPath.value = ""
             _settingsError.value = null
         }
@@ -83,10 +86,12 @@ class ClaudeConfigManager(
                     if (it.success) {
                         settingsOrigin = origin
                         _settings.value = it.settings
+                        _chatDefaults.value = it.chat_defaults
                         _settingsError.value = null
                     } else {
                         settingsOrigin = null
                         _settings.value = null
+                        _chatDefaults.value = null
                         _settingsError.value = it.error
                     }
                 }
@@ -94,6 +99,7 @@ class ClaudeConfigManager(
                     if (origin == client.settingsScope()) {
                         settingsOrigin = null
                         _settings.value = null
+                        _chatDefaults.value = null
                         _settingsError.value = it.message
                     }
                 }
@@ -123,6 +129,33 @@ class ClaudeConfigManager(
                     } else _messages.tryEmit("保存失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("保存失败：${it.message}") }
+        }
+    }
+
+    fun currentChatDefaults(): ClaudeChatDefaults? =
+        _chatDefaults.value?.takeIf { settingsOrigin == client.settingsScope() }
+
+    fun saveChatDefault(expected: ClaudeChatDefaults, change: JsonObject) {
+        val origin = client.settingsScope()
+        val runtime = client.settingsRuntimeId()
+        if (settingsOrigin != origin || _chatDefaults.value !== expected) return
+        scope.launch {
+            if (origin != client.settingsScope() || _chatDefaults.value !== expected) return@launch
+            client.saveChatDefault(change, runtime).onSuccess { response ->
+                if (origin != client.settingsScope()) return@onSuccess
+                if (response.success && response.chat_defaults != null) {
+                    _settings.value = response.settings
+                    _chatDefaults.value = response.chat_defaults
+                    _settingsError.value = null
+                    _messages.tryEmit("已保存")
+                    onSettingsChanged()
+                } else _messages.tryEmit("保存失败：${response.error.orEmpty()}")
+            }.onFailure {
+                if (origin == client.settingsScope()) {
+                    _messages.tryEmit("保存失败：${it.message}")
+                    loadSettings()
+                }
+            }
         }
     }
 

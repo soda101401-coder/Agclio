@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.local.RustClaudeRuntime
@@ -27,7 +28,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -85,6 +86,7 @@ class ClaudeSessionFacade(
 
     private val _modelInfos = MutableStateFlow<List<ClaudeModelInfo>>(emptyList())
     val modelInfos: StateFlow<List<ClaudeModelInfo>> = _modelInfos.asStateFlow()
+    private val modelInfoOrigin = MutableStateFlow<String?>(null)
 
     private val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
@@ -252,13 +254,31 @@ class ClaudeSessionFacade(
         }
     }
 
-    fun observeDefaultChatOptions(@Suppress("UNUSED_PARAMETER") config: ClaudeConfigManager): Flow<List<AgentControl>> = flowOf(emptyList())
-    fun selectDefaultChatOption(
-        @Suppress("UNUSED_PARAMETER") config: ClaudeConfigManager,
-        @Suppress("UNUSED_PARAMETER") id: String,
-        @Suppress("UNUSED_PARAMETER") choice: String,
-    ) = Unit
-    fun loadChatDefaults() = Unit
+    fun observeDefaultChatOptions(config: ClaudeConfigManager, account: ClaudeAccountManager): Flow<List<AgentControl>> =
+        combine(config.chatDefaults, modelInfos, account.status, modelInfoOrigin) { _, models, _, origin ->
+            if (origin != client.settingsScope()) emptyList()
+            else projectClaudeChatDefaults(config.currentChatDefaults(), models, account.currentSettingsCliVersion())
+        }
+
+    fun selectDefaultChatOption(config: ClaudeConfigManager, account: ClaudeAccountManager, rendered: List<AgentControl>,
+        id: String, choice: String) {
+        val defaults = config.currentChatDefaults() ?: return
+        if (modelInfoOrigin.value != client.settingsScope()) return
+        val models = modelInfos.value
+        val current = projectClaudeChatDefaults(defaults, models, account.currentSettingsCliVersion())
+        if (rendered != current || current.firstOrNull { it.id == id }?.choices?.any { it.id == choice } != true) return
+        val modelKey = when (id) {
+            "model" -> null
+            "effort" -> defaultEffortModel(defaults, models)?.first ?: return
+            else -> return
+        }
+        val change = buildJsonObject {
+            put("kind", id)
+            if (modelKey != null) put("model", modelKey)
+            put("value", if (choice == "default") JsonNull else JsonPrimitive(choice))
+        }
+        config.saveChatDefault(defaults, change)
+    }
     fun refreshContextUsage() {
         val id = currentConversation.value?.id ?: return
         if (rustBackend.claudeInteractionOwner(id) != null) rustBackend.dispatchNativeAction(id, "context_usage")
@@ -298,14 +318,18 @@ class ClaudeSessionFacade(
     fun refreshInfoForChat() = refreshInfo(force = false)
 
     fun refreshInfo(force: Boolean = true) {
+        val origin = client.settingsScope()
         scope.launch {
+            if (origin != client.settingsScope()) return@launch
             _isRefreshingModels.value = true
             try {
                 client.info(refresh = force)
                     .onSuccess { resp ->
+                        if (origin != client.settingsScope()) return@onSuccess
                         val info = resp.info
                         if (resp.success && info != null) {
                             _modelInfos.value = info.models
+                            modelInfoOrigin.value = origin
                             _modelsError.value = null
                             _slashCommands.value = info.commands.map {
                                 SlashCommandItem(name = it.name, command = "/${it.name.removePrefix("/")}", description = it.description, type = "claude", argumentHint = it.argumentHint)

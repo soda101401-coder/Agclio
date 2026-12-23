@@ -392,7 +392,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     }
     claudeConfig.onSettingsChanged = {
         claudeBackend.refreshInfo(force = true)
-        claudeBackend.loadChatDefaults()
     }
     // the "/" menus follow skill and plugin changes (Settings → each agent's Skills and Plugins pages)
     claudeConfig.onPluginsChanged = { claudeBackend.refreshInfo(force = true) }

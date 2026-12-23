@@ -596,6 +596,9 @@ object RustClaudeRuntime {
                             remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
                         }
                     }
+                    "save-chat-default" -> host.call("/api/local/claude/control/settings/patch", configBody
+                        .put("expected_revision", prior("settings").getString("revision"))
+                        .put("chat_default", args.getJSONObject("chat_default"))).also { remember("settings", it) }
                     "plugins" -> {
                         val plugins = control("/api/local/claude/control/catalog/plugins", 130)
                         val marketplaces = control("/api/local/claude/control/catalog/marketplaces", 70)

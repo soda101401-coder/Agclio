@@ -195,8 +195,73 @@ struct SettingsLocation { config_dir:PathBuf }
 struct SettingsPatch {
     config_dir:PathBuf,
     expected_revision:String,
+    #[serde(default)]
     patch:Value,
+    #[serde(default)]
+    chat_default:Option<ChatDefaultChange>,
 }
+
+#[derive(Deserialize)]
+#[serde(tag="kind", rename_all="snake_case", deny_unknown_fields)]
+enum ChatDefaultChange {
+    Model { value: Option<String> },
+    Effort { model: String, value: Option<PersistedEffort> },
+}
+
+/// The settings.json contract accepts these levels; `max` is session-only.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(rename_all="snake_case")]
+enum PersistedEffort { Low, Medium, High, Xhigh }
+
+fn valid_model_id(model: &str) -> bool {
+    model.trim() == model && model.len() <= 256 && arg(model) && !model.chars().any(char::is_control)
+}
+
+fn default_change_patch(settings: &Value, change: ChatDefaultChange) -> io::Result<Value> {
+    match change {
+        ChatDefaultChange::Model { value } => {
+            if value.as_deref().is_some_and(|value| !valid_model_id(value)) {
+                return Err(invalid("Invalid Claude model id"));
+            }
+            Ok(json!({ "model": value }))
+        }
+        ChatDefaultChange::Effort { model, value } => {
+            if !valid_model_id(&model) {
+                return Err(invalid("Invalid Claude model id"));
+            }
+            // Fail on malformed existing settings instead of overwriting a model's unknown data.
+            let entries = &settings["modelSettings"];
+            if !entries.is_null() && !entries.is_object() {
+                return Err(invalid("Claude modelSettings must be an object"));
+            }
+            let entry = &entries[&model];
+            if !entry.is_null() && !entry.is_object() {
+                return Err(invalid("Claude model settings must be an object"));
+            }
+            if value.is_none() && entry.get("effortLevel").is_none() {
+                return Ok(json!({}));
+            }
+            Ok(json!({ "modelSettings": { (model): { "effortLevel": value } } }))
+        }
+    }
+}
+
+fn settings_result(settings: &Value, path: &FsPath, revision: &str) -> Value {
+    let effort_by_model: std::collections::BTreeMap<_,_> = settings["modelSettings"].as_object()
+        .into_iter().flatten().filter_map(|(id, entry)| {
+            entry["effortLevel"].as_str().map(|effort| (id, effort))
+        }).collect();
+    json!({
+        "success":true, "settings":settings, "path":path, "revision":revision,
+        "chat_defaults": {
+            "model":settings["model"].as_str(),
+            "effort_by_model":effort_by_model,
+            "persisted_efforts":[PersistedEffort::Low,PersistedEffort::Medium,PersistedEffort::High,PersistedEffort::Xhigh],
+            "effort_min_version":[2,1,251],
+        },
+    })
+}
+
 const SETTINGS_LIMIT:u64=2*1024*1024;
 fn settings_path(dir:&FsPath)->io::Result<PathBuf> {
     if !dir.is_absolute() {return Err(invalid("Invalid Claude settings directory mapping"));}
@@ -232,13 +297,21 @@ fn patch_object(target:&mut Value,patch:&Value) {
     } else {*target=patch.clone();}
 }
 fn settings_write(req:SettingsPatch)->io::Result<Value> {
-    if !req.patch.is_object() {return Err(invalid("Claude settings patch must be an object"));}
     let path=settings_path(&req.config_dir)?;
     let (mut settings,revision)=read_settings(&path)?;
     if revision!=req.expected_revision {return Err(invalid("Claude settings revision changed"));}
-    patch_object(&mut settings,&req.patch);
+    let typed=req.chat_default.is_some();
+    let patch=match (req.patch, req.chat_default) {
+        (patch, None) if patch.is_object() => patch,
+        (Value::Null, Some(change)) => default_change_patch(&settings, change)?,
+        _ => return Err(invalid("Provide exactly one Claude settings change")),
+    };
+    if typed && patch.as_object().is_some_and(|object| object.is_empty()) {
+        return Ok(settings_result(&settings,&path,&revision));
+    }
+    patch_object(&mut settings,&patch);
     if settings["permissions"]["defaultMode"]=="bypassPermissions" &&
-        req.patch.get("permissions").is_some() {
+        patch.get("permissions").is_some() {
         return Err(invalid("Permission bypass is not supported"));
     }
     let mut bytes=serde_json::to_vec_pretty(&settings)?;
@@ -254,7 +327,9 @@ fn settings_write(req:SettingsPatch)->io::Result<Value> {
         if read_settings(&path)?.1!=revision {return Err(invalid("Claude settings changed while saving"));}
         std::fs::rename(&tmp,&path)?;
         std::fs::File::open(path.parent().ok_or_else(||invalid("Missing settings parent"))?)?.sync_all()?;
-        Ok(json!({"success":true,"path":path,"revision":hex::encode(Sha256::digest(&bytes))}))
+        let revision=hex::encode(Sha256::digest(&bytes));
+        Ok(if typed { settings_result(&settings,&path,&revision) }
+           else { json!({"success":true,"path":path,"revision":revision}) })
     })();
     if result.is_err() {let _=std::fs::remove_file(&tmp);}
     result
@@ -265,7 +340,7 @@ async fn settings_read(State(host):State<ControlHost>,Json(req):Json<SettingsLoc
         tokio::task::spawn_blocking(move || {
             let path=settings_path(&req.config_dir)?;
             let (settings,revision)=read_settings(&path)?;
-            Ok(json!({"success":true,"settings":settings,"path":path,"revision":revision}))
+            Ok(settings_result(&settings,&path,&revision))
         }).await.map_err(|_|invalid("Settings read stopped"))?
     }).await)
 }
@@ -300,9 +375,15 @@ async fn remote_manage(State(host):State<ControlHost>,
     let (plan,args)=match result{Ok(v)=>v,Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude management request")};
     match operation.as_str(){
         "settings"=>settings_read(State(host),Json(SettingsLocation{config_dir:config.config_dir})).await,
-        "save-settings"=>{
+        "save-settings"|"save-chat-default"=>{
             let Some(revision)=args["expected_revision"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Settings revision required")};
-            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone()})).await
+            let chat_default=if operation=="save-chat-default" {
+                match serde_json::from_value(args["chat_default"].clone()) {
+                    Ok(change)=>Some(change),
+                    Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude chat default"),
+                }
+            } else {None};
+            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone(),chat_default})).await
         }
         "plugins"=>plugins_route(State(host),Json(plan)).await,
         "plugin"=>{
@@ -361,6 +442,40 @@ mod tests {
         assert_eq!(v["permissions"]["ask"],json!(["Bash"]));
         assert_eq!(v["hooks"],json!({"Stop":[]}));
         assert_eq!(v["env"]["A"],"B");
+    }
+    #[test]
+    fn chat_defaults_only_edit_selected_native_settings() {
+        let dir=std::env::temp_dir().join(format!("agclio-chat-default-{}-{}",std::process::id(),generation()));
+        std::fs::create_dir(&dir).unwrap();
+        let path=dir.join("settings.json");
+        let original=json!({
+            "model":"sonnet", "effortLevel":"medium", "env":{"UNCHANGED":"yes"},
+            "modelSettings":{"claude-sonnet-4-6":{"effortLevel":"high","autoCompactWindow":"auto"},"claude-opus-5-5":{"maxEffortLevel":"high"}}
+        });
+        std::fs::write(&path,serde_json::to_vec(&original).unwrap()).unwrap();
+        let (_,revision)=read_settings(&path).unwrap();
+        let update=|revision:&str, chat_default| settings_write(SettingsPatch {
+            config_dir:dir.clone(), expected_revision:revision.to_owned(), patch:Value::Null, chat_default:Some(chat_default),
+        });
+        assert!(update("stale",ChatDefaultChange::Model{value:None}).is_err());
+        let saved=update(&revision,ChatDefaultChange::Effort{
+            model:"claude-sonnet-4-6".into(),value:Some(PersistedEffort::Xhigh),
+        }).unwrap();
+        assert_eq!(saved["chat_defaults"]["effort_by_model"]["claude-sonnet-4-6"],"xhigh");
+        assert_eq!(saved["settings"]["effortLevel"],"medium");
+        assert_eq!(saved["settings"]["modelSettings"]["claude-sonnet-4-6"]["autoCompactWindow"],"auto");
+        assert_eq!(saved["settings"]["modelSettings"]["claude-opus-5-5"]["maxEffortLevel"],"high");
+        let cleared=update(saved["revision"].as_str().unwrap(),ChatDefaultChange::Effort{
+            model:"claude-sonnet-4-6".into(),value:None,
+        }).unwrap();
+        assert!(cleared["chat_defaults"]["effort_by_model"].get("claude-sonnet-4-6").is_none());
+        let cleared=update(cleared["revision"].as_str().unwrap(),ChatDefaultChange::Model{value:None}).unwrap();
+        assert!(cleared["settings"].get("model").is_none());
+        assert_eq!(cleared["settings"]["env"],original["env"]);
+        assert!(serde_json::from_value::<ChatDefaultChange>(json!({
+            "kind":"effort","model":"claude-sonnet-4-6","value":"max"
+        })).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn mcp_transport_and_scope_validation() {

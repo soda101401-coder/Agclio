@@ -374,6 +374,9 @@ class ClaudeBridgeClient(
                     remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
                 }
             }
+            "save-chat-default" -> manage("config", operation, JSONObject()
+                .put("expected_revision", prior("settings").getString("revision"))
+                .put("chat_default", args.getJSONObject("chat_default"))).also { remember("settings", it) }
             "mcp-add", "mcp-remove", "plugin", "plugins" -> manage("config", operation, args)
             "providers" -> remember("providers", manage("storage", operation))
             "save-provider", "delete-provider" -> {
@@ -435,6 +438,11 @@ class ClaudeBridgeClient(
 
     suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> =
         nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString())), targetRuntimeId = targetRuntimeId) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
+
+    suspend fun saveChatDefault(change: JsonObject, targetRuntimeId: String?): Result<ClaudeSettingsResponse> =
+        nativeManage<ClaudeSettingsResponse>("save-chat-default",
+            args = JSONObject().put("chat_default", JSONObject(change.toString())), targetRuntimeId = targetRuntimeId)
+            ?: Result.failure(IllegalStateException("Claude 原生聊天默认设置不可用。"))
 
     // ---- custom providers
     suspend fun providers(): Result<ClaudeProvidersResponse> = nativeManage<ClaudeProvidersResponse>("providers") ?: get("/providers")

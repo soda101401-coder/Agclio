@@ -570,7 +570,16 @@ data class ClaudeSettingsResponse(
     val success: Boolean = false,
     val path: String = "",
     val settings: JsonObject = JsonObject(emptyMap()),
-    val error: String? = null
+    val error: String? = null,
+    val chat_defaults: ClaudeChatDefaults? = null,
+)
+
+@Serializable
+data class ClaudeChatDefaults(
+    val model: String? = null,
+    val effort_by_model: Map<String, String> = emptyMap(),
+    val persisted_efforts: List<String> = emptyList(),
+    val effort_min_version: List<Int> = emptyList(),
 )
 
 @Serializable

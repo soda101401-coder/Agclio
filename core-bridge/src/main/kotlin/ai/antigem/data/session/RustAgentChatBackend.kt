@@ -338,7 +338,7 @@ class RustAgentChatBackend(
         paseoWorkspaceId: String? = null,
     ) {
         detach()
-        if (provider == ProviderId.DSH || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
+        if (provider == ProviderId.DSH || provider == ProviderId.CLAUDE || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
         store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,

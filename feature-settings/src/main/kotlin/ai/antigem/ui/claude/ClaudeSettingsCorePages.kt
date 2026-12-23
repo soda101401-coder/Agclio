@@ -323,17 +323,20 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
 internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
     val settings by deps.config.settings.collectAsState()
     val models by deps.backend.modelInfos.collectAsState()
-    val controlsFlow = remember(deps.backend, deps.config) { deps.backend.observeDefaultChatOptions(deps.config) }
+    val controlsFlow = remember(deps.backend, deps.config, deps.account) {
+        deps.backend.observeDefaultChatOptions(deps.config, deps.account)
+    }
     val controls by controlsFlow.collectAsState(initial = emptyList())
     LaunchedEffect(Unit) {
         deps.config.loadSettings()
         if (models.isEmpty()) deps.backend.refreshInfo(force = false)
+        if (deps.account.status.value == null) deps.account.refreshStatus()
     }
     val model = (settings?.get("model") as? JsonPrimitive)?.content ?: "default"
     val mode = deps.config.defaultMode().orEmpty()
 
     ai.antigem.ui.components.AgentCapabilitySettings(controls) { id, choice ->
-        deps.backend.selectDefaultChatOption(deps.config, id, choice)
+        deps.backend.selectDefaultChatOption(deps.config, deps.account, controls, id, choice)
     }
 
     val defaultModelInfo = models.firstOrNull { it.value == model }
