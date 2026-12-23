@@ -388,7 +388,7 @@ mod tests {
             (
                 json!({"action":"remove","registrationId":"not-registered"}),
                 StatusCode::BAD_GATEWAY,
-                json!({"success":false,"error":"Paseo rejected the native request","outcome":"rejected"}),
+                json!({"success":false,"error":"registration unknown","outcome":"rejected"}),
             ),
         ] {
             let response = client
