@@ -289,6 +289,8 @@ impl Host {
                 let msg = error["message"].as_str().unwrap_or("ACP JSON-RPC error");
                 if code == crate::protocols::acp::ERR_AUTH_REQUIRED {
                     self.record_acp_auth_required(profile, &channel.execution_id, msg);
+                } else if code == crate::protocols::acp::ERR_QUOTA_EXCEEDED {
+                    self.record_acp_quota_exceeded(profile, &channel.execution_id, msg, error.get("data"));
                 }
                 Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
             }

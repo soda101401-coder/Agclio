@@ -9,6 +9,8 @@ use std::{collections::HashSet, sync::OnceLock};
 
 pub const ERR_AUTH_REQUIRED: i64 = -32000;
 pub const ERR_SESSION_NOT_FOUND: i64 = -32002;
+pub const ERR_QUOTA_EXCEEDED: i64 = -32003;
+pub const ERR_OVERLOADED: i64 = -32004;
 pub const ERR_METHOD_NOT_FOUND: i64 = -32601;
 pub const ERR_INVALID_PARAMS: i64 = -32602;
 pub const ERR_INTERNAL: i64 = -32603;

@@ -116,6 +116,59 @@ impl Host {
         );
     }
 
+    pub(crate) fn record_acp_quota_exceeded(
+        &self,
+        profile: &str,
+        execution_id: &str,
+        message: &str,
+        data: Option<&Value>,
+    ) {
+        let trimmed = message.trim();
+        let err_msg = if trimmed.is_empty() {
+            "Quota exceeded".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+        let mut details = serde_json::Map::new();
+        details.insert("message".to_owned(), Value::String(err_msg.clone()));
+        if let Some(obj) = data.and_then(Value::as_object) {
+            if let Some(pool_id) = obj.get("poolId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                details.insert("poolId".to_owned(), Value::String(pool_id.to_owned()));
+            }
+            if let Some(meter_id) = obj.get("meterId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                details.insert("meterId".to_owned(), Value::String(meter_id.to_owned()));
+            }
+            if let Some(resets_at) = obj.get("resetsAt").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                details.insert("resetsAt".to_owned(), Value::String(resets_at.to_owned()));
+                if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(resets_at) {
+                    details.insert("resetsAtMs".to_owned(), json!(dt.timestamp_millis()));
+                }
+            }
+        }
+        self.publish_acp_auth_status(
+            profile,
+            execution_id,
+            Some(AuthStatusUpdate {
+                profile: Some(profile.to_owned()),
+                provider: ProviderId::Acp,
+                phase: None,
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: None,
+                auth_mode: None,
+                login_url: None,
+                error: Some(err_msg),
+                native_ext: Some(json!({
+                    "acpErrorCode": crate::protocols::acp::ERR_QUOTA_EXCEEDED,
+                    "quotaExceeded": Value::Object(details),
+                })),
+                probe_only: false,
+            }),
+        );
+    }
+
     pub(crate) fn record_acp_quota_status(&self, profile: &str, execution_id: &str, payload: &Value) {
         let Some(pools) = payload.get("pools").and_then(Value::as_array) else {
             return;

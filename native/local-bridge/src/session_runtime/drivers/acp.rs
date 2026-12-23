@@ -742,18 +742,7 @@ impl ProviderDriver for AcpDriver {
         key: &'a SessionKey,
         title: String,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let trimmed = title.trim();
-            if trimmed.is_empty() {
-                return Err(DriverError::bad_request("Title must not be empty"));
-            }
-            let Some(home) = self.home_dir.as_deref() else {
-                return Err(DriverError::unavailable("ACP history storage is not configured"));
-            };
-            acp_history::update_session_meta(home, &ctx.profile, &key.conversation_id, Some(trimmed), None)
-                .map_err(|e| DriverError::internal(e.to_string()))?;
-            Ok(json!({ "sessionId": key.conversation_id, "title": trimmed }))
-        })
+        Box::pin(self.rename_bound_session(ctx, key, title))
     }
 
     fn archive_session<'a>(
@@ -956,6 +945,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "sessionInfo": update }) });
         }
         Some("usage_update") => usage_projection::project_usage(store, key, update),
+        Some("token_usage") => usage_projection::project_token_usage(store, key, update),
         Some("permission_request") => {
             if let Some(request_id) = update["requestId"].as_str().filter(|s| !s.is_empty()) {
                 store.apply_delta(key, SessionDelta::ApprovalAdded {
@@ -992,3 +982,6 @@ mod tests;
 
 #[path = "acp_usage_projection.rs"]
 mod usage_projection;
+
+#[path = "acp_title.rs"]
+mod title;

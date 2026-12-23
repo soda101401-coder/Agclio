@@ -698,6 +698,150 @@ fn acp_usage_update_projects_context_window_and_cost() {
 }
 
 #[tokio::test]
+async fn acp_rename_session_uses_remote_set_title_when_supported_and_falls_back_locally() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(dir.path().to_path_buf());
+    let (_shutdown, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+
+    let mut caps_with_title = crate::session_runtime::provider_capabilities::acp();
+    caps_with_title.supports_rename = true;
+    let mut wire = host.attach_test_native_channel("rename-exec", "work", Some("sess-title"), caps_with_title);
+
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-title").unwrap();
+    store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+
+    let responder_host = host.clone();
+    let responder = tokio::spawn(async move {
+        let req: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(req["method"], "session/set_title");
+        assert_eq!(req["params"]["sessionId"], "sess-title");
+        assert_eq!(req["params"]["title"], "Fix OAuth timeout");
+        responder_host.inject_stdout_for_test(
+            "rename-exec",
+            "work",
+            &json!({
+                "jsonrpc": "2.0",
+                "id": req["id"],
+                "result": { "title": "Fix OAuth timeout (normalized)" }
+            })
+            .to_string(),
+        );
+    });
+
+    let res = driver.rename_session(&ctx, &key, "  Fix OAuth timeout  ".to_owned()).await.unwrap();
+    responder.await.unwrap();
+    assert_eq!(res["title"], "Fix OAuth timeout (normalized)");
+    assert_eq!(res["remote"], true);
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["title"], "Fix OAuth timeout (normalized)");
+
+    // When negotiated capabilities do NOT advertise `session.title`, rename stays local with zero RPC.
+    let mut caps_no_title = crate::session_runtime::provider_capabilities::acp();
+    caps_no_title.supports_rename = false;
+    let mut wire_local = host.attach_test_native_channel("local-exec", "personal", Some("sess-local"), caps_no_title);
+    let local_ctx = DriverContext { profile: "personal".into(), ..Default::default() };
+    let local_key = SessionKey::validated("personal", ProviderId::Acp, "sess-local").unwrap();
+    let local_res = driver.rename_session(&local_ctx, &local_key, "Local Only".to_owned()).await.unwrap();
+    assert_eq!(local_res["title"], "Local Only");
+    assert_eq!(local_res["remote"], false);
+    assert!(wire_local.try_recv().is_err());
+
+    let mut caps_other_title = crate::session_runtime::provider_capabilities::acp();
+    caps_other_title.supports_rename = true;
+    let mut unrelated = host.attach_test_native_channel("only-live", "isolated", Some("other-session"), caps_other_title);
+    let unbound_ctx = DriverContext { profile: "isolated".into(), ..Default::default() };
+    let unbound = SessionKey::validated("isolated", ProviderId::Acp, "stored-session").unwrap();
+    let result = driver.rename_session(&unbound_ctx, &unbound, "Stored Title".to_owned()).await.unwrap();
+    assert_eq!(result["remote"], false);
+    assert!(unrelated.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn acp_quota_exceeded_error_records_structured_reset_metadata_without_dropping_auth() {
+    use crate::session_runtime::auth_catalog::{AuthCatalog, AuthPhase};
+
+    let store = SessionStore::new();
+    let catalog = AuthCatalog::new();
+    let (_shutdown, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    host.attach_auth_catalog(catalog.clone());
+    let mut wire = host.attach_test_channel("quota-err-exec", "work", Some("sess-qerr"));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-qerr").unwrap();
+
+    host.record_acp_auth_status("work", "quota-err-exec", &json!({ "state": "authenticated", "accounts": [{ "label": "Pro", "active": true }] }), None);
+
+    let err_host = host.clone();
+    let responder = tokio::spawn(async move {
+        let req: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        err_host.inject_stdout_for_test(
+            "quota-err-exec",
+            "work",
+            &json!({
+                "jsonrpc": "2.0",
+                "id": req["id"],
+                "error": {
+                    "code": -32003,
+                    "message": "5-hour usage limit reached",
+                    "data": {
+                        "poolId": "default",
+                        "meterId": "5h",
+                        "resetsAt": "2026-12-23T15:00:00Z"
+                    }
+                }
+            })
+            .to_string(),
+        );
+    });
+
+    assert!(driver.native_action(&ctx, &key, "quota_status", json!({})).await.is_err());
+    responder.await.unwrap();
+
+    let status = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(status.phase, AuthPhase::SignedIn);
+    assert_eq!(status.account_label.as_deref(), Some("Pro"));
+    assert_eq!(status.error.as_deref(), Some("5-hour usage limit reached"));
+    assert_eq!(status.native_ext["acpErrorCode"], -32003);
+    assert_eq!(status.native_ext["quotaExceeded"]["poolId"], "default");
+    assert_eq!(status.native_ext["quotaExceeded"]["meterId"], "5h");
+    assert_eq!(status.native_ext["quotaExceeded"]["resetsAt"], "2026-12-23T15:00:00Z");
+    assert!(status.native_ext["quotaExceeded"]["resetsAtMs"].as_i64().is_some());
+}
+
+#[test]
+fn acp_token_usage_update_projects_usage_summary_and_model_metadata() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-tok").unwrap();
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "token_usage",
+            "model": "claude-opus-5-5",
+            "usage": {
+                "totalTokens": 21000,
+                "inputTokens": 18000,
+                "outputTokens": 2500,
+                "cachedReadTokens": 12000,
+                "thoughtTokens": 500
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.usage.total_tokens, 21_000);
+    assert_eq!(snap.usage.input_tokens, 18_000);
+    assert_eq!(snap.usage.output_tokens, 2_500);
+    assert_eq!(snap.usage.cached_input_tokens, 12_000);
+    assert_eq!(snap.native_ext["lastTokenUsage"]["model"], "claude-opus-5-5");
+    assert_eq!(snap.native_ext["lastTokenUsage"]["usage"]["thoughtTokens"], 500);
+}
+
+#[tokio::test]
 async fn accepting_team_steering_does_not_finish_the_original_acp_turn() {
     let store = SessionStore::new();
     let (_tx, rx) = watch::channel(false);

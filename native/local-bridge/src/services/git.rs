@@ -40,7 +40,7 @@ struct GitCommitLog {
 }
 
 async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
-    let mut literal_args = vec!["--literal-pathspecs"];
+    let mut literal_args = vec!["--no-optional-locks", "--literal-pathspecs"];
     literal_args.extend_from_slice(args);
     let args = literal_args.as_slice();
     if let Some(result) = super::git_runtime::run_bound(dir, args).await {
@@ -51,6 +51,7 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
         .arg(dir)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
         .env("LANG", "C")
         .kill_on_drop(true)

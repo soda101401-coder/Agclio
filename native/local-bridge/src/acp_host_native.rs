@@ -217,8 +217,7 @@ async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Re
             "protocolVersion": 1,
             "clientCapabilities": {
                 "plan": {},
-                "session": { "configOptions": { "boolean": {} } },
-                "_meta": { "terminal-auth": true }
+                "session": { "configOptions": { "boolean": {} }, "tokenUsage": {} }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
         }),
@@ -256,17 +255,56 @@ impl Host {
             .then(|| owner.steering_supported.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn session_capabilities(
+    pub(crate) fn channel_capabilities(
         &self,
         profile: &str,
-        session_id: &str,
+        session_id: Option<&str>,
+        execution_id: Option<&str>,
     ) -> Option<crate::session_runtime::types::ProviderCapabilities> {
-        let channel = self.resolve_channel(profile, Some(session_id), None).ok()?;
+        let channel = self.resolve_channel(profile, session_id, execution_id).ok()?;
         let owner = channel.native.as_ref()?;
         if !owner.ready.load(Ordering::Acquire) || *owner.stop.borrow() {
             return None;
         }
         owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn session_capabilities(
+        &self,
+        profile: &str,
+        session_id: &str,
+    ) -> Option<crate::session_runtime::types::ProviderCapabilities> {
+        self.channel_capabilities(profile, Some(session_id), None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach_test_native_channel(
+        &self,
+        execution_id: &str,
+        profile: &str,
+        session_id: Option<&str>,
+        caps: crate::session_runtime::types::ProviderCapabilities,
+    ) -> mpsc::UnboundedReceiver<String> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (stop_tx, _stop_rx) = watch::channel(false);
+        let mut channel = LiveChannel::new(execution_id.to_owned(), profile.to_owned(), tx);
+        channel.native = Some(Owner {
+            runtime_id: "test-runtime".to_owned(),
+            provider_id: "test-acp".to_owned(),
+            cwd: "/repo".to_owned(),
+            ready: AtomicBool::new(true),
+            steering_supported: AtomicBool::new(caps.supports_steer),
+            negotiated_capabilities: std::sync::Mutex::new(Some(caps)),
+            stop: stop_tx,
+        });
+        self.channels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(execution_id.to_owned(), Arc::new(channel));
+        if let Some(sid) = session_id {
+            self.register_session_route(profile, sid, execution_id);
+        }
+        rx
     }
 
     pub(crate) fn verify_native_owner(
