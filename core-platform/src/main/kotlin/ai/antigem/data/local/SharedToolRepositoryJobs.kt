@@ -119,6 +119,47 @@ internal fun SharedTools.cancelRepositoryInstall(tool: SharedTool) {
     }
 }
 
+data class ComponentInventoryItem(
+    val tool: String,
+    val kind: String,
+    val missing: Boolean,
+    val active: String?,
+    val bytes: Long,
+    val cacheBytes: Long,
+)
+
+/** Reads the Rust-owned component inventory (`/api/components/inventory`) for Settings and onboarding. */
+suspend fun SharedTools.fetchRepositoryInventory(context: Context): Result<List<ComponentInventoryItem>> =
+    withContext(Dispatchers.IO) {
+        try {
+            val host = LocalServerManager.ensureRustHost(context.applicationContext)
+            val payload = host.call("/api/components/inventory", timeoutSeconds = 10)
+            val arr = payload.optJSONArray("components") ?: return@withContext Result.success(emptyList())
+            val items = buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val tool = item.optString("tool").takeIf { it.isNotBlank() } ?: continue
+                    val active = item.optString("active").takeUnless { item.isNull("active") || it.isBlank() }
+                    add(
+                        ComponentInventoryItem(
+                            tool = tool,
+                            kind = item.optString("kind").ifBlank { "shared" },
+                            missing = if (item.has("missing")) item.optBoolean("missing") else active == null,
+                            active = active,
+                            bytes = item.optLong("bytes", 0L),
+                            cacheBytes = item.optLong("cacheBytes", 0L),
+                        )
+                    )
+                }
+            }
+            Result.success(items)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
 private fun RustLocalBridge.Session.cancelInstall(tool: SharedTool, id: String) =
     call("/api/components/jobs/${tool.id}/cancel", JSONObject().put("id", id), timeoutSeconds = 5)
 

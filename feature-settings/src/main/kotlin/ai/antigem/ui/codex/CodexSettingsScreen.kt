@@ -313,7 +313,13 @@ fun CodexSettingsScreen(
                     Text(l.url, style = AgclioDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                state == CodexState.SIGNED_OUT -> {
+                state == CodexState.SIGNED_OUT || state == CodexState.INACTIVE -> {
+                    LaunchedEffect(managedLocal, hostStatus) {
+                        if (managedLocal && (hostStatus is LocalServerStatus.Stopped || hostStatus is LocalServerStatus.Idle)) {
+                            waitingForHost = true
+                            LocalServerManager.startRustHost(context)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(R.string.codex_settings_screen_sign_in_with_the_chatgpt_account_whose),

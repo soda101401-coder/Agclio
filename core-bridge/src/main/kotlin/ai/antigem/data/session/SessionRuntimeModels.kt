@@ -739,6 +739,19 @@ data class ProviderCapabilities(
     val supportsMcp: Boolean = false,
     val nativeActions: List<String> = emptyList(),
     val nativeActionsComplete: Boolean = false,
+    val settings: ProviderSettingsCapabilities = ProviderSettingsCapabilities(),
 ) {
     fun supportsNativeAction(action: String): Boolean = nativeActions.contains(action)
 }
+
+@Serializable
+data class ProviderSettingsCapabilities(
+    val supportsHooks: Boolean = false,
+    val supportsRules: Boolean = false,
+    val supportsSchedules: Boolean = false,
+    val supportsWebConsole: Boolean = false,
+    val supportsPty: Boolean = false,
+    val supportsCustomProviders: Boolean = false,
+    val supportsInstructions: Boolean = false,
+    val supportsMemory: Boolean = false,
+)
