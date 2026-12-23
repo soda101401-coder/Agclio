@@ -57,11 +57,7 @@ internal fun ChatSettingsOverlay(
     onDismiss: () -> Unit,
 ) {
     val overlayContext = LocalContext.current
-    val claudeSettingsDeps = remember(viewModel) {
-        ai.antigem.ui.claude.ClaudeSettingsDeps(
-            viewModel.claudeAccount, viewModel.claudeConfig, viewModel.claudeBackend, viewModel.claudePrefs
-        )
-    }
+    val settingsDeps = remember(viewModel) { viewModel.settingsOverlayDeps() }
     var skipSettingsExit by remember { mutableStateOf(false) }
     var lastRequest by remember { mutableStateOf<ChatSettingsRequest?>(null) }
     val visible = request != null
@@ -100,14 +96,14 @@ internal fun ChatSettingsOverlay(
             onClearAgyCsrfToken = { viewModel.clearAgyCsrfToken() },
             onCancelAgyLogin = { viewModel.cancelAgyLogin() },
             onLogoutAgyHub = { viewModel.logoutFromAgyHub() },
-            mcpManager = viewModel.mcpManager,
+            mcpManager = settingsDeps.mcpManager,
             pluginsManager = viewModel.pluginsManager,
             securityManager = viewModel.securityManager,
-            claude = claudeSettingsDeps,
-            openCode = viewModel.openCodeBackend,
-            codex = viewModel.codexBackend,
-            dsh = viewModel.dshBackend,
-            paseo = viewModel.paseoBackend,
+            claude = settingsDeps.claude,
+            openCode = settingsDeps.openCode,
+            codex = settingsDeps.codex,
+            dsh = settingsDeps.dsh,
+            paseo = settingsDeps.paseo,
             agyStatus = statuses.agyHubEntry?.takeIf { it.agent in statuses.enabledAgents },
             enabledAgents = statuses.enabledAgents,
             isApplyingAgents = statuses.isApplyingAgents,
@@ -432,10 +428,29 @@ internal fun ChatNativeOverlaysHost(
     ai.antigem.ui.agents.BridgeVersionDialog()
     currentConv?.id?.takeIf { it.isNotBlank() && mode.isCodex }?.let { conversationId ->
         if (showCodexBackgroundTerminals) {
-            CodexBackgroundTerminalsSheet(viewModel.codexBackend, conversationId, onDismissCodexBackgroundTerminals)
+            CodexBackgroundTerminalsSheet(
+                conversationId = conversationId,
+                onListTerminals = viewModel::codexNativeBackgroundTerminals,
+                onTerminateTerminal = viewModel::terminateCodexNativeBackgroundTerminal,
+                onCleanTerminals = viewModel::cleanCodexNativeBackgroundTerminals,
+                onDismiss = onDismissCodexBackgroundTerminals,
+            )
         }
         if (showCodexGoal) {
-            CodexGoalSheet(viewModel.codexBackend, conversationId, onDismissCodexGoal)
+            val remoteGoal by viewModel.codexGoal.collectAsStateWithLifecycle()
+            val remoteBusy by viewModel.codexGoalBusy.collectAsStateWithLifecycle()
+            val remoteLoaded by viewModel.codexGoalLoaded.collectAsStateWithLifecycle()
+            val remoteError by viewModel.codexGoalError.collectAsStateWithLifecycle()
+            CodexGoalSheet(
+                conversationId = conversationId,
+                remoteGoal = remoteGoal,
+                remoteBusy = remoteBusy,
+                remoteLoaded = remoteLoaded,
+                remoteError = remoteError,
+                onGoalAction = viewModel::codexGoalAction,
+                onDispatchGoal = viewModel::dispatchCodexGoal,
+                onDismiss = onDismissCodexGoal,
+            )
         }
     }
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
@@ -447,9 +462,12 @@ internal fun ChatNativeOverlaysHost(
             )
         } else if (mode.isCodex) {
             CodexNativeChildrenSheet(
-                viewModel.codexBackend, conversationId,
+                parentId = conversationId,
+                revisionFlow = viewModel.codexNativeChildrenRevision,
+                onListChildren = viewModel::codexNativeChildren,
+                onReadChildHistory = viewModel::codexNativeChildHistory,
                 initialChildId = nativeLiveChildId,
-                onDismiss = onDismissNativeChildren
+                onDismiss = onDismissNativeChildren,
             )
         }
     }

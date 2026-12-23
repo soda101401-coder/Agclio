@@ -36,8 +36,14 @@ private fun nativeChildStatusLabel(status: String): String = when (status) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexNativeChildrenSheet(backend: CodexSessionFacade, parentId: String,
-    initialChildId: String? = null, onDismiss: () -> Unit) {
+internal fun CodexNativeChildrenSheet(
+    parentId: String,
+    revisionFlow: kotlinx.coroutines.flow.Flow<Long>,
+    onListChildren: suspend (String) -> Result<CodexSessionFacade.NativeChildInventory>,
+    onReadChildHistory: suspend (String, String) -> Result<CodexSessionFacade.NativeChildHistory>,
+    initialChildId: String? = null,
+    onDismiss: () -> Unit,
+) {
     val resources = LocalResources.current
     var childId by remember(parentId, initialChildId) { mutableStateOf(initialChildId) }
     var revision by remember(parentId) { mutableIntStateOf(0) }
@@ -45,17 +51,17 @@ internal fun CodexNativeChildrenSheet(backend: CodexSessionFacade, parentId: Str
     var history by remember(parentId, childId) { mutableStateOf<CodexSessionFacade.NativeChildHistory?>(null) }
     var loading by remember(parentId, childId) { mutableStateOf(true) }
     var failure by remember(parentId, childId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(backend, parentId, childId, revision) {
+    LaunchedEffect(parentId, childId, revision) {
         val selected = childId
         // Coalesce events while a read is in flight. The panel owns this collection;
         // no background polling or extra child thread subscription when closed.
-        backend.nativeChildrenRevision.collect {
+        revisionFlow.collect {
             loading = true
             failure = null
             try {
-                if (selected == null) backend.nativeChildren(parentId).onSuccess { inventory = it }
+                if (selected == null) onListChildren(parentId).onSuccess { inventory = it }
                     .onFailure { failure = it.message ?: resources.getString(R.string.codex_native_children_read_failed) }
-                else backend.nativeChildHistory(parentId, selected).onSuccess { history = it }
+                else onReadChildHistory(parentId, selected).onSuccess { history = it }
                     .onFailure { failure = it.message ?: resources.getString(R.string.codex_native_child_history_read_failed) }
             } finally { loading = false }
             delay(1_000)

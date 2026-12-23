@@ -3,7 +3,6 @@ package ai.antigem.ui.dsh
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -40,8 +39,14 @@ import kotlinx.coroutines.launch
 /** Adaptive bottom sheet for viewing and managing the active DSH goal without truncating its text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
-    val goal by backend.goalState.collectAsStateWithLifecycle()
+internal fun DshGoalDialog(
+    goal: ai.antigem.protocol.dsh.DshGoalState?,
+    onEditGoal: suspend (String) -> Result<ai.antigem.protocol.dsh.DshGoalState?>,
+    onPauseGoal: suspend () -> Result<ai.antigem.protocol.dsh.DshGoalState?>,
+    onResumeGoal: suspend () -> Result<ai.antigem.protocol.dsh.DshGoalState?>,
+    onClearGoal: suspend () -> Result<Unit>,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     var busy by remember { mutableStateOf(false) }
@@ -57,7 +62,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
             scope.launch {
                 busy = true
                 errorMsg = null
-                backend.editGoal(trimmed)
+                onEditGoal(trimmed)
                     .onSuccess { editing = false }
                     .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_save_failed) }
                 busy = false
@@ -164,7 +169,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                                     scope.launch {
                                         busy = true
                                         errorMsg = null
-                                        val res = if (isPaused) backend.resumeGoal() else backend.pauseGoal()
+                                        val res = if (isPaused) onResumeGoal() else onPauseGoal()
                                         res.onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_action_failed) }
                                         busy = false
                                     }
@@ -208,7 +213,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                 scope.launch {
                     busy = true
                     errorMsg = null
-                    backend.clearGoal()
+                    onClearGoal()
                         .onSuccess { onDismiss() }
                         .onFailure { errorMsg = it.message ?: resources.getString(R.string.agclio_dsh_goal_clear_failed) }
                     busy = false

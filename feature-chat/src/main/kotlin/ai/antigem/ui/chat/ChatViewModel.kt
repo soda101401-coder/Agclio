@@ -1175,6 +1175,113 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) = codexBackend.readBackgroundTurn(chat, anchor)
     internal suspend fun ensureCodexThreadReadyForVoice(id: String, onThreadReady: (String) -> Unit) =
         codexBackend.ensureThreadReadyForVoice(id, onThreadReady)
+
+    // Unified read-only agent status/goal/children flows & intents for chat UI
+    internal val openCodePendingPermissions get() = openCodeBackend.pendingPermissions
+    internal val openCodeState get() = openCodeBackend.state
+    internal val openCodeStatus get() = openCodeBackend.status
+    internal val openCodeChatModelsError get() = openCodeBackend.chatModelsError
+    internal fun openCodeNativeRuntimeId(sessionId: String) = openCodeBackend.nativeRuntimeId(sessionId)
+    internal suspend fun openCodeNativeSessionState(sessionId: String) = openCodeBackend.nativeSessionState(sessionId)
+
+    internal val codexState get() = codexBackend.state
+    internal val codexStatus get() = codexBackend.status
+    internal val codexAccount get() = codexBackend.account
+    internal val codexModelsError get() = codexBackend.modelsError
+    internal val codexFocusedNativeAccount get() = codexBackend.focusedNativeAccount
+    internal suspend fun refreshCodexFocusedNativeAccount(threadId: String) =
+        codexBackend.refreshFocusedNativeAccount(threadId)
+    internal val codexGoal get() = codexBackend.goal
+    internal val codexGoalBusy get() = codexBackend.goalBusy
+    internal val codexGoalLoaded get() = codexBackend.goalLoaded
+    internal val codexGoalError get() = codexBackend.goalError
+    internal fun codexGoalAction(argument: String, objective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) =
+        codexBackend.goalAction(argument, objective, tokenBudget, quiet)
+    internal suspend fun dispatchCodexGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
+        codexBackend.dispatchGoal(id, argument, objective, budget)
+    internal suspend fun codexNativeBackgroundTerminals(threadId: String) =
+        codexBackend.nativeBackgroundTerminals(threadId)
+    internal suspend fun terminateCodexNativeBackgroundTerminal(
+        threadId: String,
+        terminal: ai.antigem.data.agent.codex.CodexSessionFacade.NativeBackgroundTerminal,
+    ) = codexBackend.terminateNativeBackgroundTerminal(threadId, terminal)
+    internal suspend fun cleanCodexNativeBackgroundTerminals(threadId: String) =
+        codexBackend.cleanNativeBackgroundTerminals(threadId)
+    internal val codexNativeChildrenRevision get() = codexBackend.nativeChildrenRevision
+    internal suspend fun codexNativeChildren(parentId: String) = codexBackend.nativeChildren(parentId)
+    internal suspend fun codexNativeChildHistory(parentId: String, childId: String) =
+        codexBackend.nativeChildHistory(parentId, childId)
+
+    internal val claudePendingPermissions get() = claudeBackend.pendingPermissions
+    internal val claudeStartupStatus get() = claudeBackend.startupStatus
+    internal val claudeModelsError get() = claudeBackend.modelsError
+    internal val claudeAccountStatus get() = claudeAccount.status
+    internal val claudeAccountState get() = claudeAccount.state
+    internal val claudeSessionAccount get() = claudeAccount.sessionAccount
+    internal val claudeStatusError get() = claudeAccount.statusError
+    internal fun claudeNativeRuntimeId(id: String) = claudeBackend.nativeRuntimeId(id)
+    internal fun claudeRequiresNativeAccount(id: String) = claudeBackend.requiresNativeAccount(id)
+
+    internal val dshRuntimeStatus get() = dshBackend.runtimeStatus
+    internal val dshChatAccountState get() = dshBackend.chatAccountState
+    internal val dshChatConnected get() = dshBackend.chatConnected
+    internal val dshConversationError get() = dshBackend.conversationError
+    internal val dshPendingInteractions get() = dshBackend.pendingInteractions
+    internal val dshGoalState get() = dshBackend.goalState
+    internal suspend fun editDshGoal(objective: String) = dshBackend.editGoal(objective)
+    internal suspend fun pauseDshGoal() = dshBackend.pauseGoal()
+    internal suspend fun resumeDshGoal() = dshBackend.resumeGoal()
+    internal suspend fun clearDshGoal() = dshBackend.clearGoal()
+
+    internal fun retryAgentConnections(kind: AgentKind) = when (kind) {
+        AgentKind.OPENCODE -> openCodeBackend.retryConnections()
+        AgentKind.CODEX -> codexBackend.retryConnections()
+        AgentKind.DSH -> dshBackend.retryConnections()
+        AgentKind.CLAUDE -> claudeBackend.retryConnections()
+        AgentKind.AGY -> Unit
+    }
+    internal fun refreshAgentModelsForChat(kind: AgentKind, dshRuntimeReady: Boolean = false) {
+        when (kind) {
+            AgentKind.CODEX -> codexBackend.refreshModels()
+            AgentKind.OPENCODE -> openCodeBackend.refreshChatModels()
+            AgentKind.DSH -> if (dshRuntimeReady && (!dshBackend.chatConnected.value || dshBackend.availableModels.value.isEmpty())) {
+                dshBackend.refreshModels()
+            }
+            else -> Unit
+        }
+    }
+
+    internal data class ExternalSheetDeps(
+        val claudeBackend: ai.antigem.data.agent.claude.ClaudeSessionFacade,
+        val claudeAccount: ai.antigem.data.agent.claude.ClaudeAccountManager,
+        val codexBackend: ai.antigem.data.agent.codex.CodexSessionFacade,
+        val openCodeBackend: ai.antigem.data.agent.opencode.OpenCodeSessionFacade,
+        val dshBackend: ai.antigem.data.agent.dsh.DshChatBackend,
+    )
+    internal fun externalSheetDeps(): ExternalSheetDeps = ExternalSheetDeps(
+        claudeBackend = claudeBackend,
+        claudeAccount = claudeAccount,
+        codexBackend = codexBackend,
+        openCodeBackend = openCodeBackend,
+        dshBackend = dshBackend,
+    )
+
+    internal data class SettingsOverlayDeps(
+        val claude: ai.antigem.ui.claude.ClaudeSettingsDeps,
+        val openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade,
+        val codex: ai.antigem.data.agent.codex.CodexSessionFacade,
+        val dsh: ai.antigem.data.agent.dsh.DshChatBackend,
+        val paseo: ai.antigem.data.agent.paseo.PaseoV2Controller,
+        val mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
+    )
+    internal fun settingsOverlayDeps(): SettingsOverlayDeps = SettingsOverlayDeps(
+        claude = ai.antigem.ui.claude.ClaudeSettingsDeps(claudeAccount, claudeConfig, claudeBackend, claudePrefs),
+        openCode = openCodeBackend,
+        codex = codexBackend,
+        dsh = dshBackend,
+        paseo = paseoBackend,
+        mcpManager = mcpManager,
+    )
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

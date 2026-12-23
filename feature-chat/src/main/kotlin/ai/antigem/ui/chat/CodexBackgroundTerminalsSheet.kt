@@ -24,7 +24,11 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodexBackgroundTerminalsSheet(
-    backend: CodexSessionFacade, conversationId: String, onDismiss: () -> Unit
+    conversationId: String,
+    onListTerminals: suspend (String) -> Result<List<CodexSessionFacade.NativeBackgroundTerminal>>,
+    onTerminateTerminal: suspend (String, CodexSessionFacade.NativeBackgroundTerminal) -> Result<Boolean>,
+    onCleanTerminals: suspend (String) -> Result<Unit>,
+    onDismiss: () -> Unit,
 ) {
     key(conversationId) {
         val scope = rememberCoroutineScope()
@@ -36,7 +40,7 @@ internal fun CodexBackgroundTerminalsSheet(
         var selected by remember { mutableStateOf<CodexSessionFacade.NativeBackgroundTerminal?>(null) }
         var confirmAll by remember { mutableStateOf(false) }
         suspend fun reload() {
-            backend.nativeBackgroundTerminals(conversationId).onSuccess { terminals = it }.onFailure {
+            onListTerminals(conversationId).onSuccess { terminals = it }.onFailure {
                 terminals = null
                 notice = it.message ?: context.getString(R.string.codex_background_terminals_unavailable)
             }
@@ -48,7 +52,7 @@ internal fun CodexBackgroundTerminalsSheet(
                 try { notice = null; noticeTone = DsStatusTone.DANGER; action() } finally { busy = false }
             }
         }
-        LaunchedEffect(backend, conversationId) { operation { reload() } }
+        LaunchedEffect(conversationId) { operation { reload() } }
         DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -93,7 +97,7 @@ internal fun CodexBackgroundTerminalsSheet(
                 destructive = true, confirmEnabled = !busy, onDismiss = { selected = null }, onConfirm = {
                     selected = null
                     operation {
-                        backend.terminateNativeBackgroundTerminal(conversationId, terminal).onSuccess { terminated ->
+                        onTerminateTerminal(conversationId, terminal).onSuccess { terminated ->
                             reload()
                             if (!terminated && notice == null) {
                                 noticeTone = DsStatusTone.WARNING
@@ -109,7 +113,7 @@ internal fun CodexBackgroundTerminalsSheet(
             onDismiss = { confirmAll = false }, onConfirm = {
                 confirmAll = false
                 operation {
-                    backend.cleanNativeBackgroundTerminals(conversationId).onSuccess { reload() }
+                    onCleanTerminals(conversationId).onSuccess { reload() }
                         .onFailure { notice = it.message ?: context.getString(R.string.codex_background_terminal_clean_failed) }
                 }
             })

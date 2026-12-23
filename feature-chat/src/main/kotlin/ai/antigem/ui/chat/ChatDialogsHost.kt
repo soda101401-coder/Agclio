@@ -326,7 +326,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     if (mcpSummaryOpen && onOpenMcp != null && hasMcpSessionSummary) {
         ChatMcpSummaryDialog(
             conversation = currentConv,
-            backend = viewModel.codexBackend,
+            onReadStatus = viewModel::readCodexSessionMcpStatus,
             onDismiss = { mcpSummaryOpen = false },
             onManage = { mcpSummaryOpen = false; onOpenMcp() },
         )

@@ -272,7 +272,16 @@ internal fun CodexGoalCardContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexGoalSheet(backend: CodexSessionFacade, conversationId: String, onDismiss: () -> Unit) {
+internal fun CodexGoalSheet(
+    conversationId: String,
+    remoteGoal: CodexSessionFacade.NativeGoal?,
+    remoteBusy: Boolean,
+    remoteLoaded: Boolean,
+    remoteError: String?,
+    onGoalAction: (argument: String, objective: Boolean, tokenBudget: Long?, quiet: Boolean) -> Unit,
+    onDispatchGoal: suspend (id: String, argument: String, objective: Boolean, budget: Long?) -> Result<CodexSessionFacade.NativeGoal?>,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var snapshot by remember(conversationId) { mutableStateOf<CodexGoalV2?>(null) }
     var busy by remember(conversationId) { mutableStateOf(false) }
@@ -281,16 +290,12 @@ internal fun CodexGoalSheet(backend: CodexSessionFacade, conversationId: String,
     var confirmClear by remember(conversationId) { mutableStateOf(false) }
 
     val remote = AuthPreferences.isRemoteEndpoint()
-    val remoteGoal by backend.goal.collectAsState()
-    val remoteBusy by backend.goalBusy.collectAsState()
-    val remoteLoaded by backend.goalLoaded.collectAsState()
-    val remoteError by backend.goalError.collectAsState()
     fun CodexSessionFacade.NativeGoal.toView() =
         CodexGoalV2(threadId, objective, status, tokenBudget, tokensUsed, timeUsedSeconds)
 
     fun dispatch(argument: String, forceObjective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
         if (remote) {
-            backend.goalAction(argument, forceObjective, tokenBudget, quiet)
+            onGoalAction(argument, forceObjective, tokenBudget, quiet)
             return
         }
         scope.launch {
@@ -298,7 +303,7 @@ internal fun CodexGoalSheet(backend: CodexSessionFacade, conversationId: String,
             busy = true
             if (!quiet) error = null
             try {
-                backend.dispatchGoal(conversationId, argument, forceObjective, tokenBudget)
+                onDispatchGoal(conversationId, argument, forceObjective, tokenBudget)
                     .onSuccess { goal ->
                         snapshot = goal?.toView()
                         loaded = true

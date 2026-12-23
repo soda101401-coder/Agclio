@@ -168,7 +168,7 @@ internal fun PendingThreadContextStrip(
  */
 @Composable
 internal fun UnifiedThreadReferenceDialog(
-    dshBackend: DshChatBackend?,
+    onSearchDshCandidates: (suspend (String) -> List<DshSessionRefCandidate>)?,
     currentConversationId: String?,
     onSelectDshNativeMention: (String) -> Unit,
     onAttachUnifiedThread: (UnifiedConversationStore.UnifiedThreadSummary) -> Unit,
@@ -179,13 +179,13 @@ internal fun UnifiedThreadReferenceDialog(
     var dshCandidates by remember { mutableStateOf<List<DshSessionRefCandidate>>(emptyList()) }
     var unifiedThreads by remember { mutableStateOf<List<UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
 
-    LaunchedEffect(query, dshBackend) {
+    LaunchedEffect(query, onSearchDshCandidates != null) {
         if (query.isNotEmpty()) delay(200)
         loading = true
         val trimmed = query.trim()
         coroutineScope {
             val dshJob = async {
-                dshBackend?.sessionRefCandidates(trimmed)?.getOrElse { emptyList() }.orEmpty()
+                onSearchDshCandidates?.invoke(trimmed).orEmpty()
             }
             val unifiedJob = async {
                 UnifiedConversationStore.list(query = trimmed, limit = 40)

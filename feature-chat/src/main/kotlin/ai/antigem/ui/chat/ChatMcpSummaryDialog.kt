@@ -1,9 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
-import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -26,7 +24,7 @@ internal fun Conversation?.hasCodexMcpSessionSummary(): Boolean =
 @Composable
 internal fun ChatMcpSummaryDialog(
     conversation: Conversation?,
-    backend: CodexSessionFacade,
+    onReadStatus: suspend (String) -> CodexSessionMcpStatus?,
     onDismiss: () -> Unit,
     onManage: () -> Unit,
 ) {
@@ -35,10 +33,10 @@ internal fun ChatMcpSummaryDialog(
         LaunchedEffect(Unit) { onManage() }
         return
     }
-    var loading by remember(threadId) { mutableStateOf(threadId != null) }
+    var loading by remember(threadId) { mutableStateOf(true) }
     var status by remember(threadId) { mutableStateOf<CodexSessionMcpStatus?>(null) }
     LaunchedEffect(threadId) {
-        status = threadId?.let { backend.readSessionMcpStatus(it) }
+        status = onReadStatus(threadId)
         loading = false
     }
     val snapshot = status

@@ -178,53 +178,46 @@ internal fun rememberChatAgentStatuses(
 ): ChatAgentStatuses {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val openCodeBackend = viewModel.openCodeBackend
-    val codexBackend = viewModel.codexBackend
-    val claudeBackend = viewModel.claudeBackend
-    val dshBackend = viewModel.dshBackend
-
-    val openCodePending = if (mode.isOpenCode) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
-    val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
-    val openCodeStatus by openCodeBackend.status.collectAsStateWithLifecycle()
-    val openCodeModelsError = if (mode.isOpenCode) openCodeBackend.chatModelsError.collectAsStateWithLifecycle().value else null
+    val openCodePending = if (mode.isOpenCode) viewModel.openCodePendingPermissions.collectAsStateWithLifecycle().value else emptyList()
+    val openCodeState by viewModel.openCodeState.collectAsStateWithLifecycle()
+    val openCodeStatus by viewModel.openCodeStatus.collectAsStateWithLifecycle()
+    val openCodeModelsError = if (mode.isOpenCode) viewModel.openCodeChatModelsError.collectAsStateWithLifecycle().value else null
     val codexPending = if (mode.isCodex) {
         viewModel.codexRequestBackend(currentConv)?.pendingApprovals?.collectAsStateWithLifecycle()?.value.orEmpty()
     } else emptyList()
-    val codexState by codexBackend.state.collectAsStateWithLifecycle()
-    val codexStatus by codexBackend.status.collectAsStateWithLifecycle()
-    val codexAccount by codexBackend.account.collectAsStateWithLifecycle()
-    val codexModelsError = if (mode.isCodex) codexBackend.modelsError.collectAsStateWithLifecycle().value else null
-    val focusedCodexAccount = if (mode.isCodex) codexBackend.focusedNativeAccount.collectAsStateWithLifecycle().value else null
+    val codexState by viewModel.codexState.collectAsStateWithLifecycle()
+    val codexStatus by viewModel.codexStatus.collectAsStateWithLifecycle()
+    val codexAccount by viewModel.codexAccount.collectAsStateWithLifecycle()
+    val codexModelsError = if (mode.isCodex) viewModel.codexModelsError.collectAsStateWithLifecycle().value else null
+    val focusedCodexAccount = if (mode.isCodex) viewModel.codexFocusedNativeAccount.collectAsStateWithLifecycle().value else null
     val runtimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val codexOwner = currentConv?.id?.takeIf { mode.isCodex }?.let(codexBackend::nativeRuntimeId)
+    val codexOwner = currentConv?.id?.takeIf { mode.isCodex }?.let(viewModel::codexNativeRuntimeId)
     val codexInSelectedRuntime = codexOwner == runtimeSelection.id
     val focusedCodexSnapshot = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
     val scopedCodexState = if (codexInSelectedRuntime) codexState else focusedCodexSnapshot?.state
     val scopedCodexAccount = if (codexInSelectedRuntime) codexAccount else focusedCodexSnapshot?.account
 
-    val dshRemoteUrl by dshBackend.remoteBaseUrl.collectAsStateWithLifecycle()
+    val dshRemoteUrl by viewModel.dshRemoteBaseUrl.collectAsStateWithLifecycle()
     val dshRemote = dshRemoteUrl.isNotBlank()
-    val observedDshRuntime by dshBackend.runtimeStatus.collectAsStateWithLifecycle()
+    val observedDshRuntime by viewModel.dshRuntimeStatus.collectAsStateWithLifecycle()
     val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
         ?: ai.antigem.data.local.DshLocalRuntime.Status()
-    val dshAccountState by dshBackend.chatAccountState.collectAsStateWithLifecycle()
-    val observedDshConnected by dshBackend.chatConnected.collectAsStateWithLifecycle()
+    val dshAccountState by viewModel.dshChatAccountState.collectAsStateWithLifecycle()
+    val observedDshConnected by viewModel.dshChatConnected.collectAsStateWithLifecycle()
     val dshConnected = observedDshConnected && (dshRemote || observedDshRuntime.runtimeId == runtimeSelection.id)
-    val dshError by dshBackend.conversationError.collectAsStateWithLifecycle()
+    val dshError by viewModel.dshConversationError.collectAsStateWithLifecycle()
     val dshPending = if (mode.isDsh) {
-        val pending = dshBackend.pendingInteractions.collectAsStateWithLifecycle().value
+        val pending = viewModel.dshPendingInteractions.collectAsStateWithLifecycle().value
         currentConv?.id?.let(pending.sessions::get)
     } else null
     val dshPendingApprovals = dshPending?.approvals.orEmpty()
     val dshPendingQuestions = dshPending?.questions.orEmpty()
 
     LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id, runtimeSelection.isInstalled, dshRemote) {
-        if (mode.isCodex) codexBackend.refreshModels()
-        if (mode.isOpenCode) openCodeBackend.refreshChatModels()
-        if (mode.isDsh && (dshRemote || runtimeSelection.isInstalled)) {
-            if (!dshBackend.chatConnected.value || dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
-        }
+        if (mode.isCodex) viewModel.refreshAgentModelsForChat(AgentKind.CODEX)
+        if (mode.isOpenCode) viewModel.refreshAgentModelsForChat(AgentKind.OPENCODE)
+        if (mode.isDsh) viewModel.refreshAgentModelsForChat(AgentKind.DSH, dshRuntimeReady = dshRemote || runtimeSelection.isInstalled)
     }
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
@@ -237,8 +230,8 @@ internal fun rememberChatAgentStatuses(
             if (mode.isCodex) launch {
                 ai.antigem.data.local.RustCodexRuntime.bindingRevision.collectLatest {
                     while (true) {
-                        if (codexBackend.nativeRuntimeId(id)?.let { it != runtimeSelection.id } == true)
-                            codexBackend.refreshFocusedNativeAccount(id)
+                        if (viewModel.codexNativeRuntimeId(id)?.let { it != runtimeSelection.id } == true)
+                            viewModel.refreshCodexFocusedNativeAccount(id)
                         delay(30_000)
                     }
                 }
@@ -246,8 +239,8 @@ internal fun rememberChatAgentStatuses(
             if (mode.isOpenCode) launch {
                 ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collectLatest {
                     while (true) {
-                        scopedOpenCodeState = if (openCodeBackend.nativeRuntimeId(id) == runtimeSelection.id)
-                            null else openCodeBackend.nativeSessionState(id)
+                        scopedOpenCodeState = if (viewModel.openCodeNativeRuntimeId(id) == runtimeSelection.id)
+                            null else viewModel.openCodeNativeSessionState(id)
                         delay(30_000)
                     }
                 }
@@ -256,15 +249,15 @@ internal fun rememberChatAgentStatuses(
     }
     val openCodeChatState = if (mode.isOpenCode) scopedOpenCodeState ?: openCodeState else openCodeState
 
-    val claudePending = if (mode.isClaude) claudeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
-    val claudeStatus by viewModel.claudeAccount.status.collectAsStateWithLifecycle()
-    val claudeStartup by claudeBackend.startupStatus.collectAsStateWithLifecycle()
-    val claudeModelsError = if (mode.isClaude) claudeBackend.modelsError.collectAsStateWithLifecycle().value else null
-    val claudeState by viewModel.claudeAccount.state.collectAsStateWithLifecycle()
-    val claudeNativeAccount = if (mode.isClaude) viewModel.claudeAccount.sessionAccount.collectAsStateWithLifecycle().value else null
-    val claudeStatusError by viewModel.claudeAccount.statusError.collectAsStateWithLifecycle()
-    val claudeSessionOwner = currentConv?.id?.takeIf { mode.isClaude }?.let(claudeBackend::nativeRuntimeId)
-    val claudeBound = mode.isClaude && currentConv?.id?.let(claudeBackend::requiresNativeAccount) == true
+    val claudePending = if (mode.isClaude) viewModel.claudePendingPermissions.collectAsStateWithLifecycle().value else emptyList()
+    val claudeStatus by viewModel.claudeAccountStatus.collectAsStateWithLifecycle()
+    val claudeStartup by viewModel.claudeStartupStatus.collectAsStateWithLifecycle()
+    val claudeModelsError = if (mode.isClaude) viewModel.claudeModelsError.collectAsStateWithLifecycle().value else null
+    val claudeState by viewModel.claudeAccountState.collectAsStateWithLifecycle()
+    val claudeNativeAccount = if (mode.isClaude) viewModel.claudeSessionAccount.collectAsStateWithLifecycle().value else null
+    val claudeStatusError by viewModel.claudeStatusError.collectAsStateWithLifecycle()
+    val claudeSessionOwner = currentConv?.id?.takeIf { mode.isClaude }?.let(viewModel::claudeNativeRuntimeId)
+    val claudeBound = mode.isClaude && currentConv?.id?.let(viewModel::claudeRequiresNativeAccount) == true
     val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }
     val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
         ?: if (claudeSessionOwner == null) ai.antigem.data.agent.claude.ClaudeStatus.ERROR else ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
@@ -405,7 +398,7 @@ internal fun rememberChatAgentStatuses(
             onRestartServer = null,
             onRetry = {
                 AppToastHelper.showToast(context.getString(R.string.main_ui_checking_claude_code), ChatToastType.INFO)
-                viewModel.claudeAccount.refreshStatus()
+                viewModel.refreshClaudeAccountStatus()
             }
         )
     } else null
@@ -426,7 +419,7 @@ internal fun rememberChatAgentStatuses(
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
             },
             onRestartServer = null,
-            onRetry = { openCodeBackend.retryConnections() },
+            onRetry = { viewModel.retryAgentConnections(AgentKind.OPENCODE) },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
             }
@@ -448,7 +441,7 @@ internal fun rememberChatAgentStatuses(
                 ))
             },
             onRestartServer = null,
-            onRetry = { codexBackend.retryConnections() },
+            onRetry = { viewModel.retryAgentConnections(AgentKind.CODEX) },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
@@ -470,7 +463,7 @@ internal fun rememberChatAgentStatuses(
             onSetup = openOwnerSettings,
             onSignIn = openOwnerSettings,
             onRestartServer = null,
-            onRetry = { codexBackend.retryConnections() },
+            onRetry = { viewModel.retryAgentConnections(AgentKind.CODEX) },
             onOpenSettings = openOwnerSettings
         )
     } else codexEntry
@@ -503,7 +496,7 @@ internal fun rememberChatAgentStatuses(
             onSignIn = openDshAccountSettings,
             remote = dshRemote,
             onSetup = openDshServerSettings,
-            onRetry = { dshBackend.retryConnections() },
+            onRetry = { viewModel.retryAgentConnections(AgentKind.DSH) },
             onOpenSettings = openDshServerSettings
         )
     } else null
@@ -552,7 +545,7 @@ internal fun rememberChatAgentStatuses(
     // A historical session can belong to another runtime; never install or sign in on its behalf here.
     val foreignEntry = when {
         mode.isCodex && codexOwner != null && !codexInSelectedRuntime -> codexSessionEntry
-        mode.isOpenCode && currentConv?.id?.let(openCodeBackend::nativeRuntimeId)?.let { it != runtimeSelection.id } == true -> openCodeEntry
+        mode.isOpenCode && currentConv?.id?.let(viewModel::openCodeNativeRuntimeId)?.let { it != runtimeSelection.id } == true -> openCodeEntry
         claudeForeignRuntime -> claudeSessionEntry
         isAgyAcpChat && agyAcpSessionRuntimeId != null && agyAcpSessionRuntimeId != runtimeSelection.id -> agyEntry
         else -> null

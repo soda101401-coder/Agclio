@@ -314,6 +314,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     onNavigateToTerminal: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val externalSheetDeps = remember(viewModel) { viewModel.externalSheetDeps() }
     val density = LocalDensity.current
     val dshTrajectory by viewModel.focusedDshTrajectory.collectAsStateWithLifecycle()
 
@@ -350,11 +351,11 @@ internal fun BoxScope.ChatScreenDialogsHost(
             isOpenCodeChat = mode.isOpenCode,
             isDshChat = mode.isDsh,
             isPaseoChat = mode.isPaseo,
-            claudeBackend = viewModel.claudeBackend,
-            claudeAccount = viewModel.claudeAccount,
-            codexBackend = viewModel.codexBackend,
-            openCodeBackend = viewModel.openCodeBackend,
-            dshBackend = viewModel.dshBackend,
+            claudeBackend = externalSheetDeps.claudeBackend,
+            claudeAccount = externalSheetDeps.claudeAccount,
+            codexBackend = externalSheetDeps.codexBackend,
+            openCodeBackend = externalSheetDeps.openCodeBackend,
+            dshBackend = externalSheetDeps.dshBackend,
             onSelectPaseoProviderModel = viewModel::selectPaseoProvider,
             onSelectPaseoProfile = viewModel::setDefaultPaseoSelection,
             onRefreshPaseoProviders = viewModel::refreshPaseoProviders,
@@ -391,8 +392,8 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onDismiss = { dialogs.settingsRequest = null },
     )
     ChatClaudeDialogsHost(
-        claudeAccount = viewModel.claudeAccount,
-        claudeBackend = viewModel.claudeBackend,
+        claudeAccount = externalSheetDeps.claudeAccount,
+        claudeBackend = externalSheetDeps.claudeBackend,
         showLogin = dialogs.showClaudeLogin,
         onDismissLogin = { dialogs.showClaudeLogin = false },
         showUsage = dialogs.showClaudeUsage,
@@ -558,7 +559,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     if (dialogs.showDshSessionRefDialog && !isReadOnlyChat) {
         val context = LocalContext.current
         UnifiedThreadReferenceDialog(
-            dshBackend = if (mode.isDsh) viewModel.dshBackend else null,
+            onSearchDshCandidates = if (mode.isDsh) { q -> viewModel.dshSessionRefCandidates(q).getOrElse { emptyList() } } else null,
             currentConversationId = currentConv?.id,
             onSelectDshNativeMention = { mention ->
                 dialogs.showDshSessionRefDialog = false
@@ -598,8 +599,13 @@ internal fun BoxScope.ChatScreenDialogsHost(
         )
     }
     if (dialogs.showDshGoalDialog && mode.isDsh && !isReadOnlyChat) {
+        val dshGoal by viewModel.dshGoalState.collectAsStateWithLifecycle()
         ai.antigem.ui.dsh.DshGoalDialog(
-            backend = viewModel.dshBackend,
+            goal = dshGoal,
+            onEditGoal = viewModel::editDshGoal,
+            onPauseGoal = viewModel::pauseDshGoal,
+            onResumeGoal = viewModel::resumeDshGoal,
+            onClearGoal = viewModel::clearDshGoal,
             onDismiss = { dialogs.showDshGoalDialog = false }
         )
     }
