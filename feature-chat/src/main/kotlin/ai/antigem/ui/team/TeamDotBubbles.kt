@@ -1289,7 +1289,7 @@ internal fun TeamDotReadReceiptSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AgclioDesign.radii.card))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
                         .background(dsGroupedCardColor())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
