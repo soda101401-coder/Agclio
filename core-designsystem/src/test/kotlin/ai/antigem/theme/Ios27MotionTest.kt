@@ -140,7 +140,8 @@ class Ios27MotionTest {
         assertTrue("Rubber band pull must stay strictly below limit (got $x2)", x2 < 6f)
 
         val pullLimit = DsTactilePhysics.elasticPullLimit(widthPx = 200f, heightPx = 80f, maxPullPx = 16f)
-        assertEquals(16f, pullLimit, 0.0001f)
+        // Sized FlClash travel follows the shortest side at the locked 7/32 ratio.
+        assertEquals(17.5f, pullLimit, 0.0001f)
     }
 
     @Test

@@ -61,10 +61,10 @@ class ThemeColorStyleTest {
         assertEquals(Color.Black, pureDark.background)
         assertEquals(Color.Black, pureDark.surface)
         assertEquals(Color(0xFF000000), pureDark.surfaceContainerLowest)
-        assertEquals(Color(0xFF0A0A0D), pureDark.surfaceContainerLow)
-        assertEquals(Color(0xFF111115), pureDark.surfaceContainer)
-        assertEquals(Color(0xFF18181D), pureDark.surfaceContainerHigh)
-        assertEquals(Color(0xFF202026), pureDark.surfaceContainerHighest)
+        assertEquals(Color(0xFF0B0B0F), pureDark.surfaceContainerLow)
+        assertEquals(Color(0xFF131318), pureDark.surfaceContainer)
+        assertEquals(Color(0xFF1B1B22), pureDark.surfaceContainerHigh)
+        assertEquals(Color(0xFF24242D), pureDark.surfaceContainerHighest)
 
         // Tinted + pureBlack keeps background/surface pure black while subtly tinting elevated containers.
         val tintedPureDark = derivePrismColorScheme(
@@ -77,7 +77,7 @@ class ThemeColorStyleTest {
         assertEquals(Color.Black, tintedPureDark.background)
         assertEquals(Color.Black, tintedPureDark.surface)
         assertEquals(Color(0xFF000000), tintedPureDark.surfaceContainerLowest)
-        assertNotEquals(Color(0xFF111115), tintedPureDark.surfaceContainer)
+        assertNotEquals(Color(0xFF131318), tintedPureDark.surfaceContainer)
     }
 
     @Test

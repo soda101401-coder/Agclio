@@ -59,9 +59,13 @@ class AcpConfigControlWireTest {
         AcpConnection(t, onNotification = {}, onPermission = { error("Unexpected permission request") }, onDiagnostic = {}).use { c ->
             val client = AcpClient.initialize(c)
             val error = IllegalStateException("owner changed")
-            assertEquals(error, runCatching { client.setConfigOption("native-a", "reasoning", JsonPrimitive("x"),
+            fun assertStaleOwner(failure: Throwable?) {
+                // Coroutine stack recovery can copy the exception but retains its original cause.
+                assertTrue(generateSequence(failure) { it.cause }.any { it === error })
+            }
+            assertStaleOwner(runCatching { client.setConfigOption("native-a", "reasoning", JsonPrimitive("x"),
                 beforeWrite = { throw error }) }.exceptionOrNull())
-            assertEquals(error, runCatching { client.setModel("native-a", "x",
+            assertStaleOwner(runCatching { client.setModel("native-a", "x",
                 beforeWrite = { throw error }) }.exceptionOrNull())
             assertTrue(t.writes.isEmpty())
         }

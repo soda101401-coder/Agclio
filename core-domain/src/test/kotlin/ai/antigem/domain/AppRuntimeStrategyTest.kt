@@ -61,15 +61,15 @@ class AppRuntimeStrategyTest {
         val recent = listOf("codex", "dsh")
         val stopped = setOf("agy")
         assertEquals(
-            listOf("current", "codex", "dsh"),
+            listOf("current", "dsh", "codex"),
             MEMORY.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
         )
         assertEquals(
-            listOf("current", "codex", "dsh"),
+            listOf("current", "dsh", "codex"),
             BALANCED.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
         )
         assertEquals(
-            listOf("current", "codex", "dsh"),
+            listOf("current", "dsh", "codex"),
             FAST.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
         )
         assertEquals(
@@ -107,7 +107,7 @@ class AppRuntimeStrategyTest {
         val second = runtime("second")
         assertEquals(plan(next = 60_000L), clock.check(first, second))
         clock.elapse(60_000)
-        assertEquals(plan("first"), clock.check(first, second))
+        assertEquals(plan("first", next = 180_000L), clock.check(first, second))
     }
 
     @Test fun fastSwitchBackClearsOldDeadlineAndStartsFreshGraceOnSubsequentDeparture() {

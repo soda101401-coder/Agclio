@@ -55,7 +55,11 @@ class WebPreviewBridgeTest {
             setOf("https://preview.example.com"),
             WebPreviewBridge.allowedOriginRulesFor("https://preview.example.com/path")
         )
-        assertTrue(WebPreviewBridge.allowedOriginRulesFor("file:///etc/hosts").isEmpty())
+        for (nonWeb in listOf("file:///etc/hosts", "file:/tmp/example", "ftp://example.com/page", "data:text/plain,preview")) {
+            assertEquals("", WebPreviewBridge.normalizeUrl(nonWeb))
+            assertTrue(WebPreviewBridge.allowedOriginRulesFor(nonWeb).isEmpty())
+        }
+        assertEquals(setOf("http://dev.example:5173"), WebPreviewBridge.allowedOriginRulesFor("dev.example:5173/path"))
         assertFalse(
             WebPreviewBridge.allowedOriginRulesFor("http://localhost:5173").any { it.contains(":*") }
         )

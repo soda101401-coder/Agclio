@@ -29,4 +29,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.github.mwiede:jsch:0.2.20")
     testImplementation(libs.junit)
+    // Local JVM tests must not use the mock Android JSONObject that returns null.
+    testImplementation("org.json:json:20250107")
 }

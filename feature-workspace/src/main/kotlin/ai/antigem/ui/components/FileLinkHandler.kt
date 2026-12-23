@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.net.URI
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,8 +49,16 @@ data class FileDetailsInfo(
     val isMarkdown: Boolean
 )
 
-private fun fileDetailsReference(rawPath: String): FileDetailsInfo {
-    val cleanPath = rawPath.removePrefix("file://")
+private fun fileDetailsPath(rawPath: String): String? {
+    if (!rawPath.startsWith("file:", ignoreCase = true)) return rawPath
+    val uri = runCatching { URI(rawPath) }.getOrNull() ?: return null
+    val authority = uri.rawAuthority
+    if (authority != null && !authority.equals("localhost", ignoreCase = true)) return null
+    return uri.path?.takeIf { it.startsWith('/') }
+}
+
+private fun fileDetailsReference(rawPath: String, localPath: String? = fileDetailsPath(rawPath)): FileDetailsInfo {
+    val cleanPath = localPath ?: rawPath
     val file = File(cleanPath)
     val ext = file.extension.lowercase(Locale.ROOT)
     return FileDetailsInfo(
@@ -65,8 +74,9 @@ private fun fileDetailsReference(rawPath: String): FileDetailsInfo {
 }
 
 fun extractFileDetails(rawPath: String): FileDetailsInfo {
-    val reference = fileDetailsReference(rawPath)
-    val file = File(reference.fullPath)
+    val path = fileDetailsPath(rawPath)
+    val reference = fileDetailsReference(rawPath, path)
+    val file = path?.let(::File) ?: return reference
     if (!file.exists()) return reference
     val size = file.length().takeIf { file.isFile }
     val lines = if (size != null && size < 5 * 1024 * 1024) {
@@ -97,6 +107,7 @@ fun FileDetailsDialog(
     val metadata = if (!expanded) null else key(filePath, metadataRetry) {
         produceState<Result<FileDetailsInfo>?>(initialValue = null) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (fileDetailsPath(filePath) == null) return@withContext Result.success(reference)
                 val local = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
                     ai.antigem.data.local.RustPublicServices.isManagedFilePath(reference.fullPath)) reference
                     else extractFileDetails(reference.fullPath)

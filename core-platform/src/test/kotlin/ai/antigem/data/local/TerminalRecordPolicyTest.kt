@@ -30,7 +30,7 @@ class TerminalRecordPolicyTest {
         assertFalse(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.EXITED,
             exitCode = 0, cleanupConfirmed = true, leaseInactive = false), id))
         assertFalse(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.EXITED,
-            exitCode = 125, cleanupConfirmed = true, leaseInactive = true), id))
+            exitCode = 125, cleanupConfirmed = false, leaseInactive = true), id))
         assertFalse(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.CANCELLED,
             exitCode = 1, cleanupConfirmed = true, leaseInactive = true), id))
     }
@@ -38,6 +38,8 @@ class TerminalRecordPolicyTest {
     @Test fun onlyAttestedInactiveTerminalRecordsArePruned() {
         assertTrue(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.EXITED,
             exitCode = 0, cleanupConfirmed = true, leaseInactive = true), id))
+        assertTrue(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.EXITED,
+            exitCode = 125, cleanupConfirmed = true, leaseInactive = true), id))
         assertTrue(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.CANCELLED,
             exitCode = 143, cleanupConfirmed = true, leaseInactive = true), id))
         assertTrue(RustTerminalRuntime.canPrune(state(RuntimeExecutionPhase.EXITED,

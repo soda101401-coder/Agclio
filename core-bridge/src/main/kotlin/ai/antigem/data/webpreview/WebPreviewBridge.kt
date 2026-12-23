@@ -573,9 +573,18 @@ object WebPreviewBridge {
         return seen.toList()
     }
 
+    private val explicitScheme = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
+
     fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return ""
+        val scheme = explicitScheme.find(trimmed)?.value?.dropLast(1)?.lowercase()
+        if (scheme != null && scheme != "http" && scheme != "https") {
+            // A bare host with a numeric port is also parsed as an opaque URI.
+            // Keep that existing shorthand, but never reinterpret a non-web URI as HTTP.
+            val address = runCatching { URI("http://$trimmed") }.getOrNull()
+            if (address == null || address.host.isNullOrBlank() || address.port !in 1..65535 || address.rawUserInfo != null) return ""
+        }
         val withScheme = when {
             trimmed.matches(Regex("""^:?\d{2,5}(/.*)?$""")) -> "http://localhost:${trimmed.removePrefix(":")}"
             trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> trimmed
