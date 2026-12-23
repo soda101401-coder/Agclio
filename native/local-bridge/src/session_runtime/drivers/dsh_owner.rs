@@ -86,9 +86,7 @@ fn direct_spec(params: &Value) -> Result<Option<DirectSpec>, DriverError> {
     }
     let cookie = if launch_token.is_none() {
         params["cookie"].as_str().map(|cookie| {
-            let (name, value) = cookie.split_once('=').ok_or_else(|| DriverError::bad_request("Invalid DSH session cookie"))?;
-            if name != expected_cookie_name(authority) || value.is_empty() || value.contains(';')
-                || reqwest::header::HeaderValue::from_str(cookie).is_err() {
+            if !vault::valid_cookie(authority, cookie) {
                 return Err(DriverError::bad_request("DSH session cookie does not belong to this Host"));
             }
             Ok(cookie.to_owned())
@@ -249,7 +247,11 @@ impl DshDriver {
     }
 
     pub(super) async fn connect_remote(&self, ctx: &DriverContext, params: &Value) -> Result<Value, DriverError> {
-        let spec = direct_spec(params)?.ok_or_else(|| DriverError::bad_request("A DSH remote endpoint is required"))?;
+        let mut spec = direct_spec(params)?.ok_or_else(|| DriverError::bad_request("A DSH remote endpoint is required"))?;
+        let explicit_auth = spec.cookie.is_some() || spec.launch_token.is_some();
+        if !explicit_auth {
+            spec.cookie = self.read_remote_cookie(&ctx.profile, &spec.base_url, &spec.authority).await?;
+        }
         let ep = self.resolve_direct(ctx, None, None, Some(spec)).await?;
         let EndpointOwner::Direct { generation, .. } = &ep.owner else {
             return Err(DriverError::internal("Expected DSH direct endpoint"));
@@ -260,6 +262,9 @@ impl DshDriver {
         let mut socket = self.open_mux_socket(&ep).await?;
         let _ = socket.close(None).await;
         self.check_endpoint_live(&ep).await?;
+        if explicit_auth {
+            self.save_remote_cookie(&ep).await?;
+        }
         Ok(json!({ "instanceId": generation, "baseUrl": ep.base_url, "authority": ep.authority }))
     }
 

@@ -98,7 +98,8 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
 
-    let store = SessionStore::new();
+    let home = tempfile::tempdir().unwrap();
+    let store = if with_host { SessionStore::with_home_dir(home.path().to_owned()) } else { SessionStore::new() };
     let (_shutdown, receiver) = watch::channel(false);
     let driver = if with_host { DshDriver::with_host(dsh_host::Host::new("runtime-core".into(), receiver), store.clone()) }
         else { DshDriver::new(store.clone()) };
@@ -190,6 +191,18 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert_eq!(plan_lines, ["/plan", "/plan off"]);
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/prompt"));
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/cancel"));
+    if with_host {
+        let (_restart, receiver) = watch::channel(false);
+        let restarted = DshDriver::with_host(dsh_host::Host::new("runtime-core".into(), receiver),
+            SessionStore::with_home_dir(home.path().to_owned()));
+        let settings = SessionKey::validated("work", ProviderId::Dsh, "settings").unwrap();
+        let peer = restarted.native_action(&ctx, &settings, "connect_remote",
+            json!({"dshBaseUrl":base,"hostHeader":"dsh.fixture"})).await.unwrap();
+        assert!(peer.get("cookie").is_none());
+        assert_ne!(peer["instanceId"].as_str(), ctx.instance_id.as_deref());
+        let resumed = DriverContext { instance_id: peer["instanceId"].as_str().map(str::to_owned), ..ctx.clone() };
+        assert_eq!(restarted.list_sessions(&resumed).await.unwrap()[0].key.conversation_id, "sess-1");
+    }
     server.abort();
 }
 

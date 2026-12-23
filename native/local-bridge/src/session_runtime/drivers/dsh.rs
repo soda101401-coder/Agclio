@@ -694,6 +694,8 @@ mod commands;
 mod owner;
 #[path = "dsh_transport.rs"]
 mod transport;
+#[path = "dsh_vault.rs"]
+mod vault;
 
 /// Projects native DSH events into `SessionStore`, preserving `suggestedActions`,
 /// `planMode`, native compaction records, thinking, and tool calls.
