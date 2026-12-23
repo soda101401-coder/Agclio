@@ -219,6 +219,8 @@ async fn codex_edit_reverts_only_the_validated_native_user_turn() {
     let calls = records.clone();
     let state = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let busy = state.clone();
+    let outcomes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let native = outcomes.clone();
     let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
         calls.lock().unwrap().push((method.to_owned(), params));
         match method {
@@ -228,21 +230,45 @@ async fn codex_edit_reverts_only_the_validated_native_user_turn() {
                 {"id":"old","status":"completed","items":[{"id":"user","type":"userMessage",
                  "content":[{"type":"text","text":"first line"},{"type":"localImage","path":"/img.png"},{"type":"text","text":"second line"}]}]},
             ]}}),
+            "thread/revert" if native.load(std::sync::atomic::Ordering::SeqCst) == 2 =>
+                json!({"success":true,"result":{"thread":{"id":"other-thread"}}}),
             "thread/revert" => json!({"success":true,"result":{"thread":{"id":"thread"}}}),
+            "thread/resume" if native.load(std::sync::atomic::Ordering::SeqCst) == 1 =>
+                json!({"success":false,"error":"native refresh failed"}),
+            "thread/resume" => json!({"success":true,"result":{"thread":{"id":"thread","turns":[]}}}),
             _ => panic!("Unexpected Codex RPC: {method}"),
         }
-    }), None), store);
+    }), None), store.clone());
     let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
     let result = driver.native_action(&ctx, &key, history::EDIT_ACTION,
         json!({"messageId":"user","beforeTurnId":"do-not-trust"})).await.unwrap();
     assert_eq!(result["key"], json!(key));
     assert_eq!(result["text"], "first line\nsecond line");
     assert_eq!(records.lock().unwrap()[1], ("thread/revert".into(),json!({"threadId":"thread","beforeTurnId":"old"})));
+    assert_eq!(records.lock().unwrap()[2], ("thread/resume".into(),json!({"threadId":"thread"})));
+    assert!(result.get("refreshError").is_none());
+    assert!(store.snapshot(&key).is_some());
+    native_test_edit_receipts(&driver, &ctx, &key, &outcomes).await;
 
     assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"reply"})).await.is_err());
     state.store(true,std::sync::atomic::Ordering::SeqCst);
     assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"user"})).await.is_err());
-    assert_eq!(records.lock().unwrap().iter().filter(|(method,_)| method=="thread/revert").count(),1);
+    let calls = records.lock().unwrap();
+    assert_eq!(calls.iter().filter(|(method, _)| method == "thread/revert").count(), 3);
+    assert_eq!(calls.iter().filter(|(method, _)| method == "thread/resume").count(), 2);
+}
+
+async fn native_test_edit_receipts(driver: &CodexDriver, ctx: &DriverContext, key: &SessionKey,
+    outcome: &std::sync::atomic::AtomicUsize) {
+    outcome.store(1, std::sync::atomic::Ordering::SeqCst);
+    let refreshed = driver.native_action(ctx, key, history::EDIT_ACTION, json!({"messageId":"user"})).await.unwrap();
+    assert_eq!(refreshed["text"], "first line\nsecond line");
+    assert_eq!(refreshed["refreshError"], "native refresh failed");
+
+    outcome.store(2, std::sync::atomic::Ordering::SeqCst);
+    let error = driver.native_action(ctx, key, history::EDIT_ACTION, json!({"messageId":"user"})).await.unwrap_err();
+    assert!(error.message.contains("unexpected thread"));
+    outcome.store(0, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[tokio::test]

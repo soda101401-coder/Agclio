@@ -211,7 +211,7 @@ suspend fun RustAgentChatBackend.editFocusedCodexUserMessage(id: String, message
     check(current()) { "Codex 会话已切换。" }
 
     val reply = client.nativeAction(owner.key, "thread/history/edit",
-        buildJsonObject { put("messageId", messageId) }, headers).getOrThrow() as? JsonObject
+        buildJsonObject { put("messageId", messageId) }, headers, mayDispatch = ::current).getOrThrow() as? JsonObject
         ?: error("Codex 未返回原始消息。")
     val key = reply["key"] as? JsonObject
     fun field(name: String) = (key?.get(name) as? JsonPrimitive)?.contentOrNull
@@ -219,13 +219,9 @@ suspend fun RustAgentChatBackend.editFocusedCodexUserMessage(id: String, message
         field("conversationId") == id && current()) { "Codex 会话已切换。" }
     val text = (reply["text"] as? JsonPrimitive)?.contentOrNull ?: error("Codex 未返回原始消息。")
 
-    // Reattach to the rewound transcript. A failed refresh does not undo a
-    // confirmed edit; the caller should still be able to recover the draft.
-    client.resumeSession(owner.key, extraHeaders = headers).exceptionOrNull()?.let {
-        if (it is CancellationException) throw it
-        if (current()) store.conversationError.value = it.message
-    }
-    check(current()) { "Codex 会话已切换。" }
+    // Rust already refreshed the rewound thread. A refresh error must not
+    // prevent recovering the draft after a confirmed native edit.
+    (reply["refreshError"] as? JsonPrimitive)?.contentOrNull?.let { store.conversationError.value = it }
     text
 }.onFailure { if (it is CancellationException) throw it }
 

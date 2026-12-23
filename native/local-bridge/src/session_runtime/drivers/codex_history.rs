@@ -73,6 +73,16 @@ impl CodexDriver {
     ) -> Result<Value, DriverError> {
         let message_id = params["messageId"].as_str().filter(|id| !id.is_empty())
             .ok_or_else(|| DriverError::bad_request("缺少 Codex 原生消息 ID。"))?;
+        let mut binding = ctx.clone();
+        // Independent clients are allowed to omit the generation. Resolve it
+        // once here so a replacement runtime cannot receive the second RPC.
+        let unbound = binding.codex_generation.is_none();
+        #[cfg(test)]
+        let unbound = unbound && !matches!(&self.source, CodexSource::Mock(..));
+        if unbound {
+            binding.codex_generation = Some(self.resolve_codex(ctx)?.generation());
+        }
+        let ctx = &binding;
         let turns = self.native_history_page(ctx, key).await?;
         let active = self.store.snapshot(key).is_some_and(|snapshot| matches!(
             snapshot.run_state.phase,
@@ -103,7 +113,18 @@ impl CodexDriver {
             "threadId": key.conversation_id,
             "beforeTurnId": turn_id,
         }), Duration::from_secs(30)).await?;
-        extract_rpc_result(&reply)?;
-        Ok(json!({"key": key, "text": text}))
+        let reverted = extract_rpc_result(&reply)?;
+        if reverted["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
+            return Err(DriverError::internal("Codex returned an unexpected thread after revert"));
+        }
+
+        // The notification only carries the thread ID. Refresh the authoritative
+        // transcript on this same profile and generation, even if the client leaves.
+        let refresh = self.resume_session(ctx, key, json!({})).await;
+        let mut result = json!({"key": key, "text": text});
+        if let Err(error) = refresh {
+            result["refreshError"] = json!(error.message);
+        }
+        Ok(result)
     }
 }
