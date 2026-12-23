@@ -42,6 +42,10 @@ class SessionRuntimeGoldenContractTest {
         assertEquals(1, snapshotFrame.snapshot.slashCommands.size)
         assertEquals("review", snapshotFrame.snapshot.slashCommands.first().name)
         assertEquals("file", snapshotFrame.snapshot.slashCommands.first().argumentHint)
+        assertEquals(1, snapshotFrame.snapshot.plans.size)
+        assertEquals("plan-1", snapshotFrame.snapshot.plans.first().planId)
+        assertEquals(2, snapshotFrame.snapshot.plans.first().entries.size)
+        assertEquals("in_progress", snapshotFrame.snapshot.plans.first().entries[1].status)
         val approval = snapshotFrame.snapshot.pendingApprovals.single()
         assertEquals("git status", approval.preview)
         assertEquals(listOf("accept", "acceptForSession", "decline"), approval.options.map { it.id })
@@ -78,12 +82,12 @@ class SessionRuntimeGoldenContractTest {
     }
 
     @Test
-    fun decodesAll15GoldenSessionDeltaVariantsStrictly() {
+    fun decodesAll17GoldenSessionDeltaVariantsStrictly() {
         val frames = strictJson.decodeFromString(
             ListSerializer(WsServerFrame.serializer()),
             fixtureFile("ws_deltas.json").readText(),
         )
-        assertEquals(15, frames.size)
+        assertEquals(17, frames.size)
         val deltas = frames.map { (it as WsServerFrame.Delta).event.delta }
         assertTrue(deltas.any { it is SessionDelta.MessageUpsert })
         assertTrue(deltas.any { it is SessionDelta.MessageAppend })
@@ -98,6 +102,8 @@ class SessionRuntimeGoldenContractTest {
         assertTrue(deltas.any { it is SessionDelta.UsageUpdated })
         assertTrue(deltas.any { it is SessionDelta.ConfigUpdated })
         assertTrue(deltas.any { it is SessionDelta.SlashCommandsUpdated })
+        assertTrue(deltas.any { it is SessionDelta.PlanUpdated })
+        assertTrue(deltas.any { it is SessionDelta.PlanRemoved })
         assertTrue(deltas.any { it is SessionDelta.NativeExtPatched })
         assertTrue(deltas.any { it is SessionDelta.SnapshotReplaced })
 
@@ -105,9 +111,11 @@ class SessionRuntimeGoldenContractTest {
         for (frame in frames) {
             state = state.applyEnvelope((frame as WsServerFrame.Delta).event)
         }
-        assertEquals(15L, state.revision)
+        assertEquals(17L, state.revision)
         assertEquals(1, state.slashCommands.size)
         assertEquals("review", state.slashCommands.first().name)
+        assertEquals(1, state.plans.size)
+        assertEquals("plan-1", state.plans.first().planId)
     }
 
     @Test

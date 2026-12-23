@@ -586,6 +586,16 @@ fn apply_delta_to_snapshot(
         SessionDelta::SlashCommandsUpdated { slash_commands } => {
             snapshot.slash_commands = slash_commands.clone();
         }
+        SessionDelta::PlanUpdated { plan } => {
+            if let Some(existing) = snapshot.plans.iter_mut().find(|p| p.plan_id == plan.plan_id) {
+                *existing = plan.clone();
+            } else {
+                snapshot.plans.push(plan.clone());
+            }
+        }
+        SessionDelta::PlanRemoved { plan_id } => {
+            snapshot.plans.retain(|p| p.plan_id != *plan_id);
+        }
         SessionDelta::NativeExtPatched { patch } => {
             merge_json(&mut snapshot.native_ext, patch);
         }

@@ -343,9 +343,23 @@
       "revision": 14,
       "tsMs": 1735000000014,
       "delta": {
-        "kind": "nativeExtPatched",
-        "patch": {
-          "currentMode": "code"
+        "kind": "planUpdated",
+        "plan": {
+          "planId": "plan-1",
+          "kind": "items",
+          "explanation": "Execute contract upgrade",
+          "entries": [
+            {
+              "content": "Add typed plan wire schema",
+              "status": "completed",
+              "priority": "high"
+            },
+            {
+              "content": "Verify Rust and Kotlin round-trip",
+              "status": "in_progress",
+              "priority": "medium"
+            }
+          ]
         }
       }
     }
@@ -362,6 +376,42 @@
       "revision": 15,
       "tsMs": 1735000000015,
       "delta": {
+        "kind": "planRemoved",
+        "plan_id": "plan-1"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 16,
+      "tsMs": 1735000000016,
+      "delta": {
+        "kind": "nativeExtPatched",
+        "patch": {
+          "currentMode": "code"
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 17,
+      "tsMs": 1735000000017,
+      "delta": {
         "kind": "snapshotReplaced",
         "snapshot": {
           "key": {
@@ -370,7 +420,7 @@
             "conversationId": "conv-golden-1"
           },
           "bridgeEpoch": 7,
-          "revision": 15,
+          "revision": 17,
           "messages": [
             {
               "id": "msg-1",
@@ -476,7 +526,26 @@
           "nativeExt": {
             "currentMode": "architect"
           },
-          "updatedAtMs": 1735000000200
+          "updatedAtMs": 1735000000200,
+          "plans": [
+            {
+              "planId": "plan-1",
+              "kind": "items",
+              "explanation": "Execute contract upgrade",
+              "entries": [
+                {
+                  "content": "Add typed plan wire schema",
+                  "status": "completed",
+                  "priority": "high"
+                },
+                {
+                  "content": "Verify Rust and Kotlin round-trip",
+                  "status": "in_progress",
+                  "priority": "medium"
+                }
+              ]
+            }
+          ]
         }
       }
     }

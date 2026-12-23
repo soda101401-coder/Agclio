@@ -881,7 +881,7 @@ fn golden_wire_contract_fixtures_round_trip() {
         serde_json::from_str(&raw_deltas).expect("invalid JSON in ws_deltas.json");
     let parsed_deltas: Vec<WsServerFrame> = serde_json::from_value(expected_deltas.clone())
         .expect("failed to deserialize ws_deltas.json");
-    assert_eq!(parsed_deltas.len(), 15, "expected all 15 SessionDelta variants");
+    assert_eq!(parsed_deltas.len(), 17, "expected all 17 SessionDelta variants");
     let actual_deltas =
         serde_json::to_value(&parsed_deltas).expect("failed to re-serialize ws_deltas.json");
     assert_eq!(actual_deltas, expected_deltas, "golden wire drift in ws_deltas.json");

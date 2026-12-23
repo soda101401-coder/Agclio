@@ -238,3 +238,64 @@ fn projects_acp_v2_config_id_boolean_and_grouped_select_options() {
     assert_eq!(snap.config_options[1].control_type.as_deref(), Some("boolean"));
     assert_eq!(snap.config_options[1].value, json!(true));
 }
+
+#[test]
+fn acp_plan_operations_project_legacy_items_markdown_and_removal() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Acp, "acp-plans").unwrap();
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "plan",
+            "entries": [
+                { "content": "Audit schema", "priority": "high", "status": "completed" }
+            ]
+        }),
+    );
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "plan_update",
+            "plan": {
+                "type": "items",
+                "planId": "plan-1",
+                "entries": [
+                    { "content": "Implement Wave 8", "priority": "high", "status": "in_progress" },
+                    { "content": "Run contract tests", "priority": "medium", "status": "pending" }
+                ]
+            }
+        }),
+    );
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "plan_update",
+            "plan": {
+                "type": "markdown",
+                "planId": "design-doc",
+                "content": "## Steps\n- [x] Typed plans",
+                "path": "/repo/PLAN.md"
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.plans.len(), 3);
+    assert_eq!(snap.plans[0].plan_id, "default");
+    assert_eq!(snap.plans[1].plan_id, "plan-1");
+    assert_eq!(snap.plans[1].entries.len(), 2);
+    assert_eq!(snap.plans[1].entries[0].status, "in_progress");
+    assert_eq!(snap.plans[2].kind, "markdown");
+    assert_eq!(snap.plans[2].path.as_deref(), Some("/repo/PLAN.md"));
+
+    project_acp_update(
+        &store,
+        &key,
+        &json!({ "sessionUpdate": "plan_removed", "planId": "plan-1" }),
+    );
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.plans.len(), 2);
+    assert!(after.plans.iter().all(|p| p.plan_id != "plan-1"));
+}

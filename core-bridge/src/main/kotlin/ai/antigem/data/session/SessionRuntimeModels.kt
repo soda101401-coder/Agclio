@@ -130,6 +130,23 @@ data class SlashCommand(
 )
 
 @Serializable
+data class PlanEntry(
+    val content: String,
+    val status: String,
+    val priority: String? = null,
+)
+
+@Serializable
+data class SessionPlan(
+    val planId: String,
+    val kind: String = "items",
+    val explanation: String? = null,
+    val entries: List<PlanEntry> = emptyList(),
+    val markdown: String? = null,
+    val path: String? = null,
+)
+
+@Serializable
 data class SessionSummary(
     val key: SessionKey,
     val title: String,
@@ -166,6 +183,7 @@ data class SessionSnapshot(
     val slashCommands: List<SlashCommand> = emptyList(),
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
+    val plans: List<SessionPlan> = emptyList(),
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -243,6 +261,14 @@ sealed class SessionDelta {
     @Serializable
     @SerialName("slashCommandsUpdated")
     data class SlashCommandsUpdated(@SerialName("slash_commands") val slashCommands: List<SlashCommand>) : SessionDelta()
+
+    @Serializable
+    @SerialName("planUpdated")
+    data class PlanUpdated(val plan: SessionPlan) : SessionDelta()
+
+    @Serializable
+    @SerialName("planRemoved")
+    data class PlanRemoved(@SerialName("plan_id") val planId: String) : SessionDelta()
 
     @Serializable
     @SerialName("nativeExtPatched")
@@ -441,6 +467,21 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         is SessionDelta.SlashCommandsUpdated -> copy(
             revision = envelope.revision,
             slashCommands = delta.slashCommands,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.PlanUpdated -> {
+            val next = plans.toMutableList()
+            val idx = next.indexOfFirst { it.planId == delta.plan.planId }
+            if (idx >= 0) next[idx] = delta.plan else next.add(delta.plan)
+            copy(
+                revision = envelope.revision,
+                plans = next,
+                updatedAtMs = ts,
+            )
+        }
+        is SessionDelta.PlanRemoved -> copy(
+            revision = envelope.revision,
+            plans = plans.filterNot { it.planId == delta.planId },
             updatedAtMs = ts,
         )
         is SessionDelta.NativeExtPatched -> copy(

@@ -228,6 +228,39 @@ pub struct SlashCommand {
     pub source: Option<String>,
 }
 
+fn default_plan_kind() -> String {
+    "items".to_owned()
+}
+
+/// Single task entry in a structured execution plan, aligned with ACP v1/v2 `PlanEntry`
+/// (`pending` / `in_progress` / `completed` / `cancelled`) and Codex `TurnPlanStep`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanEntry {
+    pub content: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+}
+
+/// First-class execution plan attached to a session, supporting both structured checklists
+/// (`kind = "items"`) and Markdown plan documents (`kind = "markdown"`) per ACP v2 `plan_update`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPlan {
+    pub plan_id: String,
+    #[serde(default = "default_plan_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explanation: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<PlanEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
@@ -283,6 +316,8 @@ pub struct SessionSnapshot {
     pub config_options: Vec<ConfigOption>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slash_commands: Vec<SlashCommand>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<SessionPlan>,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub native_ext: Value,
     pub updated_at_ms: i64,
@@ -301,6 +336,7 @@ impl SessionSnapshot {
             pending_approvals: Vec::new(),
             config_options: Vec::new(),
             slash_commands: Vec::new(),
+            plans: Vec::new(),
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
         }
@@ -363,6 +399,12 @@ pub enum SessionDelta {
     },
     SlashCommandsUpdated {
         slash_commands: Vec<SlashCommand>,
+    },
+    PlanUpdated {
+        plan: SessionPlan,
+    },
+    PlanRemoved {
+        plan_id: String,
     },
     NativeExtPatched {
         patch: Value,

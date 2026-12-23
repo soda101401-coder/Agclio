@@ -517,8 +517,59 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 },
             );
         }
+        "turn/plan/updated" => {
+            let plan_id = params["turnId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("codex_turn")
+                .to_owned();
+            let explanation = params["explanation"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let entries = params["plan"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let obj = item.as_object()?;
+                    let step = obj.get("step").and_then(Value::as_str)?.trim();
+                    if step.is_empty() {
+                        return None;
+                    }
+                    let status = match obj.get("status").and_then(Value::as_str).unwrap_or("pending") {
+                        "inProgress" => "in_progress",
+                        other => other,
+                    }
+                    .to_owned();
+                    Some(crate::session_runtime::types::PlanEntry {
+                        content: step.to_owned(),
+                        status,
+                        priority: None,
+                    })
+                })
+                .collect();
+            store.apply_delta(
+                &key,
+                SessionDelta::PlanUpdated {
+                    plan: crate::session_runtime::types::SessionPlan {
+                        plan_id,
+                        kind: "items".to_owned(),
+                        explanation,
+                        entries,
+                        markdown: None,
+                        path: None,
+                    },
+                },
+            );
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ method: params }),
+                },
+            );
+        }
         "turn/diff/updated"
-        | "turn/plan/updated"
         | "thread/queue/changed"
         | "model/safetyBuffering/updated" => {
             store.apply_delta(

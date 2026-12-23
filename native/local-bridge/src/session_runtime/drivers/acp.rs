@@ -940,9 +940,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
                 store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: parsed });
             }
         }
-        Some("plan") => {
-            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "plan": update["entries"] }) });
-        }
+        Some(kind @ ("plan" | "plan_update" | "plan_removed")) => plan_projection::project_plan(store, key, update, kind),
         Some("available_commands_update") => {
             use crate::session_runtime::types::SlashCommand;
             let parsed = update["availableCommands"].as_array().into_iter().flatten()
@@ -988,6 +986,9 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
 
 #[path = "acp_config_projection.rs"]
 mod config_projection;
+
+#[path = "acp_plan_projection.rs"]
+mod plan_projection;
 
 #[path = "acp_approval_projection.rs"]
 mod approval_projection;

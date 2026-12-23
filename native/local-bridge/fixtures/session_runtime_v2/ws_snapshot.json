@@ -113,6 +113,25 @@
     "nativeExt": {
       "currentMode": "architect"
     },
-    "updatedAtMs": 1735000000200
+    "updatedAtMs": 1735000000200,
+    "plans": [
+      {
+        "planId": "plan-1",
+        "kind": "items",
+        "explanation": "Execute contract upgrade",
+        "entries": [
+          {
+            "content": "Add typed plan wire schema",
+            "status": "completed",
+            "priority": "high"
+          },
+          {
+            "content": "Verify Rust and Kotlin round-trip",
+            "status": "in_progress",
+            "priority": "medium"
+          }
+        ]
+      }
+    ]
   }
 }
