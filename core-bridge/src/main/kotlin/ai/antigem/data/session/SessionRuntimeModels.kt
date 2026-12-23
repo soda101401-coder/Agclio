@@ -1,8 +1,10 @@
 package ai.antigem.data.session
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -146,7 +148,9 @@ data class SessionSnapshot(
     val updatedAtMs: Long = 0L,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
+@JsonClassDiscriminator("kind")
 sealed class SessionDelta {
     @Serializable
     @SerialName("messageUpsert")
@@ -155,46 +159,46 @@ sealed class SessionDelta {
     @Serializable
     @SerialName("messageAppend")
     data class MessageAppend(
-        val messageId: String,
+        @SerialName("message_id") val messageId: String,
         val role: String,
-        val turnId: String? = null,
+        @SerialName("turn_id") val turnId: String? = null,
         val delta: String,
     ) : SessionDelta()
 
     @Serializable
     @SerialName("messageFinish")
     data class MessageFinish(
-        val messageId: String,
-        val finalText: String? = null,
+        @SerialName("message_id") val messageId: String,
+        @SerialName("final_text") val finalText: String? = null,
     ) : SessionDelta()
 
     @Serializable
     @SerialName("thoughtAppend")
     data class ThoughtAppend(
-        val messageId: String,
-        val turnId: String? = null,
+        @SerialName("message_id") val messageId: String,
+        @SerialName("turn_id") val turnId: String? = null,
         val delta: String,
     ) : SessionDelta()
 
     @Serializable
     @SerialName("toolRecordUpsert")
     data class ToolRecordUpsert(
-        val messageId: String,
-        val turnId: String? = null,
+        @SerialName("message_id") val messageId: String,
+        @SerialName("turn_id") val turnId: String? = null,
         val tool: ToolRecord,
     ) : SessionDelta()
 
     @Serializable
     @SerialName("toolOutputAppend")
     data class ToolOutputAppend(
-        val messageId: String,
-        val toolId: String,
+        @SerialName("message_id") val messageId: String,
+        @SerialName("tool_id") val toolId: String,
         val delta: String,
     ) : SessionDelta()
 
     @Serializable
     @SerialName("runStateChanged")
-    data class RunStateChanged(val runState: RunState) : SessionDelta()
+    data class RunStateChanged(@SerialName("run_state") val runState: RunState) : SessionDelta()
 
     @Serializable
     @SerialName("approvalAdded")
@@ -202,11 +206,11 @@ sealed class SessionDelta {
 
     @Serializable
     @SerialName("approvalResolved")
-    data class ApprovalResolved(val requestId: String) : SessionDelta()
+    data class ApprovalResolved(@SerialName("request_id") val requestId: String) : SessionDelta()
 
     @Serializable
     @SerialName("contextUpdated")
-    data class ContextUpdated(val contextState: ContextWindowState) : SessionDelta()
+    data class ContextUpdated(@SerialName("context_state") val contextState: ContextWindowState) : SessionDelta()
 
     @Serializable
     @SerialName("usageUpdated")
@@ -214,7 +218,7 @@ sealed class SessionDelta {
 
     @Serializable
     @SerialName("configUpdated")
-    data class ConfigUpdated(val configOptions: List<ConfigOption>) : SessionDelta()
+    data class ConfigUpdated(@SerialName("config_options") val configOptions: List<ConfigOption>) : SessionDelta()
 
     @Serializable
     @SerialName("nativeExtPatched")
@@ -258,7 +262,7 @@ sealed class WsServerFrame {
 
     @Serializable
     @SerialName("pong")
-    data class Pong(val tsMs: Long) : WsServerFrame()
+    data class Pong(@SerialName("ts_ms") val tsMs: Long) : WsServerFrame()
 }
 
 /**
