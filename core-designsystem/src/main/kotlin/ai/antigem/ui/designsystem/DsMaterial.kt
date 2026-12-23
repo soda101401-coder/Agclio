@@ -99,6 +99,7 @@ fun DsMaterialHost(
     enabled: Boolean = true,
     sourceFill: Color = MaterialTheme.colorScheme.background,
     provideWindowBackdrop: Boolean = true,
+    useDeepChromaBackground: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val pageActive = enabled && LocalMaterialPageActive.current != false
@@ -110,7 +111,7 @@ fun DsMaterialHost(
     // while turning blur off or leaving the route releases the full-screen GraphicsLayer.
     // The canvas can sit outside the captured content subtree. Record its actual fill behind it.
     val currentBackdropFill by rememberUpdatedState(sourceFill)
-    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
+    val deepChromaActive = useDeepChromaBackground && isAppInDarkTheme() && ThemeManager.deepChromaEnabled
     val currentDeepChroma by rememberUpdatedState(deepChromaActive)
     val deepChromaBrushCache = remember { DsDeepChromaBrushCache() }
     val cachedLiquidBackdrop = if (useBackdrop) {

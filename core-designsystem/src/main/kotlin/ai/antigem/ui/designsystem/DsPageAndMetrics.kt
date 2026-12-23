@@ -63,7 +63,7 @@ fun DsPageFrame(
         contentColor = contentColor
     ) {
         if (overlayHeader) {
-            DsMaterialHost(sourceFill = containerColor) {
+            DsMaterialHost(sourceFill = containerColor, useDeepChromaBackground = deepChroma) {
                 SubcomposeLayout(
                     Modifier
                         .fillMaxSize()
@@ -124,7 +124,7 @@ fun DsPageFrame(
                 }
             }
         } else {
-            DsMaterialHost(sourceFill = containerColor) {
+            DsMaterialHost(sourceFill = containerColor, useDeepChromaBackground = deepChroma) {
                 val columnInsets = if (header != null) {
                     insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 } else {
