@@ -70,20 +70,16 @@ class AgyNativePluginManagerTest {
     }
 
     @Test
-    fun marketplaceCatalogParsesOfficialEntriesAndFiltersInvalidNames() {
-        val items = parseMarketplaceCatalog("""
-            {"name":"antigravity-plugins-official","plugins":[
-              {"name":"gcalendar","displayName":"Google Calendar","version":"1.0.0",
-               "description":"Calendar integration","logo":"https://www.gstatic.com/a.svg",
-               "author":{"name":"Google LLC"},"keywords":["calendar","workspace"]},
-              {"name":"../bad","displayName":"Bad"}
-            ]}
-        """, AgyPluginMarketplace.GOOGLE)
-        val item = items.single()
+    fun marketplaceDtoKeepsNativeIdAndSourceForInstall() {
+        val item = ai.antigem.data.session.MarketplaceExtensionV2(
+            id = "gcalendar", name = "Google Calendar", source = AgyPluginMarketplace.PARTNER.source,
+            author = "Google LLC", logoUrl = "https://www.gstatic.com/a.svg",
+            keywords = listOf("calendar", "workspace"),
+        ).toAgyPlugin(AgyPluginMarketplace.PARTNER)
         assertEquals("gcalendar", item.name)
         assertEquals("Google Calendar", item.displayName)
         assertEquals("Google LLC", item.author)
         assertEquals(listOf("calendar", "workspace"), item.keywords)
-        assertEquals(AgyPluginMarketplace.GOOGLE, item.marketplace)
+        assertEquals(AgyPluginMarketplace.PARTNER, item.marketplace)
     }
 }

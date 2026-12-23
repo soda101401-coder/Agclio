@@ -889,12 +889,14 @@ class AgclioV2ServicesClient(
         query: String? = null,
         refresh: Boolean = false,
         extraHeaders: Map<String, String> = emptyMap(),
+        cacheOnly: Boolean = false,
     ): Result<MarketplaceV2Response> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${baseUrl()}/api/v2/extensions/marketplace".toHttpUrl().newBuilder().apply {
                 source?.takeIf { it.isNotBlank() }?.let { addQueryParameter("source", it) }
                 query?.takeIf { it.isNotBlank() }?.let { addQueryParameter("query", it) }
                 if (refresh) addQueryParameter("refresh", "true")
+                if (cacheOnly) addQueryParameter("cacheOnly", "true")
             }.build()
             val req = Request.Builder()
                 .url(url)

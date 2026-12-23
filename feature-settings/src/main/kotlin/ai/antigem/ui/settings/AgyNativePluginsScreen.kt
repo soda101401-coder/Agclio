@@ -58,13 +58,7 @@ internal fun AgyNativePluginsScreen() {
 
     val browseMarketplace = if (selectedSection == 1) AgyPluginMarketplace.PARTNER else AgyPluginMarketplace.GOOGLE
     var searchQuery by remember { mutableStateOf("") }
-    var catalogs by remember {
-        mutableStateOf(
-            AgyPluginMarketplace.entries.mapNotNull { market ->
-                manager.cachedMarketplaceCatalog(market)?.let { market to it }
-            }.toMap()
-        )
-    }
+    var catalogs by remember { mutableStateOf(emptyMap<AgyPluginMarketplace, List<AgyMarketplacePlugin>>()) }
     var catalogLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     var catalogRefresh by remember { mutableIntStateOf(0) }
@@ -96,6 +90,11 @@ internal fun AgyNativePluginsScreen() {
         catalogLoading = true
         catalogError = null
         try {
+            if (browseMarketplace !in catalogs) {
+                manager.cachedMarketplaceCatalog(browseMarketplace)?.let {
+                    catalogs = catalogs + (browseMarketplace to it)
+                }
+            }
             val fetched = manager.fetchMarketplaceCatalog(browseMarketplace, forceRefresh = catalogRefresh > 0)
             catalogs = catalogs + (browseMarketplace to fetched)
         } catch (cancelled: CancellationException) {

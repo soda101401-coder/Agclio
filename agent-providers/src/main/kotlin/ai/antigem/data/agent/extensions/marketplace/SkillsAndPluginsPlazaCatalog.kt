@@ -413,7 +413,7 @@ object PluginsPlazaAggregator {
         for (marketplace in AgyPluginMarketplace.entries) {
             val catalog = runCatching { manager.fetchMarketplaceCatalog(marketplace, forceRefresh = false) }
                 .onFailure { if (it is CancellationException) throw it }
-                .getOrElse { manager.cachedMarketplaceCatalog(marketplace).orEmpty() }
+                .getOrDefault(emptyList())
             val sourceLabel = when (marketplace) {
                 AgyPluginMarketplace.GOOGLE -> "AGY Official"
                 AgyPluginMarketplace.PARTNER -> "AGY Partners"

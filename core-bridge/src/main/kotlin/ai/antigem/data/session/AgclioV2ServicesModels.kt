@@ -632,6 +632,8 @@ data class MarketplaceExtensionV2(
     val homepage: String? = null,
     val installed: Boolean = false,
     val enabled: Boolean = false,
+    val logoUrl: String? = null,
+    val keywords: List<String> = emptyList(),
 )
 
 @Serializable
@@ -651,6 +653,7 @@ data class MarketplaceV2Response(
     val entries: List<MarketplaceExtensionV2> = emptyList(),
     val installed: List<InstalledExtensionRecordV2> = emptyList(),
     val updatedAtMs: Long = 0L,
+    val logoMap: Map<String, String> = emptyMap(),
 )
 
 @Serializable
