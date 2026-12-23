@@ -190,3 +190,51 @@ async fn cold_acp_resume_reuses_registered_native_owner_and_reports_no_fake_sess
     assert_eq!(warm.key, key);
     assert!(process.try_recv().is_err());
 }
+
+#[test]
+fn projects_acp_v2_config_id_boolean_and_grouped_select_options() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Acp, "acp-v2-cfg").unwrap();
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [
+                {
+                    "configId": "model",
+                    "name": "Model",
+                    "description": "Primary reasoning model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "claude-opus-4-6",
+                    "options": [
+                        {
+                            "groupId": "anthropic",
+                            "name": "Anthropic",
+                            "options": [
+                                { "value": "claude-opus-4-6", "name": "Claude Opus 4.6" }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "configId": "fast_mode",
+                    "name": "Fast Mode",
+                    "description": "Prioritize lower response latency",
+                    "category": "speed",
+                    "type": "boolean",
+                    "currentValue": true
+                }
+            ]
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.config_options.len(), 2);
+    assert_eq!(snap.config_options[0].id, "model");
+    assert_eq!(snap.config_options[0].description.as_deref(), Some("Primary reasoning model"));
+    assert_eq!(snap.config_options[0].control_type.as_deref(), Some("select"));
+    assert_eq!(snap.config_options[1].id, "fast_mode");
+    assert_eq!(snap.config_options[1].control_type.as_deref(), Some("boolean"));
+    assert_eq!(snap.config_options[1].value, json!(true));
+}

@@ -89,7 +89,17 @@
         "choices": [
           "gpt-5.3-codex",
           "gpt-5.3-codex-mini"
-        ]
+        ],
+        "description": "Primary reasoning model",
+        "controlType": "select"
+      },
+      {
+        "id": "fast_mode",
+        "category": "speed",
+        "label": "Fast Mode",
+        "description": "Prioritize lower latency",
+        "controlType": "boolean",
+        "value": true
       }
     ],
     "slashCommands": [

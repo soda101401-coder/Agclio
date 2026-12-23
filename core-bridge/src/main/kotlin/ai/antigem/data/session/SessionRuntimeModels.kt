@@ -117,6 +117,8 @@ data class ConfigOption(
     val label: String,
     val value: JsonElement = JsonNull,
     val choices: List<JsonElement> = emptyList(),
+    val description: String? = null,
+    val controlType: String? = null,
 )
 
 @Serializable

@@ -3,6 +3,7 @@ package ai.antigem.data.session
 import ai.antigem.data.agent.AgentApproval
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -239,10 +240,23 @@ fun SessionSummary.toConversation(): Conversation {
 }
 
 fun ConfigOption.toAgentControl(): AgentControl {
-    val selected = (value as? JsonPrimitive)?.contentOrNull
-    val mappedChoices = choices.mapNotNull { elem ->
+    val primitiveValue = value as? JsonPrimitive
+    val isBooleanControl = controlType.equals("boolean", ignoreCase = true) ||
+        (primitiveValue != null && !primitiveValue.isString && primitiveValue.booleanOrNull != null)
+    val selected = primitiveValue?.contentOrNull
+    val flattenedChoices = choices.flatMap { elem ->
+        val obj = elem as? JsonObject
+        val grouped = obj?.get("options") as? JsonArray
+        if (grouped == null) {
+            listOf(elem to null)
+        } else {
+            val groupName = obj.str("name")
+            grouped.map { child -> child to groupName }
+        }
+    }
+    val mappedChoices = flattenedChoices.mapNotNull { (elem, inheritedGroup) ->
         when (elem) {
-            is JsonPrimitive -> elem.contentOrNull?.let { AgentControlChoice(id = it, label = it) }
+            is JsonPrimitive -> elem.contentOrNull?.let { AgentControlChoice(id = it, label = it, groupLabel = inheritedGroup) }
             is JsonObject -> {
                 val cid = elem.str("id") ?: elem.str("value") ?: return@mapNotNull null
                 val clabel = elem.str("label") ?: elem.str("name") ?: cid
@@ -252,11 +266,20 @@ fun ConfigOption.toAgentControl(): AgentControl {
                     description = elem.str("description").orEmpty(),
                     argumentHint = elem.str("argumentHint").orEmpty(),
                     permissionKind = elem.str("permissionKind"),
-                    groupLabel = elem.str("groupLabel"),
+                    groupLabel = elem.str("groupLabel") ?: inheritedGroup,
                     approvalKind = elem.str("approvalKind"),
                 )
             }
             else -> null
+        }
+    }.ifEmpty {
+        if (isBooleanControl) {
+            listOf(
+                AgentControlChoice(id = "false", label = "Off"),
+                AgentControlChoice(id = "true", label = "On"),
+            )
+        } else {
+            emptyList()
         }
     }
     return AgentControl(
@@ -265,6 +288,8 @@ fun ConfigOption.toAgentControl(): AgentControl {
         selectedId = selected,
         choices = mappedChoices,
         category = category.takeIf { it.isNotBlank() },
+        type = if (isBooleanControl) AgentControlType.TOGGLE else AgentControlType.SELECT,
+        description = description.orEmpty(),
     )
 }
 

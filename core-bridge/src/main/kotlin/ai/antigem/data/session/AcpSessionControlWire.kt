@@ -25,7 +25,8 @@ private fun JsonObject.text(key: String): String? =
 internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = buildList {
     configOptions.forEach { native ->
         val value = native.value as? JsonPrimitive
-        val isBoolean = value != null && !value.isString && value.booleanOrNull != null
+        val isBoolean = native.controlType.equals("boolean", ignoreCase = true) ||
+            (value != null && !value.isString && value.booleanOrNull != null)
         val choices = native.choices.flatMap { choice ->
             val group = choice as? JsonObject
             val grouped = group?.get("options") as? JsonArray

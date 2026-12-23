@@ -320,6 +320,8 @@ impl ProviderDriver for ClaudeDriver {
                         id: "permission_mode".to_owned(),
                         category: "permission".to_owned(),
                         label: "Permission Mode".to_owned(),
+                        description: None,
+                        control_type: None,
                         value: json!(mode),
                         choices: VALID_PERMISSION_MODES.iter().map(|m| json!(m)).collect(),
                     },

@@ -205,6 +205,11 @@ pub struct ConfigOption {
     pub id: String,
     pub category: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Optional control kind aligned with ACP v2 `SessionConfigOption.type` (`"select"` or `"boolean"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_type: Option<String>,
     pub value: Value,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Value>,

@@ -12,7 +12,7 @@ use crate::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            ApprovalItem, ConfigOption, ProviderId, RunPhase, RunState, SessionAttachment,
+            ApprovalItem, ProviderId, RunPhase, RunState, SessionAttachment,
             SessionDelta, SessionKey, SessionMessage, SessionSnapshot, SessionSummary, now_ms,
         },
     },
@@ -935,13 +935,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
         }
         Some("config_option_update") => {
             if let Some(options) = update["configOptions"].as_array() {
-                let parsed = options.iter().filter_map(|opt| Some(ConfigOption {
-                    id: opt["id"].as_str()?.to_owned(),
-                    category: opt["category"].as_str().unwrap_or("other").to_owned(),
-                    label: opt["name"].as_str().unwrap_or("").to_owned(),
-                    value: opt["currentValue"].clone(),
-                    choices: opt["options"].as_array().cloned().unwrap_or_default(),
-                })).collect();
+                let parsed = config_projection::parse_config_options(options);
                 store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: parsed });
             }
         }
@@ -990,6 +984,9 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
         _ => {}
     }
 }
+
+#[path = "acp_config_projection.rs"]
+mod config_projection;
 
 #[path = "acp_approval_projection.rs"]
 mod approval_projection;

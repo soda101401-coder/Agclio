@@ -412,6 +412,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "model".to_owned(),
             category: "model".to_owned(),
             label: "Model".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(model),
             choices: Vec::new(),
         });
@@ -426,6 +428,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "effort".to_owned(),
             category: "thought_level".to_owned(),
             label: "Reasoning Effort".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(effort),
             choices: Vec::new(),
         });
@@ -440,6 +444,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "approvalPolicy".to_owned(),
             category: "permission".to_owned(),
             label: "Approval Policy".to_owned(),
+            description: None,
+            control_type: None,
             value: val,
             choices: Vec::new(),
         });
@@ -459,6 +465,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "sandboxMode".to_owned(),
             category: "permission".to_owned(),
             label: "Sandbox".to_owned(),
+            description: None,
+            control_type: None,
             value: val,
             choices: Vec::new(),
         });
@@ -474,6 +482,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "permissionProfile".to_owned(),
             category: "permission".to_owned(),
             label: "Permission Profile".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(profile),
             choices: Vec::new(),
         });
@@ -488,6 +498,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "collaborationMode".to_owned(),
             category: "mode".to_owned(),
             label: "Mode".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(mode),
             choices: Vec::new(),
         });
@@ -497,6 +509,8 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             id: "serviceTier".to_owned(),
             category: "speed".to_owned(),
             label: "Service Tier".to_owned(),
+            description: None,
+            control_type: None,
             value: tier.clone(),
             choices: Vec::new(),
         });

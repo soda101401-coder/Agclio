@@ -49,6 +49,14 @@ class SessionRuntimeGoldenContractTest {
         assertEquals("git status", mappedApproval.preview)
         assertEquals("decline", mappedApproval.denyId)
         assertEquals(3, mappedApproval.choices.size)
+        assertEquals(2, snapshotFrame.snapshot.configOptions.size)
+        val fastOpt = snapshotFrame.snapshot.configOptions[1]
+        assertEquals("boolean", fastOpt.controlType)
+        assertEquals("Prioritize lower latency", fastOpt.description)
+        val fastControl = fastOpt.toAgentControl()
+        assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, fastControl.type)
+        assertEquals("true", fastControl.selectedId)
+        assertEquals(listOf("false", "true"), fastControl.choices.map { it.id })
 
         val resyncFrame = strictJson.decodeFromString(
             WsServerFrame.serializer(),

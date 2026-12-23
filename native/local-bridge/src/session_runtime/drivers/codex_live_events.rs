@@ -383,6 +383,8 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     id: "model".to_owned(),
                     category: "model".to_owned(),
                     label: "Model".to_owned(),
+                    description: None,
+                    control_type: None,
                     value: json!(to_model),
                     choices: Vec::new(),
                 }],

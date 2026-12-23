@@ -418,6 +418,8 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             id: "model".to_owned(),
             category: "model".to_owned(),
             label: "Model".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(model),
             choices: Vec::new(),
         });
@@ -427,6 +429,8 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             id: "planningMode".to_owned(),
             category: "mode".to_owned(),
             label: "Planning Mode".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(plan),
             choices: Vec::new(),
         });
@@ -436,6 +440,8 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             id: "thinking".to_owned(),
             category: "reasoning".to_owned(),
             label: "Thinking".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(thinking),
             choices: Vec::new(),
         });
@@ -445,6 +451,8 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             id: "autoExecutionPolicy".to_owned(),
             category: "permission".to_owned(),
             label: "Auto Execution Policy".to_owned(),
+            description: None,
+            control_type: None,
             value: json!(policy),
             choices: Vec::new(),
         });

@@ -277,6 +277,8 @@ impl OpenCodeDriver {
                 id: "model".to_owned(),
                 category: "model".to_owned(),
                 label: "Model".to_owned(),
+                description: None,
+                control_type: None,
                 value: json!(model),
                 choices: Vec::new(),
             });
@@ -286,6 +288,8 @@ impl OpenCodeDriver {
                 id: "variant".to_owned(),
                 category: "thought_level".to_owned(),
                 label: "Variant".to_owned(),
+                description: None,
+                control_type: None,
                 value: json!(variant),
                 choices: Vec::new(),
             });
@@ -295,6 +299,8 @@ impl OpenCodeDriver {
                 id: "agent".to_owned(),
                 category: "mode".to_owned(),
                 label: "Agent".to_owned(),
+                description: None,
+                control_type: None,
                 value: json!(agent),
                 choices: Vec::new(),
             });
@@ -304,6 +310,8 @@ impl OpenCodeDriver {
                 id: "permission".to_owned(),
                 category: "permission".to_owned(),
                 label: "Permission".to_owned(),
+                description: None,
+                control_type: None,
                 value: json!(perm),
                 choices: Vec::new(),
             });
