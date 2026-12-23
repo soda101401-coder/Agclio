@@ -160,6 +160,7 @@ pub struct SessionMessage {
 pub struct ContextWindowState {
     pub used_tokens: u64,
     pub max_tokens: u64,
+    /// Canonical percentage in `0.0..=100.0` across all providers on the shared wire.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<f32>,
 }

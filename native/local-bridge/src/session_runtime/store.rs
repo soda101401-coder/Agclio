@@ -24,6 +24,8 @@ use tokio::sync::broadcast;
 const MAX_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
 const BROADCAST_CAPACITY: usize = 512;
+pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
+const TOOL_OUTPUT_TRUNCATION_MARKER: &str = "\n...[output truncated]...\n";
 
 static EPOCH_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -300,6 +302,7 @@ impl SessionStore {
             let slot = guard
                 .entry(key.clone())
                 .or_insert_with(|| self.restore_slot(key));
+            let delta = bound_tool_delta(&slot.snapshot, delta);
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
@@ -406,24 +409,90 @@ fn snapshot_file_path(dir: &Path, key: &SessionKey) -> PathBuf {
 }
 
 fn evict_if_needed(map: &mut HashMap<SessionKey, SessionSlot>, incoming: &SessionKey, durable: bool) {
-    if map.contains_key(incoming) || map.len() < MAX_SESSIONS {
+    if map.contains_key(incoming) {
         return;
     }
-    let victim = map
-        .iter()
-        // The cache limit is soft: do not replace a live or unsaved revision
-        // with an older disk snapshot just because no client is watching.
-        .filter(|(key, slot)| {
-            *key != incoming
-                && slot.tx.receiver_count() == 0
-                && matches!(slot.snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
-                && (!durable || slot.snapshot.revision == slot.durable_revision)
-        })
-        .min_by_key(|(_, slot)| slot.last_touch_ms)
-        .map(|(k, _)| k.clone());
-    if let Some(victim) = victim {
+    while map.len() >= MAX_SESSIONS {
+        let victim = map
+            .iter()
+            // The cache limit is soft: do not replace a live or unsaved revision
+            // with an older disk snapshot just because no client is watching.
+            .filter(|(key, slot)| {
+                *key != incoming
+                    && slot.tx.receiver_count() == 0
+                    && matches!(slot.snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
+                    && (!durable || slot.snapshot.revision == slot.durable_revision)
+            })
+            .min_by_key(|(_, slot)| slot.last_touch_ms)
+            .map(|(k, _)| k.clone());
+        let Some(victim) = victim else {
+            break;
+        };
         map.remove(&victim);
     }
+}
+
+fn ceil_char_boundary(text: &str, mut index: usize) -> usize {
+    if index >= text.len() {
+        return text.len();
+    }
+    while index < text.len() && !text.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
+fn truncate_tool_output(buf: &mut String) {
+    if buf.len() <= MAX_TOOL_OUTPUT_BYTES {
+        return;
+    }
+    let keep_budget = MAX_TOOL_OUTPUT_BYTES.saturating_sub(TOOL_OUTPUT_TRUNCATION_MARKER.len());
+    let start = ceil_char_boundary(buf, buf.len().saturating_sub(keep_budget));
+    let mut bounded = String::with_capacity(MAX_TOOL_OUTPUT_BYTES);
+    bounded.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
+    bounded.push_str(&buf[start..]);
+    *buf = bounded;
+}
+
+// Keep replayed and live clients on the same revision and output as the stored snapshot.
+fn bound_tool_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
+    match &mut delta {
+        SessionDelta::ToolRecordUpsert { tool, .. } => truncate_tool_output(&mut tool.output),
+        SessionDelta::ToolOutputAppend { message_id, tool_id, delta: chunk } => {
+            let Some(msg) = snapshot.messages.iter().find(|msg| msg.id == *message_id) else {
+                return delta;
+            };
+            let Some(existing) = msg.tool_calls.iter().find(|tool| tool.id == *tool_id) else {
+                return delta;
+            };
+            if chunk.is_empty() || existing.output.len().saturating_add(chunk.len()) <= MAX_TOOL_OUTPUT_BYTES {
+                return delta;
+            }
+            let keep_budget = MAX_TOOL_OUTPUT_BYTES - TOOL_OUTPUT_TRUNCATION_MARKER.len();
+            let mut output = String::with_capacity(MAX_TOOL_OUTPUT_BYTES);
+            output.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
+            if chunk.len() >= keep_budget {
+                let start = ceil_char_boundary(chunk, chunk.len() - keep_budget);
+                output.push_str(&chunk[start..]);
+            } else {
+                let start = ceil_char_boundary(
+                    &existing.output,
+                    existing.output.len().saturating_sub(keep_budget - chunk.len()),
+                );
+                output.push_str(&existing.output[start..]);
+                output.push_str(chunk);
+            }
+            let mut tool = existing.clone();
+            tool.output = output;
+            return SessionDelta::ToolRecordUpsert {
+                message_id: message_id.clone(),
+                turn_id: msg.turn_id.clone(),
+                tool,
+            };
+        }
+        _ => {}
+    }
+    delta
 }
 
 fn apply_delta_to_snapshot(
@@ -528,8 +597,11 @@ fn apply_delta_to_snapshot(
                 if existing.output.is_empty() && !prev_output.is_empty() {
                     existing.output = prev_output;
                 }
+                truncate_tool_output(&mut existing.output);
             } else {
-                msg.tool_calls.push(tool.clone());
+                let mut inserted = tool.clone();
+                truncate_tool_output(&mut inserted.output);
+                msg.tool_calls.push(inserted);
             }
             msg.updated_at_ms = ts_ms;
         }

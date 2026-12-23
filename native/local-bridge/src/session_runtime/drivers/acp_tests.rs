@@ -692,7 +692,7 @@ fn acp_usage_update_projects_context_window_and_cost() {
     let snap = store.snapshot(&key).unwrap();
     assert_eq!(snap.context_state.used_tokens, 50_000);
     assert_eq!(snap.context_state.max_tokens, 200_000);
-    assert_eq!(snap.context_state.percent, Some(0.25));
+    assert_eq!(snap.context_state.percent, Some(25.0));
     assert_eq!(snap.native_ext["cost"]["amount"], 0.045);
     assert_eq!(snap.native_ext["cost"]["currency"], "USD");
 }

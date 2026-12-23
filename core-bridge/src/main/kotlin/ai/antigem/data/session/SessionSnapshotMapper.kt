@@ -217,6 +217,13 @@ fun SessionMessage.toChatMessage(
 fun SessionSummary.toConversation(): Conversation {
     val ext = nativeExt.objOrNull()
     val runPhase = phase.toAgentRunPhase()
+    val pendingApprovals = (ext?.int("pendingApprovalCount") ?: 0).coerceAtLeast(0)
+    val awaitingApproval = runPhase == AgentRunPhase.WAITING_APPROVAL || pendingApprovals > 0
+    val waitingStepCount = when {
+        pendingApprovals > 0 -> pendingApprovals
+        awaitingApproval -> 1
+        else -> 0
+    }
     val isAcp = key.provider == ProviderId.ACP
     val isPaseo = key.provider == ProviderId.PASEO
     return Conversation(
@@ -226,6 +233,8 @@ fun SessionSummary.toConversation(): Conversation {
         workingDirectory = cwd,
         updatedAt = updatedAtMs,
         isRunning = runPhase.isActive,
+        awaitingApproval = awaitingApproval,
+        waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
         archived = ext?.bool("archived") == true,
         paseo = isPaseo,

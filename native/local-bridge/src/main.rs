@@ -546,7 +546,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             agy_hub_cleanup=Some(cleanup);
             capabilities.push("agy-hub-remote-v1");
         }
-        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone());
+        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone())
+            .with_shutdown(shutdown_requested.subscribe());
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),

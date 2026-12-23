@@ -199,3 +199,69 @@ async fn delete_reports_native_accept_and_local_unlink_failure_separately() {
     assert!(store.snapshot(&refused).is_some());
     assert_eq!(MOCK_DELETES.load(Ordering::Relaxed), start + 4);
 }
+
+#[test]
+fn tool_output_append_and_upsert_stay_bounded_and_utf8_safe() {
+    use super::super::store::MAX_TOOL_OUTPUT_BYTES;
+    use super::super::types::ToolRecord;
+
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "bounded-tool").unwrap();
+    let oversized = "日".repeat((MAX_TOOL_OUTPUT_BYTES / 3) + 1024);
+    let first = store.apply_delta(
+        &key,
+        SessionDelta::ToolRecordUpsert {
+            message_id: "m1".into(),
+            turn_id: Some("t1".into()),
+            tool: ToolRecord {
+                id: "tool-1".into(),
+                kind: "bash".into(),
+                name: "bash".into(),
+                status: "RUNNING".into(),
+                command: Some("cargo test".into()),
+                output: oversized,
+                exit_code: None,
+                meta: Value::Null,
+            },
+        },
+    );
+    let second = store.apply_delta(
+        &key,
+        SessionDelta::ToolOutputAppend {
+            message_id: "m1".into(),
+            tool_id: "tool-1".into(),
+            delta: "FINAL_TAIL_MARKER".into(),
+        },
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    let output = &snap.messages[0].tool_calls[0].output;
+    assert!(output.len() <= MAX_TOOL_OUTPUT_BYTES);
+    assert!(output.starts_with("\n...[output truncated]...\n"));
+    assert!(output.ends_with("FINAL_TAIL_MARKER"));
+    let SessionDelta::ToolRecordUpsert { tool, .. } = &first.delta else { panic!("expected bounded upsert") };
+    assert!(tool.output.len() <= MAX_TOOL_OUTPUT_BYTES);
+    let SessionDelta::ToolRecordUpsert { tool, .. } = &second.delta else { panic!("expected bounded replacement") };
+    assert_eq!(&tool.output, output);
+    assert_eq!(tool.command.as_deref(), Some("cargo test"));
+    assert_eq!(snap.revision, second.revision);
+}
+
+#[test]
+fn eviction_reclaims_multiple_eligible_slots_after_burst() {
+    let store = SessionStore::new();
+    let mut live_receivers = Vec::new();
+    for index in 0..270 {
+        let key = SessionKey::validated("default", ProviderId::Codex, format!("burst-{index}")).unwrap();
+        let (rx, _) = store.subscribe(&key, None);
+        live_receivers.push(rx);
+    }
+    assert_eq!(store.list_keys_for("default", Some(ProviderId::Codex)).len(), 270);
+
+    // Drop all subscribers so burst slots become eligible, then insert one more slot.
+    drop(live_receivers);
+    let fresh = SessionKey::validated("default", ProviderId::Codex, "post-burst").unwrap();
+    let (_rx, _) = store.subscribe(&fresh, None);
+    assert_eq!(store.list_keys_for("default", Some(ProviderId::Codex)).len(), 256);
+    assert!(store.list_keys_for("default", Some(ProviderId::Codex)).contains(&fresh));
+}

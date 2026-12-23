@@ -8,7 +8,7 @@ use super::{
 use crate::services::storage::resolve_profile;
 use axum::{
     extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{close_code, CloseFrame, Message, WebSocket, WebSocketUpgrade},
         Query, State,
     },
     http::{HeaderMap, StatusCode},
@@ -18,11 +18,21 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use std::time::Duration;
-use tokio::{sync::broadcast, time::timeout};
+use tokio::{
+    sync::{broadcast, watch},
+    time::timeout,
+};
 
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(super) struct StreamState {
+    pub(super) store: SessionStore,
+    pub(super) shutdown: Option<watch::Receiver<bool>>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +45,7 @@ pub(super) struct WsQuery {
 }
 
 pub(super) async fn serve_ws(
-    State(store): State<SessionStore>,
+    State(state): State<StreamState>,
     headers: HeaderMap,
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
@@ -72,7 +82,9 @@ pub(super) async fn serve_ws(
     let since_epoch = query.since_epoch;
     ws.max_message_size(WS_MAX_MESSAGE)
         .max_frame_size(WS_MAX_MESSAGE)
-        .on_upgrade(move |socket| handle_socket(store, socket, initial_key, since_revision, since_epoch))
+        .on_upgrade(move |socket| {
+            handle_socket(state.store, state.shutdown, socket, initial_key, since_revision, since_epoch)
+        })
 }
 
 async fn send_frame(socket: &mut WebSocket, frame: &WsServerFrame) -> bool {
@@ -110,8 +122,27 @@ async fn deliver_initial(
     }
 }
 
+async fn send_close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+    let _ = timeout(
+        WS_CLOSE_TIMEOUT,
+        socket.send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        }))),
+    )
+    .await;
+}
+
+async fn wait_optional_shutdown(shutdown: Option<watch::Receiver<bool>>) {
+    match shutdown {
+        Some(rx) => crate::wait_for_shutdown(rx).await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn handle_socket(
     store: SessionStore,
+    shutdown: Option<watch::Receiver<bool>>,
     mut socket: WebSocket,
     mut active_key: SessionKey,
     since_revision: Option<u64>,
@@ -129,8 +160,16 @@ async fn handle_socket(
 
     loop {
         tokio::select! {
+            _ = wait_optional_shutdown(shutdown.clone()) => {
+                send_close(&mut socket, close_code::AWAY, "bridge shutting down").await;
+                return;
+            }
             incoming = socket.recv() => match incoming {
-                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
+                None | Some(Err(_)) => return,
+                Some(Ok(Message::Close(_))) => {
+                    let _ = timeout(WS_CLOSE_TIMEOUT, socket.send(Message::Close(None))).await;
+                    return;
+                }
                 Some(Ok(Message::Text(text))) => {
                     let Ok(ctrl) = serde_json::from_str::<WsClientFrame>(text.as_str()) else {
                         if !send_frame(&mut socket, &WsServerFrame::Error {
@@ -191,7 +230,10 @@ async fn handle_socket(
                         return;
                     }
                 }
-                Err(broadcast::error::RecvError::Closed) => return,
+                Err(broadcast::error::RecvError::Closed) => {
+                    send_close(&mut socket, close_code::NORMAL, "session stream closed").await;
+                    return;
+                }
             },
             _ = ping.tick() => {
                 if !matches!(

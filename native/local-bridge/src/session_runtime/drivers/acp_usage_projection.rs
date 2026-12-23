@@ -1,11 +1,11 @@
-//! ACP native usage and cost projection. Context percentages are fractional on the shared wire.
+//! ACP native usage and cost projection. Context percentages use `0.0..=100.0` on the shared wire.
 
 use crate::session_runtime::{store::SessionStore, types::{SessionDelta, SessionKey, UsageSummary}};
 use serde_json::{Value, json};
 
 pub(super) fn project_usage(store: &SessionStore, key: &SessionKey, update: &Value) {
         if let (Some(used), Some(size)) = (update["used"].as_u64(), update["size"].as_u64()) {
-            let percent = (size > 0).then(|| (used as f64 / size as f64).min(1.0) as f32);
+            let percent = (size > 0).then(|| ((used as f64 / size as f64) * 100.0).min(100.0) as f32);
             store.apply_delta(
                 key,
                 SessionDelta::ContextUpdated {

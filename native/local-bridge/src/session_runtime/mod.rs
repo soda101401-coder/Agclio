@@ -37,6 +37,7 @@ pub struct SessionRuntime {
     store: SessionStore,
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
     auth: auth_catalog::AuthCatalog,
+    shutdown: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl SessionRuntime {
@@ -45,6 +46,7 @@ impl SessionRuntime {
             store: SessionStore::new(),
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
+            shutdown: None,
         }
     }
 
@@ -53,6 +55,7 @@ impl SessionRuntime {
             store: SessionStore::with_home_dir(home_dir),
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
+            shutdown: None,
         }
     }
 
@@ -115,7 +118,10 @@ impl SessionRuntime {
             .merge(
                 Router::new()
                     .route("/api/v2/sessions/ws", get(stream::serve_ws))
-                    .with_state(store),
+                    .with_state(stream::StreamState {
+                        store,
+                        shutdown: self.shutdown.clone(),
+                    }),
             )
             .merge(auth.routes())
     }
@@ -125,6 +131,7 @@ pub struct SessionRuntimeBuilder {
     store: SessionStore,
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
     auth: auth_catalog::AuthCatalog,
+    shutdown: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl SessionRuntimeBuilder {
@@ -134,6 +141,11 @@ impl SessionRuntimeBuilder {
 
     pub fn auth_catalog(&self) -> auth_catalog::AuthCatalog {
         self.auth.clone()
+    }
+
+    pub fn with_shutdown(mut self, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
+        self.shutdown = Some(shutdown);
+        self
     }
 
     pub fn register_driver(mut self, driver: Arc<dyn ProviderDriver>) -> Self {
@@ -146,6 +158,7 @@ impl SessionRuntimeBuilder {
             store: self.store,
             drivers: Arc::new(self.drivers),
             auth: self.auth,
+            shutdown: self.shutdown,
         }
     }
 }

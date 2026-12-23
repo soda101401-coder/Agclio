@@ -97,4 +97,27 @@ class SessionSnapshotMapperTest {
         assertEquals(42L, tool.durationMs)
         assertEquals(listOf("/tmp/a.txt"), tool.filePaths)
     }
+
+    @Test
+    fun mapsWaitingApprovalPhaseAndPendingApprovalCountOnSessionSummary() {
+        val waitingWithCount = SessionSummary(
+            key = SessionKey("work", ProviderId.CODEX, "codex-wait"),
+            title = "Needs Approval",
+            phase = RunPhase.WAITING_APPROVAL,
+            nativeExt = buildJsonObject {
+                put("pendingApprovalCount", JsonPrimitive(2))
+            },
+        ).toConversation()
+        assertTrue(waitingWithCount.awaitingApproval)
+        assertEquals(2, waitingWithCount.waitingStepCount)
+        assertEquals(AgentRunPhase.WAITING_APPROVAL, waitingWithCount.runPhase)
+
+        val waitingPhaseOnly = SessionSummary(
+            key = SessionKey("work", ProviderId.ACP, "acp-wait"),
+            title = "ACP Approval",
+            phase = RunPhase.WAITING_APPROVAL,
+        ).toConversation()
+        assertTrue(waitingPhaseOnly.awaitingApproval)
+        assertEquals(1, waitingPhaseOnly.waitingStepCount)
+    }
 }

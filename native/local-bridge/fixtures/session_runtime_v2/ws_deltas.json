@@ -242,7 +242,7 @@
         "context_state": {
           "usedTokens": 64000,
           "maxTokens": 128000,
-          "percent": 0.5
+          "percent": 50.0
         }
       }
     }
@@ -457,7 +457,7 @@
           "contextState": {
             "usedTokens": 32000,
             "maxTokens": 128000,
-            "percent": 0.25
+            "percent": 25.0
           },
           "usage": {
             "inputTokens": 20000,
