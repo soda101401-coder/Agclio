@@ -397,6 +397,7 @@ impl AcpCapabilities {
             "session_options" => self.can_get_session_options(),
             "close_session" => self.can_close_session(),
             "auth_status" => self.can_auth_status(),
+            "quota_status" => self.can_quota_status(),
             "logout" => self.can_logout(),
             _ => true,
         });
@@ -775,7 +776,7 @@ mod tests {
         assert!(!negotiated.supports_http_mcp());
         assert!(!negotiated.can_close_session());
         assert!(negotiated.to_provider_capabilities().supports_steer);
-        assert!(!negotiated.to_provider_capabilities().native_actions_complete);
+        assert!(negotiated.to_provider_capabilities().native_actions_complete);
         assert!(!AcpCapabilities { initialization: initialization(false) }.supports_steering_extension());
         assert!(!AcpCapabilities { initialization: Map::new() }.supports_steering_extension());
     }

@@ -87,7 +87,7 @@ class SessionRuntimeGoldenContractTest {
             ListSerializer(WsServerFrame.serializer()),
             fixtureFile("ws_deltas.json").readText(),
         )
-        assertEquals(17, frames.size)
+        assertEquals(18, frames.size)
         val deltas = frames.map { (it as WsServerFrame.Delta).event.delta }
         assertTrue(deltas.any { it is SessionDelta.MessageUpsert })
         assertTrue(deltas.any { it is SessionDelta.MessageAppend })
@@ -103,6 +103,7 @@ class SessionRuntimeGoldenContractTest {
         assertTrue(deltas.any { it is SessionDelta.ConfigUpdated })
         assertTrue(deltas.any { it is SessionDelta.SlashCommandsUpdated })
         assertTrue(deltas.any { it is SessionDelta.PlanUpdated })
+        assertTrue(deltas.any { it is SessionDelta.CanonicalMetaUpdated })
         assertTrue(deltas.any { it is SessionDelta.PlanRemoved })
         assertTrue(deltas.any { it is SessionDelta.NativeExtPatched })
         assertTrue(deltas.any { it is SessionDelta.SnapshotReplaced })

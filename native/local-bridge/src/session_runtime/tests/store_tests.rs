@@ -342,10 +342,13 @@ fn canonical_meta_syncs_from_native_ext_config_and_disk_reload() {
     assert!(snap.canonical_meta.can_steer);
     assert_eq!(snap.canonical_meta.queued_count, 2);
 
-    // Reload from disk and verify canonical_meta is preserved and synced.
+    // Reload from disk and verify canonical_meta is preserved and synced
+    // (compacting is intentionally cleared on recovery so crashed sessions never wedge).
     let reloaded = SessionStore::with_home_dir(home.path().to_path_buf());
     let restored = reloaded.snapshot(&key).unwrap();
-    assert_eq!(restored.canonical_meta, snap.canonical_meta);
+    let mut expected_restored = snap.canonical_meta.clone();
+    expected_restored.compacting = false;
+    assert_eq!(restored.canonical_meta, expected_restored);
 
     // Clearing fields updates canonical_meta cleanly.
     store.apply_delta(

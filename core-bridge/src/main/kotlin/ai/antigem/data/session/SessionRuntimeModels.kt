@@ -153,7 +153,20 @@ data class SessionSummary(
     val cwd: String? = null,
     val updatedAtMs: Long = 0L,
     val phase: RunPhase = RunPhase.IDLE,
+    val pendingApprovalCount: Int = 0,
+    val canonicalMeta: SessionCanonicalMeta = SessionCanonicalMeta(),
     val nativeExt: JsonElement = JsonNull,
+)
+
+@Serializable
+data class SessionCanonicalMeta(
+    val title: String? = null,
+    val cwd: String? = null,
+    val archived: Boolean = false,
+    val compacting: Boolean = false,
+    val planMode: Boolean = false,
+    val canSteer: Boolean = false,
+    val queuedCount: Int = 0,
 )
 
 @Serializable
@@ -181,6 +194,7 @@ data class SessionSnapshot(
     val pendingApprovals: List<ApprovalItem> = emptyList(),
     val configOptions: List<ConfigOption> = emptyList(),
     val slashCommands: List<SlashCommand> = emptyList(),
+    val canonicalMeta: SessionCanonicalMeta = SessionCanonicalMeta(),
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
     val plans: List<SessionPlan> = emptyList(),
@@ -269,6 +283,12 @@ sealed class SessionDelta {
     @Serializable
     @SerialName("planRemoved")
     data class PlanRemoved(@SerialName("plan_id") val planId: String) : SessionDelta()
+
+    @Serializable
+    @SerialName("canonicalMetaUpdated")
+    data class CanonicalMetaUpdated(
+        @SerialName("canonical_meta") val canonicalMeta: SessionCanonicalMeta,
+    ) : SessionDelta()
 
     @Serializable
     @SerialName("nativeExtPatched")
@@ -482,6 +502,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         is SessionDelta.PlanRemoved -> copy(
             revision = envelope.revision,
             plans = plans.filterNot { it.planId == delta.planId },
+            updatedAtMs = ts,
+        )
+        is SessionDelta.CanonicalMetaUpdated -> copy(
+            revision = envelope.revision,
+            canonicalMeta = delta.canonicalMeta,
             updatedAtMs = ts,
         )
         is SessionDelta.NativeExtPatched -> copy(
