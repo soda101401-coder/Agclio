@@ -58,12 +58,14 @@ class DshPreferences(context: Context) {
         _remoteHostHeader.value = cleanHost
     }
 
-    fun saveCookie(cookie: DshCookie) {
+    fun saveCookie(cookie: DshCookie, verifiedBaseUrl: String? = null, verifiedProfile: String? = null) {
         val prefix = cookiePrefix(cookie.authority)
         prefs.edit()
             .putString("${prefix}name", cookie.name)
             .putString("${prefix}value", cookie.value)
             .putLong("${prefix}expires", cookie.expiresAtMs ?: -1L)
+            .putString("${prefix}base", verifiedBaseUrl?.trim()?.trimEnd('/'))
+            .putString("${prefix}profile", verifiedProfile)
             .apply()
     }
 
@@ -75,6 +77,12 @@ class DshPreferences(context: Context) {
         val cookie = DshCookie(name = name, value = value, authority = authority, expiresAtMs = exp)
         return cookie.takeUnless { it.isExpired() }
     }
+
+    fun loadRemoteCookie(baseUrl: String, authority: String, profile: String): DshCookie? =
+        loadCookie(authority)?.takeIf {
+            prefs.getString("${cookiePrefix(authority)}base", null) == baseUrl.trim().trimEnd('/') &&
+                prefs.getString("${cookiePrefix(authority)}profile", null) == profile
+        }
 
     private fun cookiePrefix(authority: String): String = "cookie_${authority}_"
 

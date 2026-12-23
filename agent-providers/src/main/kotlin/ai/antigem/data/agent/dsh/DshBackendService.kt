@@ -98,8 +98,8 @@ class DshBackendService(
     internal val context: Context,
     internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val autoConnectLocalChat: Boolean = true,
+    val preferences: DshPreferences = DshPreferences(context),
 ) {
-    val preferences = DshPreferences(context)
     internal val bootCache = DshBootCache(context)
     val accountManager = DshAccountManager(
         context = context,

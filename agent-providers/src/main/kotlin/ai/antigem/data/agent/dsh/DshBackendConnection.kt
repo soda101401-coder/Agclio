@@ -517,7 +517,10 @@ internal suspend fun DshBackendService.establishConnection(
     connectionTransitions.transition(generation) { disconnect(stopLocalEngine = false) }
         ?: throw DshLocalRuntime.ExplicitlyStopped()
 
-    val savedCookie = preferences.loadCookie(hostHeader)
+    val originProfile = if (localKey == null)
+        ai.antigem.data.local.AgentPersistentStorage.activeProfile(context) else null
+    val savedCookie = if (originProfile == null) preferences.loadCookie(hostHeader)
+        else preferences.loadRemoteCookie(baseUrl, hostHeader, originProfile)
     val conn = DshConnection(baseUrl = baseUrl, hostHeader = hostHeader, initialCookie = savedCookie)
 
     val needLogin = savedCookie == null || conn.checkHealth() != DshConnection.Health.OK
@@ -526,7 +529,9 @@ internal suspend fun DshBackendService.establishConnection(
             throw IOException("缺少 DSH launch token 且本地无有效 Cookie，请重新启动或提供带 token 的地址")
         }
         val freshCookie = conn.loginWithLaunchToken(launchToken)
-        connectionTransitions.transition(generation) { preferences.saveCookie(freshCookie) }
+        connectionTransitions.transition(generation) {
+            if (originProfile == null) preferences.saveCookie(freshCookie)
+        }
             ?: throw DshLocalRuntime.ExplicitlyStopped()
     }
 
@@ -538,6 +543,11 @@ internal suspend fun DshBackendService.establishConnection(
         muxClient.awaitInitialReady()
         connectionTransitions.transition(generation) {
             connectionTransitions.forget(cleanup)
+            if (originProfile != null) {
+                if (ai.antigem.data.local.AgentPersistentStorage.activeProfile(context) != originProfile)
+                    throw DshLocalRuntime.ExplicitlyStopped()
+                conn.cookie?.let { preferences.saveCookie(it, baseUrl, originProfile) }
+            }
             publishConnection(conn, muxClient, callbackOrigin, localKey)
             published = true
         } ?: throw DshLocalRuntime.ExplicitlyStopped()

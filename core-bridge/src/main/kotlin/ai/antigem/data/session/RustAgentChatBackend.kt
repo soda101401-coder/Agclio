@@ -366,7 +366,7 @@ class RustAgentChatBackend(
             .takeIf { catalogRoute?.let(::isCurrentRoute) == true }?.firstOrNull { it.id == id }
             ?: unresolvedSessionConversation(id, provider, kind)
 
-        attachStream(owner)
+        if (provider != ProviderId.DSH) attachStream(owner)
         scope.launch {
             if (!isCurrentFocus(owner)) return@launch
             val headers = try {
@@ -387,6 +387,7 @@ class RustAgentChatBackend(
                     if (isCurrentFocus(owner) && snap.key == owner.key) {
                         if (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.bridgeEpoch?.let { it != snap.bridgeEpoch } != true) applySnapshot(snap)
                         if (provider == ProviderId.ACP) refreshCapabilities()
+                        if (provider == ProviderId.DSH) attachStream(owner)
                     }
                 }
                 .onFailure { err ->
@@ -916,7 +917,7 @@ class RustAgentChatBackend(
             val next = try {
                 client.openStream(
                     initialKey = owner.key,
-                    extraHeaders = extraHeadersProvider(),
+                    extraHeaders = if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId) else extraHeadersProvider(),
                 )
             } catch (error: CancellationException) {
                 throw error

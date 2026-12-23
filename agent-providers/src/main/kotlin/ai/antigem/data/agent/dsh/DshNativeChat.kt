@@ -41,6 +41,7 @@ class DshNativeChat(
     private val runtime: () -> String?,
     private val warm: suspend (String?, Boolean) -> String?,
     private val scope: CoroutineScope,
+    val remoteRoute: DshRemoteChatRoute? = null,
 ) {
     private val catalog = MutableStateFlow(DshModelCatalog())
     private val permissions = MutableStateFlow<List<DshPermissionPreset>>(emptyList())
@@ -125,9 +126,12 @@ class DshNativeChat(
         _refreshing.value = true
         val oldProfile = profile()
         val selected = runtime()
+        val remoteIdentity = remoteRoute?.identity()?.first
+        val previous = current.value?.takeIf { !it.sessionId.isNullOrBlank() }?.id
         try {
             val target = warm(selected, userInitiated)
-            if (oldProfile != profile() || selected != runtime()) return@launch
+            if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
             val settings = key("settings")
             coroutineScope {
                 val modelReply = async { client.nativeAction(settings, "list_models", extraHeaders = header(target)) }
@@ -138,11 +142,19 @@ class DshNativeChat(
                 val nextPermissions = permReply.await().mapCatching(DshExtensionsProtocol::decodePermissionPresets)
                 val nextAgents = agentReply.await().mapCatching(DshExtensionsProtocol::decodeAgentPresets)
                 val accountView = accountReply.await().mapCatching(DshProtocol::decodeAccountView)
-                if (oldProfile != profile() || selected != runtime()) return@coroutineScope
+                if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
                 accountView.onSuccess { account ->
-                    _account.value = _account.value.copy(
-                        phase = if (account.status == DshAccountStatus.CREDENTIAL_STORED) DshAccountManager.Phase.SIGNED_IN else DshAccountManager.Phase.SIGNED_OUT,
-                        connected = true, links = account.links,
+                    val signedIn = account.status == DshAccountStatus.CREDENTIAL_STORED
+                    val accountProfile = if (signedIn) async { client.nativeAction(settings, "account_profile", extraHeaders = header(target)) } else null
+                    val balance = if (signedIn) async { client.nativeAction(settings, "account_balance", extraHeaders = header(target)) } else null
+                    val observedProfile = accountProfile?.await()?.mapCatching(DshProtocol::decodeAccountProfile)?.getOrNull()
+                    val observedBalance = balance?.await()?.mapCatching(DshProtocol::decodeAccountBalance)?.getOrNull()
+                    if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                        (selected != runtime() && target != runtime())) return@onSuccess
+                    _account.value = DshAccountManager.State(
+                        phase = if (signedIn) DshAccountManager.Phase.SIGNED_IN else DshAccountManager.Phase.SIGNED_OUT,
+                        connected = true, links = account.links, profile = observedProfile, balance = observedBalance,
                     )
                 }.onFailure { it.rethrowCancellation() }
                 nextCatalog.onSuccess { catalog.value = it }.onFailure { it.rethrowCancellation(); error(it.message) }
@@ -150,11 +162,14 @@ class DshNativeChat(
                 nextAgents.onSuccess { agents.value = it }.onFailure { it.rethrowCancellation() }
             }
             backend.refreshSessions()
-            refreshCommands()
+            if (remoteIdentity != null && previous != null && current.value?.id == previous &&
+                (selected != target || backend.dshFocusToken(previous) == null)) {
+                backend.selectConversation(previous)
+            } else refreshCommands()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (oldProfile == profile() && selected == runtime()) error(failure.message)
+            if (oldProfile == profile() && remoteIdentity == remoteRoute?.identity()?.first) error(failure.message)
         } finally {
             _refreshing.value = false
         }
@@ -264,7 +279,7 @@ class DshNativeChat(
         }
         scope.launch {
             if (!current()) return@launch completed(AgentControlWriteState.Rejected())
-            client.setConfig(key(id), wireConfig(nativeOwner, options)).fold(
+            client.setConfig(key(id), wireConfig(nativeOwner, options), extraHeaders = header(runtime())).fold(
                 onSuccess = { completed(if (current()) AgentControlWriteState.Accepted else AgentControlWriteState.Rejected()) },
                 onFailure = { it.rethrowCancellation(); if (current()) error(it.message); completed(AgentControlWriteState.Rejected(it.message)) },
             )
@@ -282,7 +297,7 @@ class DshNativeChat(
             onAccepted = {
                 if (allow && preset != null) scope.launch {
                     if (backend.dshFocusToken() === owner && backend.nativeExt.value.obj("dshOwner") == nativeOwner) {
-                        client.setConfig(key(id), wireConfig(nativeOwner, buildJsonObject { put("permissionPreset", preset) }))
+                        client.setConfig(key(id), wireConfig(nativeOwner, buildJsonObject { put("permissionPreset", preset) }), extraHeaders = header(runtime()))
                             .onFailure { it.rethrowCancellation(); if (backend.dshFocusToken() === owner) error(it.message) }
                     }
                 }
@@ -312,6 +327,36 @@ class DshNativeChat(
         }, expectedConversationId = id, onFailure = ::error)
     }
 
+    fun regenerate(messageId: String) {
+        val id = currentId() ?: return
+        scope.launch {
+            val owner = backend.dshFocusToken(id) ?: return@launch
+            client.nativeAction(key(id), "regenerate_message", buildJsonObject { put("messageId", messageId) }, extraHeaders = header(runtime()))
+                .onSuccess { result ->
+                    if (backend.dshFocusToken(id) === owner) (result as? JsonObject).str("conversationId")?.let { fork ->
+                        backend.refreshSessions(); backend.selectConversation(fork)
+                    }
+                }.onFailure { it.rethrowCancellation(); if (backend.dshFocusToken(id) === owner) error(it.message) }
+        }
+    }
+
+    fun editMessage(id: String, messageId: String, onForked: (DshMessageEditFork) -> Unit) {
+        val owner = backend.dshFocusToken(id) ?: return
+        scope.launch {
+            client.nativeAction(key(id), "fork_edit_message", buildJsonObject { put("messageId", messageId) }, extraHeaders = header(runtime()))
+                .onSuccess { result ->
+                    if (backend.dshFocusToken(id) === owner) {
+                        val data = result as? JsonObject
+                        val nativeId = data.str("conversationId")
+                        val text = data.str("text")
+                        if (!nativeId.isNullOrBlank() && text != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (backend.dshFocusToken(id) === owner) onForked(DshMessageEditFork(nativeId, text))
+                        }
+                    }
+                }.onFailure { it.rethrowCancellation(); if (backend.dshFocusToken(id) === owner) error(it.message) }
+        }
+    }
+
     fun action(name: String, params: JsonObject = JsonObject(emptyMap())) {
         val id = currentId() ?: return
         backend.dispatchNativeAction(id, name, params)
@@ -328,7 +373,7 @@ class DshNativeChat(
     suspend fun slash(line: String): Result<JsonElement> {
         val id = currentId() ?: return Result.failure(IllegalStateException("No active DSH session"))
         val owner = backend.dshFocusToken()
-        val result = client.nativeAction(key(id), "execute_command", buildJsonObject { put("line", line) })
+        val result = client.nativeAction(key(id), "execute_command", buildJsonObject { put("line", line) }, extraHeaders = header(runtime()))
         if (backend.dshFocusToken() !== owner) return Result.failure(IllegalStateException("DSH session changed"))
         return result
     }
@@ -337,7 +382,7 @@ class DshNativeChat(
         val id = currentId() ?: return
         val owner = backend.dshFocusToken() ?: return
         scope.launch {
-            client.nativeAction(key(id), "list_commands").onSuccess { result ->
+            client.nativeAction(key(id), "list_commands", extraHeaders = header(runtime())).onSuccess { result ->
                 if (backend.dshFocusToken() !== owner) return@onSuccess
                 _commands.value = DshExtensionsProtocol.decodeCommands(result).map {
                     SlashCommandItem(name = it.name, command = "/"+it.name, description = it.description, type = "command", argumentHint = it.inputHint.orEmpty())
@@ -348,15 +393,20 @@ class DshNativeChat(
 
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scopeProfile = profile()
-        return client.snapshot(key(id)).getOrNull()?.takeIf { it.key.profile == scopeProfile && profile() == scopeProfile }
+        return client.snapshot(key(id), extraHeaders = header(runtime())).getOrNull()?.takeIf {
+            it.key.profile == scopeProfile && profile() == scopeProfile &&
+                (remoteRoute?.configured() != true || it.nativeExt.obj("dshOwner").str("generation") == remoteRoute?.instance())
+        }
             ?.messages?.map { it.toChatMessage(id) }.orEmpty()
     }
 }
 
 private fun wireConfig(owner: JsonObject?, options: JsonObject) = buildJsonObject {
     options.forEach { (name, value) -> put(name, value) }
-    owner.str("runtimeId")?.let { put("runtimeId", it) }
-    owner.str("generation")?.let { put("generation", it) }
+    if (owner.str("kind") != "direct") {
+        owner.str("runtimeId")?.let { put("runtimeId", it) }
+        owner.str("generation")?.let { put("generation", it) }
+    }
 }
 
 private fun JsonElement?.objOrNull(): JsonObject? = this as? JsonObject

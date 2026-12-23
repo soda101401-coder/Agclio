@@ -32,6 +32,7 @@ class RustSessionHub(
     private val preparePaseoSession: (suspend () -> String?)? = null,
     private val prepareDshSession: (suspend (String?) -> String?)? = null,
     private val dshRuntimeId: () -> String? = { null },
+    private val dshRemoteIdentity: () -> Pair<String, String?>? = { null },
     private val dshDraftOptions: ((String?) -> kotlinx.serialization.json.JsonObject)? = null,
     private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
     private val openCodeDraftOptions: (() -> kotlinx.serialization.json.JsonObject)? = null,
@@ -52,6 +53,19 @@ class RustSessionHub(
         },
     )
 
+    val dshClient: AgclioSessionClient = AgclioSessionClient(
+        baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+        requestAuthorizer = { request ->
+            val instance = request.header(AgclioSessionClient.INSTANCE_ID_HEADER)
+            if (instance?.startsWith("dsh-remote-") == true || dshRemoteIdentity() != null) {
+                if (instance.isNullOrBlank() || instance != dshRuntimeId())
+                    throw java.io.IOException("DSH 远程连接尚未就绪或已切换")
+                RustPublicServices.route(request) ?: throw java.io.IOException("本机 Rust Bridge 不可用")
+            } else RustPublicServices.routeSharedBridge(
+                request, RustPublicServices.sharedBridgeScope(), AgclioSessionClient.CAPABILITY,
+            )
+        },
+    )
     val teamControl: TeamControlClient = TeamControlClient(
         baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
         requestAuthorizer = { req ->
@@ -95,7 +109,7 @@ class RustSessionHub(
                     }
                 } else null,
                 acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },
-                client = client,
+                client = if (provider == ProviderId.DSH) dshClient else client,
                 store = store,
                 profileProvider = profileProvider,
                 extraHeadersProvider = {
@@ -111,8 +125,9 @@ class RustSessionHub(
                 },
                 parentScope = scope,
                 connectionIdentity = {
-                    RustPublicServices.sharedBridgeScope() to
-                        if (AuthPreferences.isRemoteEndpoint()) null else LocalServerManager.rustHostConnection().generation
+                    (if (provider == ProviderId.DSH) dshRemoteIdentity() else null)
+                        ?: (RustPublicServices.sharedBridgeScope() to
+                            if (AuthPreferences.isRemoteEndpoint()) null else LocalServerManager.rustHostConnection().generation)
                 },
             )
         }

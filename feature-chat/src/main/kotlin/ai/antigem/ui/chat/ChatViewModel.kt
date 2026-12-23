@@ -49,10 +49,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun chatStorageProfile(): String =
         if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(getApplication<Application>())
 
+    private val dshRemoteRoute = ai.antigem.data.agent.dsh.DshRemoteChatRoute(
+        ai.antigem.data.agent.dsh.DshPreferences(application), ::chatStorageProfile,
+    )
     private fun selectedDshRuntimeId(): String? =
-        if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(getApplication<Application>()).id
+        if (dshRemoteRoute.configured()) dshRemoteRoute.instance()
+        else if (AuthPreferences.isRemoteEndpoint()) null
+        else RuntimeEnvironments.current(getApplication<Application>()).id
 
     private suspend fun prepareDshChat(runtimeId: String?, userInitiated: Boolean): String? {
+        if (dshRemoteRoute.configured()) {
+            return dshRemoteRoute.ensure()
+        }
         val selected = selectedDshRuntimeId() ?: return null
         if (runtimeId != null && runtimeId != selected) return runtimeId
         return ai.antigem.data.local.DshLocalRuntime.ensureStarted(
@@ -65,6 +73,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
         prepareDshSession = { prepareDshChat(it, false) },
         dshRuntimeId = ::selectedDshRuntimeId,
+        dshRemoteIdentity = dshRemoteRoute::identity,
         dshDraftOptions = { id -> dshNativeChat.draftParams(id) },
         prepareOpenCodeSession = { conversationId, runtimeId, start ->
             openCodeBackend.prepareNativeSessionHeaders(conversationId, runtimeId, start)
@@ -128,8 +137,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val codexBackend = ai.antigem.data.agent.codex.CodexChatBackend(application, viewModelScope, store, codexPrefs)
     /** DeepSeek Harness (dsh web): on-device or remote DSH engine with official DeepSeek Account OAuth login. */
     private val dshNativeChat: ai.antigem.data.agent.dsh.DshNativeChat = ai.antigem.data.agent.dsh.DshNativeChat(
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.DSH), rustSessionHub.client,
-        ::chatStorageProfile, ::selectedDshRuntimeId, ::prepareDshChat, viewModelScope,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.DSH), rustSessionHub.dshClient,
+        ::chatStorageProfile, ::selectedDshRuntimeId, ::prepareDshChat, viewModelScope, dshRemoteRoute,
     )
     val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope, store, dshNativeChat) { conv ->
         if (conv != null) store.currentConversation.value = conv
