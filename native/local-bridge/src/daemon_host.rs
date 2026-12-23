@@ -40,6 +40,8 @@ const MAX_LINE_BUFFER_BYTES: usize = 16 * 1024;
 pub(crate) enum ReusePolicy {
     /// Reuse any live daemon for the same `runtime_id`, sealing the new `execution_id` if different.
     ReuseLive,
+    /// Only replay the same live ticket; a fresh ticket cannot adopt a live daemon.
+    ReplayExact,
 }
 
 /// Metadata produced by a [`ReadinessProbe`] and attached to a live daemon entry.
@@ -56,6 +58,14 @@ impl DaemonMetadata for () {}
 pub(crate) trait ReadinessProbe: Send + Sync {
     type Output: DaemonMetadata;
 
+    /// File-backed readiness keeps process output in its private startup log.
+    const READINESS_FROM_OUTPUT: bool = true;
+
+    /// Prepare provider-specific paths only after this runtime slot admits a launch.
+    fn prepare_launch(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Invoked for every ANSI-stripped, non-empty line emitted on stdout or stderr.
     fn on_output_line(&self, line: &str);
 
@@ -63,7 +73,7 @@ pub(crate) trait ReadinessProbe: Send + Sync {
     fn on_output_closed(&self);
 
     /// Resolves with adapter metadata once the daemon is ready to accept traffic.
-    fn wait_ready(&self) -> BoxFuture<'_, io::Result<Self::Output>>;
+    fn wait_ready(&self, supervisor_pid: Option<u32>) -> BoxFuture<'_, io::Result<Self::Output>>;
 }
 
 /// Readiness probe that parses stdout/stderr lines using a caller-supplied extractor.
@@ -114,7 +124,7 @@ where
         }
     }
 
-    fn wait_ready(&self) -> BoxFuture<'_, io::Result<Self::Output>> {
+    fn wait_ready(&self, _supervisor_pid: Option<u32>) -> BoxFuture<'_, io::Result<Self::Output>> {
         let rx = self.rx.lock().unwrap().take();
         let closed_message = self.closed_message;
         Box::pin(async move {
@@ -257,7 +267,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
         result
     }
 
-    async fn bind_inner<P>(&self, mut spec: LaunchSpec, probe: P) -> io::Result<BoundDaemon<M>>
+    async fn bind_inner<P>(&self, mut spec: LaunchSpec, mut probe: P) -> io::Result<BoundDaemon<M>>
     where
         P: ReadinessProbe<Output = M> + 'static,
     {
@@ -279,11 +289,25 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                         }
                     }
                 }
+                ReusePolicy::ReplayExact => {
+                    if daemon.execution_id == spec.execution_id {
+                        return daemon.live().then(|| daemon.bound(&spec.runtime_id)).flatten()
+                            .ok_or_else(|| io::Error::other(format!(
+                                "Original {} execution is no longer active", spec.service_label
+                            )));
+                    }
+                    if daemon.live() {
+                        return Err(io::Error::other(format!(
+                            "{} is already running in this environment", spec.service_label
+                        )));
+                    }
+                }
             }
         }
 
         Self::retire(&mut current, None).await?;
         let record = fresh_execution_record(&spec.execution_id)?;
+        probe.prepare_launch()?;
         let generation_seq = self.next_generation.fetch_add(1, Ordering::Relaxed);
         let generation = format_generation(&spec.execution_id, generation_seq);
         sanitize_env(&mut spec.env, &spec.unset_env);
@@ -312,8 +336,9 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             launch_runtime(&self.core, &spec.cwd, &frame, Some(&record)).await?
         };
 
+        let supervisor_pid = child.id();
         let probe = Arc::new(probe);
-        let tail: Arc<Mutex<Option<VecDeque<String>>>> = Arc::new(Mutex::new(Some(VecDeque::new())));
+        let tail = Arc::new(Mutex::new(P::READINESS_FROM_OUTPUT.then(VecDeque::new)));
         let mut log_task = tokio::spawn(capture_output(
             log,
             stdout,
@@ -333,7 +358,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                 Err(error) => Err(error),
             },
             _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
-            result = tokio::time::timeout(spec.startup_timeout, probe.wait_ready()) => match result {
+            result = tokio::time::timeout(spec.startup_timeout, probe.wait_ready(supervisor_pid)) => match result {
                 Ok(Ok(metadata)) => Ok(metadata),
                 Ok(Err(error)) => Err(error),
                 Err(_) => Err(io::Error::other(format!(
@@ -348,11 +373,15 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             Err(error) => {
                 drop(input);
                 let status = terminate(&mut child).await;
-                if tokio::time::timeout(Duration::from_millis(200), &mut log_task).await.is_err() {
-                    log_task.abort();
-                }
-                let recent = tail.lock().unwrap().take().unwrap_or_default();
-                let error = with_tail_lines(error, &recent);
+                let error = if P::READINESS_FROM_OUTPUT {
+                    if tokio::time::timeout(Duration::from_millis(200), &mut log_task).await.is_err() {
+                        log_task.abort();
+                    }
+                    let recent = tail.lock().unwrap().take().unwrap_or_default();
+                    with_tail_lines(error, &recent)
+                } else {
+                    io::Error::new(error.kind(), format!("{error}. Startup log: {}", spec.log.display()))
+                };
                 if !status.is_ok_and(cleanup_confirmed) {
                     let (stop, _) = watch::channel(true);
                     let (_, exit) = watch::channel(Some(false));
@@ -387,7 +416,10 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                 _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
             };
             drop(input);
-            log_task.abort();
+            if P::READINESS_FROM_OUTPUT {
+                log_task.abort();
+            }
+            drop(log_task);
             exited.send_replace(Some(status.is_ok_and(cleanup_confirmed)));
         });
 
@@ -408,21 +440,46 @@ impl<M: DaemonMetadata> DaemonHost<M> {
 
     /// Returns the currently live daemon for `runtime_id`, if any.
     pub(crate) async fn status(&self, runtime_id: &str) -> Option<BoundDaemon<M>> {
+        self.with_running(runtime_id, |bound| bound).await
+    }
+
+    /// Inspect the live owner without letting another ticket replace this slot during the check.
+    pub(crate) async fn with_running<T>(
+        &self,
+        runtime_id: &str,
+        inspect: impl FnOnce(BoundDaemon<M>) -> T,
+    ) -> Option<T> {
         let slot = self.slot(runtime_id)?;
         let current = slot.lock().await;
-        current.as_ref().filter(|daemon| daemon.live()).and_then(|daemon| daemon.bound(runtime_id))
+        current.as_ref().filter(|daemon| daemon.live()).and_then(|daemon| daemon.bound(runtime_id)).map(inspect)
+    }
+
+    /// Resolve an implicit runtime only when exactly one slot is observably live.
+    pub(crate) fn unique_running_runtime_id(&self) -> io::Result<Option<String>> {
+        let daemons = self.daemons.lock().unwrap();
+        let mut live = daemons.iter().filter(|(_, slot)| {
+            slot.try_lock().is_ok_and(|entry| entry.as_ref().is_some_and(DaemonEntry::live))
+        });
+        let first = live.next().map(|(id, _)| id.clone());
+        if live.next().is_some() {
+            return Err(io::Error::other("Runtime ID is required"));
+        }
+        Ok(first)
     }
 
     /// Stops a single daemon matching `runtime_id` (and optional `execution_id` guard).
     /// Returns `true` if a live daemon was retired.
     pub(crate) async fn stop(&self, runtime_id: &str, execution_id: Option<&str>) -> io::Result<bool> {
-        let filter = execution_id.map(str::trim).filter(|id| !id.is_empty());
+        self.stop_exact(runtime_id, execution_id.map(str::trim).filter(|id| !id.is_empty())).await
+    }
+
+    pub(crate) async fn stop_exact(&self, runtime_id: &str, execution_id: Option<&str>) -> io::Result<bool> {
         let stopped = if let Some(slot) = self.slot(runtime_id) {
-            Self::retire(&mut *slot.lock().await, filter).await?
+            Self::retire(&mut *slot.lock().await, execution_id).await?
         } else {
             false
         };
-        if let Some(id) = filter {
+        if let Some(id) = execution_id {
             seal_failed_unstarted(&self.core, id).await;
         }
         Ok(stopped)
@@ -703,7 +760,9 @@ async fn capture_output<P: ReadinessProbe>(
                 Ok(n) if n > 0 => (true, n),
                 _ => {
                     output = false;
-                    flush_stream_bytes(&mut out_line, probe.as_ref(), &tail);
+                    if P::READINESS_FROM_OUTPUT {
+                        flush_stream_bytes(&mut out_line, probe.as_ref(), &tail);
+                    }
                     continue;
                 }
             },
@@ -711,16 +770,22 @@ async fn capture_output<P: ReadinessProbe>(
                 Ok(n) if n > 0 => (false, n),
                 _ => {
                     errors = false;
-                    flush_stream_bytes(&mut err_line, probe.as_ref(), &tail);
+                    if P::READINESS_FROM_OUTPUT {
+                        flush_stream_bytes(&mut err_line, probe.as_ref(), &tail);
+                    }
                     continue;
                 }
             },
         };
         let data = if is_stdout {
-            push_stream_bytes(&mut out_line, &out[..count], probe.as_ref(), &tail);
+            if P::READINESS_FROM_OUTPUT {
+                push_stream_bytes(&mut out_line, &out[..count], probe.as_ref(), &tail);
+            }
             &out[..count]
         } else {
-            push_stream_bytes(&mut err_line, &err[..count], probe.as_ref(), &tail);
+            if P::READINESS_FROM_OUTPUT {
+                push_stream_bytes(&mut err_line, &err[..count], probe.as_ref(), &tail);
+            }
             &err[..count]
         };
         if remaining > 0 {
@@ -739,7 +804,9 @@ async fn capture_output<P: ReadinessProbe>(
             }
         }
     }
-    probe.on_output_closed();
+    if P::READINESS_FROM_OUTPUT {
+        probe.on_output_closed();
+    }
     let _ = log.flush().await;
 }
 
@@ -802,13 +869,13 @@ mod tests {
         assert!(probe.tx.lock().unwrap().is_some());
         push_stream_bytes(&mut buf, b"ady  \x1b[0m", &probe, &tail);
         flush_stream_bytes(&mut buf, &probe, &tail);
-        probe.wait_ready().await.unwrap();
+        probe.wait_ready(None).await.unwrap();
         probe.on_output_closed();
-        assert_eq!(probe.wait_ready().await.unwrap_err().to_string(), "Readiness probe already consumed");
+        assert_eq!(probe.wait_ready(None).await.unwrap_err().to_string(), "Readiness probe already consumed");
 
         let closed = OutputLineProbe::new("closed early", |_: &str| None::<()>);
         closed.on_output_closed();
-        assert_eq!(closed.wait_ready().await.unwrap_err().to_string(), "closed early");
+        assert_eq!(closed.wait_ready(None).await.unwrap_err().to_string(), "closed early");
     }
 
     #[tokio::test]
