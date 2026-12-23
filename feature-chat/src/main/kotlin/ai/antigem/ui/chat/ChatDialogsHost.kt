@@ -664,8 +664,9 @@ internal fun ChatWorkspacePicker(
     }
     val anyCloudSelected = chatCloudId != null || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
+    val activeAcpSession by viewModel.activeAcp.collectAsStateWithLifecycle()
     val acpSession = currentConv?.id?.let { id ->
-        viewModel.acpBackend.sessions.collectAsStateWithLifecycle().value[id]
+        activeAcpSession?.takeIf { it.transcript.conversation.id == id }
     }
     val editable = viewModel.canChangeChatWorkspace(currentConv)
     val allowNoWorkspace = !isAcp || acpSession?.transcript?.provider?.directory.isNullOrBlank()

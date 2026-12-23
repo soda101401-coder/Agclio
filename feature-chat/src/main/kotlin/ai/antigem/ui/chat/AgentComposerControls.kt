@@ -428,11 +428,11 @@ internal fun AgentComposerRequests(
             state.messages
         )
     }
-    val openCodeSubmittingForms = if (state.isOpenCodeChat)
-        viewModel.openCodeBackend.submittingForms.collectAsStateWithLifecycle().value else emptySet()
-    val openCodeForms = if (state.isOpenCodeChat && activeControls == null && !state.isPaseoChat)
-        viewModel.openCodeBackend.pendingForms.collectAsStateWithLifecycle().value else emptyList()
-    val openCodeForm = openCodeForms.firstOrNull { it.sessionId == currentConv?.id }
+    val openCodeFormsState by viewModel.focusedOpenCodeFormsState.collectAsStateWithLifecycle()
+    val openCodeSubmittingForms = if (state.isOpenCodeChat) openCodeFormsState.submittingForms else emptySet()
+    val openCodeForm = if (state.isOpenCodeChat && activeControls == null && !state.isPaseoChat) {
+        openCodeFormsState.activeForm?.takeIf { it.sessionId == currentConv?.id }
+    } else null
     val dshQuestion = if (state.isDshChat && activeControls == null && !state.isPaseoChat) {
         val sid = currentConv?.id
         state.dshPendingQuestions.firstOrNull { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }

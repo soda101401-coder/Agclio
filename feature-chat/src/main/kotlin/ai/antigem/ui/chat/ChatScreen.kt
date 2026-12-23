@@ -96,10 +96,11 @@ fun ChatScreen(
     val cloudProjects by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsStateWithLifecycle()
     val cloudEnabled by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsStateWithLifecycle()
     val usedProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
-    val paseoWorkspaces by viewModel.paseoBackend.workspaces.collectAsStateWithLifecycle()
-    val paseoProviders by viewModel.paseoBackend.providers.collectAsStateWithLifecycle()
-    val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
-    val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
+    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
+    val paseoWorkspaces = paseoUi.workspaces
+    val paseoProviders = paseoUi.providers
+    val paseoConfig = paseoUi.config
+    val paseoConnected = paseoUi.connected
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
 
     val mode = ChatAgentMode(currentConv, newChatAgent)

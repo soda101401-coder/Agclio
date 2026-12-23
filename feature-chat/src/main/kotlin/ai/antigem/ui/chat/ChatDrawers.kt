@@ -117,10 +117,11 @@ internal fun ChatHistoryDrawerHost(
     }
 
     val runStates by viewModel.activeRunStates.collectAsState()
-    val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsState()
-    val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
-    val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
-    val paseoError by viewModel.paseoBackend.error.collectAsState()
+    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
+    val paseoConfig = paseoUi.config
+    val paseoAgents = paseoUi.conversations
+    val paseoDirectoryReady = paseoUi.teamDirectoryReady
+    val paseoError = paseoUi.error
     val connectivity by viewModel.backendConnectivityState.collectAsStateWithLifecycle()
     val paseoConnected = connectivity.paseoConnected
     val connectedAcpIds = connectivity.connectedAcpIds

@@ -747,6 +747,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val backendConnectivityState: StateFlow<ChatBackendConnectivityState> = buildBackendConnectivityStateFlow()
     val isFocusedPlanModeActive: StateFlow<Boolean> = buildFocusedPlanModeActiveFlow()
     fun exitFocusedPlanMode() = exitFocusedPlanModeImpl()
+    internal val focusedDshBannerState: StateFlow<DshComposerBannerState> = buildFocusedDshBannerStateFlow()
+    internal val focusedOpenCodeFormsState: StateFlow<OpenCodeComposerFormsState> = buildFocusedOpenCodeFormsStateFlow()
+    internal val paseoUiState: StateFlow<ChatPaseoUiState> = buildPaseoUiStateFlow()
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

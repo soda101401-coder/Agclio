@@ -186,39 +186,36 @@ internal fun ChatComposerLiveStrips(
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
-    // DSH account quota / session-expired / sign-in-required inline alert banner.
-    val dshAccountAlert by viewModel.dshBackend.accountAlert.collectAsStateWithLifecycle()
-    val dshAccountState by viewModel.dshBackend.accountState.collectAsStateWithLifecycle()
-    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && state.setupEntry == null && dshAccountAlert != null) {
-        dshAccountAlert?.let { alert ->
+    // DSH account quota / action cards / live strip unified under a single DSH-gated projection.
+    val dshBanner by viewModel.focusedDshBannerState.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && state.setupEntry == null && dshBanner.accountAlert != null) {
+        dshBanner.accountAlert?.let { alert ->
             ai.antigem.ui.dsh.DshAccountAlertBanner(
                 alert = alert,
-                topUpUrl = dshAccountState.links?.topUpUrl,
+                topUpUrl = dshBanner.topUpUrl,
                 onSignIn = { viewModel.dshBackend.startOfficialSignIn(autoInstallIfMissing = false) },
                 onDismiss = { viewModel.dshBackend.dismissAccountAlert() }
             )
         }
     }
 
-    // Shared Plan Mode status pill with one-tap exit across DSH, Codex, and Claude.
-    val dshActionCards by viewModel.dshBackend.actionCards.collectAsStateWithLifecycle()
-    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshActionCards.isNotEmpty()) {
+    DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshBanner.actionCards.isNotEmpty()) {
         ai.antigem.ui.dsh.DshActionCardsPanel(
-            cards = dshActionCards,
+            cards = dshBanner.actionCards,
             onAct = { cardId, verb -> viewModel.dshBackend.actOnActionCard(cardId, verb) }
         )
     }
 
-    val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
-    val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
     // The live goal is reached from the composer `+` menu, like 轨迹账本 and @引用会话;
     // it no longer renders as its own floating card above the composer.
-    val hasDshLiveStrip = dshJobs.isNotEmpty() || dshTeam?.tasks.orEmpty().isNotEmpty() || dshTeam?.enabled == true
+    val hasDshLiveStrip = dshBanner.backgroundJobs.isNotEmpty() ||
+        dshBanner.teamState?.tasks.orEmpty().isNotEmpty() ||
+        dshBanner.teamState?.enabled == true
     DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && hasDshLiveStrip) {
         ai.antigem.ui.dsh.DshSessionToolsStrip(
             backend = viewModel.dshBackend,
-            jobs = dshJobs,
-            teamState = dshTeam
+            jobs = dshBanner.backgroundJobs,
+            teamState = dshBanner.teamState
         )
     }
 

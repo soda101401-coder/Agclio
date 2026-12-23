@@ -215,8 +215,9 @@ internal fun ChatComposerModelControls(
     val matchingPaseoAcpProvider = acpProvider?.let { id ->
         state.paseoProviders.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
     }
-    val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
-    val paseoStartupPhase by viewModel.paseoBackend.startupPhase.collectAsStateWithLifecycle()
+    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
+    val paseoConfig = paseoUi.config
+    val paseoStartupPhase = paseoUi.startupPhase
     val paseoTarget = paseoDraftSwitchTarget(
         nativePaseoProvider ?: matchingPaseoAcpProvider,
         enabled = paseoConfig.enabled,

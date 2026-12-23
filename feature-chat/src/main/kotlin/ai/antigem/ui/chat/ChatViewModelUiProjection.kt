@@ -4,7 +4,16 @@ import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.paseo.PaseoPermission
+import ai.antigem.data.agent.dsh.DshAccountAlert
+import ai.antigem.data.agent.dsh.DshActionCard
+import ai.antigem.data.agent.dsh.DshAgentTeamState
+import ai.antigem.data.agent.dsh.DshBackgroundJob
+import ai.antigem.data.agent.opencode.OpenCodeTranscript
+import ai.antigem.data.agent.paseo.PaseoConnectionConfig
+import ai.antigem.data.agent.paseo.PaseoProvider
+import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.data.agent.paseo.PaseoSubmission
+import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -329,4 +338,118 @@ internal fun ChatViewModel.exitFocusedPlanModeImpl() {
         mode.isClaude -> claudeBackend.setComposerPlanMode(false)
         mode.isAgy -> securityManager.setPlanningMode(false)
     }
+}
+
+@androidx.compose.runtime.Immutable
+internal data class DshComposerBannerState(
+    val accountAlert: DshAccountAlert? = null,
+    val topUpUrl: String? = null,
+    val actionCards: List<DshActionCard> = emptyList(),
+    val teamState: DshAgentTeamState? = null,
+    val backgroundJobs: List<DshBackgroundJob> = emptyList(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildFocusedDshBannerStateFlow(): StateFlow<DshComposerBannerState> = combine(
+    store.currentConversation,
+    newChatAgent,
+) { conv, draftAgent ->
+    conv?.readOnly != true && ChatAgentMode(conv, draftAgent).isDsh
+}.distinctUntilChanged().flatMapLatest { active ->
+    if (!active) flowOf(DshComposerBannerState())
+    else combine(
+        dshBackend.accountAlert,
+        dshBackend.accountState.map { it.links?.topUpUrl }.distinctUntilChanged(),
+        dshBackend.actionCards,
+        dshBackend.agentTeamState,
+        dshBackend.backgroundJobs,
+    ) { alert, topUpUrl, cards, team, jobs ->
+        DshComposerBannerState(
+            accountAlert = alert,
+            topUpUrl = topUpUrl,
+            actionCards = cards,
+            teamState = team,
+            backgroundJobs = jobs,
+        )
+    }
+}.distinctUntilChanged().flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DshComposerBannerState())
+
+@androidx.compose.runtime.Immutable
+internal data class OpenCodeComposerFormsState(
+    val activeForm: OpenCodeTranscript.Form? = null,
+    val submittingForms: Set<Pair<String, String>> = emptySet(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildFocusedOpenCodeFormsStateFlow(): StateFlow<OpenCodeComposerFormsState> = combine(
+    store.currentConversation,
+    newChatAgent,
+) { conv, draftAgent ->
+    if (ChatAgentMode(conv, draftAgent).isOpenCode) conv?.id else null
+}.distinctUntilChanged().flatMapLatest { convId ->
+    if (convId == null) flowOf(OpenCodeComposerFormsState())
+    else combine(
+        openCodeBackend.pendingForms,
+        openCodeBackend.submittingForms,
+    ) { forms, submitting ->
+        OpenCodeComposerFormsState(
+            activeForm = forms.firstOrNull { it.sessionId == convId },
+            submittingForms = submitting,
+        )
+    }
+}.distinctUntilChanged().flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OpenCodeComposerFormsState())
+
+@androidx.compose.runtime.Immutable
+internal data class ChatPaseoUiState(
+    val config: PaseoConnectionConfig,
+    val connected: Boolean = false,
+    val startupPhase: PaseoStartupPhase = PaseoStartupPhase.IDLE,
+    val workspaces: List<PaseoWorkspace> = emptyList(),
+    val providers: List<PaseoProvider> = emptyList(),
+    val conversations: List<Conversation> = emptyList(),
+    val teamDirectoryReady: Boolean = false,
+    val error: String? = null,
+)
+
+internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> {
+    val core = combine(
+        paseoBackend.connectionConfig,
+        paseoBackend.connected,
+        paseoBackend.startupPhase,
+        paseoBackend.teamDirectoryReady,
+        paseoBackend.error,
+    ) { config, connected, startupPhase, directoryReady, error ->
+        ChatPaseoUiState(
+            config = config,
+            connected = connected,
+            startupPhase = startupPhase,
+            teamDirectoryReady = directoryReady,
+            error = error,
+        )
+    }
+    val initial = ChatPaseoUiState(
+        config = paseoBackend.connectionConfig.value,
+        connected = paseoBackend.connected.value,
+        startupPhase = paseoBackend.startupPhase.value,
+        workspaces = paseoBackend.workspaces.value,
+        providers = paseoBackend.providers.value,
+        conversations = paseoBackend.conversations.value,
+        teamDirectoryReady = paseoBackend.teamDirectoryReady.value,
+        error = paseoBackend.error.value,
+    )
+    return combine(
+        core,
+        paseoBackend.workspaces,
+        paseoBackend.providers,
+        paseoBackend.conversations,
+    ) { base, workspaces, providers, conversations ->
+        base.copy(
+            workspaces = workspaces,
+            providers = providers,
+            conversations = conversations,
+        )
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 }
