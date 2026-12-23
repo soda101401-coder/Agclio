@@ -29,15 +29,35 @@ const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
 // OpenCode exposes no app-wide proof that every location, background
 // task and approval is idle. Only generations never handed to a potentially
 // active client are eligible. This latch belongs to the native generation.
-#[derive(Default)]
 struct IdleAdmission {
     reads: usize,
     used: bool,
     closed: bool,
+    in_flight: usize,
+    last_activity: std::time::Instant,
+}
+impl Default for IdleAdmission {
+    fn default() -> Self {
+        Self {
+            reads: 0,
+            used: false,
+            closed: false,
+            in_flight: 0,
+            last_activity: std::time::Instant::now(),
+        }
+    }
 }
 struct ReadLease<'a>(&'a std::sync::Mutex<IdleAdmission>);
 impl Drop for ReadLease<'_> {
     fn drop(&mut self) { self.0.lock().unwrap().reads -= 1; }
+}
+struct ActivityLease(Arc<Endpoint>);
+impl Drop for ActivityLease {
+    fn drop(&mut self) {
+        let mut idle = self.0.idle.lock().unwrap();
+        idle.in_flight = idle.in_flight.saturating_sub(1);
+        idle.last_activity = std::time::Instant::now();
+    }
 }
 
 #[derive(Deserialize)]
@@ -71,12 +91,34 @@ impl Endpoint {
         let mut idle = self.idle.lock().unwrap();
         if idle.closed { return false; }
         idle.used = true;
+        idle.last_activity = std::time::Instant::now();
         true
+    }
+
+    fn admit_activity(self: &Arc<Self>) -> Option<ActivityLease> {
+        let mut idle = self.idle.lock().unwrap();
+        if idle.closed { return None; }
+        idle.used = true;
+        idle.in_flight += 1;
+        idle.last_activity = std::time::Instant::now();
+        Some(ActivityLease(Arc::clone(self)))
     }
 
     fn close_unused(&self) -> bool {
         let mut idle = self.idle.lock().unwrap();
-        if idle.closed || idle.used || idle.reads != 0 { return false; }
+        if idle.closed || idle.used || idle.reads != 0 || idle.in_flight != 0 { return false; }
+        idle.closed = true;
+        true
+    }
+
+    fn close_idle_after(&self, idle_after: Duration) -> bool {
+        let mut idle = self.idle.lock().unwrap();
+        if idle.closed || idle.reads != 0 || idle.in_flight != 0 {
+            return false;
+        }
+        if idle.last_activity.elapsed() < idle_after {
+            return false;
+        }
         idle.closed = true;
         true
     }
@@ -274,6 +316,16 @@ impl OpenCodeProxy {
         self.manages_instances() && self.endpoint(Some(generation)).is_some_and(|e| e.close_unused())
     }
 
+    pub(crate) fn close_idle_generation(&self, generation: &str, idle_after: Duration) -> bool {
+        if !self.manages_instances() {
+            return false;
+        }
+        if self.oauth.lock().unwrap().keys().any(|(owner, _)| owner.as_deref() == Some(generation)) {
+            return false;
+        }
+        self.endpoint(Some(generation)).is_some_and(|e| e.close_idle_after(idle_after))
+    }
+
     pub(crate) fn unpublish(&self, generation: &str) {
         if let Upstream::Instances(instances) = &self.upstream {
             instances.lock().unwrap().remove(generation);
@@ -291,7 +343,7 @@ impl OpenCodeProxy {
 
     pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
         let endpoint = self.request_endpoint(headers)?;
-        if !endpoint.pin() { return Err(StatusCode::CONFLICT); }
+        let Some(_activity) = endpoint.admit_activity() else { return Err(StatusCode::CONFLICT); };
         let response = self.client
             .post(format!("http://127.0.0.1:{}/api/location/reload", endpoint.port))
             .basic_auth(endpoint.auth_username(), Some(&endpoint.password))
@@ -487,11 +539,9 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
-    // Unknown requests (including streaming GETs) can attach native work.
-    // Leave this generation out of automatic cleanup permanently.
-    if !endpoint.pin() {
+    let Some(_activity) = endpoint.admit_activity() else {
         return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
-    }
+    };
     let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
     if target.scheme()!="http" || !matches!(target.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")) ||
         !target.username().is_empty() || target.password().is_some() ||
@@ -532,11 +582,9 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
-    // Unknown requests (including streaming GETs) can attach native work.
-    // Leave this generation out of automatic cleanup permanently.
-    if !endpoint.pin() {
+    let Some(_activity) = endpoint.admit_activity() else {
         return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
-    }
+    };
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };

@@ -146,7 +146,7 @@ impl Host {
         Ok(())
     }
 
-    pub(crate) async fn reap_idle(&self) -> usize {
+    pub(crate) async fn reap_idle(&self, idle_after: std::time::Duration) -> usize {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         let mut stopped = 0usize;
         for instance in instances {
@@ -156,7 +156,7 @@ impl Host {
             let Some(child) = instance.current() else {
                 continue;
             };
-            if child.stop_if_idle().await.unwrap_or(false) {
+            if child.stop_if_idle_for(idle_after).await.unwrap_or(false) {
                 instance.child.write().unwrap().take();
                 stopped += 1;
             }

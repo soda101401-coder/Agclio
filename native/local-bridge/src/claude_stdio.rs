@@ -219,6 +219,7 @@ struct Stream {
     saw_lifecycle: bool,
     exit_code: Option<i32>,
     reason: Option<&'static str>,
+    last_activity: std::time::Instant,
 }
 
 impl Stream {
@@ -226,10 +227,11 @@ impl Stream {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
             pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeMap::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
             seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false,
-            exit_code:None, reason:None }
+            exit_code:None, reason:None, last_activity:std::time::Instant::now() }
     }
     fn first(&self) -> u64 { self.replay.front().map_or(self.next, |e| e.0) }
     fn receive(&mut self, value: Value, bytes: usize) -> io::Result<()> {
+        self.last_activity = std::time::Instant::now();
         let v = Arc::new(value);
         match v["type"].as_str() {
             Some("control_request") => {
@@ -294,6 +296,7 @@ impl Stream {
     }
     fn admit(&mut self, frame: &Value) -> io::Result<()> {
         if !self.live { return Err(invalid("Claude transport stopped")); }
+        self.last_activity = std::time::Instant::now();
         match frame["type"].as_str() {
             Some("user") => {
                 if frame["message"]["role"] != "user" || self.pending_turns() >= MAX_PENDING {
@@ -582,6 +585,26 @@ impl Instance {
         self.stop().await
     }
 
+    async fn stop_if_idle_for(&self, idle_after: Duration) -> io::Result<bool> {
+        {
+            let Ok(_writer) = self.writer.try_lock() else {
+                return Ok(false);
+            };
+            let stream = self.stream.lock().await;
+            if !stream.live
+                || stream.pending_turns() != 0
+                || !stream.pending.is_empty()
+                || !stream.outbound.is_empty()
+                || stream.last_activity.elapsed() < idle_after
+            {
+                return Ok(false);
+            }
+            self.stop.send_replace(true);
+        }
+        self.stop().await?;
+        Ok(true)
+    }
+
     async fn stop(&self) -> io::Result<()> {
         self.stop.send_replace(true);
         let mut reaped = self.reaped.clone();
@@ -864,6 +887,26 @@ impl Host {
             }
         });
         Ok((generation, rx))
+    }
+
+    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
+        let snapshot: Vec<(String, Instance)> = {
+            let Ok(sessions) = self.sessions.try_lock() else {
+                return 0;
+            };
+            sessions.iter().map(|(id, inst)| (id.clone(), inst.clone())).collect()
+        };
+        let mut stopped = 0usize;
+        for (id, instance) in snapshot {
+            if instance.stop_if_idle_for(idle_after).await.unwrap_or(false) {
+                let mut sessions = self.sessions.lock().await;
+                if sessions.get(&id).is_some_and(|cur| cur.generation == instance.generation) {
+                    sessions.remove(&id);
+                }
+                stopped += 1;
+            }
+        }
+        stopped
     }
 
     pub(crate) async fn stop_all(&self) -> io::Result<()> {

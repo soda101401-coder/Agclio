@@ -434,14 +434,8 @@ async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Res
 }
 
 async fn logout_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
-    // Same native CLI command as Go. Serialize against the native login and
-    // other management controls; do not terminate existing conversations.
     let result=tokio::spawn(async move {
-        let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
-        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
-        let (code,_)=cli(&host,&plan,&["auth","logout"],Duration::from_secs(30)).await?;
-        if code!=0{return Err(invalid("Native Claude logout failed"));}
-        Ok(json!({"success":true}))
+        host.logout(plan).await
     }).await;
     match result {
         Ok(Ok(v))=>response(StatusCode::OK,v),
@@ -458,7 +452,7 @@ async fn logout_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Res
 struct Unstarted { execution_id:String }
 async fn abandon_record(State(host):State<ControlHost>,Json(req):Json<Unstarted>)->Response {
     let result=(||{
-        let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        let _permit=host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
         let path=execution_record(&req.execution_id)?;
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;

@@ -727,10 +727,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     if let Some(lifecycle) = runtime_lifecycle.clone() {
         let codex_reaper = local_codex_cleanup.clone();
+        let claude_reaper = local_claude_cleanup.clone();
         let opencode_reaper = local_opencode_cleanup.clone();
         let reaper_shutdown = shutdown.clone();
         tokio::spawn(async move {
-            let mut last_reap = Instant::now();
             let mut ticker = tokio::time::interval(Duration::from_secs(15));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ticker.tick().await;
@@ -742,15 +742,15 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                         if policy.mode != session_runtime::RuntimeLifecycleMode::OnDemand || policy.idle_reap_secs < 30 {
                             continue;
                         }
-                        if last_reap.elapsed() < Duration::from_secs(policy.idle_reap_secs) {
-                            continue;
-                        }
-                        last_reap = Instant::now();
+                        let idle_after = Duration::from_secs(policy.idle_reap_secs);
                         if let Some(ref host) = codex_reaper {
-                            let _ = host.reap_idle().await;
+                            let _ = host.reap_idle(idle_after).await;
+                        }
+                        if let Some(ref host) = claude_reaper {
+                            let _ = host.reap_idle(idle_after).await;
                         }
                         if let Some(ref host) = opencode_reaper {
-                            let _ = host.reap_idle().await;
+                            let _ = host.reap_idle(idle_after).await;
                         }
                     }
                 }

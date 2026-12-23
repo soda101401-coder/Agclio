@@ -322,7 +322,7 @@ impl Host {
         Ok(json!({"success": true, "stopped": false, "protected": true}))
     }
 
-    pub(crate) async fn reap_idle(&self) -> usize {
+    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         let mut stopped = 0usize;
         for slot in slots {
@@ -333,7 +333,7 @@ impl Host {
                 Some(running) if running.live() => running.generation.clone(),
                 _ => continue,
             };
-            if self.proxy.close_unused_generation(&generation) {
+            if self.proxy.close_idle_generation(&generation, idle_after) {
                 if Self::retire(&mut current, Some(&generation)).await.is_ok() {
                     stopped += 1;
                 }

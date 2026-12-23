@@ -172,6 +172,22 @@ impl Codex {
         self.wait_for_reap().await?;
         Ok(true)
     }
+
+    pub(crate) async fn stop_if_idle_for(&self, idle_after: std::time::Duration) -> io::Result<bool> {
+        {
+            let session = self.inner.lock().await;
+            if !session.calls.is_empty() || !session.pending.is_empty() ||
+                session.reply_writes != 0 || session.login_start.is_some() || session.turns.is_busy() {
+                return Ok(false);
+            }
+            if self.last_activity.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < idle_after {
+                return Ok(false);
+            }
+            self.stop_requested.send_replace(true);
+        }
+        self.wait_for_reap().await?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]

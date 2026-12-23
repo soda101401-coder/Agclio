@@ -56,6 +56,7 @@ pub(crate) struct Codex {
     subscription_gates: Arc<std::sync::Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
     stop_requested: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
+    last_activity: Arc<std::sync::Mutex<std::time::Instant>>,
 }
 
 #[derive(Default)]
@@ -332,6 +333,7 @@ impl Codex {
             subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             stop_requested: shutdown.clone(),
             reaped,
+            last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
         };
         let receiver = server.clone();
         let stopping = shutdown.subscribe();
@@ -429,7 +431,12 @@ impl Codex {
 
     /// Returns `Err((true, msg))` when zero bytes were written (safe to roll back TurnGate
     /// and report `notDispatched`), or `Err((false, msg))` when a partial write may have occurred.
+    fn touch_activity(&self) {
+        *self.last_activity.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+    }
+
     async fn write_until(&self, value: &Value, deadline: Instant) -> Result<(), (bool, String)> {
+        self.touch_activity();
         let mut bytes = serde_json::to_vec(value).map_err(|e| (true, e.to_string()))?;
         bytes.push(b'\n');
         let mut writer = timeout_at(deadline, self.writer.lock()).await
@@ -585,6 +592,7 @@ impl Codex {
     }
 
     async fn receive(&self, mut value: Value) {
+        self.touch_activity();
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
             if let Some(id) = value["id"].as_u64() {

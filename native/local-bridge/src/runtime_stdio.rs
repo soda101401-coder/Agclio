@@ -8,6 +8,33 @@ const TERMINATE_KILL_WAIT: Duration = Duration::from_secs(3);
 
 fn invalid(message: &'static str) -> io::Error { io::Error::other(message) }
 
+fn ensure_non_interactive_env(frame: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(frame) else {
+        return std::borrow::Cow::Borrowed(frame);
+    };
+    let Some(env) = value.get_mut("env").and_then(serde_json::Value::as_object_mut) else {
+        return std::borrow::Cow::Borrowed(frame);
+    };
+    let mut changed = false;
+    for (key, default) in [
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("GCM_INTERACTIVE", "never"),
+        ("SSH_ASKPASS_REQUIRE", "never"),
+    ] {
+        if !env.contains_key(key) {
+            env.insert(key.to_owned(), serde_json::Value::String(default.to_owned()));
+            changed = true;
+        }
+    }
+    if !changed {
+        return std::borrow::Cow::Borrowed(frame);
+    }
+    match serde_json::to_vec(&value) {
+        Ok(encoded) if encoded.len() <= 256 * 1024 => std::borrow::Cow::Owned(encoded),
+        _ => std::borrow::Cow::Borrowed(frame),
+    }
+}
+
 pub(crate) fn reset_protocol_read_buffer(buffer: &mut Vec<u8>) {
     // Reuse normal frames, but do not keep a rare multi-megabyte reply's
     // scratch allocation for the entire lifetime of the CLI connection.
@@ -80,8 +107,9 @@ async fn launch_runtime_with_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:
             reader.read_exact(&mut received).await?;
             if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
             admit(supervisor_id.ok_or_else(|| invalid("Runtime supervisor exited before admission"))?)?;
-            input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
-            input.write_all(frame).await?;
+            let launch_frame = ensure_non_interactive_env(frame);
+            input.write_all(&(launch_frame.len() as u32).to_be_bytes()).await?;
+            input.write_all(&launch_frame).await?;
             Ok::<(),io::Error>(())
         }).await;
     if let Err(error) = startup.unwrap_or_else(|_| Err(invalid("Runtime startup timed out"))) {
@@ -196,5 +224,19 @@ mod tests {
         assert_eq!(line.capacity(), 0);
         line.extend(b"next frame");
         assert_eq!(line.as_slice(), b"next frame");
+    }
+
+    #[test]
+    fn ensure_non_interactive_env_sets_defaults_without_overwriting() {
+        let raw = serde_json::to_vec(&serde_json::json!({
+            "argv": ["claude"],
+            "env": {"GIT_TERMINAL_PROMPT": "1", "PATH": "/usr/bin"}
+        })).unwrap();
+        let updated = super::ensure_non_interactive_env(&raw);
+        let parsed: serde_json::Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(parsed["env"]["GIT_TERMINAL_PROMPT"], "1");
+        assert_eq!(parsed["env"]["GCM_INTERACTIVE"], "never");
+        assert_eq!(parsed["env"]["SSH_ASKPASS_REQUIRE"], "never");
+        assert_eq!(parsed["env"]["PATH"], "/usr/bin");
     }
 }
