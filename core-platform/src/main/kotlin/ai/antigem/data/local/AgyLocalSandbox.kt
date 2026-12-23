@@ -12,11 +12,11 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
  * No subprocess, capability probe or secondary settings store. */
 object AgyLocalSandbox {
     @Synchronized
-    fun apply(context: Context, runtime: RuntimeEnvironment) {
+    fun apply(context: Context, runtime: RuntimeEnvironment, profile: String? = null) {
         // Default off: Android already isolates the app. When the opt-in toggle is on,
         // respect the user's own AGY settings instead of forcing enableTerminalSandbox=true.
         if (!LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)) {
-            disable(context, runtime)
+            setTerminalSandbox(context, runtime, enabled = false, profile = profile)
         }
     }
 
@@ -25,11 +25,12 @@ object AgyLocalSandbox {
         setTerminalSandbox(context, runtime, enabled = false)
     }
 
-    private fun setTerminalSandbox(context: Context, runtime: RuntimeEnvironment, enabled: Boolean) {
+    private fun setTerminalSandbox(context: Context, runtime: RuntimeEnvironment, enabled: Boolean, profile: String? = null) {
         val home = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> {
-                AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.AGY)
-                AgentPersistentStorage.hostAgyHome(context).canonicalFile
+                val owner = profile ?: AgentPersistentStorage.activeProfile(context)
+                AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.AGY, owner)
+                AgentPersistentStorage.hostAgyHome(context, owner).canonicalFile
             }
             is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> File(runtime.homePath).canonicalFile
             else -> return

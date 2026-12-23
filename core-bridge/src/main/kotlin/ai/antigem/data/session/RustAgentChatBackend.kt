@@ -143,6 +143,15 @@ class RustAgentChatBackend(
     private var draftId: String? = null
     private var lastSnapshot: SessionSnapshot? = null
 
+    fun agyHubRuntimeId(conversationId: String): String? {
+        val owner = focus ?: return null
+        if (provider != ProviderId.AGY || owner.key.conversationId != conversationId || !isCurrentFocus(owner)) return null
+        val snapshot = lastSnapshot?.takeIf { it.key == owner.key } ?: return null
+        val native = (snapshot.nativeExt as? JsonObject)?.get("agyHub") as? JsonObject
+        return (native?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { it.isNotBlank() && lastSnapshot === snapshot && isCurrentFocus(owner) }
+    }
+
     fun refreshSessions() {
         val route = currentRoute()
         val attempt = Any().also { catalogAttempt = it }
@@ -823,7 +832,10 @@ class RustAgentChatBackend(
         if (previous?.key == snap.key && previous.bridgeEpoch == snap.bridgeEpoch &&
             previous.revision > snap.revision) return
         lastSnapshot = snap
-        store.messages.value = snap.messages.map { it.toChatMessage(snap.key.conversationId) }
+        val agyApprovals = if (snap.key.provider == ProviderId.AGY) {
+            snap.pendingApprovals.associateBy(ApprovalItem::requestId)
+        } else null
+        store.messages.value = snap.messages.map { it.toChatMessage(snap.key.conversationId, agyApprovals) }
         val run = snap.toAgentRunSnapshot()
         _runState.value = run
         _isStreaming.value = run.phase.isActive

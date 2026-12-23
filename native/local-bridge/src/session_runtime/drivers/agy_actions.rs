@@ -11,7 +11,7 @@ impl AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             match action {
                 "GetAvailableModels" | "get_available_models" => {
                     let body = json!({

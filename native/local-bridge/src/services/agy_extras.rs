@@ -30,6 +30,9 @@ use std::{
 };
 use tokio::process::Command;
 
+#[path = "agy_extras/account.rs"]
+mod account;
+
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
 const REVIEW_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
@@ -69,6 +72,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
         locks: ProfileLocks::new(),
     };
     Router::new()
+        .route("/api/v2/agy/account", get(account::get_account))
         .route("/api/v2/agy/btw", post(post_btw))
         .route("/api/v2/agy/config", get(get_config).post(post_config))
         .route("/api/v2/agy/plugins", get(get_plugins).post(post_plugins))
@@ -110,7 +114,15 @@ async fn require_hub(
     runtime_id: Option<&str>,
     generation: Option<u64>,
 ) -> Result<LiveHubEndpoint, Response> {
-    live_endpoint(runtime_id, generation).await.ok_or_else(|| {
+    require_hub_for_profile(runtime_id, generation, None).await
+}
+
+async fn require_hub_for_profile(
+    runtime_id: Option<&str>,
+    generation: Option<u64>,
+    profile: Option<&str>,
+) -> Result<LiveHubEndpoint, Response> {
+    live_endpoint(runtime_id, generation, profile).await.ok_or_else(|| {
         reply_msg(
             StatusCode::SERVICE_UNAVAILABLE,
             "AGY Hub is not currently running or ready",

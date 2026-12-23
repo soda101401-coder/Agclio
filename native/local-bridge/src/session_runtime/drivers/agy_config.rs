@@ -13,6 +13,8 @@ pub(crate) struct SessionCascadeConfig {
     pub(crate) max_output_tokens: Option<u32>,
     pub(crate) cloud: bool,
     pub(crate) is_interactive: Option<bool>,
+    // Discovery only; a resumed/created session's durable Hub owner lives in its snapshot.
+    pub(crate) discovered_hub: Option<(String, u64)>,
 }
 
 impl SessionCascadeConfig {

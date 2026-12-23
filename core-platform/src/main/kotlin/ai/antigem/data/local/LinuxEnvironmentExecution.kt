@@ -704,8 +704,9 @@ internal fun LinuxEnvironmentManager.launchPlan(
             ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
     }?.path.orEmpty()
     val projects = sharedProjects(context)
-    val activeProfile = AgentPersistentStorage.activeProfile(context)
+    val activeProfile = request.storageProfile ?: AgentPersistentStorage.activeProfile(context)
     val agentMounts = request.linuxAgentMounts(context, distro, root, activeProfile)
+    check(request.storageProfile == null || agentMounts.isNotEmpty()) { "Shared Agent storage unavailable" }
     // Executors rewrite hardlinks found in these bind sources into the
     // rootfs store, so remember every source. A later rootfs replacement
     // restores them while the backing still exists.

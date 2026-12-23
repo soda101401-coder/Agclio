@@ -21,6 +21,7 @@ const TEST_CSRF: &str = "live-csrf-secret";
 struct MockHubState {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     reject_annotations: bool,
+    completed_trajectory: bool,
 }
 
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
@@ -78,7 +79,8 @@ async fn spawn_mock_hub(state: MockHubState) -> (AgyHubTarget, tokio::task::Join
         base_url: format!("http://127.0.0.1:{port}"),
         csrf: TEST_CSRF.to_owned(),
         framed_header: agy_hub_rpc::header(TEST_FRAMED_TOKEN).unwrap(),
-        runtime_binding: None,
+        profile: "work".to_owned(),
+        runtime_binding: Some(("app:termux".to_owned(), 1)),
     };
     (target, handle)
 }
@@ -136,7 +138,11 @@ async fn handle_mock_rpc(
                 },
                 {
                     "type": "CORTEX_STEP_TYPE_RUN_COMMAND",
-                    "status": "CORTEX_STEP_STATUS_WAITING",
+                    "status": if state.completed_trajectory {
+                        "CORTEX_STEP_STATUS_DONE"
+                    } else {
+                        "CORTEX_STEP_STATUS_WAITING"
+                    },
                     "runCommand": { "proposedCommandLine": "cargo test" },
                     "requestedInteraction": { "runCommand": {} }
                 }
@@ -221,7 +227,7 @@ async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
     let store = SessionStore::new();
     let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
     let ctx = DriverContext {
-        profile: "default".to_owned(),
+        profile: "work".to_owned(),
         ..Default::default()
     };
 
@@ -513,26 +519,23 @@ async fn agy_driver_rejects_unavailable_hub_and_ignores_client_endpoints() {
     let state = MockHubState::default();
     let (target, server) = spawn_mock_hub(state.clone()).await;
     let ctx = DriverContext {
-        profile: "default".to_owned(),
+        profile: "work".to_owned(),
         instance_id: Some("missing-runtime".to_owned()),
         ..Default::default()
     };
 
     // Default driver with no running Hub must fail cleanly (no fake dispatched=true!)
     let unconfigured = AgyDriver::new(SessionStore::new());
-    let key = SessionKey::validated("default", ProviderId::Agy, "cas-none").unwrap();
+    let key = SessionKey::validated("work", ProviderId::Agy, "cas-none").unwrap();
     let err = unconfigured
-        .send_turn(
+        .resume_session(
             &ctx,
             &key,
-            json!("hello"),
-            Vec::new(),
             json!({
                 "hubBaseUrl": target.base_url,
                 "csrfToken": TEST_CSRF,
                 "framedToken": TEST_FRAMED_TOKEN
             }),
-            None,
         )
         .await
         .unwrap_err();
@@ -555,6 +558,7 @@ async fn rejected_annotations_do_not_change_staged_turn_configuration() {
         ..Default::default()
     };
     let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
+    driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
 
     let error = driver
         .set_config(
@@ -567,6 +571,48 @@ async fn rejected_annotations_do_not_change_staged_turn_configuration() {
 
     assert_eq!(error.status, StatusCode::CONFLICT);
     assert!(driver.session_config(&key).model.is_none());
-    assert!(store.snapshot(&key).is_none());
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["agyHub"]["runtimeId"], "app:termux");
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_commands_use_the_native_resume_owner_not_the_new_ui_selection() {
+    let state = MockHubState { completed_trajectory: true, ..Default::default() };
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".to_owned(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
+    let err = driver.compact_session(&ctx, &key, json!({})).await.unwrap_err();
+    assert_eq!(err.status, StatusCode::CONFLICT);
+    assert!(state.calls.lock().unwrap().is_empty());
+
+    driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.run_state.phase, RunPhase::Idle);
+    assert!(snapshot.pending_approvals.is_empty());
+    let native_scope = &snapshot.native_ext["agyHub"];
+    assert_eq!(native_scope, &json!({"runtimeId":"app:termux","generation":1}));
+    let wrong_runtime = driver.compact_session(&ctx, &key, json!({"runtimeId":"app:linux:debian"})).await.unwrap_err();
+    assert_eq!(wrong_runtime.status, StatusCode::CONFLICT);
+    let wrong_generation = driver.compact_session(&ctx, &key, json!({"generation":2})).await.unwrap_err();
+    assert_eq!(wrong_generation.status, StatusCode::CONFLICT);
+    assert_eq!(state.calls.lock().unwrap().len(), 1);
+
+    let next = DriverContext {
+        profile: "work".to_owned(), instance_id: Some("app:linux:debian".to_owned()),
+        ..Default::default()
+    };
+    let compacted = driver.compact_session(&next, &key, json!({})).await.unwrap();
+    assert_eq!(compacted["compacted"], true);
+    let foreign = SessionKey::validated("other", ProviderId::Agy, "cas-1").unwrap();
+    let other = DriverContext { profile: "other".to_owned(), ..Default::default() };
+    assert_eq!(driver.compact_session(&other, &foreign, json!({})).await.unwrap_err().status, StatusCode::CONFLICT);
+    assert_eq!(driver.list_sessions(&other).await.unwrap_err().status, StatusCode::CONFLICT);
+    assert_eq!(driver.resume_session(&other, &foreign, json!({"runtimeId":"app:termux","attachStream":false})).await.unwrap_err().status, StatusCode::CONFLICT);
+    assert!(store.snapshot(&foreign).is_none());
+    let calls = state.calls.lock().unwrap();
+    assert_eq!(calls.iter().map(|(method, _)| method.as_str()).collect::<Vec<_>>(),
+        vec!["GetCascadeTrajectorySteps","GetSlashCommands","SendUserCascadeMessage"]);
     server.abort();
 }

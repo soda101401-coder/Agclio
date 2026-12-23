@@ -16,7 +16,7 @@ impl ProviderDriver for AgyDriver {
             let target = self.resolve_target(ctx, &empty).await?;
             let resp = agy_hub_rpc::first_stream_frame(
                 &target.base_url,
-                target.framed_header,
+                target.framed_header.clone(),
                 &target.csrf,
                 "JetboxSubscribeToSummaries",
                 &empty,
@@ -24,7 +24,8 @@ impl ProviderDriver for AgyDriver {
             )
             .await
             .map_err(map_rpc_error)?;
-            let summaries = project_summaries(&ctx.profile, &resp);
+            let mut summaries = project_summaries(&ctx.profile, &resp);
+            summaries.retain(|s| self.observe_inventory_hub(&s.key, &target));
             for s in &summaries {
                 let annotations = s.native_ext["annotations"]
                     .as_object()
@@ -65,6 +66,7 @@ impl ProviderDriver for AgyDriver {
                 "projectEnvInfo": resp.get("projectEnvInfo").cloned().unwrap_or(Value::Null),
                 "config": cfg.to_config_summary(),
             });
+            self.record_hub(ctx, &mut snap, &target).await?;
             let stored = self.store.replace_snapshot(snap);
             if params["startStream"].as_bool().unwrap_or(false) {
                 self.ensure_state_stream(ctx, &key, &target);
@@ -80,7 +82,7 @@ impl ProviderDriver for AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, true).await?;
             let mut req = Map::new();
             req.insert("cascadeId".to_owned(), json!(key.conversation_id));
             req.insert(
@@ -103,9 +105,20 @@ impl ProviderDriver for AgyDriver {
                     DEFAULT_RPC_TIMEOUT,
                 )
                 .await?;
+            if !resp.is_object() {
+                return Err(DriverError::unavailable("AGY Hub did not confirm this session's history"));
+            }
             let steps = resp["steps"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             let existing = self.store.snapshot(key);
-            let snapshot = snapshot_from_steps(key, steps, existing.as_ref());
+            let mut snapshot = snapshot_from_steps(key, steps, existing.as_ref());
+            let current_binding = self.persisted_binding(key);
+            if current_binding.as_ref().zip(target.runtime_binding.as_ref()).is_some_and(|(active, resumed)| active.0 != resumed.0) {
+                return Err(DriverError::conflict("AGY session owner changed during resume"));
+            }
+            self.record_hub(ctx, &mut snapshot, &target).await?;
+            if current_binding != target.runtime_binding {
+                stop_keyed_stream(&self.active_streams, key);
+            }
             let stored = self.store.replace_snapshot(snapshot);
             if params["attachStream"].as_bool().unwrap_or(true) {
                 self.ensure_state_stream(ctx, key, &target);
@@ -124,7 +137,7 @@ impl ProviderDriver for AgyDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let cfg = self.session_config(key);
             let (client_message_id, req_body) = build_send_message_request(
                 &key.conversation_id,
@@ -172,7 +185,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let empty = json!({});
-            let target = self.resolve_target(ctx, &empty).await?;
+            let target = self.resolve_session_target(ctx, key, &empty, false).await?;
             let body = json!({
                 "cascadeId": key.conversation_id,
                 "killBackgroundTasks": true
@@ -205,7 +218,7 @@ impl ProviderDriver for AgyDriver {
             let params_ref = result.as_ref().filter(|v| v.is_object());
             let fallback_empty = json!({});
             let target = self
-                .resolve_target(ctx, params_ref.unwrap_or(&fallback_empty))
+                .resolve_session_target(ctx, key, params_ref.unwrap_or(&fallback_empty), false)
                 .await?;
             let pending = self.store.snapshot(key).and_then(|snap| {
                 snap.pending_approvals
@@ -348,7 +361,7 @@ impl ProviderDriver for AgyDriver {
         Box::pin(async move {
             let mut annotations_response = Value::Null;
             if let Some((ann_patch, merge)) = extract_annotations_patch(&patch) {
-                let target = self.resolve_target(ctx, &patch).await?;
+                let target = self.resolve_session_target(ctx, key, &patch, false).await?;
                 annotations_response = self
                     .update_annotations(&target, key, &ann_patch, merge)
                     .await?;
@@ -385,7 +398,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let empty = json!({});
-            let target = self.resolve_target(ctx, &empty).await?;
+            let target = self.resolve_session_target(ctx, key, &empty, false).await?;
             let resp = self
                 .rpc(
                     &target,
@@ -415,7 +428,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let empty = json!({});
-            let target = self.resolve_target(ctx, &empty).await?;
+            let target = self.resolve_session_target(ctx, key, &empty, false).await?;
             let ann = json!({ "title": title });
             let body = json!({
                 "cascadeId": key.conversation_id,
@@ -444,7 +457,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let empty = json!({});
-            let target = self.resolve_target(ctx, &empty).await?;
+            let target = self.resolve_session_target(ctx, key, &empty, false).await?;
             let patch = json!({
                 "archived": archived,
                 "archivalStatusTimestamp": rfc3339_now()
@@ -461,7 +474,7 @@ impl ProviderDriver for AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let target_step = if let Some(step) = params["forkAtStepIndex"]
                 .as_i64()
                 .or_else(|| params["stepIndex"].as_i64())
@@ -531,6 +544,7 @@ impl ProviderDriver for AgyDriver {
                 "newWorkspaceUri": resp["newWorkspaceUri"],
                 "warnings": resp["warnings"],
             });
+            self.record_hub(ctx, &mut snap, &target).await?;
             Ok(self.store.replace_snapshot(snap))
         })
     }
@@ -542,7 +556,7 @@ impl ProviderDriver for AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let target_step: i32 = if let Some(idx) = params["stepIndex"].as_i64() {
                 if idx < 0 {
                     return Err(DriverError::bad_request("stepIndex must be >= 0"));
@@ -638,7 +652,7 @@ impl ProviderDriver for AgyDriver {
                     }
                 }
             }
-            let target = self.resolve_target(ctx, &params).await?;
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let mut slash_req = Map::new();
             slash_req.insert("cascadeId".to_owned(), json!(key.conversation_id));
             slash_req.insert("enablePersonal".to_owned(), json!(true));

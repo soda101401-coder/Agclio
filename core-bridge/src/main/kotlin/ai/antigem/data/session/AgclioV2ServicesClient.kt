@@ -568,6 +568,30 @@ class AgclioV2ServicesClient(
 
     // ── AGY P1 Extras (/api/v2/agy/...) ──────────────────────────────────────
 
+    suspend fun agyAccount(
+        routeScope: String,
+        profile: String,
+        runtimeId: String?,
+        generation: Long?,
+        forceRefresh: Boolean,
+    ): Result<AgyAccountV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(routeScope == RustPublicServices.sharedBridgeScope()) { "AGY Hub connection changed." }
+            val url = "${baseUrl()}/api/v2/agy/account".toHttpUrl().newBuilder().apply {
+                runtimeId?.let { addQueryParameter("runtimeId", it) }
+                generation?.let { addQueryParameter("generation", it.toString()) }
+                addQueryParameter("forceRefresh", forceRefresh.toString())
+            }.build()
+            val request = Request.Builder().url(url).applyHeaders(profile = profile).get().build()
+            val authorized = RustPublicServices.routeSharedBridge(request, routeScope, AgclioSessionClient.CAPABILITY)
+            check(routeScope == RustPublicServices.sharedBridgeScope()) { "AGY Hub connection changed." }
+            val raw = executeRawSuccess(authorized, authorizer = null)
+            SessionRuntimeJson.decodeFromString(AgyAccountV2Response.serializer(), raw).also {
+                check(it.success) { "AGY Hub account read failed." }
+            }
+        }
+    }
+
     suspend fun agyBtw(
         request: AgyBtwV2Request,
         extraHeaders: Map<String, String> = emptyMap(),
@@ -875,9 +899,12 @@ class AgclioV2ServicesClient(
         }
     }
 
-    private suspend fun executeRawSuccess(request: Request): String {
+    private suspend fun executeRawSuccess(
+        request: Request,
+        authorizer: (suspend (Request) -> Request)? = requestAuthorizer,
+    ): String {
         val authorized = try {
-            requestAuthorizer?.invoke(request) ?: request
+            authorizer?.invoke(request) ?: request
         } catch (cancelled: CancellationException) {
             throw cancelled
         }

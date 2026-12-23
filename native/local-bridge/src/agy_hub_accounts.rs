@@ -31,11 +31,20 @@ fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
 #[derive(Clone)]
 pub(crate) struct AccountScope {
     home: PathBuf,
+    profile: String,
 }
 impl AccountScope {
     pub(crate) fn new(home: PathBuf) -> io::Result<Self> {
+        Self::for_profile(home, "default".to_owned())
+    }
+
+    pub(crate) fn for_profile(home: PathBuf, profile: String) -> io::Result<Self> {
         let _ = directory(&home, false)?;
-        Ok(Self { home })
+        Ok(Self { home, profile })
+    }
+
+    pub(crate) fn profile(&self) -> &str {
+        &self.profile
     }
     fn root(&self) -> io::Result<PathBuf> {
         let _ = directory(&self.home, false)?;

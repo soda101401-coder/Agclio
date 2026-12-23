@@ -27,6 +27,7 @@ pub(crate) struct LiveHubEndpoint {
     pub(crate) framed_header: HeaderName,
     pub(crate) generation: u64,
     pub(crate) runtime_id: String,
+    pub(crate) profile: String,
 }
 
 static ACTIVE_HOSTS: std::sync::OnceLock<std::sync::RwLock<Vec<Host>>> = std::sync::OnceLock::new();
@@ -43,18 +44,20 @@ fn register_active_hosts(hosts: Vec<Host>) {
 pub(crate) async fn live_endpoint(
     runtime_id: Option<&str>,
     generation: Option<u64>,
+    profile: Option<&str>,
 ) -> Option<LiveHubEndpoint> {
     let hosts = ACTIVE_HOSTS
         .get()
         .and_then(|slot| slot.read().ok().map(|g| g.clone()))
         .unwrap_or_default();
-    resolve_live_from_hosts(&hosts, runtime_id, generation).await
+    resolve_live_from_hosts(&hosts, runtime_id, generation, profile).await
 }
 
 async fn resolve_live_from_hosts(
     hosts: &[Host],
     runtime_id: Option<&str>,
     generation: Option<u64>,
+    profile: Option<&str>,
 ) -> Option<LiveHubEndpoint> {
     let mut endpoint = None;
     for host in hosts {
@@ -68,7 +71,7 @@ async fn resolve_live_from_hosts(
                 continue;
             }
         }
-        if let Some(candidate) = host.live_endpoint(generation).await {
+        if let Some(candidate) = host.live_endpoint(generation, profile).await {
             if endpoint.is_some() {
                 return None;
             }
@@ -184,8 +187,26 @@ async fn status(State(host): State<Host>) -> Response {
     reply(StatusCode::OK, body)
 }
 
+fn managed_account_profile(directory: &std::path::Path, home: &std::path::Path, guest: bool) -> io::Result<String> {
+    use crate::services::storage::shared_profile;
+    let base = directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+    if !guest && home == base.join("home") {
+        return Ok("default".to_owned());
+    }
+    if guest && home.file_name().is_some_and(|name| name == "agy-home") {
+        if let Some(profile_dir) = home.parent() {
+            if profile_dir.parent().is_some_and(|parent| parent == base.join("agent-data/profiles")) {
+                if let Some(profile) = profile_dir.file_name().and_then(|name| name.to_str()).filter(|name| shared_profile(name)) {
+                    return Ok(profile.to_owned());
+                }
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid AGY account home for managed runtime"))
+}
+
 impl Host {
-    async fn live_endpoint(&self, expected_generation: Option<u64>) -> Option<LiveHubEndpoint> {
+    async fn live_endpoint(&self, expected_generation: Option<u64>, profile: Option<&str>) -> Option<LiveHubEndpoint> {
         let status = self.manager.status().await?;
         if status.phase != HubPhase::Starting {
             return None;
@@ -195,13 +216,13 @@ impl Host {
                 return None;
             }
         }
-        let framed_header = self
+        let (profile, framed_header) = self
             .account_scope
             .lock()
             .await
             .as_ref()
-            .filter(|(id, _, _)| *id == status.generation)
-            .map(|(_, _, framed)| framed.clone())?;
+            .filter(|(id, scope, _)| *id == status.generation && profile.is_none_or(|wanted| wanted == scope.profile()))
+            .map(|(_, scope, framed)| (scope.profile().to_owned(), framed.clone()))?;
         let (csrf, _) = self.manager.probe(status.generation).await.ok().flatten()?;
         let runtime_id = self
             .guest_scope
@@ -214,6 +235,7 @@ impl Host {
             framed_header,
             generation: status.generation,
             runtime_id,
+            profile,
         })
     }
 
@@ -224,6 +246,15 @@ impl Host {
         }
         if self.store_reservation.lock().await.is_some() {
             return Err(io::Error::other("Native conversation store is reserved"));
+        }
+        // Use the HOME from the actual launch. Do not let a foreign replay or
+        // restart retire another profile's active native owner.
+        let profile = managed_account_profile(&self.directory, &request.account_home, self.guest_scope.is_some())?;
+        if let Some(current) = self.manager.status().await.filter(|status| status.phase == HubPhase::Starting) {
+            let scope = self.account_scope.lock().await;
+            if scope.as_ref().is_some_and(|(generation, owner, _)| *generation == current.generation && owner.profile() != profile) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "AGY Hub is owned by another active profile"));
+            }
         }
         if let Some(id) = request.guest.as_ref().map(|guest| guest.execution_id.as_str())
             .or(request.execution_id.as_deref()) {
@@ -249,7 +280,7 @@ impl Host {
             .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
         // Android resolves both the guest execution plan and its host-visible HOME.
         let account_home = request.account_home;
-        let account_scope = AccountScope::new(account_home.clone())?;
+        let account_scope = AccountScope::for_profile(account_home.clone(), profile)?;
         let framed = agy_hub_rpc::header(&request.framed_token)?;
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
@@ -1262,6 +1293,19 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod observation_tests {
     use super::*;
+
+    #[test]
+    fn derives_profile_from_real_native_home() {
+        use std::path::Path;
+        let host = Path::new("/data/user/0/agclio/files/agy-hub-preview");
+        let home = |path: &str| Path::new("/data/user/0/agclio/files").join(path);
+        assert_eq!(managed_account_profile(host, &home("agent-data/profiles/work/agy-home"), true).unwrap(), "work");
+        assert_eq!(managed_account_profile(host, &home("home"), false).unwrap(), "default");
+        assert!(managed_account_profile(host, Path::new("/wrong/agent-data/profiles/work/agy-home"), true).is_err());
+        assert!(managed_account_profile(host, &home("agent-data/profiles/Work/agy-home"), true).is_err());
+        assert!(managed_account_profile(host, &home("home"), true).is_err());
+        assert!(managed_account_profile(host, &home("agent-data/profiles/work/agy-home"), false).is_err());
+    }
 
     #[test]
     fn native_health_preserves_transient_binding_without_inventing_rpc_success() {

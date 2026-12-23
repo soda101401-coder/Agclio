@@ -9,7 +9,8 @@ data class RuntimeLaunchRequest(
     val environment: Map<String, String> = emptyMap(),
     val workspace: File? = null,
     val redirectErrorStream: Boolean = false,
-    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+    val storageProfile: String? = null,
 ) {
     init {
         require(argv.isNotEmpty() && argv.first().isNotBlank() && argv.none { '\u0000' in it })

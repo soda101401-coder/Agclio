@@ -73,6 +73,15 @@ class RustSessionHub(
                 client = client,
                 store = store,
                 profileProvider = profileProvider,
+                extraHeadersProvider = {
+                    // Discovery and create need the foreground Hub. Bound native
+                    // sessions always obtain their owner from Rust, not this hint.
+                    if (provider == ProviderId.AGY) {
+                        LocalServerManager.currentAgyHubRpcBinding()?.let {
+                            mapOf("X-Agclio-Instance-Id" to it.runtimeId)
+                        }.orEmpty()
+                    } else emptyMap()
+                },
                 parentScope = scope,
                 connectionIdentity = {
                     RustPublicServices.sharedBridgeScope() to

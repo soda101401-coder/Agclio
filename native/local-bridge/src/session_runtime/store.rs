@@ -173,6 +173,16 @@ impl SessionStore {
         guard.get(key).map(|slot| slot.snapshot.clone()).or_else(|| self.restore_snapshot(key))
     }
 
+    pub(crate) fn inspect_snapshot<T>(
+        &self, key: &SessionKey, inspect: impl FnOnce(&SessionSnapshot) -> T,
+    ) -> Option<T> {
+        let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = guard.get(key) {
+            return Some(inspect(&slot.snapshot));
+        }
+        self.restore_snapshot(key).as_ref().map(inspect)
+    }
+
     fn restore_snapshot(&self, key: &SessionKey) -> Option<SessionSnapshot> {
         let dir = self.persist_dir.as_ref()?;
         let mut snapshot = read_snapshot(&snapshot_file_path(dir, key))?;

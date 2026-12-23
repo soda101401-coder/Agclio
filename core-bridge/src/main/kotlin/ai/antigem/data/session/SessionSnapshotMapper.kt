@@ -8,6 +8,9 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ChoiceOption
+import ai.antigem.domain.model.ChoiceQuestion
+import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -16,6 +19,8 @@ import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import exa.language_server_pb.PermissionScope
+import exa.language_server_pb.PersistSuggestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -93,9 +98,13 @@ private fun JsonObject.stringList(key: String): List<String> =
         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
         .orEmpty()
 
-fun ToolRecord.toToolCall(): ToolCall {
+fun ToolRecord.toToolCall(): ToolCall = toToolCall(isAgy = false, agyApproval = null)
+
+private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): ToolCall {
     val mappedType = when (kind.lowercase()) {
         "bash" -> ToolType.BASH
+        "run_command" -> if (isAgy) ToolType.BASH else ToolType.UNKNOWN
+        "ask_question" -> if (isAgy) ToolType.ASK_CHOICE else ToolType.UNKNOWN
         "edit_file" -> ToolType.EDIT_FILE
         "view_file" -> ToolType.VIEW_FILE
         "search_web" -> ToolType.SEARCH_WEB
@@ -112,18 +121,54 @@ fun ToolRecord.toToolCall(): ToolCall {
         val list = obj.stringList("filePaths")
         if (list.isNotEmpty()) list else listOfNotNull(obj.str("path") ?: obj.str("filePath"))
     }.orEmpty()
-    val actionTitle = metaObj?.str("actionTitle") ?: metaObj?.str("title")
-    val interactionType = metaObj?.str("interactionType")
+    val agyPayload = agyApproval?.payload?.objOrNull()
+    val agyInteraction = agyPayload?.get("requestedInteraction")?.objOrNull()
+    val agyPermission = agyInteraction?.get("permission")?.objOrNull()
+    val approvalScopes = agyPermission?.let { permission ->
+        (permission["approvalScopeFilter"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.mapNotNull { entry ->
+            (entry as? JsonPrimitive)?.let { value ->
+                value.intOrNull?.let { PermissionScope.fromValue(it)?.name } ?: value.contentOrNull
+            }
+        } ?: if (
+            permission.str("persistSuggestionType") == PersistSuggestionType.PERSIST_SUGGESTION_TYPE_BLOCKED.name ||
+            permission.int("persistSuggestionType") == PersistSuggestionType.PERSIST_SUGGESTION_TYPE_BLOCKED.value
+        ) listOf(PermissionScope.PERMISSION_SCOPE_ONCE.name) else null
+    }
+    val actionTitle = metaObj?.str("actionTitle") ?: metaObj?.str("title") ?: agyApproval?.title
+    val interactionType = metaObj?.str("interactionType") ?: agyPayload?.str("interactionType")
     val durationMs = metaObj?.long("durationMs")
-    val stepIndex = metaObj?.int("stepIndex")
+    val stepIndex = metaObj?.int("stepIndex") ?: agyPayload?.int("stepIndex")
     val endStepIndex = metaObj?.int("endStepIndex")
-    val trajectoryId = metaObj?.str("trajectoryId")
+    val trajectoryId = metaObj?.str("trajectoryId") ?: agyPayload?.str("trajectoryId")
+    val questionnaire = if (mappedType == ToolType.ASK_CHOICE) {
+        val questions = (metaObj?.get("questions") as? JsonArray)?.takeIf { it.isNotEmpty() }
+            ?: agyInteraction?.get("askQuestion")?.objOrNull()?.get("questions") as? JsonArray
+        questions?.mapIndexedNotNull { index, entry ->
+            val question = entry.objOrNull() ?: return@mapIndexedNotNull null
+            val prompt = question.str("question") ?: return@mapIndexedNotNull null
+            ChoiceQuestion(
+                id = (index + 1).toString(),
+                prompt = prompt,
+                isMultiSelect = question.bool("isMultiSelect") == true,
+                options = (question["options"] as? JsonArray)?.mapIndexedNotNull optionMap@{ optionIndex, item ->
+                    val option = item.objOrNull() ?: return@optionMap null
+                    ChoiceOption(
+                        id = option.str("id") ?: (optionIndex + 1).toString(),
+                        label = option.str("text") ?: return@optionMap null,
+                    )
+                }.orEmpty(),
+            )
+        }?.takeIf { it.isNotEmpty() }?.let {
+            ChoiceQuestionnaire(title = actionTitle ?: "Questionnaire", questions = it)
+        }
+    } else null
     return ToolCall(
         id = id,
         name = name,
         toolType = mappedType,
         command = command.orEmpty(),
-        status = status,
+        status = if (agyApproval == null) status
+        else if (mappedType == ToolType.ASK_CHOICE) "AWAITING_CHOICE" else "PENDING_APPROVAL",
         output = output,
         exitCode = exitCode,
         durationMs = durationMs,
@@ -131,13 +176,18 @@ fun ToolRecord.toToolCall(): ToolCall {
         endStepIndex = endStepIndex,
         trajectoryId = trajectoryId,
         interactionType = interactionType,
+        questionnaire = questionnaire,
         inputRaw = inputRaw,
         filePaths = filePaths,
+        nativeApprovalScopes = approvalScopes,
         actionTitle = actionTitle,
     )
 }
 
-fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
+fun SessionMessage.toChatMessage(
+    conversationId: String,
+    agyApprovals: Map<String, ApprovalItem>? = null,
+): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
         "tool" -> MessageRole.TOOL
@@ -152,7 +202,7 @@ fun SessionMessage.toChatMessage(conversationId: String): ChatMessage {
         role = mappedRole,
         content = text,
         thoughtText = thought,
-        toolCalls = toolCalls.map { it.toToolCall() },
+        toolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) },
         isStreaming = streaming,
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),

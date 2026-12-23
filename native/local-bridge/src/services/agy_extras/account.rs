@@ -1,0 +1,228 @@
+use super::{require_hub_for_profile, reply_err, reply_msg, reply_ok, resolve_profile, unary_rpc, LiveHubEndpoint, RPC_TIMEOUT};
+use axum::{extract::Query, http::{HeaderMap, StatusCode}, response::Response};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AccountQuery {
+    runtime_id: Option<String>,
+    generation: Option<u64>,
+    #[serde(default)]
+    force_refresh: bool,
+}
+
+async fn query(hub: &LiveHubEndpoint, method: &str, body: Value) -> Result<Value, String> {
+    unary_rpc(&hub.base_url, hub.framed_header.clone(), &hub.csrf, method, &body, RPC_TIMEOUT).await
+}
+
+pub(super) async fn get_account(headers: HeaderMap, Query(req): Query<AccountQuery>) -> Response {
+    let profile = match resolve_profile(&headers) {
+        Ok(profile) => profile,
+        Err(error) => return reply_err(error),
+    };
+    let hub = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
+        Ok(hub) => hub,
+        Err(response) => return response,
+    };
+    let auth = match query(&hub, "GetAuthStatus", json!({})).await {
+        Ok(auth) => auth,
+        Err(_) => return reply_msg(StatusCode::BAD_GATEWAY, "AGY Hub authentication state unavailable"),
+    };
+    let auth = &auth["authResult"];
+    let Some(signed_in) = auth["hasValidAuth"].as_bool() else {
+        return reply_msg(StatusCode::BAD_GATEWAY, "AGY Hub did not confirm authentication state");
+    };
+    let mut account = json!({
+        "isLoggedIn": signed_in,
+        "grantedScopes": auth["grantedScopes"].as_array().cloned().unwrap_or_default()
+    });
+    let (models, quota) = if signed_in {
+        let refresh = json!({"forceRefresh": req.force_refresh});
+        let (user, local, models, configs, quota) = tokio::join!(
+            query(&hub, "GetUserStatus", json!({"metadata": {}})),
+            query(&hub, "GetLocalUserInfo", json!({})),
+            query(&hub, "GetAvailableModels", refresh.clone()),
+            query(&hub, "GetCascadeModelConfigs", json!({"filter": true})),
+            query(&hub, "RetrieveUserQuotaSummary", refresh)
+        );
+        let user = user.unwrap_or(Value::Null);
+        let local = local.unwrap_or(Value::Null);
+        let user = &user["userStatus"];
+        account = project_account(account, user, &local);
+        let configs = configs.unwrap_or(Value::Null);
+        let models = models.ok().and_then(|r| project_models(&r["response"], &configs));
+        let quota = quota.ok().and_then(|r| project_quota(&r["response"]));
+        (models, quota)
+    } else {
+        (None, None)
+    };
+    let current = match require_hub_for_profile(Some(&hub.runtime_id), Some(hub.generation), Some(&profile)).await {
+        Ok(hub) => hub,
+        Err(response) => return response,
+    };
+    if current.base_url != hub.base_url || current.framed_header != hub.framed_header || current.csrf != hub.csrf {
+        return reply_msg(StatusCode::CONFLICT, "AGY Hub account binding changed");
+    }
+    reply_ok(&json!({"success":true,"account":account,"models":models,"quotaSummary":quota}))
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().filter(|v| *v != "null").unwrap_or_default()
+}
+
+fn project_account(mut account: Value, user: &Value, local: &Value) -> Value {
+    let tier = &user["userTier"];
+    let plan = &user["planStatus"];
+    let plan_info = plan.get("planInfo").filter(|v| v.is_object()).unwrap_or(&user["planInfo"]);
+    account["fullName"] = json!(text(&user["name"]));
+    account["email"] = json!(text(&user["email"]));
+    account["username"] = json!(text(&local["username"]));
+    account["homeDir"] = json!(text(&local["homeDirUri"]));
+    account["userTier"] = json!(tier["name"].as_str().filter(|v| !v.is_empty()).unwrap_or_else(|| text(&tier["description"])));
+    account["userTierId"] = json!(text(&tier["id"]));
+    account["userTierDescription"] = json!(text(&tier["description"]));
+    account["planName"] = json!(text(&plan_info["planName"]));
+    account["teamsTier"] = json!(text(&plan_info["teamsTier"]));
+    account["availablePromptCredits"] = json!(signed_number(&plan["availablePromptCredits"]));
+    account["availableFlowCredits"] = json!(signed_number(&plan["availableFlowCredits"]));
+    account["upgradeSubscriptionUri"] = json!(text(&tier["upgradeSubscriptionUri"]));
+    account["upgradeSubscriptionText"] = json!(text(&tier["upgradeSubscriptionText"]));
+    account["profilePictureUrl"] = json!(user["profilePictureUrl"].as_str().filter(|v| !v.is_empty() && *v != "null"));
+    account
+}
+
+fn signed_number(value: &Value) -> Option<i64> {
+    value.as_i64().or_else(|| value.as_str()?.parse().ok())
+}
+
+fn project_models(response: &Value, configs: &Value) -> Option<Vec<Value>> {
+    let models = response["models"].as_object()?;
+    let mut keys = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let sort = response["agentModelSorts"].as_array().filter(|s| !s.is_empty())
+        .or_else(|| response["battleModeModelSorts"].as_array());
+    for group in sort.into_iter().flatten().flat_map(|sort| sort["groups"].as_array().into_iter().flatten()) {
+        for key in group["modelIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if !key.is_empty() && seen.insert(key) { keys.push(key); }
+        }
+    }
+    if keys.is_empty() {
+        keys.extend(models.iter().filter(|(_, model)| !text(&model["displayName"]).is_empty()).map(|(key, _)| key.as_str()));
+    }
+    Some(keys.into_iter().filter_map(|key| {
+        let model = models.get(key)?;
+        if model["disabled"] == true || model["isInternal"] == true { return None; }
+        let label = model["displayName"].as_str().filter(|s| !s.is_empty()).unwrap_or(key);
+        let raw_model = text(&model["model"]);
+        let id = if raw_model.is_empty() || raw_model == "MODEL_UNSPECIFIED" { key } else { raw_model };
+        let mut candidates = configs["clientModelConfigs"].as_array().into_iter().flatten().filter(|cfg| {
+            cfg["modelId"] == key && cfg["disabled"] != true &&
+                cfg["modelOrAlias"]["model"].as_str().is_none_or(|value| value == raw_model || value == "MODEL_UNSPECIFIED")
+        });
+        let config = candidates.next().filter(|_| candidates.next().is_none());
+        let mut seen_contexts = std::collections::HashSet::new();
+        let native_context_options = config.into_iter().flat_map(|cfg| cfg["contextWindowOptions"].as_array().into_iter().flatten())
+            .filter_map(|option| {
+                let name = text(&option["name"]);
+                (!name.is_empty() && seen_contexts.insert(name)).then(|| {
+                    json!({"name":name,"description":text(&option["description"]),"expensive":option["expensive"]==true})
+                })
+            }).collect::<Vec<_>>();
+        let (base_name, tier) = tiered_label(label);
+        let lower = format!("{label} {key}").to_ascii_lowercase();
+        let family = if lower.contains("claude") { "CLAUDE" } else if lower.contains("gemini") { "GEMINI" } else { "OTHER" };
+        let image = model["supportsImages"] == true || config.is_some_and(|c| c["supportsImages"] == true);
+        let limit = |name| signed_number(&model[name]).filter(|n| *n > 0 && i32::try_from(*n).is_ok());
+        Some(json!({
+            "id":id,"key":key,"displayName":label,"family":family,"baseName":base_name,"tier":tier,
+            "supportsThinking":model["supportsThinking"]==true,"supportsImages":image.then_some(true),
+            "description":text(&model["description"]),"isDefault":response["defaultAgentModelId"]==key,
+            "nativeMaxTokens":limit("maxTokens"),"nativeMaxOutputTokens":limit("maxOutputTokens"),
+            "nativeContextOptions":native_context_options
+        }))
+    }).collect())
+}
+
+fn tiered_label(label: &str) -> (&str, Option<&'static str>) {
+    let Some((base, tier)) = label.strip_suffix(')').and_then(|label| label.rsplit_once(" (")) else {
+        return (label, None);
+    };
+    let tier = match tier.to_ascii_lowercase().as_str() {
+        "extra low" => "Extra Low", "extra high" => "Extra High", "xhigh" => "XHigh",
+        "extra" => "Extra", "max" => "Max", "high" => "High", "medium" => "Medium",
+        "low" => "Low", "med" => "Med", "thinking" => "Thinking",
+        _ => return (label, None),
+    };
+    (base.trim(), Some(tier))
+}
+
+fn project_quota(response: &Value) -> Option<Value> {
+    let groups = response["groups"].as_array()?.iter().map(|group| {
+        let name = text(&group["displayName"]);
+        let lower = name.to_ascii_lowercase();
+        let id = if lower.contains("argon") { "argon".into() }
+            else if lower.contains("claude") || lower.contains("gpt") { "claude_gpt".into() }
+            else if lower.contains("gemini") { "gemini".into() } else { lower.replace(' ', "_") };
+        let (mut five_hour, mut weekly) = (None, None);
+        for bucket in group["buckets"].as_array().into_iter().flatten() {
+            let Some(share) = bucket["remainingFraction"].as_f64().filter(|n| (0.0..=1.0).contains(n)) else { continue; };
+            let window = text(&bucket["window"]);
+            let label = bucket["displayName"].as_str().filter(|s| !s.is_empty()).unwrap_or(window);
+            let reset = &bucket["resetTime"];
+            let reset_iso = reset.as_str().and_then(|value| DateTime::parse_from_rfc3339(value).ok().map(|dt| dt.to_utc()))
+                .or_else(|| DateTime::<Utc>::from_timestamp(
+                    signed_number(&reset["seconds"])?,
+                    u32::try_from(signed_number(&reset["nanos"]).unwrap_or(0)).ok()?,
+                )).map(|value| value.to_rfc3339());
+            let value = json!({"window":window,"displayName":label,"remainingFraction":share,
+                "remainingPct":format!("{:.1}%",share*100.0),"usedPct":format!("{:.1}%",(1.0-share)*100.0),
+                "resetTime":reset_iso,"description":text(&bucket["description"])});
+            let marker = window.to_ascii_lowercase();
+            if marker.contains("5h") { five_hour = Some(value); }
+            else if marker.contains("week") || marker.contains("7d") { weekly = Some(value); }
+        }
+        json!({"groupId":id,"groupName":name,"description":text(&group["description"]),"fiveHour":five_hour,"weekly":weekly})
+    }).collect::<Vec<_>>();
+    Some(json!({"groups":groups}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_native_model_order_ids_and_limits() {
+        let raw = json!({"agentModelSorts":[{"groups":[{"modelIds":["b","a","b","hidden"]}]}],
+            "models":{
+                "a":{"model":"MODEL_A","displayName":"Gemini A (High)","maxTokens":"1024"},
+                "b":{"displayName":"Claude B","supportsImages":true,"supportsThinking":true},
+                "hidden":{"displayName":"Unavailable","disabled":true}},
+            "defaultAgentModelId":"a"});
+        let configs = json!({"clientModelConfigs":[{"modelId":"a","modelOrAlias":{"model":"MODEL_A"},
+            "contextWindowOptions":[{"name":"long","description":"native","expensive":true}]}]});
+        let models = project_models(&raw, &configs).unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0]["id"], "b");
+        assert_eq!(models[1]["id"], "MODEL_A");
+        assert_eq!(models[1]["nativeMaxTokens"], 1024);
+        assert_eq!(models[1]["tier"], "High");
+        assert_eq!(models[1]["isDefault"], true);
+        assert_eq!(models[1]["nativeContextOptions"][0]["name"], "long");
+        assert!(project_models(&Value::Null,&configs).is_none());
+    }
+
+    #[test]
+    fn reports_native_account_and_only_real_quota_windows() {
+        let quota = json!({"groups":[{"displayName":"Argon","buckets":[
+            {"window":"5h","remainingFraction":1.1},{"window":"week","remainingFraction":0.25,"resetTime":{"seconds":"1700000000"}}]}]});
+        let output = project_quota(&quota).unwrap();
+        assert!(output["groups"][0]["fiveHour"].is_null());
+        assert_eq!(output["groups"][0]["weekly"]["remainingPct"], "25.0%");
+        assert_eq!(output["groups"][0]["weekly"]["resetTime"], "2023-11-14T22:13:20+00:00");
+        let account = project_account(json!({"isLoggedIn":true}), &json!({"name":"fixture","planStatus":{"availablePromptCredits":"2"}}), &Value::Null);
+        assert_eq!(account["fullName"], "fixture");
+        assert_eq!(account["availablePromptCredits"], 2);
+    }
+}

@@ -21,6 +21,7 @@ internal object RustAgyHubRuntime {
         val argv: List<String>,
         val cwd: File,
         val accountHome: File,
+        val profile: String,
         val env: Map<String, String>,
         val port: Int,
         val framedToken: String,
@@ -64,6 +65,7 @@ internal object RustAgyHubRuntime {
             private set
         fun selectionMatches(context: Context): Boolean {
             return !AuthPreferences.isRemoteEndpoint() &&
+                runCatching { AgentPersistentStorage.configuredProfile(context) == plan.profile }.getOrDefault(false) &&
                 AuthPreferences.currentFramedHeader == AuthPreferences.buildFramedHeader(plan.framedToken) &&
                 ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
         }
@@ -176,8 +178,10 @@ internal object RustAgyHubRuntime {
     /** Resolve the CLI in the selected environment. Rust prepares the Hub image. */
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
         require(port in 1..65535)
-        if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
+        val profile = AgentPersistentStorage.configuredProfile(context)
+        if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port, profile)
         check(runtime is RuntimeEnvironment.Termux)
+        check(profile == AgentPersistentStorage.DEFAULT_PROFILE) { "Termux AGY Hub uses the default profile" }
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
             val resolveStart = SystemClock.elapsedRealtime()
@@ -219,6 +223,7 @@ internal object RustAgyHubRuntime {
                 argv = loader?.argv ?: args,
                 cwd = home,
                 accountHome = home,
+                profile = profile,
                 env = launchEnv,
                 port = port,
                 framedToken = token,
@@ -250,7 +255,7 @@ internal object RustAgyHubRuntime {
     }
 
     private fun linuxPlan(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
-                          name: String, port: Int): Plan {
+                          name: String, port: Int, profile: String): Plan {
         check(runtime.isInstalled && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
         val resolveStart = SystemClock.elapsedRealtime()
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
@@ -270,7 +275,7 @@ internal object RustAgyHubRuntime {
             check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == runtime.distro.libc))
             val home = runtime.homePath
             check(home == "/root") { "Unsupported Hub guest HOME" }
-            AgyLocalSandbox.apply(context, runtime)
+            AgyLocalSandbox.apply(context, runtime, profile)
             val guestDestination = privateDirectory(root, "root/.agclio/agy-hub-preview")
             privateDirectory(root, "root/.agclio/uploads")
             privateDirectory(root, "root/.agclio/memory")
@@ -285,7 +290,7 @@ internal object RustAgyHubRuntime {
             val args = listOf(guestImage, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli",
                 "--add-dir="+runtime.projectsPath, "--add-dir=$home/.agclio/uploads",
                 "--add-dir=$home/.agclio/memory")
-            val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
+            val launch = runtime.plan(RuntimeLaunchRequest(args, home, env, storageProfile = profile))
             val hostArgv = launch.execArgv
             val executor = ticket.executor
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
@@ -293,7 +298,8 @@ internal object RustAgyHubRuntime {
                 environment = runtime,
                 argv = hostArgv,
                 cwd = File(launch.cwd),
-                accountHome = AgentPersistentStorage.hostAgyHome(context).canonicalFile,
+                accountHome = AgentPersistentStorage.hostAgyHome(context, profile).canonicalFile,
+                profile = profile,
                 env = launch.envMap,
                 port = port,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),

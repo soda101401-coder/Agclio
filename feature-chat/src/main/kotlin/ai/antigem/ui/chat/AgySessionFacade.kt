@@ -1,30 +1,38 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyActiveInstance
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.AgyHubStatus
+import ai.antigem.data.remote.SlashCommandsCache
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.session.AgclioV2ServicesClient
-import ai.antigem.data.session.AuthPhase
-import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.PendingToolApproval
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.domain.model.ToolCall
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,12 +40,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
 /**
@@ -68,8 +85,12 @@ class AgySessionFacade(
     val systemConnectionState: StateFlow<SystemConnectionState> = agyBridgeService.systemConnectionState
     val hubStatus: StateFlow<AgyHubStatus> = agyBridgeService.hubStatus
 
-    val availableModels: StateFlow<List<AiModel>> = rustBackend.availableModels
-    val enabledModels: StateFlow<List<AiModel>> = rustBackend.availableModels
+    private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
+    val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
+    val enabledModels: StateFlow<List<AiModel>> = combine(availableModels, authPrefs.enabledModelIds) { models, enabled ->
+        if (enabled.isNullOrEmpty()) models
+        else models.filter { it.id in enabled || it.key in enabled }.ifEmpty { models }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val messages: StateFlow<List<ChatMessage>> = rustBackend.messages
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = rustBackend.isStreaming
@@ -99,14 +120,25 @@ class AgySessionFacade(
     private val _artifacts = MutableStateFlow<List<ArtifactSnapshot>>(emptyList())
     val artifacts: StateFlow<List<ArtifactSnapshot>> = _artifacts.asStateFlow()
 
-    private val _pendingApprovals = MutableStateFlow<List<PendingToolApproval>>(emptyList())
-    val pendingApprovals: StateFlow<List<PendingToolApproval>> = _pendingApprovals.asStateFlow()
-
-    private val _quotas = MutableStateFlow<List<ModelQuota>>(emptyList())
-    val quotas: StateFlow<List<ModelQuota>> = _quotas.asStateFlow()
+    val pendingApprovals: StateFlow<List<PendingToolApproval>> = combine(
+        rustBackend.pendingApprovals, messages, rustBackend.currentConversation,
+    ) { approvals, rows, conversation ->
+        val id = conversation?.id ?: return@combine emptyList()
+        val active = approvals.mapTo(HashSet()) { it.requestId }
+        rows.asSequence().filter { it.conversationId == id }.flatMap { message ->
+            message.toolCalls.asSequence().filter { it.id in active }.map { PendingToolApproval(it, message.id) }
+        }.distinctBy { it.toolCall.id }.toList()
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
     val quotaSummary: StateFlow<QuotaSummaryResponse?> = _quotaSummary.asStateFlow()
+    val quotas: StateFlow<List<ModelQuota>> = combine(
+        availableModels, quotaSummary, ModelGroupPrefs.overrides(QuotaAgent.AGY),
+        ModelGroupPrefs.pillWindow(QuotaAgent.AGY),
+    ) { models, summary, overrides, window ->
+        val groups = AgyQuotaGroups.groups(summary)
+        models.mapNotNull { AgyQuotaGroups.groupOf(it, groups, overrides)?.toModelQuota(it.id, window) }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _bridgeStatusMessage = MutableStateFlow<String?>(null)
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
@@ -142,8 +174,7 @@ class AgySessionFacade(
     fun clearPendingLoginUrl() { _pendingLoginUrl.value = null }
     fun clearAgyLoginIssue() { _agyLoginIssue.value = null }
 
-    fun nativeRuntimeId(id: String): String? =
-        LocalServerManager.agyHubCascadeRuntimeId(application, id)
+    fun nativeRuntimeId(id: String): String? = rustBackend.agyHubRuntimeId(id)
 
     fun activeHubUrl(@Suppress("UNUSED_PARAMETER") conversationId: String? = null): String =
         AuthPreferences.currentHubUrl
@@ -151,47 +182,124 @@ class AgySessionFacade(
     fun modelOfChat(@Suppress("UNUSED_PARAMETER") conversationId: String): String =
         rustBackend.selectedModelId.value
 
-    fun start() = rustBackend.refreshSessions()
+    fun start() {
+        rustBackend.refreshSessions()
+        checkAgyAuthStatus()
+    }
     fun onDrawerOpened() = rustBackend.refreshSessions()
-    fun onAppForegrounded() = rustBackend.onAppForegrounded()
+    fun onAppForegrounded() {
+        rustBackend.onAppForegrounded()
+        checkAgyAuthStatus()
+    }
     fun retryConnections() = rustBackend.retryConnections()
     fun dispose() = rustBackend.detach()
 
-    fun checkAgyAuthStatus(userInitiated: Boolean = false) {
+    // Native account/catalog reads also work before a chat exists. A displayed
+    // native chat owns its runtime; a draft or account page uses the selected Hub.
+    private fun accountRuntimeId(): String? = if (LocalServerManager.ownsAgyHub()) {
+        val active = rustBackend.currentConversation.value?.takeIf {
+            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !it.isCloud && !rustBackend.isDraft(it.id)
+        }
+        if (active == null) RuntimeEnvironments.current(application).id else nativeRuntimeId(active.id)
+    } else null
+
+    private fun captureAccountTarget(runtimeId: String?, strictAccount: Boolean = true): AgyHubPinnedOperation {
+        check(!LocalServerManager.ownsAgyHub() || runtimeId != null) { "AGY Hub 实例尚未确认。" }
+        return AgyHubPinnedOperation.capture(runtimeId, strictAccount)
+    }
+
+    private fun AgyHubPinnedOperation.isCurrentAccount(runtimeId: String?): Boolean =
+        this.runtimeId == runtimeId && accountRuntimeId() == runtimeId && runCatching { verify() }.isSuccess
+
+    private val defaultApprovalScope = authPrefs.defaultApprovalScope.stateIn(scope, SharingStarted.Eagerly, null)
+    private var presentedAccount: AgyHubPinnedOperation? = null
+    private var presentedAccountScope: String? = null
+    private var accountRead: Job? = null
+
+    init {
         scope.launch {
-            _isAuthBusy.value = userInitiated
+            rustBackend.nativeExt.map {
+                rustBackend.currentConversation.value?.id?.let(::nativeRuntimeId)
+            }.distinctUntilChanged().collect { if (it != null) checkAgyAuthStatus() }
+        }
+    }
+
+    private fun pinAccountRead(runtimeId: String?, routeScope: String): Result<AgyHubPinnedOperation> {
+        if (presentedAccountScope != routeScope || presentedAccount?.isCurrentAccount(runtimeId) != true) {
+            _agyAuthInfo.value = AgyHubClient.AgyAuthInfo()
+            _availableModels.value = emptyList()
+            _quotaSummary.value = null
+        }
+        return runCatching { captureAccountTarget(runtimeId) }
+            .also {
+                presentedAccount = it.getOrNull()
+                presentedAccountScope = routeScope
+            }
+    }
+
+
+    fun checkAgyAuthStatus(userInitiated: Boolean = false) =
+        readNativeAccount(force = userInitiated, reportFailure = userInitiated, showAuthBusy = userInitiated)
+
+    private fun readNativeAccount(force: Boolean, reportFailure: Boolean, showAuthBusy: Boolean = false) {
+        val runtimeId = accountRuntimeId()
+        val routeScope = RustPublicServices.sharedBridgeScope()
+        val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
+            else AgentPersistentStorage.activeProfile(application)
+        accountRead?.cancel()
+        val pinned = pinAccountRead(runtimeId, routeScope).getOrElse {
+            _isAuthBusy.value = false
+            if (reportFailure) it.message?.let(_authFeedbackMessage::tryEmit)
+            return
+        }
+        val binding = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)
+        if (runtimeId != null && binding == null) return
+        accountRead = scope.launch(pinned) {
+            _isAuthBusy.value = showAuthBusy
             try {
-                v2Services.getAuthStatus(ProviderId.AGY)
-                    .onSuccess { status ->
-                        val mappedStatus = when (status.phase) {
-                            AuthPhase.SIGNED_IN -> AgyHubClient.AgyAuthStatus.AUTHENTICATED
-                            AuthPhase.SIGNING_IN -> AgyHubClient.AgyAuthStatus.CHECKING
-                            AuthPhase.ERROR -> AgyHubClient.AgyAuthStatus.OFFLINE
-                            AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.UNKNOWN ->
-                                AgyHubClient.AgyAuthStatus.UNAUTHENTICATED
-                        }
+                if (!pinned.isCurrentAccount(runtimeId)) return@launch
+                v2Services.agyAccount(routeScope, profile, runtimeId, binding?.generation, force)
+                    .onSuccess { response ->
+                        if (!isActive || routeScope != RustPublicServices.sharedBridgeScope() || !pinned.isCurrentAccount(runtimeId)) return@onSuccess
+                        val account = response.account
                         _agyAuthInfo.value = AgyHubClient.AgyAuthInfo(
-                            status = mappedStatus,
-                            isLoggedIn = status.phase == AuthPhase.SIGNED_IN,
-                            fullName = status.accountLabel.orEmpty(),
-                            email = status.email.orEmpty(),
-                            planName = status.plan.orEmpty(),
-                            isOffline = status.phase == AuthPhase.ERROR,
+                            status = if (account.isLoggedIn) AgyHubClient.AgyAuthStatus.AUTHENTICATED
+                                else AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
+                            isLoggedIn = account.isLoggedIn,
+                            fullName = account.fullName, email = account.email,
+                            username = account.username, homeDir = account.homeDir,
+                            userTier = account.userTier, userTierId = account.userTierId,
+                            userTierDescription = account.userTierDescription,
+                            planName = account.planName, teamsTier = account.teamsTier,
+                            availablePromptCredits = account.availablePromptCredits,
+                            availableFlowCredits = account.availableFlowCredits,
+                            upgradeSubscriptionUri = account.upgradeSubscriptionUri,
+                            upgradeSubscriptionText = account.upgradeSubscriptionText,
+                            profilePictureUrl = account.profilePictureUrl,
+                            grantedScopes = account.grantedScopes,
                         )
-                        if (!status.loginUrl.isNullOrBlank() && status.phase == AuthPhase.SIGNING_IN) {
-                            _pendingLoginUrl.value = status.loginUrl
+                        if (account.isLoggedIn) {
+                            response.models?.let {
+                                _availableModels.value = it
+                                AgyHubClient.updateModelRegistry(it)
+                            }
+                            response.quotaSummary?.let { _quotaSummary.value = it }
+                        } else {
+                            _availableModels.value = emptyList()
+                            _quotaSummary.value = null
                         }
                     }
-                    .onFailure { err ->
-                        _agyAuthInfo.value = AgyHubClient.AgyAuthInfo(
-                            status = AgyHubClient.AgyAuthStatus.OFFLINE,
-                            isLoggedIn = false,
-                            isOffline = true,
-                        )
-                        err.message?.let { _authFeedbackMessage.tryEmit(it) }
+                    .onFailure { error ->
+                        if (!isActive || routeScope != RustPublicServices.sharedBridgeScope() || !pinned.isCurrentAccount(runtimeId)) return@onFailure
+                        if (!_agyAuthInfo.value.isLoggedIn) {
+                            _agyAuthInfo.value = AgyHubClient.AgyAuthInfo(
+                                status = AgyHubClient.AgyAuthStatus.OFFLINE, isOffline = true,
+                            )
+                        }
+                        if (reportFailure) error.message?.let(_authFeedbackMessage::tryEmit)
                     }
             } finally {
-                _isAuthBusy.value = false
+                if (isActive) _isAuthBusy.value = false
             }
         }
     }
@@ -200,7 +308,9 @@ class AgySessionFacade(
         scope.launch {
             _isAuthBusy.value = true
             try {
-                agyHubClient.login()
+                val pinned = runCatching { captureAccountTarget(accountRuntimeId(), strictAccount = false) }
+                    .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
+                withContext(pinned) { agyHubClient.login() }
                     .onSuccess { result ->
                         if (result == null) return@onSuccess
                         if (result.signedIn) {
@@ -232,13 +342,10 @@ class AgySessionFacade(
         scope.launch {
             _isAuthBusy.value = true
             try {
-                agyHubClient.authLogout()
-                    .onSuccess {
-                        _agyAuthInfo.value = AgyHubClient.AgyAuthInfo(
-                            status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
-                            isLoggedIn = false,
-                        )
-                    }
+                val pinned = runCatching { captureAccountTarget(accountRuntimeId(), strictAccount = false) }
+                    .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
+                withContext(pinned) { agyHubClient.authLogout() }
+                    .onSuccess { checkAgyAuthStatus() }
                     .onFailure { err ->
                         err.message?.let { _authFeedbackMessage.tryEmit(it) }
                     }
@@ -259,7 +366,10 @@ class AgySessionFacade(
         }
         val manager = LocalServerManager
         val local = manager.ownsAgyHub()
-        val target = if (local) nativeRuntimeId(cid) ?: RuntimeEnvironments.current(application).id else null
+        val target = if (local) {
+            if (rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
+            else checkNotNull(nativeRuntimeId(cid)) { "AGY Hub 实例尚未确认。" }
+        } else null
         if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
             withTimeoutOrNull(45_000L) {
                 manager.ensureAgyHubStarted(application, target)?.join()
@@ -287,8 +397,8 @@ class AgySessionFacade(
         val manager = LocalServerManager
         val local = manager.ownsAgyHub()
         val target = if (local) {
-            (if (cid.isNotBlank()) nativeRuntimeId(cid) else null)
-                ?: RuntimeEnvironments.current(application).id
+            if (cid.isBlank() || rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
+            else checkNotNull(nativeRuntimeId(cid)) { "AGY Hub 实例尚未确认。" }
         } else null
         if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
             withTimeoutOrNull(15_000L) {
@@ -311,8 +421,8 @@ class AgySessionFacade(
         val cid = conversationId.trim()
         val manager = LocalServerManager
         if (manager.ownsAgyHub()) {
-            val target = (if (cid.isNotBlank()) nativeRuntimeId(cid) else null)
-                ?: RuntimeEnvironments.current(application).id
+            val target = if (cid.isBlank() || rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
+                else nativeRuntimeId(cid) ?: return null
             val localBinding = manager.currentAgyHubRpcBinding(target)
                 ?.takeIf { it.loggedIn != false && it.port > 0 && it.csrf.isNotBlank() }
                 ?: return null
@@ -343,18 +453,63 @@ class AgySessionFacade(
 
     fun canChangeWorkspace(conversationId: String): Boolean = rustBackend.isDraft(conversationId)
 
-    fun approveAndExecuteTerminalTool(toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") messageId: String, scope: String? = null) {
-        val convId = rustBackend.currentConversation.value?.id ?: return
-        rustBackend.answerApproval(convId, toolCall.id, choiceId = scope ?: "allow")
+    private fun reportNativeActionFailure(message: String) {
+        _bridgeStatusMessage.value = message
     }
 
-    fun rejectTerminalTool(toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") messageId: String, @Suppress("UNUSED_PARAMETER") reason: String? = null) {
-        val convId = rustBackend.currentConversation.value?.id ?: return
-        rustBackend.answerApproval(convId, toolCall.id, choiceId = null)
+    private fun currentNativeTool(toolCall: ToolCall, messageId: String): Pair<Conversation, ToolCall>? {
+        val conversation = rustBackend.currentConversation.value?.takeIf {
+            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !it.readOnly
+        } ?: return null
+        val current = messages.value.firstOrNull { it.conversationId == conversation.id && it.id == messageId }
+            ?.toolCalls?.firstOrNull { it.id == toolCall.id } ?: return null
+        return conversation to current
     }
 
-    fun terminateRunningTerminalTool(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") messageId: String) =
-        rustBackend.stopStreaming()
+    private fun submitNativeApproval(conversation: Conversation, tool: ToolCall, result: JsonElement) {
+        val approval = rustBackend.pendingApprovals.value.singleOrNull { it.requestId == tool.id } ?: return
+        rustBackend.respondCurrentApproval(
+            conversationId = conversation.id, approval = approval, result = result,
+            onFailure = ::reportNativeActionFailure,
+        )
+    }
+
+    fun approveAndExecuteTerminalTool(toolCall: ToolCall, messageId: String, scope: String? = null) {
+        val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
+        val requestedScope = scope ?: defaultApprovalScope.value ?: "PERMISSION_SCOPE_ONCE"
+        if (tool.nativeApprovalScopes?.let { requestedScope !in it } == true) {
+            reportNativeActionFailure("AGY 未提供此审批范围，请重新选择。")
+            return
+        }
+        submitNativeApproval(conversation, tool, buildJsonObject {
+            put("allow", true)
+            put("scope", requestedScope)
+            if (tool.command.isNotBlank()) put("proposedCommandLine", tool.command)
+        })
+    }
+
+    fun rejectTerminalTool(toolCall: ToolCall, messageId: String, reason: String? = null) {
+        val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
+        submitNativeApproval(conversation, tool, buildJsonObject {
+            put("allow", false)
+            reason?.takeIf { it.isNotBlank() }?.let { put("userDenyInstruction", it) }
+            if (tool.command.isNotBlank()) put("proposedCommandLine", tool.command)
+        })
+    }
+
+    fun terminateRunningTerminalTool(toolCall: ToolCall, messageId: String) {
+        val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
+        val step = tool.stepIndex ?: return
+        rustBackend.respondApproval(
+            requestId = tool.id,
+            result = buildJsonObject {
+                put("action", "terminate")
+                put("stepIndices", buildJsonArray { add(step) })
+            },
+            expectedConversationId = conversation.id,
+            onFailure = ::reportNativeActionFailure,
+        )
+    }
 
     fun proceedAfterTermination(
         @Suppress("UNUSED_PARAMETER") toolCall: ToolCall,
@@ -362,44 +517,55 @@ class AgySessionFacade(
         @Suppress("UNUSED_PARAMETER") userInstructions: String?,
     ) = Unit
 
+    private fun respondToQuestion(
+        toolCall: ToolCall,
+        messageId: String,
+        responses: List<AskQuestionResponseItemDto>,
+        skipped: Boolean = false,
+        cancelled: Boolean = false,
+    ) {
+        val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
+        submitNativeApproval(conversation, tool, buildJsonObject {
+            put("interactionType", "ask_question")
+            put("responses", SessionRuntimeJson.encodeToJsonElement(ListSerializer(AskQuestionResponseItemDto.serializer()), responses))
+            if (skipped) put("skipped", true)
+            if (cancelled) put("cancelled", true)
+        })
+    }
+
     fun submitUserChoices(
         toolCall: ToolCall,
-        @Suppress("UNUSED_PARAMETER") messageId: String,
-        @Suppress("UNUSED_PARAMETER") responses: List<AskQuestionResponseItemDto>,
-        summaryDisplay: String,
-    ) {
-        val convId = rustBackend.currentConversation.value?.id ?: return
-        rustBackend.answerApproval(convId, toolCall.id, choiceId = summaryDisplay.ifBlank { "submit" })
-    }
+        messageId: String,
+        responses: List<AskQuestionResponseItemDto>,
+        @Suppress("UNUSED_PARAMETER") summaryDisplay: String,
+    ) = respondToQuestion(toolCall, messageId, responses)
 
-    fun skipUserChoices(
-        toolCall: ToolCall,
-        @Suppress("UNUSED_PARAMETER") messageId: String,
-        @Suppress("UNUSED_PARAMETER") responses: List<AskQuestionResponseItemDto> = emptyList(),
-    ) {
-        val convId = rustBackend.currentConversation.value?.id ?: return
-        rustBackend.answerApproval(convId, toolCall.id, choiceId = null)
-    }
+    fun skipUserChoices(toolCall: ToolCall, messageId: String, responses: List<AskQuestionResponseItemDto> = emptyList()) =
+        respondToQuestion(toolCall, messageId, responses, skipped = true)
 
-    fun cancelUserChoices(toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") messageId: String) {
-        val convId = rustBackend.currentConversation.value?.id ?: return
-        rustBackend.answerApproval(convId, toolCall.id, choiceId = null)
-    }
+    fun cancelUserChoices(toolCall: ToolCall, messageId: String) =
+        respondToQuestion(toolCall, messageId, emptyList(), cancelled = true)
 
     fun retryMessage(@Suppress("UNUSED_PARAMETER") messageId: String) = Unit
     fun revertAndEditLastUserMessage(@Suppress("UNUSED_PARAMETER") targetMsg: ChatMessage, @Suppress("UNUSED_PARAMETER") onRestored: (String) -> Unit) = Unit
     fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = Unit
     fun deleteQueued(@Suppress("UNUSED_PARAMETER") id: String) = Unit
-    fun refreshQuotas(@Suppress("UNUSED_PARAMETER") force: Boolean = true, @Suppress("UNUSED_PARAMETER") showToastFeedback: Boolean = false) = Unit
+    fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) =
+        readNativeAccount(force = force, reportFailure = showToastFeedback)
     fun setNewChatCloudProject(@Suppress("UNUSED_PARAMETER") projectId: String?) = Unit
     fun startPersistentStream(@Suppress("UNUSED_PARAMETER") conversationId: String) = Unit
 
-    fun requestContextCompaction(
-        @Suppress("UNUSED_PARAMETER") hubScope: Any?,
-        @Suppress("UNUSED_PARAMETER") onDeclined: () -> Unit,
-    ): Boolean {
-        val currentId = rustBackend.currentConversation.value?.id ?: return false
-        rustBackend.compactConversation(currentId)
-        return true
+    fun requestContextCompaction(hubScope: SlashCommandsCache.Scope?, onDeclined: () -> Unit): Boolean {
+        val conversation = rustBackend.currentConversation.value ?: return false
+        if (hubScope == null || hubScope.cascadeId != conversation.id ||
+            agyCommandScope(AuthPreferences.currentHubUrl, conversation, conversation.id) != hubScope) return false
+        return rustBackend.compactConversation(
+            id = conversation.id,
+            params = buildJsonObject {
+                hubScope.workspaceUri.takeIf { it.isNotBlank() }?.let { put("workspaceUri", it) }
+                hubScope.projectId.takeIf { it.isNotBlank() }?.let { put("projectId", it) }
+            },
+            onFailure = { onDeclined() },
+        )
     }
 }

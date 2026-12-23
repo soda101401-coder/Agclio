@@ -53,6 +53,7 @@ pub struct AgyHubTarget {
     pub base_url: String,
     pub csrf: String,
     pub framed_header: HeaderName,
+    pub profile: String,
     pub runtime_binding: Option<(String, u64)>,
 }
 
@@ -70,6 +71,7 @@ fn target_from_live(ep: agy_hub_host::LiveHubEndpoint) -> AgyHubTarget {
         base_url: ep.base_url,
         csrf: ep.csrf,
         framed_header: ep.framed_header,
+        profile: ep.profile,
         runtime_binding: Some((ep.runtime_id, ep.generation)),
     }
 }
@@ -89,7 +91,7 @@ impl AgyHubResolver for DefaultAgyHubResolver {
                 .filter(|s| !s.is_empty())
                 .or(ctx.instance_id.as_deref());
             let generation = params["generation"].as_u64();
-            agy_hub_host::live_endpoint(runtime_id, generation)
+            agy_hub_host::live_endpoint(runtime_id, generation, Some(&ctx.profile))
                 .await
                 .map(target_from_live)
                 .ok_or_else(|| {
@@ -129,7 +131,93 @@ impl AgyDriver {
         ctx: &DriverContext,
         params: &Value,
     ) -> Result<AgyHubTarget, DriverError> {
-        self.resolver.resolve(ctx, params).await
+        let target = self.resolver.resolve(ctx, params).await?;
+        if target.profile != ctx.profile {
+            return Err(DriverError::conflict("AGY Hub belongs to another storage profile"));
+        }
+        Ok(target)
+    }
+
+    fn snapshot_binding(snapshot: &SessionSnapshot) -> Option<(String, u64)> {
+        let owner = &snapshot.native_ext["agyHub"];
+        Some((owner["runtimeId"].as_str()?.to_owned(), owner["generation"].as_u64()?))
+    }
+
+    fn persisted_binding(&self, key: &SessionKey) -> Option<(String, u64)> {
+        self.store.inspect_snapshot(key, Self::snapshot_binding).flatten()
+    }
+
+    async fn record_hub(
+        &self, ctx: &DriverContext, snapshot: &mut SessionSnapshot, target: &AgyHubTarget,
+    ) -> Result<(), DriverError> {
+        let (runtime, generation) = target.runtime_binding.as_ref()
+            .ok_or_else(|| DriverError::unavailable("AGY Hub runtime ownership is not established"))?;
+        let check = json!({"runtimeId":runtime,"generation":generation});
+        let live = self.resolve_target(ctx, &check).await?;
+        if live.runtime_binding != target.runtime_binding || live.base_url != target.base_url ||
+            live.csrf != target.csrf || live.framed_header != target.framed_header {
+            return Err(DriverError::conflict("AGY Hub changed before the native session was published"));
+        }
+        // The existing per-session configuration entry arbitrates concurrent
+        // discoveries until the successful resume is published durably.
+        let key = &snapshot.key;
+        let saved = self.saved_session_config(key);
+        let persisted = self.persisted_binding(key);
+        let mut configs = self.session_configs.lock().unwrap_or_else(|e| e.into_inner());
+        let config = configs.entry(key.clone()).or_insert(saved);
+        if persisted.as_ref().or(config.discovered_hub.as_ref()).is_some_and(|known| known.0 != *runtime) {
+            return Err(DriverError::conflict("AGY session belongs to another Hub runtime"));
+        }
+        config.discovered_hub = Some((runtime.clone(), *generation));
+        if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
+        snapshot.native_ext["agyHub"] = check;
+        Ok(())
+    }
+
+    fn observe_inventory_hub(&self, key: &SessionKey, target: &AgyHubTarget) -> bool {
+        let Some(binding) = target.runtime_binding.as_ref() else { return false; };
+        if let Some(persisted) = self.persisted_binding(key) {
+            return persisted.0 == binding.0;
+        }
+        let saved = self.saved_session_config(key);
+        let mut configs = self.session_configs.lock().unwrap_or_else(|e| e.into_inner());
+        let config = configs.entry(key.clone()).or_insert(saved);
+        if config.discovered_hub.as_ref().is_some_and(|known| known.0 != binding.0) {
+            return false;
+        }
+        config.discovered_hub = Some(binding.clone());
+        true
+    }
+
+    async fn resolve_session_target(
+        &self, ctx: &DriverContext, key: &SessionKey, params: &Value, resuming: bool,
+    ) -> Result<AgyHubTarget, DriverError> {
+        let persisted = self.persisted_binding(key);
+        let discovered = self.session_configs.lock().unwrap_or_else(|e| e.into_inner())
+            .get(key).and_then(|config| config.discovered_hub.clone());
+        let Some((runtime, old_generation)) = persisted.or(discovered) else {
+            // Only a native history read may claim a key not seen in the inventory.
+            // No commands or approval may use the selected runtime implicitly.
+            if resuming { return self.resolve_target(ctx, params).await; }
+            return Err(DriverError::conflict("Open the AGY session before sending a command"));
+        };
+        if params["runtimeId"].as_str().is_some_and(|explicit| explicit != runtime) {
+            return Err(DriverError::conflict("AGY session belongs to another Hub runtime"));
+        }
+        let mut pinned = params.as_object().cloned().unwrap_or_default();
+        pinned.insert("runtimeId".into(), json!(runtime));
+        if !resuming {
+            if params["generation"].as_u64().is_some_and(|generation| generation != old_generation) {
+                return Err(DriverError::conflict("AGY Hub changed; reopen the session"));
+            }
+            pinned.insert("generation".into(), json!(old_generation));
+        }
+        let target = self.resolve_target(ctx, &Value::Object(pinned)).await?;
+        if target.runtime_binding.as_ref().is_none_or(|(actual_runtime, actual_generation)|
+            *actual_runtime != runtime || (!resuming && *actual_generation != old_generation)) {
+            return Err(DriverError::conflict("AGY Hub does not own this session"));
+        }
+        Ok(target)
     }
 
     async fn rpc(
@@ -177,6 +265,9 @@ impl AgyDriver {
                         .resolve(&ctx, &params)
                         .await
                         .map_err(|e| e.message)?;
+                    if target.profile != ctx.profile {
+                        return Err("AGY Hub belongs to another storage profile".to_owned());
+                    }
                     let body = json!({
                         "conversationId": cascade_id,
                         "subscriberId": generate_uuid(),
@@ -208,9 +299,7 @@ impl AgyDriver {
 
     fn saved_session_config(&self, key: &SessionKey) -> SessionCascadeConfig {
         let mut config = SessionCascadeConfig::default();
-        if let Some(snapshot) = self.store.snapshot(key) {
-            config.merge_patch(&snapshot.native_ext["config"]);
-        }
+        self.store.inspect_snapshot(key, |snapshot| config.merge_patch(&snapshot.native_ext["config"]));
         config
     }
 
