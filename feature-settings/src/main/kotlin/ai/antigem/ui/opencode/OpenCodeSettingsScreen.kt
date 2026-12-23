@@ -329,6 +329,17 @@ fun OpenCodeSettingsScreen(
         // ---- built-in providers: accounts and signing in
         if (page == OpenCodeSettingsPage.PROVIDERS) {
             OpenCodeProvidersPage(backend, onCustomProviderSaved = { scope.launch { reload() } })
+            if (!settingsRemote) {
+                ai.antigem.ui.agents.SavedAccountsVaultCard(
+                    provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.OPENCODE,
+                    isSignedIn = state == OpenCodeState.READY,
+                    currentLabel = "OpenCode 凭证快照",
+                    currentEmail = "",
+                    currentPlan = "",
+                    refreshKey = settingsRuntime.id,
+                    onAfterSwitch = { scope.launch { reload() } },
+                )
+            }
         }
 
         // ---- custom endpoints

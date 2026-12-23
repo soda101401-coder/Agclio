@@ -550,6 +550,18 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             }
         }
 
+        if (!remote) {
+            ai.antigem.ui.agents.SavedAccountsVaultCard(
+                provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH,
+                isSignedIn = accountState.signedIn,
+                currentLabel = accountState.profile?.displayName.orEmpty().ifBlank { accountState.profile?.contact.orEmpty() },
+                currentEmail = accountState.profile?.contact.orEmpty(),
+                currentPlan = "",
+                refreshKey = accountState.phase,
+                onAfterSwitch = { backend.refreshAccountInfo() },
+            )
+        }
+
         AgentSettingsDetails(
             title = stringResource(R.string.agent_secondary_dsh_key),
             subtitle = stringResource(if (connected) R.string.agent_secondary_dsh_key_optional else R.string.agent_secondary_dsh_key_connect),

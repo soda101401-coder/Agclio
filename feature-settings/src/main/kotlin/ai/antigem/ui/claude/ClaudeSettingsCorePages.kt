@@ -163,6 +163,21 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
         }
     }
 
+    if (!cliMissing && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+        ai.antigem.ui.agents.SavedAccountsVaultCard(
+            provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE,
+            isSignedIn = status?.auth?.loggedIn == true,
+            currentLabel = status?.auth?.email.orEmpty(),
+            currentEmail = status?.auth?.email.orEmpty(),
+            currentPlan = status?.auth?.subscriptionType.orEmpty(),
+            refreshKey = runtime.id,
+            onAfterSwitch = {
+                deps.account.refreshStatus()
+                deps.account.refreshUsage(force = true)
+            },
+        )
+    }
+
     // 2. Primary user task: Plan Usage
     val usageRefreshing by deps.account.isRefreshingUsage.collectAsState()
     val usageError by deps.account.usageError.collectAsState()

@@ -390,6 +390,17 @@ fun CodexSettingsScreen(
             }
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), local = nativeJob)
         }
+        if (page == CodexSettingsPage.ACCOUNT && !remote) {
+            ai.antigem.ui.agents.SavedAccountsVaultCard(
+                provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX,
+                isSignedIn = state == CodexState.READY && account != null,
+                currentLabel = account?.email.orEmpty(),
+                currentEmail = account?.email.orEmpty(),
+                currentPlan = account?.plan.orEmpty(),
+                refreshKey = runtime.id,
+                onAfterSwitch = { scope.launch { reload() } },
+            )
+        }
         if (page == CodexSettingsPage.ACCOUNT && state == CodexState.READY && account != null) {
             var confirmSignOut by remember { mutableStateOf(false) }
             ai.antigem.ui.designsystem.DsDangerRow(

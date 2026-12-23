@@ -91,7 +91,7 @@ fun AgyAccountsCard(
 
     // the list follows the signed-in account (switches from here, a terminal or a new sign-in)
     LaunchedEffect(auth.isLoggedIn, auth.email) {
-        AgyAccounts.refresh()
+        AgyAccounts.refresh(context)
     }
     LaunchedEffect(entry?.isSignedOut, auth.isLoggedIn, signInWhenSignedOut) {
         if (signInWhenSignedOut && entry?.isSignedOut == true && !auth.isLoggedIn) {
@@ -118,6 +118,19 @@ fun AgyAccountsCard(
         }
     }
 
+    // Auto-cache any normally signed-in AGY account that is not yet saved so drops never require re-login.
+    LaunchedEffect(auth.isLoggedIn, auth.email, state?.supported, state?.current?.saved, state?.saveBlocked, busy) {
+        val st = state
+        if (auth.isLoggedIn && auth.email.isNotBlank() && !busy &&
+            st != null && st.supported && !st.current.saved && !st.saveBlocked) {
+            AgyAccounts.autoSaveIfUnsaved(auth.email) { err ->
+                if (err == null) {
+                    AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, auth.email), ChatToastType.SUCCESS)
+                }
+            }
+        }
+    }
+
     // The signed-in login would be replaced or removed while it has no saved copy: save it first, or lose it.
     fun withCurrentKept(action: String, op: (saveCurrent: Boolean, force: Boolean, done: (Throwable?) -> Unit) -> Unit, onOk: () -> Unit) {
         op(false, false) { err ->
@@ -139,7 +152,7 @@ fun AgyAccountsCard(
     fun switchTo(acc: AgyAccounts.Account) {
         val go = {
             AgyAccounts.cancelPendingAutoSave()
-            withCurrentKept(context.getString(R.string.upgrade_201_switch), { save, force, done -> AgyAccounts.switchTo(acc.email, save, force, done) }) {
+            withCurrentKept(context.getString(R.string.upgrade_201_switch), { save, force, done -> AgyAccounts.switchTo(acc.email, save, force, context = context, onDone = done) }) {
                 AppToastHelper.showToast(context.getString(R.string.upgrade_201_switched_to, acc.name), ChatToastType.SUCCESS)
             }
         }
@@ -177,7 +190,7 @@ fun AgyAccountsCard(
             expanded = expanded,
             onClick = {
                 expanded = !expanded
-                if (expanded) AgyAccounts.refresh()
+                if (expanded) AgyAccounts.refresh(context)
             }
         )
         DsExpandableContent(expanded = expanded) {
