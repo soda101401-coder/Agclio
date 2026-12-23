@@ -198,7 +198,7 @@ class RustAgentChatBackend(
         return Focus(key, route).also { focus = it }
     }
     internal var draftId: String? = null
-    private val claudeDraftSends = ConcurrentHashMap.newKeySet<String>()
+    private val draftSends = ConcurrentHashMap.newKeySet<String>()
     private val _claudeDraftOptions = MutableStateFlow<Map<String, String>>(emptyMap())
     val claudeDraftOptions: StateFlow<Map<String, String>> = _claudeDraftOptions.asStateFlow()
 
@@ -462,7 +462,8 @@ class RustAgentChatBackend(
             claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused },
                 _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
         } else JsonObject(emptyMap())
-        if (claudeDraft != null && !claudeDraftSends.add(claudeDraft.id)) return false
+        val pendingDraft = focused?.id?.takeIf { isDraft(it) && (provider == ProviderId.ACP || claudeDraft != null) }
+        if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
         val sending = scope.launch {
             fun sameFocus() = focus === originalFocus && currentConversation.value?.id == focused?.id
             suspend fun prepareClaude(key: SessionKey, existing: Boolean, requireFocus: Boolean): Boolean {
@@ -496,7 +497,7 @@ class RustAgentChatBackend(
                 return@launch
             }
             if (!isCurrentRoute(route) || ((preparePaseoSession != null || prepareOpenCodeSession != null) &&
-                    conversationId.isNullOrBlank() && !sameFocus()) || (claudeDraft != null && !sameFocus())) {
+                    conversationId.isNullOrBlank() && !sameFocus()) || (pendingDraft != null && !sameFocus())) {
                 onNotSent("The active conversation changed before sending")
                 return@launch
             }
@@ -615,7 +616,7 @@ class RustAgentChatBackend(
                 if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg)
             }
         }
-        if (claudeDraft != null) sending.invokeOnCompletion { claudeDraftSends.remove(claudeDraft.id) }
+        if (pendingDraft != null) sending.invokeOnCompletion { draftSends.remove(pendingDraft) }
         return true
     }
 

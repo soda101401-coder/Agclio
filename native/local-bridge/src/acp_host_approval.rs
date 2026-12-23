@@ -99,12 +99,14 @@ impl Host {
     }
 
     pub(crate) fn publish_turn_state(
-        &self, store: &SessionStore, key: &SessionKey, execution_id: Option<&str>, run_state: RunState,
+        &self, store: &SessionStore, key: &SessionKey, execution_id: Option<&str>, turn_id: &str, run_state: RunState,
     ) {
         let channel = self.resolve_channel(&key.profile, Some(&key.conversation_id), execution_id).ok();
         // The terminal update and cancel cannot leave an already-ended turn Cancelling.
         let _flow = channel.as_ref().map(|channel| channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner()));
-        store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
+        store.apply_delta_if(key, SessionDelta::RunStateChanged { run_state }, |snapshot| {
+            snapshot.is_some_and(|snap| snap.run_state.active_turn_id.as_deref() == Some(turn_id))
+        });
     }
 
     pub(super) fn project_approval_request(

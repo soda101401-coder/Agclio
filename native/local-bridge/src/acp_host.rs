@@ -5,9 +5,14 @@ mod approval;
 mod auth;
 #[path = "acp_host_native.rs"]
 mod native;
+#[path = "acp_host_rpc.rs"]
+mod rpc;
+use rpc::StdinFrame;
+#[cfg(test)]
+pub(crate) use rpc::FixtureStdin;
 use crate::{
     protocols::acp::{
-        AcpInboundFrame, RpcId, decode_line, encode_request, encode_response_err,
+        AcpInboundFrame, RpcId, decode_line, encode_response_err,
     },
     runtime_stdio::{
         confirm_failed_start_cleanup, fresh_execution_record, launch_runtime,
@@ -71,19 +76,23 @@ pub(crate) struct Host {
 struct LiveChannel {
     execution_id: String,
     profile: String,
-    stdin_tx: mpsc::Sender<String>,
+    stdin_tx: mpsc::Sender<StdinFrame>,
     native: Option<native::Owner>,
     approval_flow: std::sync::Mutex<()>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
 }
 
 impl LiveChannel {
-    fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<String>) -> Self {
+    fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
         Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), pending: std::sync::Mutex::new(HashMap::new()) }
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
-        self.stdin_tx.try_send(line).map_err(|err| match err {
+        self.queue_stdin(StdinFrame { line, written: None })
+    }
+
+    fn queue_stdin(&self, frame: StdinFrame) -> io::Result<()> {
+        self.stdin_tx.try_send(frame).map_err(|err| match err {
             mpsc::error::TrySendError::Full(_) => {
                 io::Error::new(io::ErrorKind::WouldBlock, "ACP stdio input queue is full")
             }
@@ -107,18 +116,6 @@ impl LiveChannel {
         for (_, tx) in waiters {
             let _ = tx.send(Err(json!({ "code": -32001, "message": reason })));
         }
-    }
-}
-
-// A disconnected caller abandons its waiter, not the agent's native operation.
-struct PendingRpc<'a> {
-    channel: &'a LiveChannel,
-    id: RpcId,
-}
-
-impl Drop for PendingRpc<'_> {
-    fn drop(&mut self) {
-        self.channel.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
     }
 }
 
@@ -264,57 +261,6 @@ impl Host {
         Ok(found)
     }
 
-    pub(crate) async fn rpc_request(
-        &self,
-        profile: &str,
-        session_id: Option<&str>,
-        execution_id: Option<&str>,
-        method: &str,
-        params: Value,
-        timeout_dur: Duration,
-    ) -> io::Result<(String, Value)> {
-        let channel = self.resolve_channel(profile, session_id, execution_id)?;
-        let id_num = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
-        let rpc_id = RpcId::Number(id_num);
-        let line = serde_json::to_string(&encode_request(id_num, method, params)).map_err(io::Error::other)?;
-        let (tx, rx) = oneshot::channel();
-        channel.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rpc_id.clone(), tx);
-        let _pending = PendingRpc { channel: &channel, id: rpc_id };
-        channel.try_send_stdin(line)?;
-        let outcome = match timeout(timeout_dur, rx).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => return Err(io::Error::new(io::ErrorKind::BrokenPipe, format!("ACP stdio closed while waiting for {method}"))),
-            Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, format!("ACP JSON-RPC {method} timed out"))),
-        };
-        match outcome {
-            Ok(result) => {
-                if let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) {
-                    if !self.register_session_route(profile, sid, &channel.execution_id) {
-                        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ACP session id is already owned by another execution"));
-                    }
-                }
-                Ok((channel.execution_id.clone(), result))
-            }
-            Err(error) => {
-                let code = error["code"].as_i64().unwrap_or(-32603);
-                let msg = error["message"].as_str().unwrap_or("ACP JSON-RPC error");
-                if code == crate::protocols::acp::ERR_AUTH_REQUIRED {
-                    self.record_acp_auth_required(profile, &channel.execution_id, msg);
-                } else if code == crate::protocols::acp::ERR_QUOTA_EXCEEDED {
-                    self.record_acp_quota_exceeded(profile, &channel.execution_id, msg, error.get("data"));
-                } else if code == crate::protocols::acp::ERR_OVERLOADED {
-                    self.record_acp_overloaded(profile, &channel.execution_id, msg, error.get("data"));
-                } else if code == crate::protocols::acp::ERR_UNSUPPORTED_PROTOCOL_VERSION {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Unsupported,
-                        format!("ACP unsupported protocol version ({code}): {msg}"),
-                    ));
-                }
-                Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
-            }
-        }
-    }
-
     fn project_acp_stdout(&self, execution_id: &str, profile: &str, line: &str) -> bool {
         let Ok(frame) = decode_line(line) else { return false };
         match frame {
@@ -366,12 +312,12 @@ impl Host {
     }
 
     #[cfg(test)]
-    pub(crate) fn attach_test_channel(&self, execution_id: &str, profile: &str, session_id: Option<&str>) -> mpsc::Receiver<String> {
+    pub(crate) fn attach_test_channel(&self, execution_id: &str, profile: &str, session_id: Option<&str>) -> FixtureStdin {
         let (tx, rx) = mpsc::channel(STDIN_CHANNEL_CAPACITY);
         self.channels.lock().unwrap_or_else(|e| e.into_inner())
             .insert(execution_id.to_owned(), Arc::new(LiveChannel::new(execution_id.to_owned(), profile.to_owned(), tx)));
         if let Some(sid) = session_id { self.register_session_route(profile, sid, execution_id); }
-        rx
+        FixtureStdin(rx)
     }
 
     #[cfg(test)]
@@ -594,7 +540,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
         return;
     }
 
-    let (stdin_tx, mut stdin_rx) = mpsc::channel::<String>(STDIN_CHANNEL_CAPACITY);
+    let (stdin_tx, mut stdin_rx) = mpsc::channel(STDIN_CHANNEL_CAPACITY);
     host.channels
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -624,12 +570,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
                         Some(Err(err)) => return Err(io::Error::other(err)),
                     },
                     rpc_line = stdin_rx.recv() => match rpc_line {
-                        Some(line) => {
-                            timeout(Duration::from_secs(30), async {
-                                stdin.write_all(line.as_bytes()).await?;
-                                stdin.write_all(b"\n").await
-                            }).await??;
-                        }
+                        Some(frame) => frame.write(&mut stdin).await?,
                         None => break,
                     }
                 }

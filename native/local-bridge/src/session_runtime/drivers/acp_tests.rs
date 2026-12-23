@@ -877,3 +877,36 @@ async fn accepting_team_steering_does_not_finish_the_original_acp_turn() {
     assert_eq!(after.run_state.phase, RunPhase::WaitingApproval);
     assert_eq!(after.run_state.active_turn_id.as_deref(), Some("primary-turn"));
 }
+
+#[tokio::test]
+async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still_running() {
+    let (_shutdown, receiver) = tokio::sync::watch::channel(false);
+    let host = acp_host::Host::new("/unused".into(), receiver);
+    let store = SessionStore::new();
+    host.attach_session_store(store.clone());
+    let mut wire = host.attach_test_channel("wire-owner", "work", Some("wired"));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "wired").unwrap();
+    let (accepted, frame) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(2), driver.submit_turn(
+            &ctx, &key, json!("first"), vec![], json!({}), Some(5000),
+        )),
+        wire.recv(),
+    );
+    assert_eq!(accepted.unwrap().unwrap()["written"], true);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
+    let second = driver.submit_turn(&ctx, &key, json!("second"), vec![], json!({}), None).await.unwrap_err();
+    assert_eq!(second.outcome, Some("notDispatched"));
+    assert!(wire.try_recv().is_err());
+
+    let request: Value = serde_json::from_str(&frame.unwrap()).unwrap();
+    assert!(host.inject_stdout_for_test("wire-owner", "work", &json!({
+        "jsonrpc": "2.0", "id": request["id"], "result": {"stopReason": "end_turn"}
+    }).to_string()));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while store.snapshot(&key).unwrap().run_state.phase != RunPhase::Idle {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+}

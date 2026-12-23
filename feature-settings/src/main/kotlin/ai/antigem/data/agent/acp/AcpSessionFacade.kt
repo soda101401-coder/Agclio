@@ -210,24 +210,14 @@ class AcpSessionFacade private constructor(
         content: String,
         attachments: List<ChatAttachment>,
         onNotSent: (String) -> Unit,
-    ): Boolean {
-        val ok = sendPrompt(conversationId, content, attachments)
-        if (!ok) onNotSent("ACP 会话未就绪")
-        return ok
-    }
-
-    fun sendPromptWithReceipt(
-        conversationId: String,
-        content: String,
-        attachments: List<ChatAttachment>,
-        onNotSent: (String) -> Unit,
-        @Suppress("UNUSED_PARAMETER") firstPrompt: AcpFirstPrompt?,
-        onDispatched: (() -> Unit)?,
-    ): Boolean {
-        val ok = sendPrompt(conversationId, content, attachments)
-        if (ok) onDispatched?.invoke() else onNotSent("ACP 会话未就绪")
-        return ok
-    }
+        onDispatched: () -> Unit,
+    ): Boolean = rust()?.sendMessageWithAttachments(
+        content = content,
+        attachments = attachments,
+        conversationId = conversationId,
+        onNotSent = onNotSent,
+        onAccepted = { onDispatched() },
+    ) ?: false
 
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
         val conv = Conversation(

@@ -580,7 +580,7 @@ async fn dispatch_command(
                 }
             }
             match driver
-                .send_turn(&ctx, &key, input, attachments, params, timeout_ms)
+                .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
             {
                 Ok(result) => {

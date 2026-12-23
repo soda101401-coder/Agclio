@@ -110,6 +110,18 @@ pub trait ProviderDriver: Send + Sync {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>>;
 
+    fn submit_turn<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        input: Value,
+        attachments: Vec<SessionAttachment>,
+        params: Value,
+        timeout_ms: Option<u64>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        self.send_turn(ctx, key, input, attachments, params, timeout_ms)
+    }
+
     fn cancel_turn<'a>(
         &'a self,
         ctx: &'a DriverContext,

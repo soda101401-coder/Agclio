@@ -560,7 +560,7 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             val attemptEpoch = viewModel.sendEpoch.get() + 1L
-            val canOptimisticClear = !isUploadingAttachment &&
+            val canOptimisticClear = currentConv?.acpProvider == null && !isUploadingAttachment &&
                 (attachments.isEmpty() || !isReadOnlyChat)
             if (canOptimisticClear) {
                 callbacks.onUserSentMessage()
@@ -587,7 +587,9 @@ internal fun ChatComposerArea(
                             callbacks.onUserSentMessage()
                             val liveDraft = if (latestConversationKey == originKey)
                                 androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft)) inputState.clearText()
+                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft) &&
+                                latestConversationKey == originKey
+                            ) inputState.clearText()
                         } else if (latestConversationKey == originKey && viewModel.sendEpoch.get() >= attemptEpoch) {
                             viewModel.clearDraft(originKey)
                         }

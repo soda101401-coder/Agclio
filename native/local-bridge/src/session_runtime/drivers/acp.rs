@@ -22,8 +22,10 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
-const DEFAULT_PROMPT_TIMEOUT: Duration = Duration::from_secs(600);
+#[path = "acp_prompt.rs"]
+mod prompt;
 
+#[derive(Clone)]
 pub struct AcpDriver {
     host: Option<acp_host::Host>,
     store: SessionStore,
@@ -437,61 +439,17 @@ impl ProviderDriver for AcpDriver {
     }
 
     fn send_turn<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        input: Value,
-        attachments: Vec<SessionAttachment>,
-        params: Value,
-        timeout_ms: Option<u64>,
+        &'a self, ctx: &'a DriverContext, key: &'a SessionKey, input: Value,
+        attachments: Vec<SessionAttachment>, params: Value, timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move {
-            let host = self.require_host()?;
-            let blocks = build_prompt_blocks(&input, &attachments)?;
-            let steer = params["steer"].as_bool().unwrap_or(false);
-            let (method, rpc_params) = if steer {
-                (
-                    "_session/steering",
-                    json!({
-                        "sessionId": key.conversation_id,
-                        "prompt": blocks,
-                        "_meta": { "steering": { "idleBehavior": "promptRequired" } }
-                    }),
-                )
-            } else {
-                ("session/prompt", json!({ "sessionId": key.conversation_id, "prompt": blocks }))
-            };
-            let dur = timeout_ms.map(Duration::from_millis).unwrap_or(DEFAULT_PROMPT_TIMEOUT);
-            let exec_hint = params["executionId"].as_str().or(ctx.instance_id.as_deref());
-            if steer {
-                // An extension reply only acknowledges the steering input; it doesn't
-                // complete the running session/prompt or its pending approvals.
-                return host.rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, rpc_params, dur)
-                    .await.map(|(_, result)| result).map_err(Self::map_io_err);
-            }
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState { phase: RunPhase::Running, active_turn_id: None, status_text: None, error: None },
-                },
-            );
-            match host
-                .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, rpc_params, dur)
-                .await
-            {
-                Ok((execution, result)) => {
-                    host.publish_turn_state(&self.store, key, Some(&execution), RunState::default());
-                    Ok(result)
-                }
-                Err(err) => {
-                    host.publish_turn_state(&self.store, key, exec_hint, RunState {
-                        phase: RunPhase::Error, active_turn_id: None, status_text: None,
-                        error: Some(err.to_string()),
-                    });
-                    Err(Self::map_io_err(err))
-                }
-            }
-        })
+        Box::pin(self.run_prompt(ctx, key, input, attachments, params, timeout_ms, None))
+    }
+
+    fn submit_turn<'a>(
+        &'a self, ctx: &'a DriverContext, key: &'a SessionKey, input: Value,
+        attachments: Vec<SessionAttachment>, params: Value, timeout_ms: Option<u64>,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(self.submit_prompt(ctx, key, input, attachments, params, timeout_ms))
     }
 
     fn cancel_turn<'a>(

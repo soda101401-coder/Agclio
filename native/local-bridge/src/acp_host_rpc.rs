@@ -1,0 +1,166 @@
+use super::{AsyncWriteExt, Host, LiveChannel, RpcId, Value, io, oneshot, timeout};
+use crate::protocols::acp::encode_request;
+use std::{sync::atomic::Ordering, time::Duration};
+use tokio::io::AsyncWrite;
+
+pub(super) struct StdinFrame {
+    pub(super) line: String,
+    pub(super) written: Option<oneshot::Sender<()>>,
+}
+
+impl StdinFrame {
+    pub(super) async fn write(self, stdin: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        timeout(Duration::from_secs(30), async {
+            stdin.write_all(self.line.as_bytes()).await?;
+            stdin.write_all(b"\n").await
+        })
+        .await??;
+        if let Some(written) = self.written {
+            let _ = written.send(());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct FixtureStdin(pub(super) super::mpsc::Receiver<StdinFrame>);
+
+#[cfg(test)]
+impl FixtureStdin {
+    pub(crate) async fn recv(&mut self) -> Option<String> {
+        self.0.recv().await.map(Self::written)
+    }
+
+    pub(crate) fn try_recv(&mut self) -> Result<String, super::mpsc::error::TryRecvError> {
+        self.0.try_recv().map(Self::written)
+    }
+
+    fn written(frame: StdinFrame) -> String {
+        if let Some(written) = frame.written {
+            let _ = written.send(());
+        }
+        frame.line
+    }
+}
+
+// A disconnected caller abandons its waiter, not the agent's native operation.
+struct PendingRpc<'a> {
+    channel: &'a LiveChannel,
+    id: RpcId,
+}
+
+impl Drop for PendingRpc<'_> {
+    fn drop(&mut self) {
+        self.channel
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
+}
+
+impl Host {
+    pub(crate) async fn rpc_request(
+        &self,
+        profile: &str,
+        session_id: Option<&str>,
+        execution_id: Option<&str>,
+        method: &str,
+        params: Value,
+        timeout_dur: Duration,
+    ) -> io::Result<(String, Value)> {
+        self.rpc_request_with_receipt(
+            profile,
+            session_id,
+            execution_id,
+            method,
+            params,
+            timeout_dur,
+            None,
+        )
+        .await
+    }
+
+    pub(crate) async fn rpc_request_with_receipt(
+        &self,
+        profile: &str,
+        session_id: Option<&str>,
+        execution_id: Option<&str>,
+        method: &str,
+        params: Value,
+        timeout_dur: Duration,
+        written: Option<oneshot::Sender<()>>,
+    ) -> io::Result<(String, Value)> {
+        let channel = self.resolve_channel(profile, session_id, execution_id)?;
+        let id_num = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
+        let rpc_id = RpcId::Number(id_num);
+        let line = serde_json::to_string(&encode_request(id_num, method, params))
+            .map_err(io::Error::other)?;
+        let (tx, rx) = oneshot::channel();
+        channel
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(rpc_id.clone(), tx);
+        let _pending = PendingRpc {
+            channel: &channel,
+            id: rpc_id,
+        };
+        channel.queue_stdin(StdinFrame { line, written })?;
+        let outcome = match timeout(timeout_dur, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    format!("ACP stdio closed while waiting for {method}"),
+                ));
+            }
+            Err(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("ACP JSON-RPC {method} timed out"),
+                ));
+            }
+        };
+        match outcome {
+            Ok(result) => {
+                if let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) {
+                    if !self.register_session_route(profile, sid, &channel.execution_id) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AlreadyExists,
+                            "ACP session id is already owned by another execution",
+                        ));
+                    }
+                }
+                Ok((channel.execution_id.clone(), result))
+            }
+            Err(error) => {
+                let code = error["code"].as_i64().unwrap_or(-32603);
+                let msg = error["message"].as_str().unwrap_or("ACP JSON-RPC error");
+                if code == crate::protocols::acp::ERR_AUTH_REQUIRED {
+                    self.record_acp_auth_required(profile, &channel.execution_id, msg);
+                } else if code == crate::protocols::acp::ERR_QUOTA_EXCEEDED {
+                    self.record_acp_quota_exceeded(
+                        profile,
+                        &channel.execution_id,
+                        msg,
+                        error.get("data"),
+                    );
+                } else if code == crate::protocols::acp::ERR_OVERLOADED {
+                    self.record_acp_overloaded(
+                        profile,
+                        &channel.execution_id,
+                        msg,
+                        error.get("data"),
+                    );
+                } else if code == crate::protocols::acp::ERR_UNSUPPORTED_PROTOCOL_VERSION {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!("ACP unsupported protocol version ({code}): {msg}"),
+                    ));
+                }
+                Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
+            }
+        }
+    }
+}

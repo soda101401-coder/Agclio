@@ -351,7 +351,7 @@ impl SessionStore {
         });
     }
 
-    fn apply_delta_if(
+    pub(crate) fn apply_delta_if(
         &self,
         key: &SessionKey,
         delta: SessionDelta,

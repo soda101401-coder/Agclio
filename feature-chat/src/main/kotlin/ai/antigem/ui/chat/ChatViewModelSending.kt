@@ -186,8 +186,7 @@ private fun ChatViewModel.submitPreparedMessage(
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
-    val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) ||
-        (backendRegistry.rustBackend(ProviderId.ACP) != null && !backendRegistry.ownsAcp(acpId)))
+    val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) || backendRegistry.rustBackend(ProviderId.ACP) != null)
     if (acpId != null && allowAcpConnectionWait && !isRustAcpSession) {
         if (opening != null) {
             val result = checkSendOrigin(origin) ?: deferFirstAcpSend(opening, content, origin, onUndelivered, onOutcome)
@@ -204,6 +203,7 @@ private fun ChatViewModel.submitPreparedMessage(
     return sendNow(
         content, paseoTurnBehavior, origin, onUndelivered,
         deliveryMode = deliveryMode,
+        onDeferredOutcome = onOutcome.takeIf { acpId != null },
         contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
     ).also { onOutcome?.invoke(it) }
 }
@@ -326,20 +326,25 @@ internal fun ChatViewModel.sendNow(
             }
             val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
             val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
-            consumeStagedThreadContexts()
             val ok = runCatching {
                 rustAcp.sendMessageWithAttachments(
                     content = prompt,
                     attachments = batchAttachments,
-                    onNotSent = recoverUnsent,
+                    onNotSent = {
+                        recoverDraft(id, true)
+                        onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
+                    },
                     onAccepted = { acceptedId ->
+                        if (store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
                         armMemory(acceptedId)
                         rememberCopies(acceptedId, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
+                        finishDirectSubmission(origin.attachmentIds)
+                        onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
                     },
                 )
             }.getOrDefault(false)
             if (!ok) return SendMessageResult.REJECTED
-            return finishDirectSubmission(origin.attachmentIds)
+            return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
         }
         val record = acpBackend.sessions.value[id]
         if (record?.transcript?.provider?.id != origin.acpProvider ||
@@ -352,38 +357,24 @@ internal fun ChatViewModel.sendNow(
         val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
             acpBackend.controls(id)?.commands.orEmpty().map { it.id })
         val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
-        if (firstAcpPrompt == null) consumeStagedThreadContexts()
         val ok = runCatching {
-            acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments,
-                onNotSent = if (firstAcpPrompt == null) recoverUnsent else { _ ->
-                    viewModelScope.launch(Dispatchers.Main.immediate) {
-                        onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
-                    }
-                    Unit
+            acpBackend.sendPromptWithReceipt(
+                id, prompt, batchAttachments,
+                onNotSent = {
+                    if (firstAcpPrompt == null) recoverDraft(id, true)
+                    onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
                 },
-                firstPrompt = firstAcpPrompt,
-                onDispatched = if (firstAcpPrompt == null) null else {
-                    {
-                        // Nothing was removed before the write; a pre-wire failure needs no rollback.
-                        try {
-                            if (store.currentConversation.value?.id == id) {
-                                _pendingThreadContexts.update { current -> current - stagedThreadContexts.toSet() }
-                            }
-                            armMemory(id)
-                            rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
-                            origin.attachmentIds.forEach { attachmentId -> updatePreparedAttachment(attachmentId) { null } }
-                        } finally {
-                            onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
-                        }
-                    }
+                onDispatched = {
+                    if (store.currentConversation.value?.id == id) consumeStagedThreadContexts()
+                    armMemory(id)
+                    rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
+                    finishDirectSubmission(origin.attachmentIds)
+                    onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
                 },
             )
         }.getOrDefault(false)
         if (!ok) return SendMessageResult.REJECTED
-        if (firstAcpPrompt != null) return SendMessageResult.QUEUED_FOR_CONNECTION
-        armMemory(id)
-        rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
-        return finishDirectSubmission(origin.attachmentIds)
+        return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
     }
     if (origin.paseo) {
         val conv = store.currentConversation.value

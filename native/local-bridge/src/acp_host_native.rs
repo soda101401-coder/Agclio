@@ -1,6 +1,6 @@
 //! Rust-owned ACP v1 connections for the unified session runtime.
 use super::{
-    AcpInboundFrame, AsyncBufReadExt, AsyncWriteExt, Host, Launch, LiveChannel, StatusCode,
+    AcpInboundFrame, AsyncBufReadExt, Host, Launch, LiveChannel, StatusCode,
     decode_line, encode_response_err, io, json, mpsc, oneshot, seal_failed_unstarted, terminate, timeout, valid_profile,
     wait_for_shutdown, watch,
 };
@@ -284,7 +284,7 @@ impl Host {
         profile: &str,
         session_id: Option<&str>,
         caps: crate::session_runtime::types::ProviderCapabilities,
-    ) -> mpsc::Receiver<String> {
+    ) -> super::FixtureStdin {
         let (tx, rx) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let (stop_tx, _stop_rx) = watch::channel(false);
         let mut channel = LiveChannel::new(execution_id.to_owned(), profile.to_owned(), tx);
@@ -304,7 +304,7 @@ impl Host {
         if let Some(sid) = session_id {
             self.register_session_route(profile, sid, execution_id);
         }
-        rx
+        super::FixtureStdin(rx)
     }
 
     pub(crate) fn verify_native_owner(
@@ -339,7 +339,7 @@ async fn serve_native(
     id: String,
     profile: String,
     pipes: Pipes,
-    mut incoming: mpsc::Receiver<String>,
+    mut incoming: mpsc::Receiver<super::StdinFrame>,
     stop: watch::Receiver<bool>,
 ) {
     let (mut child, mut stdin, mut stdout, stderr) = pipes;
@@ -380,13 +380,8 @@ async fn serve_native(
         Ok::<(), io::Error>(())
     };
     let write = async {
-        while let Some(line) = incoming.recv().await {
-            timeout(Duration::from_secs(30), async {
-                stdin.write_all(line.as_bytes()).await?;
-                stdin.write_all(b"\n").await
-            })
-            .await
-            .map_err(io::Error::other)??;
+        while let Some(frame) = incoming.recv().await {
+            frame.write(&mut stdin).await?;
         }
         Ok::<(), io::Error>(())
     };
@@ -438,7 +433,7 @@ async fn serve_native(
 impl Host {
     pub(crate) fn attach_ready_native_fixture(
         &self, execution: &str, profile: &str, runtime_id: &str, provider_id: &str, cwd: &str,
-    ) -> mpsc::Receiver<String> {
+    ) -> super::FixtureStdin {
         let (tx, rx) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let (stop, _rx) = watch::channel(false);
         let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
@@ -448,7 +443,7 @@ impl Host {
             negotiated_capabilities: std::sync::Mutex::new(None), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
-        rx
+        super::FixtureStdin(rx)
     }
 }
 
