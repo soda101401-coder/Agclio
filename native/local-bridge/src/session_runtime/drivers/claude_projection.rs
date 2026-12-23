@@ -528,6 +528,8 @@ fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
 mod live;
 #[path = "claude_config_projection.rs"]
 mod config_projection;
+#[path = "claude_plan_projection.rs"]
+mod plan_projection;
 use config_projection::build_config_options;
 use live::*;
 

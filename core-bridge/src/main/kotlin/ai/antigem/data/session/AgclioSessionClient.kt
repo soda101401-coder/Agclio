@@ -78,11 +78,15 @@ class AgclioSessionClient(
         profile: String = "default",
         provider: ProviderId? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        conversationId: String? = null,
     ): Result<List<ProviderCapabilities>> = withContext(Dispatchers.IO) {
         runCatching {
             val url = (baseUrl() + "/api/v2/providers").toHttpUrl().newBuilder()
                 .addQueryParameter("profile", profile)
-                .apply { provider?.let { addQueryParameter("provider", it.wire) } }
+                .apply {
+                    provider?.let { addQueryParameter("provider", it.wire) }
+                    conversationId?.let { addQueryParameter("conversationId", it) }
+                }
                 .build()
             val req = Request.Builder().url(url).get()
                 .applyHeaders(profile, extraHeaders)

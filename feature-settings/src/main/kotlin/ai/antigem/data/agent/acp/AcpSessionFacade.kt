@@ -46,7 +46,7 @@ import java.util.UUID
 
 /**
  * Thin UI/lifecycle facade replacing deleted legacy `AcpChatBackend`.
- * Delegates provider registry/discovery to [AgclioV2ServicesClient] (`/api/v2/acp/*`)
+ * Delegates provider registry/discovery to [AgclioV2ServicesClient] (under `/api/v2/acp/`)
  * and session execution to [RustAgentChatBackend] (`ProviderId.ACP`).
  */
 class AcpSessionFacade private constructor(
@@ -228,8 +228,9 @@ class AcpSessionFacade private constructor(
 
     // ---- AgentChatControlBackend overrides ----
 
-    override fun controls(conversationId: String): AgentChatControls? = null
-    override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? = null
+    override fun controls(conversationId: String): AgentChatControls? = rust()?.controls(conversationId)
+    override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? =
+        rust()?.controlBinding(conversationId, option)
     override fun connect(conversationId: String) = Unit
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean =
         rust()?.sendPrompt(conversationId, content, attachments) ?: false
@@ -237,10 +238,15 @@ class AcpSessionFacade private constructor(
     override fun refreshQuotas(conversationId: String) = Unit
     override fun selectModel(conversationId: String, modelId: String) { rust()?.selectModel(conversationId, modelId) }
     override fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
-        onComplete(AgentControlWriteState.Rejected())
+        val backend = rust()
+        if (backend == null) onComplete(AgentControlWriteState.Rejected()) else backend.selectOption(request, onComplete)
     }
-    override fun selectOption(conversationId: String, optionId: String, choiceId: String) = Unit
-    override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) = Unit
+    override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
+        rust()?.selectOption(conversationId, optionId, choiceId)
+    }
+    override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {
+        rust()?.answerApproval(conversationId, requestId, choiceId)
+    }
 
     // ---- Session lifecycle & messaging ----
 

@@ -142,3 +142,86 @@ fn projects_permissions_questions_and_inbox_events() {
     );
     assert!(store.snapshot(&key).unwrap().native_ext["inbox"].get("inb-1").is_none());
 }
+
+
+#[test]
+fn projects_opencode_todo_updated_and_todowrite_into_typed_plans() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-todo").unwrap();
+
+    // 1. SSE todo.updated
+    project_opencode_sse_event(
+        &store,
+        "default",
+        &json!({
+            "type": "todo.updated",
+            "properties": {
+                "sessionID": "ses-todo",
+                "todos": [
+                    { "content": "Inspect server", "status": "completed", "priority": "medium" },
+                    { "content": "Patch projector", "status": "in-progress", "priority": "high" }
+                ]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let plan = snap.plans.iter().find(|p| p.plan_id == "opencode-todos").unwrap();
+    assert_eq!(plan.entries.len(), 2);
+    assert_eq!(plan.entries[0].status, "completed");
+    assert_eq!(plan.entries[1].status, "in_progress");
+    assert_eq!(plan.entries[1].priority.as_deref(), Some("high"));
+
+    // 2. v2 live todowrite tool event replaces todos
+    project_opencode_sse_event(
+        &store,
+        "default",
+        &json!({
+            "type": "session.tool.success",
+            "data": {
+                "sessionID": "ses-todo",
+                "assistantMessageID": "msg-2",
+                "id": "call_todo",
+                "name": "todowrite",
+                "input": {
+                    "todos": [
+                        { "content": "Verify build", "status": "pending" },
+                        { "content": "Drop obsolete", "status": "cancelled" }
+                    ]
+                }
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let plan = snap.plans.iter().find(|p| p.plan_id == "opencode-todos").unwrap();
+    assert_eq!(plan.entries.len(), 2);
+    assert_eq!(plan.entries[0].content, "Verify build");
+    assert_eq!(plan.entries[0].status, "pending");
+    assert_eq!(plan.entries[1].status, "cancelled");
+
+    // 3. History hydration via parse_opencode_messages
+    let hydrated = parse_opencode_messages(
+        &key,
+        &[json!({
+            "id": "msg_hist",
+            "type": "assistant",
+            "content": [{
+                "type": "tool",
+                "id": "call_1",
+                "name": "todowrite",
+                "state": {
+                    "status": "completed",
+                    "input": {
+                        "todos": [
+                            { "content": "Write changelog", "status": "completed" },
+                            { "content": "Tag release", "status": "in_progress" }
+                        ]
+                    }
+                }
+            }]
+        })],
+    );
+    assert_eq!(hydrated.plans.len(), 1);
+    assert_eq!(hydrated.plans[0].plan_id, "opencode-todos");
+    assert_eq!(hydrated.plans[0].entries.len(), 2);
+    assert_eq!(hydrated.plans[0].entries[1].status, "in_progress");
+}

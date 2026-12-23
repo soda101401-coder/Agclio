@@ -93,6 +93,9 @@ pub(super) fn project_v2_tool_event(store: &SessionStore, key: &SessionKey, ev_t
         .or_else(|| props["error"]["message"].as_str().map(str::to_owned))
         .unwrap_or_default();
     let exit_code = props["metadata"]["exit"].as_i64().map(|v| v as i32);
+    if name == "todowrite" && input.get("todos").is_some() {
+        project_opencode_todos(store, key, input.get("todos"));
+    }
     store.apply_delta(
         key,
         SessionDelta::ToolRecordUpsert {
@@ -168,6 +171,9 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
         }
         Some("tool") => {
             if let Some(tool) = parse_opencode_tool_part(part) {
+                if tool.name == "todowrite" && tool.meta.get("todos").is_some() {
+                    project_opencode_todos(store, key, tool.meta.get("todos"));
+                }
                 store.apply_delta(
                     key,
                     SessionDelta::ToolRecordUpsert {
@@ -417,4 +423,74 @@ pub(super) fn parse_opencode_patch_part(part: &Value) -> Option<ToolRecord> {
         exit_code: None,
         meta: json!({ "files": files }),
     })
+}
+
+
+pub(super) fn parse_opencode_plan_entries(raw: Option<&Value>) -> Option<Vec<PlanEntry>> {
+    let items = raw.and_then(Value::as_array)?;
+    let entries = items
+        .iter()
+        .filter_map(|item| {
+            let obj = item.as_object()?;
+            let content = obj.get("content").and_then(Value::as_str)?.trim();
+            if content.is_empty() {
+                return None;
+            }
+            let status = match obj.get("status").and_then(Value::as_str).map(str::trim) {
+                Some("completed" | "done") => "completed",
+                Some("in_progress" | "in-progress" | "inProgress") => "in_progress",
+                Some("cancelled" | "canceled") => "cancelled",
+                _ => "pending",
+            }
+            .to_owned();
+            let priority = obj
+                .get("priority")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            Some(PlanEntry {
+                content: content.to_owned(),
+                status,
+                priority,
+            })
+        })
+        .collect();
+    Some(entries)
+}
+
+pub(super) fn project_opencode_todos(store: &SessionStore, key: &SessionKey, raw: Option<&Value>) {
+    let Some(entries) = parse_opencode_plan_entries(raw) else {
+        return;
+    };
+    if entries.is_empty() {
+        store.apply_delta(
+            key,
+            SessionDelta::PlanRemoved {
+                plan_id: "opencode-todos".to_owned(),
+            },
+        );
+    } else {
+        store.apply_delta(
+            key,
+            SessionDelta::PlanUpdated {
+                plan: SessionPlan {
+                    plan_id: "opencode-todos".to_owned(),
+                    kind: "items".to_owned(),
+                    explanation: None,
+                    entries,
+                    markdown: None,
+                    path: None,
+                },
+            },
+        );
+    }
+}
+
+pub(super) fn extract_latest_todowrite_from_tools(tools: &[ToolRecord]) -> Option<Vec<PlanEntry>> {
+    tools
+        .iter()
+        .rev()
+        .find(|t| t.name == "todowrite" && t.meta.get("todos").is_some())
+        .and_then(|t| parse_opencode_plan_entries(t.meta.get("todos")))
 }

@@ -368,3 +368,121 @@ async fn claude_session_controls_do_not_project_before_native_receipt() {
     left.unwrap();
     assert_eq!(mode(), "default");
 }
+
+
+#[test]
+fn claude_projects_todowrite_and_task_lifecycle_into_typed_plans() {
+    use crate::session_runtime::drivers::claude_projection::project_claude_stream_event;
+
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "claude-plan-1").unwrap();
+
+    // 1. Legacy/opt-in TodoWrite tool_use
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "msg-todo",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu-todo-1",
+                    "name": "TodoWrite",
+                    "input": {
+                        "todos": [
+                            { "content": "Audit schema", "status": "completed", "activeForm": "Auditing schema" },
+                            { "content": "Wire projection", "status": "in_progress", "activeForm": "Wiring projection", "priority": "high" }
+                        ]
+                    }
+                }]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let todo_plan = snap.plans.iter().find(|p| p.plan_id == "claude-todos").unwrap();
+    assert_eq!(todo_plan.entries.len(), 2);
+    assert_eq!(todo_plan.entries[0].content, "Audit schema");
+    assert_eq!(todo_plan.entries[0].status, "completed");
+    assert_eq!(todo_plan.entries[1].content, "Wiring projection");
+    assert_eq!(todo_plan.entries[1].status, "in_progress");
+    assert_eq!(todo_plan.entries[1].priority.as_deref(), Some("high"));
+
+    // 2. TaskCreate -> tool_result canonical ID remap -> TaskUpdate -> deleted
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "msg-task-1",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu-task-create-1",
+                    "name": "TaskCreate",
+                    "input": {
+                        "subject": "Ship Wave 10",
+                        "activeForm": "Shipping Wave 10",
+                        "metadata": { "priority": "high" }
+                    }
+                }]
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "user",
+            "tool_use_result": { "task": { "id": "task-42", "subject": "Ship Wave 10" } },
+            "message": {
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "tu-task-create-1",
+                    "content": "Created task #task-42"
+                }]
+            }
+        }),
+    );
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "msg-task-2",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu-task-update-1",
+                    "name": "TaskUpdate",
+                    "input": { "taskId": "task-42", "status": "in_progress" }
+                }]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    let task_plan = snap.plans.iter().find(|p| p.plan_id == "claude-tasks").unwrap();
+    assert_eq!(task_plan.entries.len(), 1);
+    assert_eq!(task_plan.entries[0].content, "Shipping Wave 10");
+    assert_eq!(task_plan.entries[0].status, "in_progress");
+    assert_eq!(task_plan.entries[0].priority.as_deref(), Some("high"));
+
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "msg-task-3",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "tu-task-update-2",
+                    "name": "TaskUpdate",
+                    "input": { "taskId": "task-42", "status": "deleted" }
+                }]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert!(snap.plans.iter().all(|p| p.plan_id != "claude-tasks"));
+}

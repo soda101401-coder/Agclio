@@ -119,17 +119,20 @@ pub(super) fn accumulate_input_json_delta(
         .to_owned();
     raw.push_str(partial);
     obj.insert("inputRaw".to_owned(), json!(raw));
-    if let Ok(Value::Object(parsed)) = serde_json::from_str::<Value>(&raw) {
-        if tool.command.is_none() {
-            tool.command = parsed
-                .get("command")
-                .or_else(|| parsed.get("file_path"))
-                .or_else(|| parsed.get("pattern"))
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-        }
-        for (k, v) in parsed {
-            obj.entry(k).or_insert(v);
+    if let Ok(parsed_val) = serde_json::from_str::<Value>(&raw) {
+        if let Some(parsed) = parsed_val.as_object() {
+            if tool.command.is_none() {
+                tool.command = parsed
+                    .get("command")
+                    .or_else(|| parsed.get("file_path"))
+                    .or_else(|| parsed.get("pattern"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
+            for (k, v) in parsed {
+                obj.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+            plan_projection::project_tool_use_plan(store, key, &tool.id, &tool.name, &parsed_val);
         }
     }
     attach_parent_meta(&mut tool.meta, parent_id);
@@ -195,6 +198,13 @@ pub(super) fn project_assistant_message(store: &SessionStore, key: &SessionKey, 
                                 }
                             }
                         }
+                        plan_projection::project_tool_use_plan(
+                            store,
+                            key,
+                            &tool.id,
+                            &tool.name,
+                            &block["input"],
+                        );
                         tools.push(tool);
                     }
                 }
@@ -264,6 +274,14 @@ pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Va
             };
             let is_error = block["is_error"].as_bool().unwrap_or(false);
             let output = extract_tool_result_text(&block["content"]);
+            plan_projection::project_tool_result_plan(
+                store,
+                key,
+                tool_id,
+                is_error,
+                &ev["tool_use_result"],
+                &output,
+            );
             if let Some(snap) = &snapshot {
                 if let Some((msg_id, mut updated)) = find_tool_by_id(&snap.messages, tool_id) {
                     let lower = output.to_ascii_lowercase();

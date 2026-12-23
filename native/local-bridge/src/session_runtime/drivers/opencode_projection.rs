@@ -7,8 +7,8 @@
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, ApprovalOption, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta,
-        SessionKey, SessionMessage, SessionSnapshot, ToolRecord, UsageSummary,
+        now_ms, ApprovalItem, ApprovalOption, ContextWindowState, PlanEntry, ProviderId, RunPhase, RunState,
+        SessionDelta, SessionKey, SessionMessage, SessionPlan, SessionSnapshot, ToolRecord, UsageSummary,
     },
 };
 use serde_json::{json, Value};
@@ -19,10 +19,14 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
     let mut total_out = 0u64;
     let mut total_cached = 0u64;
     let mut latest_ctx = 0u64;
+    let mut latest_todos: Option<Vec<PlanEntry>> = None;
 
     for item in items {
         if item["info"].is_object() {
             let (msg, usage) = parse_v1_message(item);
+            if let Some(entries) = extract_latest_todowrite_from_tools(&msg.tool_calls) {
+                latest_todos = Some(entries);
+            }
             if let Some((inp, out, cached, ctx)) = usage {
                 total_in = total_in.saturating_add(inp);
                 total_out = total_out.saturating_add(out);
@@ -33,6 +37,9 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
             }
             snap.messages.push(msg);
         } else if let Some((msg, usage)) = parse_v2_message(item) {
+            if let Some(entries) = extract_latest_todowrite_from_tools(&msg.tool_calls) {
+                latest_todos = Some(entries);
+            }
             if let Some((inp, out, cached, ctx)) = usage {
                 total_in = total_in.saturating_add(inp);
                 total_out = total_out.saturating_add(out);
@@ -55,6 +62,16 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
     }
     if latest_ctx > 0 {
         snap.context_state.used_tokens = latest_ctx;
+    }
+    if let Some(entries) = latest_todos.filter(|items| !items.is_empty()) {
+        snap.plans.push(SessionPlan {
+            plan_id: "opencode-todos".to_owned(),
+            kind: "items".to_owned(),
+            explanation: None,
+            entries,
+            markdown: None,
+            path: None,
+        });
     }
     snap
 }
@@ -494,6 +511,9 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
         | "session.tool.progress"
         | "session.tool.success"
         | "session.tool.failed" => project_v2_tool_event(store, &key, ev_type, props),
+        "todo.updated" | "session.todo.updated" => {
+            project_opencode_todos(store, &key, props.get("todos"));
+        }
         "session.compaction.started" | "compaction.started" => {
             store.apply_delta(
                 &key,

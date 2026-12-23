@@ -18,7 +18,7 @@ use crate::{
     },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
@@ -80,30 +80,6 @@ impl AcpDriver {
             out.push(AcpInitialConfigValue { config_id: config_id.to_owned(), value });
         }
         Ok(out)
-    }
-
-    fn apply_session_setup_response(&self, key: &SessionKey, result: &Value) {
-        if let Some(options) = result.get("configOptions").filter(|v| v.is_array()) {
-            project_acp_update(
-                &self.store,
-                key,
-                &json!({ "sessionUpdate": "config_option_update", "configOptions": options }),
-            );
-        }
-        if let Some(modes) = result.get("modes") {
-            let mut patch = Map::new();
-            patch.insert("modes".into(), modes.clone());
-            if let Some(cur) = modes["currentModeId"].as_str() {
-                patch.insert("currentMode".into(), Value::String(cur.to_owned()));
-            }
-            self.store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) });
-        }
-        if let Some(models) = result.get("models") {
-            self.store.apply_delta(
-                key,
-                SessionDelta::NativeExtPatched { patch: json!({ "models": models }) },
-            );
-        }
     }
 
     fn hydrate_from_history(&self, key: &SessionKey) -> bool {
@@ -219,6 +195,9 @@ impl ProviderDriver for AcpDriver {
     }
 
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::acp() }
+    fn session_capabilities(&self, key: &SessionKey) -> Option<crate::session_runtime::types::ProviderCapabilities> {
+        self.host.as_ref()?.session_capabilities(&key.profile, &key.conversation_id)
+    }
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -989,6 +968,8 @@ mod config_projection;
 
 #[path = "acp_plan_projection.rs"]
 mod plan_projection;
+#[path = "acp_session_setup_projection.rs"]
+mod session_setup_projection;
 
 #[path = "acp_approval_projection.rs"]
 mod approval_projection;

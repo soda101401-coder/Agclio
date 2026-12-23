@@ -20,7 +20,7 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
             seen.push(frame.clone());
             if let Some(id) = frame.get("id").filter(|v| !v.is_null()) {
                 let result = match method.as_str() {
-                    "session/new" => json!({ "sessionId": "11111111-1111-1111-1111-111111111111", "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": true }] }),
+                    "session/new" => json!({ "sessionId": "11111111-1111-1111-1111-111111111111", "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": true }], "availableCommands": [{ "name": "review", "description": "Review changes", "input": { "hint": "[branch]" } }] }),
                     "session/list" => json!({ "sessions": [{ "sessionId": "11111111-1111-1111-1111-111111111111", "title": "Work Chat", "cwd": "/repo" }] }),
                     "session/prompt" => {
                         // Emit a session/update notification under real profile "work"
@@ -55,6 +55,9 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     assert_eq!(snap.key.profile, "work");
     assert_eq!(snap.key.conversation_id, "11111111-1111-1111-1111-111111111111");
     assert_eq!(snap.config_options[0].value, json!(true));
+    assert_eq!(snap.slash_commands.len(), 1);
+    assert_eq!(snap.slash_commands[0].name, "review");
+    assert_eq!(snap.slash_commands[0].argument_hint.as_deref(), Some("[branch]"));
 
     // 2. session/list
     let sessions = driver.list_sessions(&ctx).await.unwrap();

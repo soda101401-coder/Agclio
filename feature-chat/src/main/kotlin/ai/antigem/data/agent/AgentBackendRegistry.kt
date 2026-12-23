@@ -50,7 +50,7 @@ class AgentBackendRegistry(
         conversation?.let { rustBackend(it.toProviderId()) }
 
     fun capabilitiesFor(conversation: Conversation?): ProviderCapabilities? =
-        rustBackendFor(conversation)?.currentCapabilities()
+        rustBackendFor(conversation)?.currentCapabilities(conversation?.id)
 
     /** Live capability map across all registered Rust providers for capability-driven UI gating. */
     fun capabilitiesByProvider(): Flow<Map<ProviderId, ProviderCapabilities>> {

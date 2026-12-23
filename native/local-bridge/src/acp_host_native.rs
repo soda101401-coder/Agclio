@@ -27,6 +27,7 @@ pub(super) struct Owner {
     cwd: String,
     ready: AtomicBool,
     steering_supported: AtomicBool,
+    negotiated_capabilities: std::sync::Mutex<Option<crate::session_runtime::types::ProviderCapabilities>>,
     stop: watch::Sender<bool>,
 }
 
@@ -151,6 +152,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
+            negotiated_capabilities: std::sync::Mutex::new(None),
             stop: stop_tx,
         });
         let channel = Arc::new(channel);
@@ -169,6 +171,8 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
     };
     let owner = channel.native.as_ref().expect("native channel");
     owner.steering_supported.store(caps.supports_steering_extension(), Ordering::Relaxed);
+    *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(caps.to_provider_capabilities());
     owner.ready.store(true, Ordering::Release);
     cleanup.0 = None;
     Ok(execution_id)
@@ -217,6 +221,19 @@ impl Host {
         let owner = channel.native.as_ref()?;
         owner.ready.load(Ordering::Acquire)
             .then(|| owner.steering_supported.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn session_capabilities(
+        &self,
+        profile: &str,
+        session_id: &str,
+    ) -> Option<crate::session_runtime::types::ProviderCapabilities> {
+        let channel = self.resolve_channel(profile, Some(session_id), None).ok()?;
+        let owner = channel.native.as_ref()?;
+        if !owner.ready.load(Ordering::Acquire) || *owner.stop.borrow() {
+            return None;
+        }
+        owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub(crate) fn verify_native_owner(
@@ -325,7 +342,8 @@ impl Host {
         let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
-            cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false), stop,
+            cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false),
+            negotiated_capabilities: std::sync::Mutex::new(None), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
         rx
@@ -370,6 +388,7 @@ mod tests {
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
+            negotiated_capabilities: std::sync::Mutex::new(None),
             stop,
         });
         let ch = Arc::new(ch);
@@ -394,5 +413,12 @@ mod tests {
         assert!(!owns("profile-a", "app:linux:debian", "provider-a", "/project", "not-bound"));
         assert!(!host.has_live_channel("profile-b"));
         assert!(host.resolve_channel("profile-a", Some("another-session"), None).is_err());
+        assert!(host.session_capabilities("profile-a", "thread-a").is_none());
+        assert!(host.register_session_route("profile-a", "thread-a", "execution-1"));
+        let mut descriptor = crate::session_runtime::provider_capabilities::acp();
+        descriptor.supports_fork = false;
+        *native.negotiated_capabilities.lock().unwrap() = Some(descriptor);
+        assert!(!host.session_capabilities("profile-a", "thread-a").unwrap().supports_fork);
+        assert!(host.session_capabilities("profile-b", "thread-a").is_none());
     }
 }

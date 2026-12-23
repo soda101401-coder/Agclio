@@ -182,10 +182,12 @@ fn err_response(err: DriverError) -> Response {
 struct ListQuery {
     profile: Option<String>,
     provider: Option<String>,
+    conversation_id: Option<String>,
 }
 
 async fn list_provider_capabilities(
     State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
     let filter = match query.provider {
@@ -195,7 +197,22 @@ async fn list_provider_capabilities(
         },
         None => None,
     };
-    let providers = runtime.provider_capabilities(filter);
+    let mut providers = runtime.provider_capabilities(filter);
+    if let (Some(provider), Some(id)) = (filter, query.conversation_id) {
+        let ctx = match extract_context(&headers, query.profile) {
+            Ok(ctx) => ctx,
+            Err(err) => return err_response(err),
+        };
+        let key = match SessionKey::validated(ctx.profile, provider, id) {
+            Ok(key) => key,
+            Err(err) => return err_response(DriverError::bad_request(err)),
+        };
+        if let (Some(row), Ok(driver)) = (providers.first_mut(), runtime.driver(provider)) {
+            if let Some(live) = driver.session_capabilities(&key) {
+                *row = live;
+            }
+        }
+    }
     Json(json!({
         "success": true,
         "providers": providers,

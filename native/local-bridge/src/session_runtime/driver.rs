@@ -72,6 +72,10 @@ pub trait ProviderDriver: Send + Sync {
         super::types::ProviderCapabilities::minimal(self.id())
     }
 
+    fn session_capabilities(&self, _key: &SessionKey) -> Option<super::types::ProviderCapabilities> {
+        None
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

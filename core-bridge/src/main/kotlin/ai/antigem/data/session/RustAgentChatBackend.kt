@@ -111,7 +111,7 @@ class RustAgentChatBackend(
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
 
-    private data class CapabilityRoute(val profile: String, val scope: String, val generation: String?)
+    private data class CapabilityRoute(val profile: String, val scope: String, val generation: String?, val owner: Focus?)
     private data class CapabilityObservation(val route: CapabilityRoute, val value: ProviderCapabilities)
     private val capabilityObservation = MutableStateFlow<CapabilityObservation?>(null)
     val capabilities: StateFlow<ProviderCapabilities?> = capabilityObservation.map { it?.value }
@@ -120,7 +120,8 @@ class RustAgentChatBackend(
 
     private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
-
+    private val _plans = MutableStateFlow<List<SessionPlan>>(emptyList())
+    val plans: StateFlow<List<SessionPlan>> = _plans.asStateFlow()
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
 
@@ -154,7 +155,6 @@ class RustAgentChatBackend(
     }
 
     internal fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
-
     private val acpRestore = acpLaunch?.let { RustAcpSessionRestore(client, it) }
 
     private suspend fun resumeAcp(owner: Focus, headers: Map<String, String>): Result<SessionSnapshot> =
@@ -212,11 +212,13 @@ class RustAgentChatBackend(
             ?.takeIf { it.isNotBlank() && lastSnapshot === snapshot && isCurrentFocus(owner) }
     }
 
-    private fun capabilityRoute(): CapabilityRoute =
-        currentRoute().let { CapabilityRoute(it.profile, it.scope, it.generation) }
-
-    fun currentCapabilities(): ProviderCapabilities? =
-        capabilityObservation.value?.takeIf { it.route == capabilityRoute() }?.value
+    private fun capabilityRoute(): CapabilityRoute = currentRoute().let { route ->
+        val owner = focus?.takeIf { provider == ProviderId.ACP && isCurrentFocus(it) }
+        CapabilityRoute(route.profile, route.scope, route.generation, owner)
+    }
+    fun currentCapabilities(conversationId: String? = null): ProviderCapabilities? =
+        capabilityObservation.value?.takeIf { it.route == capabilityRoute() &&
+            (conversationId == null || it.route.owner == null || it.route.owner.key.conversationId == conversationId) }?.value
 
     fun refreshCapabilities() {
         val route = capabilityRoute()
@@ -227,7 +229,7 @@ class RustAgentChatBackend(
             client.providerCapabilities(
                 profile = route.profile,
                 provider = provider,
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = extraHeadersProvider(), conversationId = route.owner?.key?.conversationId,
             ).onSuccess { rows ->
                 if (capabilityRoute() == route && capabilitiesAttempt === attempt) {
                     capabilityObservation.value = rows.firstOrNull { it.provider == provider }
@@ -238,7 +240,6 @@ class RustAgentChatBackend(
             }
         }
     }
-
     fun refreshSessions() {
         val route = currentRoute()
         if (currentCapabilities() == null) {
@@ -383,10 +384,10 @@ class RustAgentChatBackend(
             (if (provider == ProviderId.ACP) resumeAcp(owner, headers)
                 else client.resumeSession(key, extraHeaders = headers))
                 .onSuccess { snap ->
-                    if (isCurrentFocus(owner) && snap.key == owner.key &&
-                        (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.let {
-                            it.bridgeEpoch != snap.bridgeEpoch
-                        } != true)) applySnapshot(snap)
+                    if (isCurrentFocus(owner) && snap.key == owner.key) {
+                        if (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.bridgeEpoch?.let { it != snap.bridgeEpoch } != true) applySnapshot(snap)
+                        if (provider == ProviderId.ACP) refreshCapabilities()
+                    }
                 }
                 .onFailure { err ->
                     if (err is CancellationException) throw err
@@ -558,6 +559,7 @@ class RustAgentChatBackend(
                     if (claudeDraft != null) claudeModel else _selectedModelId.value, text, attachments.firstOrNull()?.name)
                 attachStream(owner)
                 applySnapshot(created)
+                if (provider == ProviderId.ACP) refreshCapabilities()
                 created.key
             }
 
@@ -960,6 +962,7 @@ class RustAgentChatBackend(
         if (!sameApprovalScope) _pendingApprovals.value = emptyList()
         _pendingApprovals.value = snap.pendingApprovals
         _configOptions.value = snap.configOptions
+        _plans.value = snap.plans
         _nativeExt.value = snap.nativeExt
         extractModels(snap)
         if (provider == ProviderId.ACP) refreshAcpControls()
@@ -967,7 +970,6 @@ class RustAgentChatBackend(
             store.conversationError.value = snap.runState.error
         }
     }
-
     private fun clearProjection() {
         lastSnapshot = null
         store.messages.value = emptyList()
@@ -977,6 +979,7 @@ class RustAgentChatBackend(
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _pendingApprovals.value = emptyList()
         _configOptions.value = emptyList()
+        _plans.value = emptyList()
         _nativeExt.value = JsonNull
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
@@ -984,11 +987,9 @@ class RustAgentChatBackend(
             _acpControls.value = null
         }
     }
-
     private fun refreshAcpControls() {
         _acpControls.value = activeKey?.conversationId?.let(::controls)
     }
-
     private fun extractModels(snap: SessionSnapshot) {
         if (provider == ProviderId.DSH) dshNativeSelectedModel(snap.nativeExt)?.let { _selectedModelId.value = it }
         val (models, selectedModelId) = snap.projectChatModels()
