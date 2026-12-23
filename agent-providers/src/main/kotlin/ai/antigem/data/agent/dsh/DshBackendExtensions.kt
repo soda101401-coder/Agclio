@@ -35,6 +35,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 import ai.antigem.data.agent.dsh.DshBackendService.*
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
@@ -156,14 +159,26 @@ internal suspend fun DshBackendService.searchMarketImpl(
     limit: Int = 50
 ): Result<List<DshMarketPlugin>> = withRpc { it.searchMarket(url, text, offset, limit) }
 
-internal suspend fun DshBackendService.describeSettingsImpl(): Result<List<DshSettingsNamespace>> = withRpc { it.describeSettings() }
+internal suspend fun DshBackendService.describeSettingsImpl(): Result<List<DshSettingsNamespace>> =
+    withModelSettings { DshExtensionsProtocol.decodeSettingsNamespaces(it("settings_describe", buildJsonObject {})) }
 
 internal suspend fun DshBackendService.mutateSettingsImpl(
     ns: String,
     ops: List<DshSettingsOp>,
     expectedRevision: Int? = null
-): Result<DshSettingsNamespace> = withRpc(replaySafe = false) { client ->
-    mutateDshSettingsWithReceipt(client, ns, ops, expectedRevision)
+): Result<DshSettingsNamespace> {
+    // Never deliver DSH provider credentials through an unrelated remote Bridge.
+    val owner = settingsOwner(localBridgeOnly = true)
+        ?: return withRpc(replaySafe = false) { mutateDshSettingsWithReceipt(it, ns, ops, expectedRevision) }
+    return owner.withSettingsOwner("model-settings", localBridgeOnly = true) { call ->
+        val receipt = call("settings_mutate", buildJsonObject {
+            put("ns", ns)
+            put("ops", buildJsonArray { ops.forEach { add(it.toJson()) } })
+            expectedRevision?.let { put("expectedRevision", it) }
+        })
+        DshExtensionsProtocol.decodeSettingsNamespace(receipt)?.takeIf { it.ns == ns && it.revision != null }
+            ?: error(context.getString(R.string.agclio_dsh_settings_readback_unconfirmed))
+    }
 }
 
 private suspend fun DshBackendService.mutateDshSettingsWithReceipt(
@@ -197,10 +212,30 @@ private suspend fun DshBackendService.mutateDshSettingsWithReceipt(
     return confirmed ?: error(readbackMessage)
 }
 
-internal suspend fun DshBackendService.listProvidersImpl(): Result<List<DshProviderInfo>> = withRpc { it.listProviders() }
+private suspend fun <T> DshBackendService.withModelSettings(
+    write: Boolean = false,
+    block: suspend (DshSettingsCall) -> T,
+): Result<T> = withSettingsCall("model-settings", write, ::legacyModelSettingsWire, localBridgeOnly = true, block = block)
+
+private fun legacyModelSettingsWire(action: String, params: JsonObject): Pair<String, JsonObject> = when (action) {
+    "settings_describe" -> "settings/describe" to params
+    "list_providers" -> "llm/listProviders" to params
+    "list_configurable_providers" -> "llm/listConfigurableProviders" to params
+    "discover_provider_models" -> "llm/discoverModels" to params
+    "describe_credentials" -> "credentials/describe" to params
+    "set_api_key" -> "credentials/set" to buildJsonObject {
+        put("ref", params.getValue("ref"))
+        put("value", params.getValue("apiKey"))
+    }
+    "clear_api_key" -> "credentials/unset" to params
+    else -> error("Unknown DSH model settings request")
+}
+
+internal suspend fun DshBackendService.listProvidersImpl(): Result<List<DshProviderInfo>> =
+    withModelSettings { DshExtensionsProtocol.decodeProviderList(it("list_providers", buildJsonObject {})) }
 
 internal suspend fun DshBackendService.listConfigurableProvidersImpl(): Result<List<DshConfigurableProvider>> =
-    withRpc { it.listConfigurableProviders() }
+    withModelSettings { DshExtensionsProtocol.decodeConfigurableProviders(it("list_configurable_providers", buildJsonObject {})) }
 
 internal suspend fun DshBackendService.discoverModelsImpl(
     settingsNs: String,
@@ -208,24 +243,37 @@ internal suspend fun DshBackendService.discoverModelsImpl(
     baseURL: String? = null,
     api: String? = null,
     apiKey: String? = null
-): Result<List<DshDiscoveredModel>> = withRpc { client ->
-    client.discoverModels(
-        settingsNs = settingsNs,
-        provider = provider,
-        baseURL = baseURL,
-        api = api,
-        apiKey = apiKey
-    )
+): Result<List<DshDiscoveredModel>> = withModelSettings { call ->
+    DshExtensionsProtocol.decodeDiscoveredModels(call("discover_provider_models", buildJsonObject {
+        put("settingsNs", settingsNs)
+        put("request", buildJsonObject {
+            provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
+            baseURL?.takeIf { it.isNotBlank() }?.let { put("baseURL", it) }
+            api?.takeIf { it.isNotBlank() }?.let { put("api", it) }
+            apiKey?.takeIf { it.isNotBlank() }?.let { put("apiKey", it) }
+        })
+    }))
 }
 
 internal suspend fun DshBackendService.describeCredentialsImpl(refs: List<String>): Result<Map<String, DshCredentialInfo>> =
-    withRpc { it.describeCredentials(refs) }
+    if (refs.isEmpty()) Result.success(emptyMap()) else withModelSettings { call ->
+        DshExtensionsProtocol.decodeCredentialMap(call("describe_credentials", buildJsonObject {
+            put("refs", buildJsonArray { refs.forEach { add(JsonPrimitive(it)) } })
+        }))
+    }
 
 internal suspend fun DshBackendService.setCredentialImpl(ref: String, value: String): Result<Unit> =
-    withRpc { it.setProviderKey(apiKey = value, ref = ref) }
+    withModelSettings(write = true) { call ->
+        require(value.isNotBlank()) { "API key must not be blank" }
+        call("set_api_key", buildJsonObject { put("ref", ref); put("apiKey", value.trim()) })
+        Unit
+    }
 
 internal suspend fun DshBackendService.unsetCredentialImpl(ref: String): Result<Unit> =
-    withRpc { it.clearProviderKey(ref = ref) }
+    withModelSettings(write = true) { call ->
+        call("clear_api_key", buildJsonObject { put("ref", ref) })
+        Unit
+    }
 
 internal suspend fun DshBackendService.editGoalImpl(objective: String): Result<DshGoalState?> = withRpc { client ->
     val sid = _currentConversation.value?.id ?: error("没有活跃会话")

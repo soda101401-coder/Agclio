@@ -77,7 +77,23 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                     assert!(!headers.contains_key("origin"));
                 }
                 seen.lock().unwrap().push((ep.clone(), body["payload"]["args"].clone()));
+                let args = &body["payload"]["args"];
+                if (ep == "llm/discoverModels" && args["settingsNs"] == "rejected")
+                    || (ep == "credentials/set" && args["ref"] == "REJECTED") {
+                    return Json(json!({ "type": "server-response", "result": { "ok": false,
+                        "error": {"code":"fixture/rejected","message":"fixture-secret must not be reflected" } } }));
+                }
                 let val = match ep.as_str() {
+                    "llm/listProviders" => json!([{"id":"fixture"}]),
+                    "llm/listConfigurableProviders" => json!([{"provider":"custom","settingsNs":"models"}]),
+                    "llm/discoverModels" => json!([{"id":"fixture-model"}]),
+                    "credentials/describe" => json!({"MODEL_KEY":{"configured":true,"masked":"••••"}}),
+                    "credentials/set" => json!({"value":"fixture-secret"}),
+                    "settings/mutate" if args["ns"] == "confirmed" =>
+                        json!({"ns":"confirmed","revision":3,"value":{"models":["native"]}}),
+                    "settings/describe" => json!({"writable":false,"namespaces":[
+                        {"ns":"readback","revision":5,"value":{"models":["readback"]}}
+                    ]}),
                     "session/list" => json!({ "items": [{ "sessionId": "sess-1", "title": "Mux Chat", "running": false }] }),
                     "session/create" => json!({ "sessionId": "sess-1", "agentPreset": "standard" }),
                     "session/fork" => {
@@ -185,6 +201,38 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     driver.native_action(&ctx, &settings, "schedule_delete", json!({"id":"ended", "expectedUpdatedAt":null})).await.unwrap();
     assert!(driver.native_action(&ctx, &settings, "schedule_run", json!({"id":"missing"})).await.is_err());
     assert!(driver.native_action(&ctx, &settings, "schedule_run", json!({"id":"existing"})).await.is_ok());
+    let models = SessionKey::validated("work", ProviderId::Dsh, "model-settings").unwrap();
+    assert_eq!(driver.native_action(&ctx, &models, "list_providers", json!({})).await.unwrap()[0]["id"], "fixture");
+    assert_eq!(driver.native_action(&ctx, &models, "list_configurable_providers", json!({})).await.unwrap()[0]["provider"], "custom");
+    let discovery = json!({"settingsNs":"models","request":{"baseURL":"http://models.fixture","api":"openai","apiKey":"fixture-secret"}});
+    assert_eq!(driver.native_action(&ctx, &models, "discover_provider_models", discovery.clone()).await.unwrap()[0]["id"], "fixture-model");
+    assert_eq!(driver.native_action(&ctx, &models, "describe_credentials", json!({"refs":["MODEL_KEY"]})).await.unwrap()["MODEL_KEY"]["masked"], "••••");
+    let set = driver.native_action(&ctx, &models, "set_api_key", json!({"ref":"MODEL_KEY","apiKey":" fixture-secret "})).await.unwrap();
+    assert!(set.is_null());
+    let rejected = driver.native_action(&ctx, &models, "set_api_key", json!({"ref":"REJECTED","apiKey":"fixture-secret"})).await.unwrap_err();
+    assert_eq!(rejected.message, "DSH could not save the credential");
+    let rejected = driver.native_action(&ctx, &models, "discover_provider_models", json!({"settingsNs":"rejected","request":{"apiKey":"fixture-secret"}})).await.unwrap_err();
+    assert_eq!(rejected.message, "DSH could not discover models with the supplied credential");
+    assert!(driver.native_action(&ctx, &models, "clear_api_key", json!({"ref":"MODEL_KEY"})).await.unwrap().is_null());
+    let ops = json!([{"op":"set","path":["models"],"value":["native"]}]);
+    assert_eq!(driver.native_action(&ctx, &models, "settings_mutate", json!({"ns":"confirmed","ops":ops,"expectedRevision":2})).await.unwrap()["revision"], 3);
+    let readback = driver.native_action(&ctx, &models, "settings_mutate", json!({"ns":"readback","ops":ops})).await.unwrap();
+    assert_eq!(readback["revision"], 5);
+    assert_eq!(readback["writable"], false);
+    assert!(driver.native_action(&ctx, &models, "settings_mutate", json!({"ns":"unknown","ops":ops})).await.is_err());
+    if with_host {
+        let foreign = SessionKey::validated("other", ProviderId::Dsh, "model-settings").unwrap();
+        let other = DriverContext { profile: "other".into(), ..ctx.clone() };
+        assert!(driver.native_action(&other, &foreign, "set_api_key", json!({"ref":"FOREIGN","apiKey":"fixture-secret"})).await.is_err());
+    }
+    let wire = seen_rpcs.lock().unwrap().clone();
+    assert_eq!(wire.iter().filter(|(ep, _)| ep == "settings/mutate").count(), 3);
+    assert_eq!(wire.iter().filter(|(ep, _)| ep == "settings/describe").count(), 2);
+    assert!(wire.iter().any(|(ep, args)| ep == "settings/mutate" && args["expectedRevision"] == 2 && args["ops"] == ops));
+    assert!(wire.iter().any(|(ep, args)| ep == "settings/mutate" && args["ns"] == "readback" && args.get("expectedRevision").is_none()));
+    assert!(wire.iter().any(|(ep, args)| ep == "llm/discoverModels" && *args == discovery));
+    assert_eq!(wire.iter().filter(|(ep, _)| ep == "credentials/set").count(), 2);
+    assert!(wire.iter().any(|(ep, args)| ep == "credentials/set" && *args == json!({"ref":"MODEL_KEY","value":"fixture-secret"})));
     let pricing = driver.native_action(&ctx, &created.key, "estimate_token_pricing", json!({
         "modelId": "deepseek-account:deepseek-flash", "promptTokens": 1_000_000, "outputTokens": 1_000_000,
         "currency": "CNY", "timestampMs": 1_787_190_000_000_i64

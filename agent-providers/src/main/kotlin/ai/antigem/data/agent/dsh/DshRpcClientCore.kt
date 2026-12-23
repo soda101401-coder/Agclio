@@ -4,16 +4,12 @@ import ai.antigem.protocol.dsh.DshAccountBalance
 import ai.antigem.protocol.dsh.DshAccountNotification
 import ai.antigem.protocol.dsh.DshAccountProfile
 import ai.antigem.protocol.dsh.DshAccountView
-import ai.antigem.protocol.dsh.DshConfigurableProvider
-import ai.antigem.protocol.dsh.DshCredentialInfo
-import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshModelSelection
 import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshProtocol
 import ai.antigem.protocol.dsh.DshProtocolException
-import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshSessionCreated
@@ -462,45 +458,6 @@ internal suspend fun DshRpcClient.setProviderKeyImpl(apiKey: String, ref: String
             put("value", JsonPrimitive(apiKey.trim()))
         }
     )
-}
-
-internal suspend fun DshRpcClient.describeCredentialsImpl(refs: List<String>): Map<String, DshCredentialInfo> {
-    if (refs.isEmpty()) return emptyMap()
-    val res = call(
-        "credentials/describe",
-        buildJsonObject {
-            put("refs", buildJsonArray { refs.forEach { add(JsonPrimitive(it)) } })
-        }
-    )
-    return DshExtensionsProtocol.decodeCredentialMap(res)
-}
-
-internal suspend fun DshRpcClient.listProvidersImpl(): List<DshProviderInfo> =
-    DshExtensionsProtocol.decodeProviderList(call("llm/listProviders"))
-
-internal suspend fun DshRpcClient.listConfigurableProvidersImpl(): List<DshConfigurableProvider> =
-    DshExtensionsProtocol.decodeConfigurableProviders(call("llm/listConfigurableProviders"))
-
-internal suspend fun DshRpcClient.discoverModelsImpl(
-    settingsNs: String,
-    provider: String?,
-    baseURL: String?,
-    api: String?,
-    apiKey: String?
-): List<DshDiscoveredModel> {
-    val res = call(
-        "llm/discoverModels",
-        buildJsonObject {
-            put("settingsNs", JsonPrimitive(settingsNs))
-            put("request", buildJsonObject {
-                provider?.takeIf { it.isNotBlank() }?.let { put("provider", JsonPrimitive(it)) }
-                baseURL?.takeIf { it.isNotBlank() }?.let { put("baseURL", JsonPrimitive(it)) }
-                api?.takeIf { it.isNotBlank() }?.let { put("api", JsonPrimitive(it)) }
-                apiKey?.takeIf { it.isNotBlank() }?.let { put("apiKey", JsonPrimitive(it)) }
-            })
-        }
-    )
-    return DshExtensionsProtocol.decodeDiscoveredModels(res)
 }
 
 internal suspend fun DshRpcClient.clearProviderKeyImpl(ref: String) {

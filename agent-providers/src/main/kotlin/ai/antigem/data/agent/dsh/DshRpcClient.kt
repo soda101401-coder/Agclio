@@ -7,10 +7,7 @@ import ai.antigem.protocol.dsh.DshAccountProfile
 import ai.antigem.protocol.dsh.DshAccountView
 import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
-import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshConnectorAccount
-import ai.antigem.protocol.dsh.DshCredentialInfo
-import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshGoalState
 import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
@@ -25,7 +22,6 @@ import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshPromptImage
-import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshRpcOutcome
 import ai.antigem.protocol.dsh.DshSessionCreated
@@ -248,22 +244,6 @@ class DshRpcClient(
 
     suspend fun setProviderKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY") =
         setProviderKeyImpl(apiKey, ref)
-
-    suspend fun describeCredentials(refs: List<String>): Map<String, DshCredentialInfo> =
-        describeCredentialsImpl(refs)
-
-    suspend fun listProviders(): List<DshProviderInfo> = listProvidersImpl()
-
-    suspend fun listConfigurableProviders(): List<DshConfigurableProvider> =
-        listConfigurableProvidersImpl()
-
-    suspend fun discoverModels(
-        settingsNs: String,
-        provider: String? = null,
-        baseURL: String? = null,
-        api: String? = null,
-        apiKey: String? = null
-    ): List<DshDiscoveredModel> = discoverModelsImpl(settingsNs, provider, baseURL, api, apiKey)
 
     suspend fun clearProviderKey(ref: String = "DEEPSEEK_API_KEY") = clearProviderKeyImpl(ref)
 

@@ -7,9 +7,11 @@ import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
@@ -121,10 +123,12 @@ class DshNativeChat(
     private fun error(message: String?) { if (message != null) backend.reportDshFailure(message) }
     private fun Throwable.rethrowCancellation() { if (this is CancellationException) throw this }
 
-    internal suspend fun <T> withScheduleOwner(
-        targetSession: String?,
-        run: suspend (DshScheduleCall) -> T,
+    internal suspend fun <T> withSettingsOwner(
+        settingsKey: String,
+        localBridgeOnly: Boolean,
+        run: suspend (DshSettingsCall) -> T,
     ): Result<T> = runCatching {
+        check(!localBridgeOnly || !AuthPreferences.isRemoteEndpoint()) { "DSH settings require the local Bridge" }
         val boundProfile = profile()
         val selected = runtime()
         val remoteOrigin = remoteRoute?.identity()?.first
@@ -132,19 +136,19 @@ class DshNativeChat(
         val instance = if (remoteOrigin != null) requireNotNull(remoteRoute).ensure(retireLegacyConnection = false)
             else warm(selected, false)
         val generation = LocalServerManager.rustHostConnection().generation
-        fun current(): Boolean = profile() == boundProfile &&
+        fun current(): Boolean = (!localBridgeOnly || !AuthPreferences.isRemoteEndpoint()) && profile() == boundProfile &&
             remoteRoute?.identity()?.first == remoteOrigin &&
             (if (remoteOrigin == null) runtime() == selected else remoteRoute?.instance() == instance) &&
             LocalServerManager.rustHostConnection().generation == generation &&
             RustPublicServices.sharedBridgeScope() == initialBridge
-        check(current()) { "DSH schedule connection changed" }
+        check(current()) { "DSH settings connection changed" }
         run { action, params ->
-            check(current()) { "DSH schedule connection changed" }
+            check(current()) { "DSH settings connection changed" }
             val result = client.nativeAction(
-                SessionKey(boundProfile, ProviderId.DSH, targetSession ?: "schedules"),
+                SessionKey(boundProfile, ProviderId.DSH, settingsKey),
                 action, params, extraHeaders = header(instance), mayDispatch = ::current,
             ).getOrThrow()
-            check(current()) { "DSH schedule connection changed" }
+            check(current()) { "DSH settings connection changed" }
             result
         }
     }.onFailure { it.rethrowCancellation() }
@@ -429,6 +433,36 @@ class DshNativeChat(
                 (remoteRoute?.configured() != true || it.nativeExt.obj("dshOwner").str("generation") == remoteRoute?.instance())
         }
             ?.messages?.map { it.toChatMessage(id) }.orEmpty()
+    }
+}
+
+internal typealias DshSettingsCall = suspend (String, JsonObject) -> JsonElement
+
+internal fun DshBackendService.settingsOwner(localBridgeOnly: Boolean): DshNativeChat? =
+    nativeSettingsOwner?.takeIf {
+        (!localBridgeOnly || !AuthPreferences.isRemoteEndpoint()) &&
+            (preferences.remoteBaseUrl.value.isBlank() || it.remoteRoute?.configured() == true)
+    }
+
+internal suspend fun <T> DshBackendService.withSettingsCall(
+    settingsKey: String,
+    write: Boolean = false,
+    legacyWire: (String, JsonObject) -> Pair<String, JsonObject>,
+    localBridgeOnly: Boolean = false,
+    block: suspend (DshSettingsCall) -> T,
+): Result<T> = settingsOwner(localBridgeOnly)?.withSettingsOwner(settingsKey, localBridgeOnly, block)
+    ?: withRpc(replaySafe = !write) { client ->
+    // No Rust-owned match only for the explicitly separate DSH transport.
+    val origin = currentCacheOrigin()
+    val authority = preferences.remoteHostHeader.value
+    val storage = AgentPersistentStorage.activeProfile(context)
+    block { action, params ->
+        fun current() = rpc === client && currentCacheOrigin() == origin &&
+            preferences.remoteHostHeader.value == authority && AgentPersistentStorage.activeProfile(context) == storage
+        check(current()) { "DSH settings connection changed" }
+        val (path, args) = legacyWire(action, params)
+        client.call(path, args, replaySafe = !write)
+            .also { check(current()) { "DSH settings connection changed" } }
     }
 }
 

@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
@@ -11,28 +10,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal typealias DshScheduleCall = suspend (String, JsonObject) -> JsonElement
-
 private suspend fun <T> DshBackendService.withScheduleCall(
     write: Boolean = false,
     targetSession: String? = null,
-    block: suspend (DshScheduleCall) -> T,
-): Result<T> = nativeScheduleOwner?.takeIf {
-    preferences.remoteBaseUrl.value.isBlank() || it.remoteRoute?.configured() == true
-}?.withScheduleOwner(targetSession, block) ?: withRpc(replaySafe = !write) { client ->
-    // No Rust-owned match only for the explicitly separate DSH transport.
-    val origin = currentCacheOrigin()
-    val authority = preferences.remoteHostHeader.value
-    val storage = AgentPersistentStorage.activeProfile(context)
-    block { action, params ->
-        fun current() = rpc === client && currentCacheOrigin() == origin &&
-            preferences.remoteHostHeader.value == authority && AgentPersistentStorage.activeProfile(context) == storage
-        check(current()) { "DSH schedule connection changed" }
-        val (path, args) = legacyScheduleWire(action, params)
-        client.call(path, args, replaySafe = !write)
-            .also { check(current()) { "DSH schedule connection changed" } }
-    }
-}
+    block: suspend (DshSettingsCall) -> T,
+): Result<T> = withSettingsCall(targetSession ?: "schedules", write, ::legacyScheduleWire, block = block)
 
 internal fun legacyScheduleWire(action: String, params: JsonObject): Pair<String, JsonObject> = when (action) {
     "schedules_list" -> "schedule/catalog" to params
@@ -58,11 +40,11 @@ internal fun legacyScheduleWire(action: String, params: JsonObject): Pair<String
     }
 }
 
-private suspend fun DshBackendService.loadSchedules(call: DshScheduleCall): List<DshScheduleEntry> =
+private suspend fun DshBackendService.loadSchedules(call: DshSettingsCall): List<DshScheduleEntry> =
     DshExtensionsProtocol.decodeScheduleCatalog(call("schedules_list", buildJsonObject {}))
         .also { _schedules.value = it }
 
-private suspend fun DshBackendService.afterScheduleWrite(call: DshScheduleCall) {
+private suspend fun DshBackendService.afterScheduleWrite(call: DshSettingsCall) {
     runCatching { loadSchedules(call) }.onFailure { if (it is CancellationException) throw it }
 }
 

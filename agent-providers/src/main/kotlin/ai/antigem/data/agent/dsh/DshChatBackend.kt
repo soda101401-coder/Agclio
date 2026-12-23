@@ -97,7 +97,7 @@ class DshChatBackend(
 
     private val app = context.applicationContext
     val service = DshBackendService(app, scope, autoConnectLocalChat = nativeChat == null,
-        preferences = nativeChat?.remoteRoute?.preferences ?: DshPreferences(app), nativeScheduleOwner = nativeChat)
+        preferences = nativeChat?.remoteRoute?.preferences ?: DshPreferences(app), nativeSettingsOwner = nativeChat)
     val localTeam = DshLocalTeam(this)
 
     init {

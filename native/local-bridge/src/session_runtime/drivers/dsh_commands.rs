@@ -64,6 +64,9 @@ impl ProviderDriver for DshDriver {
                 "list_skills".to_owned(),
                 "list_permission_presets".to_owned(),
                 "list_agent_presets".to_owned(),
+                "list_providers".to_owned(),
+                "list_configurable_providers".to_owned(),
+                "discover_provider_models".to_owned(),
                 "settings_describe".to_owned(),
                 "settings_mutate".to_owned(),
             ],
@@ -495,8 +498,10 @@ impl ProviderDriver for DshDriver {
                         .ok_or_else(|| DriverError::bad_request("set_api_key requires non-empty apiKey"))?;
                     let ref_name = params["ref"].as_str().unwrap_or("DEEPSEEK_API_KEY");
                     self.call_rpc(&ep, "credentials/set", json!({ "ref": ref_name, "value": key_val })).await
+                        .map(|_| Value::Null)
+                        .map_err(|error| private_dsh_failure(error, "DSH could not save the credential"))
                 }
-                "clear_api_key" => self.call_rpc(&ep, "credentials/unset", json!({ "ref": params["ref"].as_str().unwrap_or("DEEPSEEK_API_KEY") })).await,
+                "clear_api_key" => self.call_rpc(&ep, "credentials/unset", json!({ "ref": params["ref"].as_str().unwrap_or("DEEPSEEK_API_KEY") })).await.map(|_| Value::Null),
                 "describe_credentials" => self.call_rpc(&ep, "credentials/describe", json!({ "refs": params["refs"].as_array().cloned().unwrap_or_else(|| vec![json!("DEEPSEEK_API_KEY")]) })).await,
                 "list_models" => match self.call_rpc(&ep, "session/modelCatalog", json!({})).await {
                     Ok(v) => Ok(v),
@@ -563,11 +568,50 @@ impl ProviderDriver for DshDriver {
                 "list_permission_presets" => self.call_rpc(&ep, "permissionPresets/catalog", json!({})).await,
                 "list_agent_presets" => self.call_rpc(&ep, "agentPresets/list", json!({})).await,
                 "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await,
-                "settings_mutate" => self.call_rpc(&ep, "settings/mutate", params).await,
+                "settings_mutate" => {
+                    let ns = params["ns"].as_str().filter(|ns| !ns.is_empty())
+                        .ok_or_else(|| DriverError::bad_request("DSH settings namespace is required"))?.to_owned();
+                    let receipt = self.call_rpc(&ep, "settings/mutate", params).await?;
+                    if confirmed_dsh_namespace(&receipt, &ns) {
+                        return Ok(receipt);
+                    }
+                    // Some native versions acknowledge a mutation without its descriptor.
+                    // Read back once on the same owner; never replay the write.
+                    let unconfirmed = || DriverError::internal("DSH settings were not confirmed by the selected runtime");
+                    let catalog = self.call_rpc(&ep, "settings/describe", json!({})).await.map_err(|_| unconfirmed())?;
+                    let rows = catalog["namespaces"].as_array().or_else(|| catalog["items"].as_array()).or_else(|| catalog.as_array());
+                    let mut confirmed = rows.and_then(|rows| rows.iter().find(|row| confirmed_dsh_namespace(row, &ns)))
+                        .cloned().ok_or_else(unconfirmed)?;
+                    if catalog["writable"].as_bool() == Some(false) {
+                        confirmed["writable"] = json!(false);
+                    }
+                    Ok(confirmed)
+                }
+                "list_providers" => self.call_rpc(&ep, "llm/listProviders", json!({})).await,
+                "list_configurable_providers" => self.call_rpc(&ep, "llm/listConfigurableProviders", json!({})).await,
+                "discover_provider_models" => {
+                    let has_unsaved_key = params["request"]["apiKey"].as_str().is_some_and(|key| !key.is_empty());
+                    self.call_rpc(&ep, "llm/discoverModels", params).await.map_err(|error| {
+                        if has_unsaved_key { private_dsh_failure(error, "DSH could not discover models with the supplied credential") }
+                        else { error }
+                    })
+                }
                 _ => Err(DriverError::not_implemented(format!("Unsupported DSH action '{action}'"))),
             }
         })
     }
+}
+
+fn confirmed_dsh_namespace(receipt: &Value, ns: &str) -> bool {
+    ["ns", "namespace", "id"].iter().find_map(|name| receipt[*name].as_str()) == Some(ns)
+        && receipt["revision"].as_i64().is_some_and(|rev| i32::try_from(rev).is_ok())
+        && receipt["value"].is_object()
+}
+
+fn private_dsh_failure(mut error: DriverError, message: &'static str) -> DriverError {
+    // Native body/diagnostics may repeat a supplied write-only value.
+    error.message = message.to_owned();
+    error
 }
 
 // session/follow supplies the opening projection cut. A single session/control
