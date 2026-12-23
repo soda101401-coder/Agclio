@@ -269,6 +269,7 @@ class RustAgentChatBackend(
         content: String,
         attachments: List<ChatAttachment>,
         conversationId: String? = null,
+        paseoTurnBehavior: String? = null,
         onNotSent: (String) -> Unit = {},
         onAccepted: (String) -> Unit = {},
     ): Boolean {
@@ -357,6 +358,9 @@ class RustAgentChatBackend(
                 attachments = sessionAttachments,
                 params = buildJsonObject {
                     if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
+                    if (provider == ProviderId.PASEO) {
+                        paseoTurnBehavior?.let { put("activeTurnBehavior", it) }
+                    }
                 },
                 extraHeaders = headers,
             ).onSuccess {
@@ -390,17 +394,57 @@ class RustAgentChatBackend(
         }
     }
 
-    fun respondApproval(requestId: String, result: JsonElement? = null, error: JsonElement? = null) {
-        val key = activeKey ?: return
+    fun respondCurrentApproval(
+        conversationId: String,
+        approval: ApprovalItem,
+        result: JsonElement? = null,
+        error: JsonElement? = null,
+        onFailure: (String) -> Unit = {},
+    ): Boolean = respondApproval(
+        requestId = approval.requestId,
+        result = result,
+        error = error,
+        expectedConversationId = conversationId,
+        onFailure = onFailure,
+        expectedApproval = approval,
+    )
+
+    fun respondApproval(
+        requestId: String,
+        result: JsonElement? = null,
+        error: JsonElement? = null,
+        expectedConversationId: String? = null,
+        onFailure: (String) -> Unit = {},
+    ): Boolean = respondApproval(requestId, result, error, expectedConversationId, onFailure, null)
+
+    private fun respondApproval(
+        requestId: String,
+        result: JsonElement?,
+        error: JsonElement?,
+        expectedConversationId: String?,
+        onFailure: (String) -> Unit,
+        expectedApproval: ApprovalItem?,
+    ): Boolean {
+        val owner = focus ?: return false
+        fun stillCurrent(): Boolean = isCurrentFocus(owner) &&
+            (expectedConversationId == null || owner.key.conversationId == expectedConversationId) &&
+            (expectedApproval == null ||
+                lastSnapshot?.takeIf { it.key == owner.key }?.pendingApprovals?.any { it === expectedApproval } == true)
+        if (!stillCurrent()) return false
         scope.launch {
+            if (!stillCurrent()) return@launch
             client.respondApproval(
-                key = key,
+                key = owner.key,
                 requestId = requestId,
                 result = result,
                 error = error,
                 extraHeaders = extraHeadersProvider(),
-            )
+            ).onFailure { err ->
+                if (err is CancellationException) throw err
+                if (isCurrentFocus(owner)) onFailure(err.message ?: "Failed to respond to approval")
+            }
         }
+        return true
     }
 
     fun updateConfig(patch: JsonElement) {
@@ -504,18 +548,24 @@ class RustAgentChatBackend(
         }
     }
 
-    fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
-        val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
+    fun compactConversation(
+        id: String,
+        params: JsonElement = JsonObject(emptyMap()),
+        onFailure: (String) -> Unit = {},
+    ): Boolean {
+        val owner = focus?.takeIf { it.key.conversationId == id && isCurrentFocus(it) } ?: return false
         scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.compactSession(key, params = params, extraHeaders = extraHeadersProvider())
+            if (!isCurrentFocus(owner)) return@launch
+            client.compactSession(owner.key, params = params, extraHeaders = extraHeadersProvider())
                 .onFailure { err ->
                     if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                    if (!isCurrentFocus(owner)) return@onFailure
+                    val message = err.message ?: "Failed to compact session"
+                    store.conversationError.value = message
+                    onFailure(message)
                 }
         }
+        return true
     }
 
     fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {

@@ -417,6 +417,7 @@ internal fun ChatViewModel.sendNow(
                 rustPaseo.sendMessageWithAttachments(
                     content = prompt,
                     attachments = batchAttachments,
+                    paseoTurnBehavior = paseoTurnBehavior,
                     onNotSent = recoverUnsent,
                     onAccepted = { acceptedId -> armMemory(acceptedId) },
                 )

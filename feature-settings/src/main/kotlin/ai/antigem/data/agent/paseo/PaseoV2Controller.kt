@@ -2,10 +2,12 @@ package ai.antigem.data.agent.paseo
 
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.ApprovalItem
 import ai.antigem.data.session.PaseoV2Config
 import ai.antigem.data.session.PaseoV2ConfigUpdateRequest
 import ai.antigem.data.session.PaseoV2Status
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
@@ -17,8 +19,12 @@ import ai.antigem.data.remote.SlashCommandItem
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONObject
@@ -93,8 +99,27 @@ class PaseoV2Controller(
     private val _usage = MutableStateFlow<Map<String, PaseoChatUsage>>(emptyMap())
     val usage: StateFlow<Map<String, PaseoChatUsage>> = _usage.asStateFlow()
 
-    private val _permissions = MutableStateFlow<Map<String, PaseoPermission>>(emptyMap())
-    val permissions: StateFlow<Map<String, PaseoPermission>> = _permissions.asStateFlow()
+    // Resolve the provider lazily: ChatViewModel creates the registry after this controller.
+    private val projectedPermissions: StateFlow<Map<String, Pair<PaseoPermission, ApprovalItem>>> by lazy {
+        val rust = rustBackendProvider()
+            ?: return@lazy MutableStateFlow(emptyMap<String, Pair<PaseoPermission, ApprovalItem>>())
+        combine(rust.currentConversation, rust.pendingApprovals) { conversation, pending ->
+            if (conversation?.paseo != true) return@combine emptyMap()
+            pending.mapNotNull { approval ->
+                if (approval.kind != "paseo_permission" || approval.requestId.isBlank()) return@mapNotNull null
+                val payload = approval.payload as? JsonObject ?: return@mapNotNull null
+                val request = JSONObject(payload.toString())
+                if (request.optString("id", approval.requestId) != approval.requestId) return@mapNotNull null
+                request.put("id", approval.requestId)
+                val card = PaseoPermission(conversation.id, request, request.optString("serverId"))
+                card.key to (card to approval)
+            }.toMap()
+        }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    }
+    val permissions: StateFlow<Map<String, PaseoPermission>> by lazy {
+        projectedPermissions.map { entries -> entries.mapValues { it.value.first } }
+            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    }
 
     private val _submissions = MutableStateFlow<Map<String, PaseoSubmission>>(emptyMap())
     val submissions: StateFlow<Map<String, PaseoSubmission>> = _submissions.asStateFlow()
@@ -272,22 +297,42 @@ class PaseoV2Controller(
 
     fun sendMessage(
         text: String,
-        @Suppress("UNUSED_PARAMETER") activeTurnBehavior: String? = null,
+        activeTurnBehavior: String? = null,
         attachments: List<ChatAttachment> = emptyList(),
         @Suppress("UNUSED_PARAMETER") prepareContext: ((serverId: String, conversationId: String) -> Pair<String, (String) -> Unit>)? = null,
     ): Boolean {
         val rust = rustBackendProvider() ?: return false
         val id = rust.currentConversation.value?.id ?: return false
-        return rust.sendPrompt(id, text, attachments)
+        return rust.sendMessageWithAttachments(
+            content = text,
+            attachments = attachments,
+            conversationId = id.takeUnless(rust::isDraft),
+            paseoTurnBehavior = activeTurnBehavior,
+        )
     }
 
     fun answerPermission(displayed: PaseoPermission, action: PaseoPermissionAction) {
-        rustBackendProvider()?.answerApproval(displayed.agentId, displayed.requestId, action.id ?: action.behavior)
+        if (displayed.isQuestion || action !in displayed.actions) return
+        val response = JSONObject().put("behavior", action.behavior)
+        action.id?.let { response.put("selectedActionId", it) }
+        submitApproval(displayed, response)
     }
 
     fun answerQuestion(displayed: PaseoPermission, answers: Map<String, List<String>>?) {
-        val choice = answers?.values?.flatten()?.joinToString(", ")?.takeIf { it.isNotBlank() }
-        rustBackendProvider()?.answerApproval(displayed.agentId, displayed.requestId, choice)
+        val form = displayed.questionForm ?: return
+        val response = if (answers == null) form.dismissResponse() else form.answerResponse(answers) ?: return
+        submitApproval(displayed, response)
+    }
+
+    private fun submitApproval(displayed: PaseoPermission, response: JSONObject) {
+        val (current, approval) = projectedPermissions.value[displayed.key] ?: return
+        if (current !== displayed) return
+        rustBackendProvider()?.respondCurrentApproval(
+            conversationId = displayed.agentId,
+            approval = approval,
+            result = SessionRuntimeJson.parseToJsonElement(response.toString()),
+            onFailure = { _error.value = it },
+        )
     }
 
     suspend fun loadMessages(conversationId: String): List<ChatMessage> =
