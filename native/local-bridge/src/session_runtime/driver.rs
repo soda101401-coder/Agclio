@@ -68,6 +68,12 @@ pub struct DriverContext {
 pub trait ProviderDriver: Send + Sync {
     fn id(&self) -> ProviderId;
 
+    /// Admit dispatch only to an already-published native session with
+    /// the supplied live runtime identity. Never select a fallback owner.
+    fn verify_dispatch_owner(&self, _ctx: &DriverContext, _key: &SessionKey) -> Result<(), DriverError> {
+        Err(DriverError::not_implemented("This provider has no verified Team dispatch binding"))
+    }
+
     fn capabilities(&self) -> super::types::ProviderCapabilities {
         super::types::ProviderCapabilities::minimal(self.id())
     }

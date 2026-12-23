@@ -182,6 +182,13 @@ impl Host {
         routes.entry((profile.to_owned(), session_id.to_owned())).or_insert_with(|| execution_id.to_owned()).as_str() == execution_id
     }
 
+    pub(crate) fn owns_live_session(&self, profile: &str, session_id: &str, execution_id: &str) -> bool {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+        routes.get(&(profile.to_owned(), session_id.to_owned())).map(String::as_str) == Some(execution_id)
+            && channels.get(execution_id).is_some_and(|channel| channel.profile == profile)
+    }
+
     pub(crate) fn has_live_session(&self, profile: &str, session_id: &str) -> bool {
         self.resolve_channel(profile, Some(session_id), None).is_ok()
     }

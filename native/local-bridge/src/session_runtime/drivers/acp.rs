@@ -194,6 +194,17 @@ impl ProviderDriver for AcpDriver {
         ProviderId::Acp
     }
 
+    fn verify_dispatch_owner(&self, ctx: &DriverContext, key: &SessionKey) -> Result<(), DriverError> {
+        let execution_id = ctx.instance_id.as_deref().filter(|id| !id.is_empty())
+            .ok_or_else(|| DriverError::bad_request("Team ACP dispatch requires a native execution ID"))?;
+        if ctx.profile != key.profile || key.provider != ProviderId::Acp
+            || !self.require_host()?.owns_live_session(&key.profile, &key.conversation_id, execution_id)
+        {
+            return Err(DriverError::conflict("Team ACP session owner changed; open the current session"));
+        }
+        Ok(())
+    }
+
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::acp() }
     fn session_capabilities(&self, key: &SessionKey) -> Option<crate::session_runtime::types::ProviderCapabilities> {
         self.host.as_ref()?.session_capabilities(&key.profile, &key.conversation_id)

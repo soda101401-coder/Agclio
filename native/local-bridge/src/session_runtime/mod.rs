@@ -143,7 +143,7 @@ impl SessionRuntimeBuilder {
     }
 }
 
-fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Result<DriverContext, DriverError> {
+pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Result<DriverContext, DriverError> {
     let profile = match profile_override {
         Some(p) if types::valid_profile(p.trim()) => p.trim().to_owned(),
         Some(_) => return Err(DriverError::bad_request("Invalid profile")),
@@ -169,7 +169,7 @@ fn extract_context(headers: &HeaderMap, profile_override: Option<String>) -> Res
     })
 }
 
-fn err_response(err: DriverError) -> Response {
+pub(crate) fn err_response(err: DriverError) -> Response {
     let mut body = json!({ "success": false, "error": err.message });
     if let Some(outcome) = err.outcome {
         body["outcome"] = json!(outcome);

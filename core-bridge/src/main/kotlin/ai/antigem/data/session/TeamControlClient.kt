@@ -3,6 +3,7 @@ package ai.antigem.data.session
 import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -72,43 +73,53 @@ class TeamControlClient(
         }
 
     suspend fun dispatchSend(
-        sessionId: String,
+        key: SessionKey,
+        executionId: String,
         input: JsonElement,
-        provider: ProviderId? = null,
-        profile: String? = null,
+        attachments: List<SessionAttachment> = emptyList(),
         params: JsonElement = JsonObject(emptyMap()),
         timeoutMs: Long? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
+                putDispatchTarget(key)
                 put("action", "send")
-                put("session_id", sessionId)
-                provider?.let { put("provider", it.wire) }
-                profile?.let { put("profile", it) }
                 put("input", input)
+                if (attachments.isNotEmpty()) put("attachments", JsonArray(attachments.map {
+                    SessionRuntimeJson.encodeToJsonElement(SessionAttachment.serializer(), it)
+                }))
                 put("params", params)
                 timeoutMs?.let { put("timeout_ms", it) }
             }
-            postJson("/api/local/team/control/dispatch", body, extraHeaders)["result"] ?: JsonNull
+            postJson("/api/local/team/control/dispatch", body, dispatchHeaders(executionId, extraHeaders))["result"] ?: JsonNull
         }
     }
 
     suspend fun dispatchCancel(
-        sessionId: String,
-        provider: ProviderId? = null,
-        profile: String? = null,
+        key: SessionKey,
+        executionId: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
+                putDispatchTarget(key)
                 put("action", "cancel")
-                put("session_id", sessionId)
-                provider?.let { put("provider", it.wire) }
-                profile?.let { put("profile", it) }
             }
-            postJson("/api/local/team/control/dispatch", body, extraHeaders)["result"] ?: JsonNull
+            postJson("/api/local/team/control/dispatch", body, dispatchHeaders(executionId, extraHeaders))["result"] ?: JsonNull
         }
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putDispatchTarget(key: SessionKey) {
+        put("session_id", key.conversationId)
+        put("provider", key.provider.wire)
+        put("profile", key.profile)
+    }
+
+    private fun dispatchHeaders(executionId: String, extraHeaders: Map<String, String>): Map<String, String> {
+        require(executionId.isNotBlank()) { "Team dispatch requires the current native execution ID" }
+        val name = AgclioSessionClient.INSTANCE_ID_HEADER
+        return extraHeaders.filterKeys { !it.equals(name, ignoreCase = true) } + (name to executionId)
     }
 
     private suspend fun postJson(
