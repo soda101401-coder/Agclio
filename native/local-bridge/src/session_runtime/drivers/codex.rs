@@ -132,7 +132,10 @@ impl CodexDriver {
                             project_owned_codex_frame(&store, &profile, &requests, &frame).await;
                         }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        eprintln!("[codex_driver] event bridge lagged by {skipped} frames (gen={key})");
+                        continue;
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }

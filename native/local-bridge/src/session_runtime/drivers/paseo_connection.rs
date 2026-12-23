@@ -24,6 +24,7 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot};
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_PENDING_REQUESTS: usize = 200;
 
 type PendingRequests = Arc<Mutex<HashMap<String, PendingRequest>>>;
 
@@ -135,7 +136,18 @@ impl Connection {
                         .as_str()
                         .or_else(|| packet["message"].as_str())
                         .unwrap_or("Paseo rejected the handshake");
-                    return Err(DriverError::unavailable(reason.to_owned()));
+                    let lower = reason.to_ascii_lowercase();
+                    let is_auth_rejection = ["unauthorized", "revoked", "invalid_token", "invalid_credential", "forbidden", "auth"]
+                        .iter()
+                        .any(|needle| lower.contains(needle));
+                    return Err(if is_auth_rejection {
+                        DriverError {
+                            outcome: Some("rejected"),
+                            ..DriverError::conflict(reason.to_owned())
+                        }
+                    } else {
+                        DriverError::unavailable(reason.to_owned())
+                    });
                 }
                 let msg = &packet["message"];
                 if packet["type"] == "session" && msg["type"] == "status" && msg["payload"]["status"] == "server_info" {
@@ -269,6 +281,9 @@ impl Connection {
             if pending.contains_key(&id) {
                 return Err(DriverError::conflict("Paseo request is already pending"));
             }
+            if pending.len() >= MAX_PENDING_REQUESTS {
+                return Err(DriverError::unavailable("Paseo pending request limit reached"));
+            }
             pending.insert(id.clone(), PendingRequest::new(spec.expected_response_type, reply));
         }
         let _guard = PendingGuard(pending, &id);
@@ -366,9 +381,17 @@ fn complete_request(
         || payload["success"] == false
         || payload["ok"] == false
     {
+        let server_msg = payload["error"]["message"]
+            .as_str()
+            .or_else(|| payload["error"].as_str())
+            .or_else(|| payload["message"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(512).collect::<String>())
+            .unwrap_or_else(|| "Paseo rejected the native request".to_owned());
         Err(DriverError {
             outcome: Some("rejected"),
-            ..DriverError::conflict("Paseo rejected the native request")
+            ..DriverError::conflict(server_msg)
         })
     } else {
         Ok(payload.clone())
@@ -470,9 +493,8 @@ mod tests {
             &json!({"type":"rpc_error","payload":{"requestId":"send-1","error":{"message":"denied"}}}),
             None,
         );
-        assert_eq!(
-            response.try_recv().unwrap().unwrap_err().outcome,
-            Some("rejected")
-        );
+        let err = response.try_recv().unwrap().unwrap_err();
+        assert_eq!(err.outcome, Some("rejected"));
+        assert!(err.message.contains("denied"));
     }
 }

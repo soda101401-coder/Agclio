@@ -3,23 +3,44 @@
 use crate::session_runtime::{store::SessionStore, types::{SessionDelta, SessionKey, UsageSummary}};
 use serde_json::{Value, json};
 
+/// Projects ACP `usage_update` with partial-merge semantics (omitted = keep,
+/// explicit `null` = clear, numeric = update) matching Zed / ACP v2 clients.
 pub(super) fn project_usage(store: &SessionStore, key: &SessionKey, update: &Value) {
-        if let (Some(used), Some(size)) = (update["used"].as_u64(), update["size"].as_u64()) {
-            let percent = (size > 0).then(|| ((used as f64 / size as f64) * 100.0).min(100.0) as f32);
-            store.apply_delta(
-                key,
-                SessionDelta::ContextUpdated {
-                    context_state: crate::session_runtime::types::ContextWindowState {
-                        used_tokens: used,
-                        max_tokens: size,
-                        percent,
-                    },
+    let used_field = update.get("used");
+    let size_field = update.get("size");
+    if used_field.is_some() || size_field.is_some() {
+        let existing = store
+            .inspect_snapshot(key, |snap| snap.context_state.clone())
+            .unwrap_or_default();
+        let used = match used_field {
+            Some(Value::Null) => 0,
+            Some(v) => v.as_u64().unwrap_or(existing.used_tokens),
+            None => existing.used_tokens,
+        };
+        let size = match size_field {
+            Some(Value::Null) => 0,
+            Some(v) => v.as_u64().unwrap_or(existing.max_tokens),
+            None => existing.max_tokens,
+        };
+        let percent = (size > 0).then(|| ((used as f64 / size as f64) * 100.0).min(100.0) as f32);
+        store.apply_delta(
+            key,
+            SessionDelta::ContextUpdated {
+                context_state: crate::session_runtime::types::ContextWindowState {
+                    used_tokens: used,
+                    max_tokens: size,
+                    percent,
                 },
-            );
-        }
-        if let Some(cost) = update.get("cost").filter(|v| v.is_object()) {
+            },
+        );
+    }
+    if let Some(cost) = update.get("cost") {
+        if cost.is_object() {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "cost": cost }) });
+        } else if cost.is_null() {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "cost": Value::Null }) });
         }
+    }
 }
 
 pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update: &Value) {
@@ -58,4 +79,37 @@ pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update
             patch: json!({ "lastTokenUsage": Value::Object(meta) }),
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session_runtime::types::ProviderId;
+
+    #[test]
+    fn partial_usage_update_preserves_omitted_fields_and_clears_explicit_null_cost() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Acp, "acp-u1").unwrap();
+        project_usage(&store, &key, &json!({
+            "used": 1000,
+            "size": 10000,
+            "cost": { "amount": 0.12, "currency": "USD" }
+        }));
+        let snap1 = store.snapshot(&key).unwrap();
+        assert_eq!(snap1.context_state.used_tokens, 1000);
+        assert_eq!(snap1.context_state.max_tokens, 10000);
+        assert_eq!(snap1.native_ext["cost"]["amount"], 0.12);
+
+        // Partial update with only `used` keeps existing `size` and `cost`.
+        project_usage(&store, &key, &json!({ "used": 2500 }));
+        let snap2 = store.snapshot(&key).unwrap();
+        assert_eq!(snap2.context_state.used_tokens, 2500);
+        assert_eq!(snap2.context_state.max_tokens, 10000);
+        assert_eq!(snap2.native_ext["cost"]["amount"], 0.12);
+
+        // Explicit `cost: null` clears stale cost.
+        project_usage(&store, &key, &json!({ "cost": null }));
+        let snap3 = store.snapshot(&key).unwrap();
+        assert!(snap3.native_ext.get("cost").is_none());
+    }
 }

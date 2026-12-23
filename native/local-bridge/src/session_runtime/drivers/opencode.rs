@@ -128,6 +128,7 @@ impl OpenCodeDriver {
                 project_opencode_sse_event(&store, &profile, event);
             };
             let url = format!("http://127.0.0.1:{port}/api/event");
+            const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
             if let Ok(resp) = client
                 .get(&url)
                 .basic_auth("opencode", Some(&password))
@@ -135,39 +136,54 @@ impl OpenCodeDriver {
                 .send()
                 .await
             {
-                let mut stream = resp.bytes_stream();
-                let mut buf = Vec::new();
-                let mut data_buf = Vec::new();
-                while let Some(Ok(chunk)) = stream.next().await {
-                    // HTTP chunks can split UTF-8; parse only complete SSE lines.
-                    let scan_from = buf.len();
-                    buf.extend_from_slice(&chunk);
-                    let mut consumed = 0;
-                    for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
-                        let end = scan_from + pos;
-                        let line = &buf[consumed..end];
-                        consumed = end + 1;
-                        if line.iter().all(|&b| b == b'\r') {
-                            if !data_buf.is_empty() {
-                                if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                                    project(&ev);
-                                }
-                                data_buf.clear();
-                            }
-                        } else if let Some(data) = line.strip_prefix(b"data:") {
-                            if !data_buf.is_empty() {
-                                data_buf.push(b'\n');
-                            }
-                            let data = std::str::from_utf8(data)
-                                .map_or(data, |text| text.trim().as_bytes());
-                            data_buf.extend_from_slice(data);
+                if !resp.status().is_success() {
+                    eprintln!("[opencode_driver] SSE bridge rejected with HTTP {}", resp.status());
+                } else {
+                    let mut stream = resp.bytes_stream();
+                    let mut buf = Vec::new();
+                    let mut data_buf = Vec::new();
+                    while let Some(Ok(chunk)) = stream.next().await {
+                        if buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
+                            eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
+                            buf.clear();
+                            data_buf.clear();
+                            continue;
                         }
+                        // HTTP chunks can split UTF-8; parse only complete SSE lines.
+                        let scan_from = buf.len();
+                        buf.extend_from_slice(&chunk);
+                        let mut consumed = 0;
+                        for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
+                            let end = scan_from + pos;
+                            let line = &buf[consumed..end];
+                            consumed = end + 1;
+                            if line.iter().all(|&b| b == b'\r') {
+                                if !data_buf.is_empty() {
+                                    if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
+                                        project(&ev);
+                                    }
+                                    data_buf.clear();
+                                }
+                            } else if let Some(data) = line.strip_prefix(b"data:") {
+                                let data = std::str::from_utf8(data)
+                                    .map_or(data, |text| text.trim().as_bytes());
+                                if data_buf.len().saturating_add(data.len()) > MAX_SSE_BUFFER_BYTES {
+                                    eprintln!("[opencode_driver] SSE data frame exceeded limit; dropping frame");
+                                    data_buf.clear();
+                                    continue;
+                                }
+                                if !data_buf.is_empty() {
+                                    data_buf.push(b'\n');
+                                }
+                                data_buf.extend_from_slice(data);
+                            }
+                        }
+                        buf.drain(..consumed);
                     }
-                    buf.drain(..consumed);
-                }
-                if !data_buf.is_empty() {
-                    if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                        project(&ev);
+                    if !data_buf.is_empty() {
+                        if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
+                            project(&ev);
+                        }
                     }
                 }
             }

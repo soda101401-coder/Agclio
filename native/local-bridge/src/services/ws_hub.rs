@@ -3,7 +3,7 @@ use axum::{
         ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
         State,
     },
-    http::{header::ORIGIN, HeaderMap, StatusCode},
+    http::{header::{HOST, ORIGIN}, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
@@ -94,6 +94,12 @@ pub async fn serve_ws(
     if headers.contains_key(ORIGIN) {
         return (StatusCode::FORBIDDEN, "Cross-origin WebSocket upgrades are not allowed")
             .into_response();
+    }
+    if let Some(host_val) = headers.get(HOST) {
+        if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
+            return (StatusCode::FORBIDDEN, "Non-loopback Host header is not allowed")
+                .into_response();
+        }
     }
     ws.max_message_size(WS_MAX_MESSAGE)
         .max_frame_size(WS_MAX_MESSAGE)

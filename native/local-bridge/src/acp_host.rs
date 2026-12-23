@@ -22,7 +22,7 @@ use axum::{
         State,
         ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header::{HOST, ORIGIN}},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -514,7 +514,17 @@ impl Host {
     }
 }
 
-async fn upgrade(State(host): State<Host>, ws: WebSocketUpgrade) -> Response {
+async fn upgrade(State(host): State<Host>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if headers.contains_key(ORIGIN) {
+        return (StatusCode::FORBIDDEN, "Cross-origin WebSocket upgrades are not allowed")
+            .into_response();
+    }
+    if let Some(host_val) = headers.get(HOST) {
+        if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
+            return (StatusCode::FORBIDDEN, "Non-loopback Host header is not allowed")
+                .into_response();
+        }
+    }
     let Ok(guard) = host.active.clone().try_read_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
