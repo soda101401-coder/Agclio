@@ -144,7 +144,7 @@ async fn token_auth_enforces_constant_time_and_revocation() {
         .await,
     )
     .await;
-    assert_eq!(body["result"], json!({}));
+    assert_eq!(body["result"], json!({ "resultType": "complete" }));
 
     // Revoke token -> subsequent call rejected with -32001
     let (revoke_status, revoke_body) = response_json(
