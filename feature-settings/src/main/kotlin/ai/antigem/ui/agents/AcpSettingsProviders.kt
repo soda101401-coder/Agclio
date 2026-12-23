@@ -260,7 +260,11 @@ internal fun AcpInstalledProvidersSection(
                         }
                         DsSwitch(
                             checked = provider.enabled,
-                            onCheckedChange = { preferences.save(provider.copy(enabled = it)) },
+                            onCheckedChange = {
+                                val updated = provider.copy(enabled = it)
+                                preferences.save(updated)
+                                backend.syncRegistryUpsert(updated)
+                            },
                             enabled = !busy
                         )
                         Box {

@@ -161,10 +161,18 @@ internal fun AcpProviderDetailPage(
                 trailing = {
                     DsSwitch(
                         checked = provider.enabled,
-                        onCheckedChange = { preferences.save(provider.copy(enabled = it)) },
+                        onCheckedChange = {
+                            val updated = provider.copy(enabled = it)
+                            preferences.save(updated)
+                            backend.syncRegistryUpsert(updated)
+                        },
                     )
                 },
-                onClick = { preferences.save(provider.copy(enabled = !provider.enabled)) },
+                onClick = {
+                    val updated = provider.copy(enabled = !provider.enabled)
+                    preferences.save(updated)
+                    backend.syncRegistryUpsert(updated)
+                },
             )
         }
         if (busy && installState != null) {

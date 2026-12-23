@@ -1,5 +1,12 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.data.session.AcpProviderSource
+import ai.antigem.data.session.AgclioSessionClient
+
+import ai.antigem.data.local.hasSharedBridgeCapability
+
+import ai.antigem.data.local.RustPublicServices
+
 import ai.antigem.core.resources.R
 import android.app.Application
 import android.util.Base64
@@ -126,6 +133,49 @@ internal suspend fun AcpChatBackend.fetchCatalogImpl(forceRefresh: Boolean = fal
 internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCatalogEntry> = emptyList()): List<AcpProvider> =
     withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
+        val catalogById = catalog.associateBy { it.id }
+        if (!AuthPreferences.currentRemoteMode &&
+            RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)
+        ) {
+            val rustDiscovered = v2Services.discoverAcpProviders(runtime.id).getOrNull()?.providers
+            if (!rustDiscovered.isNullOrEmpty()) {
+                val existingById = AcpPreferences.get(app).providers.value.associateBy { it.id }
+                val mapped = rustDiscovered.mapNotNull { dto ->
+                    if (dto.command.isEmpty()) return@mapNotNull null
+                    val iconKey = when (dto.registryId) {
+                        "codebuddy" -> "codebuddy-code"
+                        "github-copilot" -> "github-copilot-cli"
+                        "kilocode" -> "kilo"
+                        "pi" -> "pi-acp"
+                        else -> dto.registryId
+                    }
+                    val isScanned = dto.source == AcpProviderSource.PATH || dto.source == AcpProviderSource.NPM
+                    AcpProvider(
+                        id = if (isScanned) "" else dto.id,
+                        name = dto.name,
+                        command = dto.command,
+                        directory = dto.directory,
+                        environment = dto.environment,
+                        mcpServers = existingById[dto.id]?.mcpServers ?: kotlinx.serialization.json.JsonArray(emptyList()),
+                        enabled = dto.enabled,
+                        registryId = dto.registryId,
+                        usesAgyAccount = dto.usesAgyAccount,
+                        iconUrl = dto.iconUrl ?: catalogById[iconKey]?.iconUrl,
+                        version = dto.version,
+                        managedInstallDir = dto.managedInstallDir,
+                        detectedRuntimeId = dto.detectedRuntimeId ?: runtime.id,
+                    )
+                }.distinctBy { it.command }
+                if (mapped.isNotEmpty() &&
+                    RuntimeEnvironments.current(app).identity == runtime.identity &&
+                    !AuthPreferences.currentRemoteMode
+                ) {
+                    discoveredCache[runtime.id] = mapped
+                    AcpPreferences.get(app).publishLocalDiscovery(runtime.id, mapped)
+                    return@withContext mapped
+                }
+            }
+        }
         executionUnavailable(runtime)?.let { error(it) }
         val registryLocal = catalog.flatMap { entry ->
             entry.localCommands.map { cmd ->
@@ -133,7 +183,6 @@ internal suspend fun AcpChatBackend.scanLocalProvidersImpl(catalog: List<AcpCata
             }
         }
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
-        val catalogById = catalog.associateBy { it.id }
         val presets = AcpRegistry.builtInCliPresets().map { preset ->
             val iconId = when (preset.registryId) {
                 "codebuddy" -> "codebuddy-code"

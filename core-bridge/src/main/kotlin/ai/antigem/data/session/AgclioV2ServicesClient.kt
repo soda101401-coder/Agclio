@@ -1,6 +1,10 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,6 +41,17 @@ class AgclioV2ServicesClient(
     companion object {
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+        fun forSharedBridge(): AgclioV2ServicesClient = AgclioV2ServicesClient(
+            baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+            requestAuthorizer = { req ->
+                RustPublicServices.routeSharedBridge(
+                    req,
+                    RustPublicServices.sharedBridgeScope(),
+                    AgclioSessionClient.CAPABILITY,
+                )
+            },
+        )
     }
 
     private val client: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()

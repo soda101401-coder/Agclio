@@ -97,6 +97,9 @@ internal fun PaseoChatBackend.saveConnectionConfigImpl(config: PaseoConnectionCo
     connectionPreferences.save(config.copy(enabled = current.enabled, selection = current.selection, startupPolicy = current.startupPolicy))
     val saved = connectionPreferences.load()
     _connectionConfig.value = saved
+    v2Bridge?.let { bridge ->
+        scope.launch(Dispatchers.IO) { runCatching { bridge.updateConfig(saved) } }
+    }
     if (!saved.sameConnectionAs(current)) {
         _teamDirectoryReady.value = false
         directoryDetailsJob?.cancel()
@@ -153,6 +156,28 @@ internal fun PaseoChatBackend.testConnectionImpl() {
     val config = _connectionConfig.value
     _connectionTest.value = PaseoConnectionTest("正在验证 Paseo 握手…")
     connectionTestJob = scope.launch(Dispatchers.IO) {
+        val bridgeResult = v2Bridge?.let { bridge ->
+            runCatching {
+                bridge.updateConfig(config)
+                bridge.connect(
+                    probeOnly = true,
+                    refreshProviders = false,
+                    runtimeId = RuntimeEnvironments.current(app).id,
+                    cwd = providerWorkspaceCwd(),
+                )
+            }.getOrNull()
+        }
+        if (bridgeResult != null && bridgeResult.isSuccess) {
+            val snap = bridgeResult.getOrNull()
+            if (_connectionConfig.value.sameConnectionAs(config)) {
+                val ok = snap?.handshakeSuccessful == true && snap.authenticationSuccessful
+                _connectionTest.value = PaseoConnectionTest(
+                    if (ok) "Paseo 握手与认证成功。" else (snap?.error ?: "Paseo 连接测试失败。"),
+                    success = ok,
+                )
+            }
+            return@launch
+        }
         val probe = PaseoDaemonClient(app, connectionProbe = true)
         try {
             probe.configure(localDaemon.connect(config, startIfMissing = false))
@@ -188,6 +213,12 @@ internal fun PaseoChatBackend.setEnabledImpl(enabled: Boolean) {
     val updated = current.copy(enabled = enabled)
     connectionPreferences.save(updated)
     _connectionConfig.value = updated
+    v2Bridge?.let { bridge ->
+        scope.launch(Dispatchers.IO) {
+            runCatching { bridge.updateConfig(updated) }
+            if (!enabled) runCatching { bridge.disconnect() }
+        }
+    }
     if (!enabled) {
         startupJob?.cancel()
         directoryDetailsJob?.cancel()
@@ -240,11 +271,31 @@ internal suspend fun PaseoChatBackend.prepareTeamImpl(providerId: String): Boole
         error(detail?.takeIf(String::isNotBlank) ?: "当前 Paseo 服务未提供可用的 $providerId Provider。")
     }
     check(provider.models.isNotEmpty()) { "$providerId 模型列表尚未就绪，请刷新后重试。" }
+    v2Bridge?.prepareTeam(providerId, runtimeId = RuntimeEnvironments.current(app).id, cwd = providerWorkspaceCwd())
+        ?.getOrNull()
+        ?.let { snap ->
+            _toolsInjected.value = snap.toolsInjected
+            if (snap.toolsInjected) return@withContext true
+        }
     // The core prefetch is valid for this connection; writes update it and first send revalidates.
     if (_toolsInjected.value == true) true else orchestrationEnabled()
 }
 
 internal suspend fun PaseoChatBackend.orchestrationEnabledImpl(enabled: Boolean?): Boolean = orchestrationMutex.withLock {
+    v2Bridge?.let { bridge ->
+        val runtimeId = RuntimeEnvironments.current(app).id
+        if (enabled != null) {
+            bridge.setOrchestration(enabled, runtimeId = runtimeId).getOrNull()?.let { result ->
+                _toolsInjected.value = result
+                return@withLock result
+            }
+        } else {
+            bridge.status().getOrNull()?.toolsInjected?.let { result ->
+                _toolsInjected.value = result
+                return@withLock result
+            }
+        }
+    }
     val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
     val response = if (enabled == null) client.listProfiles() else client.request(
         "set_daemon_config_request",
@@ -602,6 +653,13 @@ internal fun PaseoChatBackend.providerWorkspaceCwd(): String? {
 }
 
 internal suspend fun PaseoChatBackend.loadProvidersSnapshot(cwd: String? = providerWorkspaceCwd()): List<PaseoProvider> {
+    v2Bridge?.providers(cwd = cwd, refresh = false, runtimeId = RuntimeEnvironments.current(app).id)
+        ?.getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { entries ->
+            val mapped = entries.mapNotNull(PaseoProvider::fromSnapshot)
+            if (mapped.isNotEmpty()) return mapped
+        }
     if (client.serverInfo?.features?.contains("providersSnapshot") == true) {
         val snapshot = client.getProvidersSnapshot(cwd)
         val payload = snapshot.optJSONObject("payload") ?: snapshot

@@ -552,6 +552,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             provider = provider,
             onConfirm = {
                 AcpAgentInstaller.uninstall(context, provider)
+                backend.syncRegistryDelete(provider.id)
                 deleting = null
             },
             onDismiss = { deleting = null },
@@ -564,6 +565,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             expandAdvanced = editingExpandAdvanced,
             onSave = { updated ->
                 preferences.save(updated)
+                backend.syncRegistryUpsert(updated)
                 editing = null
                 editingExpandAdvanced = false
             },

@@ -49,7 +49,8 @@ class PaseoChatBackend(
     internal val retainAttachments: (String, String, String, List<ChatAttachment>) -> Unit = { _, _, _, _ -> },
     internal val restoreAttachments: (String, String, String) -> List<ChatAttachment> = { _, _, _ -> emptyList() },
     internal val discardAttachments: (List<ChatAttachment>) -> Unit = {},
-    internal val releaseAttachments: (String, String, String) -> Unit = { _, _, _ -> }
+    internal val releaseAttachments: (String, String, String) -> Unit = { _, _, _ -> },
+    internal val v2Bridge: PaseoV2Bridge? = null,
 ) : AgentChatOptionsBackend {
     internal val client = PaseoDaemonClient(app)
     internal val localDaemon = PaseoLocalDaemonAccess(app)

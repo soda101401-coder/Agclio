@@ -80,7 +80,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val owner = "paseo:$server:$agent"
             ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, owner, message)
             ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, "paseo:$server", message)
-        })
+        },
+        v2Bridge = ai.antigem.data.agent.PaseoV2BridgeAdapter(rustSessionHub.v2Services),
+    )
     val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
         application = application,
         backendScope = viewModelScope,

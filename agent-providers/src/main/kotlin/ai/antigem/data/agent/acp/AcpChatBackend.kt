@@ -1,5 +1,16 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.data.session.AgclioV2ServicesClient
+
+import ai.antigem.data.session.AgclioSessionClient
+
+import ai.antigem.data.session.AcpProviderConfigDto
+import ai.antigem.data.session.AcpProviderSource
+
+import ai.antigem.data.local.hasSharedBridgeCapability
+
+import ai.antigem.data.local.RustPublicServices
+
 import ai.antigem.core.resources.R
 import android.app.Application
 import android.content.ComponentCallbacks2
@@ -360,6 +371,40 @@ class AcpChatBackend private constructor(internal val app: Application) : AgentC
 
     internal val acpWorker = Dispatchers.Default.limitedParallelism(1)
     internal val scope = CoroutineScope(SupervisorJob() + acpWorker)
+    internal val v2Services: AgclioV2ServicesClient by lazy { AgclioV2ServicesClient.forSharedBridge() }
+
+    /** Best-effort sync of custom/managed ACP provider mutations to Rust `/api/v2/acp/registry`. */
+    fun syncRegistryUpsert(provider: AcpProvider) {
+        if (provider.name.isBlank() || provider.command.firstOrNull().isNullOrBlank()) return
+        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) return
+        val dto = AcpProviderConfigDto(
+            id = provider.id,
+            name = provider.name,
+            command = provider.command,
+            directory = provider.directory,
+            environment = provider.environment,
+            enabled = provider.enabled,
+            registryId = provider.registryId,
+            usesAgyAccount = provider.usesAgyAccount,
+            iconUrl = provider.iconUrl,
+            version = provider.version,
+            managedInstallDir = provider.managedInstallDir,
+            detectedRuntimeId = provider.detectedRuntimeId,
+            source = if (!provider.managedInstallDir.isNullOrBlank()) AcpProviderSource.MANAGED else AcpProviderSource.MANUAL,
+        )
+        scope.launch(Dispatchers.IO) {
+            runCatching { v2Services.upsertAcpProvider(dto) }
+        }
+    }
+
+    /** Best-effort removal of a deleted ACP provider from Rust `/api/v2/acp/registry`. */
+    fun syncRegistryDelete(id: String) {
+        if (id.isBlank()) return
+        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) return
+        scope.launch(Dispatchers.IO) {
+            runCatching { v2Services.deleteAcpProvider(id) }
+        }
+    }
     private val backgroundRevision = MutableStateFlow(0L)
     val backgroundReadinessChanges = backgroundRevision.asStateFlow()
 
