@@ -242,7 +242,9 @@ impl DshDriver {
                 (ep.ok_or_else(available)?, None)
             }
         };
-        if let Some(old) = replaced { self.mux_pool.lock().await.remove(&old); }
+        if let Some(old) = replaced {
+            if let Some(mux) = self.mux_pool.lock().await.remove(&old) { mux.stop.send_replace(true); }
+        }
         Ok(ep)
     }
 
@@ -266,6 +268,22 @@ impl DshDriver {
             self.save_remote_cookie(&ep).await?;
         }
         Ok(json!({ "instanceId": generation, "baseUrl": ep.base_url, "authority": ep.authority }))
+    }
+
+    pub(super) async fn disconnect_remote(&self, ctx: &DriverContext) -> Result<Value, DriverError> {
+        let instance = ctx.instance_id.as_deref().filter(|id| id.starts_with("dsh-remote-"))
+            .ok_or_else(|| DriverError::bad_request("Select the DSH remote instance to disconnect"))?;
+        let Some(key) = ({
+            let mut endpoints = self.direct_endpoints.lock().unwrap_or_else(|e| e.into_inner());
+            let key = endpoints.values().find(|ep| ep.profile == ctx.profile
+                && matches!(&ep.owner, EndpointOwner::Direct { generation, .. } if generation == instance))
+                .map(DshEndpoint::transport_key);
+            if let Some(key) = &key { endpoints.remove(key); }
+            key
+        }) else { return Ok(json!({"disconnected": false})); };
+        if let Some(mux) = self.mux_pool.lock().await.remove(&key) { mux.stop.send_replace(true); }
+        self.cookies.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        Ok(json!({"disconnected": true}))
     }
 
     pub(super) async fn check_endpoint_live(&self, ep: &DshEndpoint) -> Result<(), DriverError> {

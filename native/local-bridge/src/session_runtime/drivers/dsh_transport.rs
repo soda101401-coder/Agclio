@@ -1,6 +1,15 @@
 //! DSH's HTTP and HTTPS transports share reqwest's endpoint, TLS, and cookie policy.
 
-use super::{DshDriver, DshEndpoint, DriverError, REMOTE_MUX_PATH};
+use super::{
+    DshDriver, DshEndpoint, DriverError, EndpointOwner, HOST_EVENTS_ENDPOINT,
+    MuxHandle, REMOTE_MUX_PATH, encode_mux_open, handle_mux_frame, next_id,
+};
+use crate::protocols::dsh::decode_mux_frame;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::json;
+use std::{collections::HashMap, sync::{Arc, Mutex}, time::Duration};
+use tokio::sync::{mpsc, watch};
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 use reqwest::{Client, StatusCode, Upgraded, Version, header};
 use std::io;
 use tokio_tungstenite::{WebSocketStream, tungstenite::{
@@ -59,6 +68,97 @@ impl DshDriver {
         connect_mux(&self.no_redirect_client, &url, &ep.authority, cookie.as_deref())
             .await
             .map_err(|e| DriverError::unavailable(format!("DSH /api/remote.mux connect failed: {e}")))
+    }
+
+    pub(super) async fn ensure_mux(&self, ep: &DshEndpoint) -> Result<Arc<MuxHandle>, DriverError> {
+        self.check_endpoint_live(ep).await?;
+        let owner_key = ep.transport_key();
+        let mut pool = self.mux_pool.lock().await;
+        if let Some(existing) = pool.get(&owner_key) {
+            if !existing.tx.is_closed() {
+                return Ok(existing.clone());
+            }
+        }
+        let socket = self.open_mux_socket(ep).await?;
+        let (mut writer, mut reader) = socket.split();
+
+        let events_stream_id = next_id("events");
+        let open_events = encode_mux_open(&events_stream_id, HOST_EVENTS_ENDPOINT, json!({}))
+            .map_err(|e| DriverError::internal(e.to_string()))?;
+        writer
+            .send(WsMessage::Text(open_events.into()))
+            .await
+            .map_err(|e| DriverError::unavailable(format!("DSH $events subscribe failed: {e}")))?;
+
+        let control_stream_id = next_id("control");
+        let open_control = encode_mux_open(&control_stream_id, "session/control", json!({}))
+            .map_err(|e| DriverError::internal(e.to_string()))?;
+        writer.send(WsMessage::Text(open_control.into())).await
+            .map_err(|e| DriverError::unavailable(format!("DSH session/control subscribe failed: {e}")))?;
+
+        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+        let (client_id_tx, client_id_rx) = watch::channel(None::<String>);
+        let (stop, mut stopped) = watch::channel(false);
+        let streams = Arc::new(Mutex::new(HashMap::new()));
+        let handle = Arc::new(MuxHandle {
+            tx,
+            client_id: client_id_rx,
+            stop,
+            streams: streams.clone(),
+        });
+        pool.insert(owner_key.clone(), handle.clone());
+
+        let store = self.store.clone();
+        let owner_commit = self.owner_commit.clone();
+        let pool_ref = self.mux_pool.clone();
+        let direct_endpoints = self.direct_endpoints.clone();
+        let owner = Arc::downgrade(&handle);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = async { let _ = stopped.wait_for(|value| *value).await; } => break,
+                    outbound = rx.recv() => match outbound {
+                        Some(text) => {
+                            if *stopped.borrow() { break; }
+                            if writer.send(WsMessage::Text(text.into())).await.is_err() { break; }
+                        }
+                        None => break,
+                    },
+                    inbound = reader.next() => match inbound {
+                        Some(Ok(WsMessage::Ping(_))) => {
+                            // The established framer queues the RFC-required Pong while reading.
+                            if writer.flush().await.is_err() { break; }
+                        }
+                        Some(Ok(WsMessage::Text(text))) => {
+                            if let Ok(frame) = decode_mux_frame(&text) {
+                                let _commit = owner_commit.lock().unwrap_or_else(|e| e.into_inner());
+                                if matches!(owner_key.1, EndpointOwner::Direct { .. })
+                                    && !direct_endpoints.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&owner_key) {
+                                    break;
+                                }
+                                handle_mux_frame(
+                                    frame, &events_stream_id, &control_stream_id,
+                                    &owner_key, &store, &client_id_tx, &streams,
+                                );
+                            }
+                        }
+                        Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
+                        Some(Ok(_)) => {},
+                    }
+                }
+            }
+            streams.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            client_id_tx.send_replace(None);
+            let mut pool = pool_ref.lock().await;
+            if owner.upgrade().is_some_and(|old| pool.get(&owner_key).is_some_and(|current| Arc::ptr_eq(&old, current))) {
+                pool.remove(&owner_key);
+            }
+        });
+
+        drop(pool);
+        let mut cid_wait = handle.client_id.clone();
+        let _ = tokio::time::timeout(Duration::from_secs(5), cid_wait.wait_for(|v| v.is_some())).await;
+        Ok(handle)
     }
 }
 

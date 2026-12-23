@@ -5,7 +5,7 @@ use crate::{
     dsh_host,
     protocols::dsh::{
         DshHostEvent, DshMuxFrame, DshRpcOutcome, HOST_EVENTS_ENDPOINT,
-        HOST_EVENTS_RESULT_ENDPOINT, REMOTE_MUX_PATH, decode_host_event, decode_mux_frame,
+        HOST_EVENTS_RESULT_ENDPOINT, REMOTE_MUX_PATH, decode_host_event,
         decode_rpc_response, encode_mux_cancel, encode_mux_open, encode_rpc_request,
         expected_cookie_name, loopback_callback_origin, parse_launch_url,
     },
@@ -21,7 +21,6 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{Datelike, FixedOffset, Timelike, TimeZone, Weekday};
-use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
@@ -33,7 +32,6 @@ use std::{
     time::Duration,
 };
 use tokio::sync::{mpsc, watch};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use owner::{EndpointOwner, session_owner};
 
@@ -68,6 +66,7 @@ struct FollowStream {
 struct MuxHandle {
     tx: mpsc::UnboundedSender<String>,
     client_id: watch::Receiver<Option<String>>,
+    stop: watch::Sender<bool>,
     streams: Arc<Mutex<HashMap<String, FollowStream>>>,
 }
 
@@ -244,93 +243,6 @@ impl DshDriver {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .ok_or_else(|| DriverError::internal("DSH fileUploads/upload returned no receiptId"))
-    }
-
-    async fn ensure_mux(&self, ep: &DshEndpoint) -> Result<Arc<MuxHandle>, DriverError> {
-        self.check_endpoint_live(ep).await?;
-        let owner_key = ep.transport_key();
-        let mut pool = self.mux_pool.lock().await;
-        if let Some(existing) = pool.get(&owner_key) {
-            if !existing.tx.is_closed() {
-                return Ok(existing.clone());
-            }
-        }
-        let socket = self.open_mux_socket(ep).await?;
-        let (mut writer, mut reader) = socket.split();
-
-        let events_stream_id = next_id("events");
-        let open_events = encode_mux_open(&events_stream_id, HOST_EVENTS_ENDPOINT, json!({}))
-            .map_err(|e| DriverError::internal(e.to_string()))?;
-        writer
-            .send(WsMessage::Text(open_events.into()))
-            .await
-            .map_err(|e| DriverError::unavailable(format!("DSH $events subscribe failed: {e}")))?;
-
-        let control_stream_id = next_id("control");
-        let open_control = encode_mux_open(&control_stream_id, "session/control", json!({}))
-            .map_err(|e| DriverError::internal(e.to_string()))?;
-        writer.send(WsMessage::Text(open_control.into())).await
-            .map_err(|e| DriverError::unavailable(format!("DSH session/control subscribe failed: {e}")))?;
-
-        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-        let (client_id_tx, client_id_rx) = watch::channel(None::<String>);
-        let streams = Arc::new(Mutex::new(HashMap::new()));
-        let handle = Arc::new(MuxHandle {
-            tx,
-            client_id: client_id_rx,
-            streams: streams.clone(),
-        });
-        pool.insert(owner_key.clone(), handle.clone());
-
-        let store = self.store.clone();
-        let owner_commit = self.owner_commit.clone();
-        let pool_ref = self.mux_pool.clone();
-        let direct_endpoints = self.direct_endpoints.clone();
-        let owner = Arc::downgrade(&handle);
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    outbound = rx.recv() => match outbound {
-                        Some(text) => {
-                            if writer.send(WsMessage::Text(text.into())).await.is_err() { break; }
-                        }
-                        None => break,
-                    },
-                    inbound = reader.next() => match inbound {
-                        Some(Ok(WsMessage::Ping(_))) => {
-                            // The established framer queues the RFC-required Pong while reading.
-                            if writer.flush().await.is_err() { break; }
-                        }
-                        Some(Ok(WsMessage::Text(text))) => {
-                            if let Ok(frame) = decode_mux_frame(&text) {
-                                let _commit = owner_commit.lock().unwrap_or_else(|e| e.into_inner());
-                                if matches!(owner_key.1, EndpointOwner::Direct { .. })
-                                    && !direct_endpoints.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&owner_key) {
-                                    break;
-                                }
-                                handle_mux_frame(
-                                    frame, &events_stream_id, &control_stream_id,
-                                    &owner_key, &store, &client_id_tx, &streams,
-                                );
-                            }
-                        }
-                        Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
-                        Some(Ok(_)) => {},
-                    }
-                }
-            }
-            streams.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            client_id_tx.send_replace(None);
-            let mut pool = pool_ref.lock().await;
-            if owner.upgrade().is_some_and(|old| pool.get(&owner_key).is_some_and(|current| Arc::ptr_eq(&old, current))) {
-                pool.remove(&owner_key);
-            }
-        });
-
-        drop(pool);
-        let mut cid_wait = handle.client_id.clone();
-        let _ = tokio::time::timeout(Duration::from_secs(5), cid_wait.wait_for(|v| v.is_some())).await;
-        Ok(handle)
     }
 
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
@@ -696,6 +608,8 @@ mod owner;
 mod transport;
 #[path = "dsh_vault.rs"]
 mod vault;
+#[path = "dsh_recovery.rs"]
+mod recovery;
 
 /// Projects native DSH events into `SessionStore`, preserving `suggestedActions`,
 /// `planMode`, native compaction records, thinking, and tool calls.

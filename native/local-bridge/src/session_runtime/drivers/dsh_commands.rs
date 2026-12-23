@@ -38,6 +38,9 @@ impl ProviderDriver for DshDriver {
                 "account_sign_out".to_owned(),
                 "login_launch_token".to_owned(),
                 "connect_remote".to_owned(),
+                "disconnect_remote".to_owned(),
+                "fork_edit_message".to_owned(),
+                "regenerate_message".to_owned(),
                 "goal_get".to_owned(),
                 "goal_edit".to_owned(),
                 "goal_pause".to_owned(),
@@ -372,8 +375,8 @@ impl ProviderDriver for DshDriver {
                 req["atSeq"] = json!(at_seq);
             }
             let res = self.call_rpc(&ep, "session/fork", json!({ "request": req })).await?;
-            let new_id = res["sessionId"].as_str().filter(|s| !s.is_empty())
-                .ok_or_else(|| DriverError::internal("DSH session/fork returned no sessionId"))?;
+            let new_id = res["sessionId"].as_str().filter(|id| !id.is_empty() && *id != key.conversation_id)
+                .ok_or_else(|| DriverError::internal("DSH session/fork did not return a new session"))?;
             let new_key = SessionKey::validated(&ctx.profile, ProviderId::Dsh, new_id).map_err(DriverError::bad_request)?;
             self.record_session_owner(&new_key, &ep, None).await?;
             Ok(self.store.snapshot_or_empty(&new_key))
@@ -441,11 +444,15 @@ impl ProviderDriver for DshDriver {
             if action == "connect_remote" {
                 return self.connect_remote(ctx, &params).await;
             }
+            if action == "disconnect_remote" {
+                return self.disconnect_remote(ctx).await;
+            }
             // Native catalog/account actions can use an unbound settings key. Actions that
             // name a conversation always require its owner; a bound chat keeps using
             // that same owner for its account/catalog calls as well.
             let session_action = matches!(action, "action_card" | "update_queue" | "goal_get" | "goal_edit" |
-                "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "list_commands" | "execute_command" | "list_skills");
+                "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "list_commands" | "execute_command" | "list_skills" |
+                "fork_edit_message" | "regenerate_message");
             let ep = if session_action || session_owner(&self.store, key).is_some() {
                 let ep = self.resolve_session_endpoint(ctx, key, Some(&params), false).await?;
                 if session_action { self.ensure_session_follow(&ep, key).await?; }
@@ -455,6 +462,11 @@ impl ProviderDriver for DshDriver {
             };
             let client_meta = json!({ "version": "1.0.0", "locale": params["locale"].as_str().unwrap_or("zh-CN"), "timezoneOffsetSeconds": 28800 });
             match action {
+                "fork_edit_message" | "regenerate_message" => {
+                    let id = params["messageId"].as_str().filter(|id| !id.is_empty())
+                        .ok_or_else(|| DriverError::bad_request("A native DSH message is required"))?;
+                    self.recover_message(ctx, key, id, action == "regenerate_message").await
+                }
                 "login_launch_token" => {
                     let tok = params["token"].as_str().or(ep.launch_token.as_deref())
                         .ok_or_else(|| DriverError::bad_request("login_launch_token requires token"))?;

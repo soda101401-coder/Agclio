@@ -80,6 +80,10 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                 let val = match ep.as_str() {
                     "session/list" => json!({ "items": [{ "sessionId": "sess-1", "title": "Mux Chat", "running": false }] }),
                     "session/create" => json!({ "sessionId": "sess-1", "agentPreset": "standard" }),
+                    "session/fork" => {
+                        let at = body["payload"]["args"]["request"]["atSeq"].as_i64().unwrap();
+                        json!({ "sessionId": format!("branch-{at}") })
+                    },
                     "session/prompt" => json!({ "accepted": true }),
                     "session/cancel" => json!({ "accepted": true }),
                     "session/selectModel" => json!({ "selected": {"provider":"other","model":"tag:child","reasoningEffort":"max"} }),
@@ -202,6 +206,28 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
         assert_ne!(peer["instanceId"].as_str(), ctx.instance_id.as_deref());
         let resumed = DriverContext { instance_id: peer["instanceId"].as_str().map(str::to_owned), ..ctx.clone() };
         assert_eq!(restarted.list_sessions(&resumed).await.unwrap()[0].key.conversation_id, "sess-1");
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":46,"type":"message/user","data":{"text":"original edit"}}));
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":50,"type":"message/user","data":{"text":"original retry"}}));
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":51,"type":"message/assistant","data":{"text":"finished"}}));
+        assert!(driver.native_action(&ctx, &created.key, "fork_edit_message", json!({"messageId":"seq-51"})).await.is_err());
+        let edit = driver.native_action(&ctx, &created.key, "fork_edit_message", json!({"messageId":"seq-46"})).await.unwrap();
+        assert_eq!(edit, json!({"conversationId":"branch-45","text":"original edit"}));
+        let retry = driver.native_action(&ctx, &created.key, "regenerate_message", json!({"messageId":"seq-51"})).await.unwrap();
+        assert_eq!(retry, json!({"conversationId":"branch-49"}));
+        let calls = seen_rpcs.lock().unwrap().clone();
+        let relevant: Vec<_> = calls.iter().filter(|(method, args)| method == "session/fork" ||
+            (method == "session/prompt" && args["request"]["sessionId"].as_str().is_some_and(|id| id.starts_with("branch-"))))
+            .collect();
+        assert_eq!(relevant.len(), 3);
+        assert_eq!(relevant[0].1["request"]["atSeq"], 45);
+        assert_eq!(relevant[1].1["request"]["atSeq"], 49);
+        assert_eq!(relevant[2].1["request"]["sessionId"], "branch-49");
+        assert_eq!(relevant[2].1["request"]["content"][0]["text"], "original retry");
+        let before = seen_rpcs.lock().unwrap().len();
+        assert_eq!(driver.native_action(&ctx, &settings, "disconnect_remote", json!({})).await.unwrap()["disconnected"], true);
+        assert!(driver.list_sessions(&ctx).await.is_err());
+        assert_eq!(seen_rpcs.lock().unwrap().len(), before);
+        assert!(restarted.list_sessions(&resumed).await.is_ok());
     }
     server.abort();
 }
