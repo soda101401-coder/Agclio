@@ -208,8 +208,8 @@ internal fun rememberChatAgentStatuses(
     val observedDshRuntime by dshBackend.runtimeStatus.collectAsStateWithLifecycle()
     val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
         ?: ai.antigem.data.local.DshLocalRuntime.Status()
-    val dshAccountState by dshBackend.accountState.collectAsStateWithLifecycle()
-    val observedDshConnected by dshBackend.connected.collectAsStateWithLifecycle()
+    val dshAccountState by dshBackend.chatAccountState.collectAsStateWithLifecycle()
+    val observedDshConnected by dshBackend.chatConnected.collectAsStateWithLifecycle()
     val dshConnected = observedDshConnected && (dshRemote || observedDshRuntime.runtimeId == runtimeSelection.id)
     val dshError by dshBackend.conversationError.collectAsStateWithLifecycle()
     val dshPending = if (mode.isDsh) {
@@ -223,7 +223,7 @@ internal fun rememberChatAgentStatuses(
         if (mode.isCodex) codexBackend.refreshModels()
         if (mode.isOpenCode) openCodeBackend.refreshChatModels()
         if (mode.isDsh && (dshRemote || runtimeSelection.isInstalled)) {
-            if (!dshBackend.connected.value || dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
+            if (!dshBackend.chatConnected.value || dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
         }
     }
     var scopedOpenCodeState by remember(currentConv?.id) {
@@ -539,7 +539,7 @@ internal fun rememberChatAgentStatuses(
             onSignIn = openDshAccountSettings,
             remote = dshRemote,
             onSetup = openDshServerSettings,
-            onStart = { dshBackend.start(autoInstallIfMissing = false) },
+            onStart = dshBackend::startChat,
             onRetry = { dshBackend.retryConnections() },
             onOpenSettings = openDshServerSettings
         )

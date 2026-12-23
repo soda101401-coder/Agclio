@@ -527,7 +527,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             team_control_cleanup = Some(tc_handle);
             team_control_plane = Some(tc_plane);
         }
-        protected = protected.merge(services.routes());
+        let managed_profiles = host_core.is_some() && address.ip().is_loopback() && !server_managed
+            && env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some();
+        protected = protected.merge(services.routes(managed_profiles));
         if let Some((core,binary,hub_port))=agy_hub_arg {
             if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
             let (routes,cleanup)=agy_hub_host::remote_routes(PathBuf::from(core),PathBuf::from(binary),

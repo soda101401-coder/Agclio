@@ -96,7 +96,8 @@ class DshWebConsoleSession internal constructor(
  */
 class DshBackendService(
     internal val context: Context,
-    internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val autoConnectLocalChat: Boolean = true,
 ) {
     val preferences = DshPreferences(context)
     internal val bootCache = DshBootCache(context)
@@ -319,7 +320,7 @@ class DshBackendService(
                         cancelAutoRestart()
                         val currentKey = DshLocalRuntime.selectedSession(context)?.let { localSessionKey(it) } ?: return@collect
                         val sessionChanged = currentKey != connectedLocalSessionKey
-                        if ((!_connected.value || sessionChanged) && canAutoStartLocal()) {
+                        if (autoConnectLocalChat && (!_connected.value || sessionChanged) && canAutoStartLocal()) {
                             connectLocal(userInitiated = false)
                         }
                     }
@@ -327,7 +328,7 @@ class DshBackendService(
                         if (_connected.value || rpc != null || mux != null) {
                             disconnect(stopLocalEngine = false)
                         }
-                        if (status.phase == DshLocalRuntime.Phase.ERROR &&
+                        if (autoConnectLocalChat && status.phase == DshLocalRuntime.Phase.ERROR &&
                             canAutoStartLocal() &&
                             status.installed &&
                             DshLocalRuntime.isAgentEnabled(context)

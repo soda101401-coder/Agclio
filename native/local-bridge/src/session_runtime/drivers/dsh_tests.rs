@@ -10,6 +10,7 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
     let app = Router::new()
         .route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
             ws.on_upgrade(|mut socket| async move {
+                let mut control_stream_id = None;
                 while let Some(Ok(Message::Text(raw))) = socket.next().await {
                     let req: Value = serde_json::from_str(&raw).unwrap();
                     let sid = req["streamId"].as_str().unwrap().to_owned();
@@ -20,11 +21,33 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
                             let wf = json!({ "type": "item", "streamId": sid, "value": { "type": "waterfall", "eventId": "ev-9", "event": "approval/request", "agentId": "sess-1", "request": { "toolName": "bash", "reason": "Run tests" } } });
                             let _ = socket.send(Message::Text(wf.to_string().into())).await;
                         }
+                        Some("session/control") => {
+                            control_stream_id = Some(sid);
+                        }
+                        Some("session/observeState") => {
+                            let state = json!({"type":"item","streamId":sid,"value":{"cursor":14,"active":true,"running":true,
+                                "queue":[{"id":"q-1","placement":"queued","content":[{"type":"text","text":"Queued"},{"type":"image","data":"non-persisted"}]}],
+                                "pendingInput":[]}});
+                            let _ = socket.send(Message::Text(state.to_string().into())).await;
+                        }
                         Some("session/follow") => {
-                            let snap = json!({ "type": "item", "streamId": sid, "value": { "type": "snapshot", "projections": { "values": { "title": "Mux Chat", "planMode": "active" } }, "records": [] } });
+                            let snap = json!({ "type": "item", "streamId": sid, "value": { "type": "snapshot",
+                                "projections": { "asOfSeq": 12, "values": { "title": "Mux Chat", "planMode": "active",
+                                    "modelSelection": { "lastUsed": {"provider":"native","model":"used"}, "next": {"provider":"native","model":"opening","reasoningEffort":"high"} },
+                                    "permissions":{"currentValue":"read"} } }, "records": [] } });
                             let delta = json!({ "type": "item", "streamId": sid, "value": { "type": "assistant-stream", "attemptId": "m1", "kind": "text", "delta": "Hello Mux" } });
                             let _ = socket.send(Message::Text(snap.to_string().into())).await;
                             let _ = socket.send(Message::Text(delta.to_string().into())).await;
+                            if let Some(control) = &control_stream_id {
+                                for (seq, model) in [(14, "live"), (13, "late")] {
+                                    let changed = json!({ "type": "item", "streamId": control, "value": {
+                                        "type":"projection","sessionId":"sess-1","seq":seq,"changes":[
+                                            {"key":"modelSelection","val":{"lastUsed":{"provider":"native","model":"used"},
+                                                "next":{"provider":"native","model":model}}}
+                                        ] } });
+                                    let _ = socket.send(Message::Text(changed.to_string().into())).await;
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -39,7 +62,11 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
                     "session/list" => json!({ "items": [{ "sessionId": "sess-1", "title": "Mux Chat", "running": false }] }),
                     "session/create" => json!({ "sessionId": "sess-1", "agentPreset": "standard" }),
                     "session/prompt" => json!({ "accepted": true }),
-                    "session/cancel" => json!({ "cancelled": true }),
+                    "session/cancel" => json!({ "accepted": true }),
+                    "session/selectModel" => json!({ "selected": {"provider":"other","model":"tag:child","reasoningEffort":"max"} }),
+                    "permissionPresets/set" => json!({"currentValue":"read","sandboxMode":"workspace","approvalPolicy":"ask"}),
+                    "commands/execute" => json!({"result":{"kind":"success","text":"Queued by native host"}}),
+                    "userQuestions/answer" => Value::Bool(false),
                     "$events/result" => json!({ "ok": true }),
                     "account/getBalance" => json!({ "status": "ready", "value": [{ "currency": "CNY", "balance": "12.50" }] }),
                     _ => json!({ "ok": true }),
@@ -62,7 +89,8 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
 
     // Wait briefly for mux snapshot + delta + waterfall approval
     for _ in 0..40 {
-        if store.snapshot(&created.key).is_some_and(|s| s.messages.first().is_some_and(|m| m.text == "Hello Mux") && !s.pending_approvals.is_empty()) {
+        if store.snapshot(&created.key).is_some_and(|s| s.messages.first().is_some_and(|m| m.text == "Hello Mux")
+            && !s.pending_approvals.is_empty() && s.native_ext["dshControlSeq"] == 14 && s.native_ext["dshQueue"].is_array()) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -70,11 +98,38 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
     let snap = store.snapshot(&created.key).unwrap();
     assert_eq!(snap.messages[0].text, "Hello Mux");
     assert_eq!(snap.native_ext["planMode"], "active");
-    assert_eq!(snap.pending_approvals[0].request_id, "ev-9");
-
-    driver.respond_approval(&ctx, &created.key, "ev-9", Some(json!({ "decision": "allowed-once" })), None).await.unwrap();
+    assert_eq!(snap.native_ext["modelSelection"]["next"]["model"], "live");
+    assert_eq!(snap.native_ext["modelSelection"]["lastUsed"]["model"], "used");
+    assert!(snap.native_ext["modelSelection"]["next"].get("reasoningEffort").is_none());
+    assert_eq!(snap.native_ext["permissions"]["currentValue"], "read");
+    assert_eq!(snap.native_ext["dshQueue"][0], json!({
+        "id":"q-1","placement":"queued","text":"Queued","attachmentCount":1
+    }));
+    let request_id = snap.pending_approvals[0].request_id.clone();
+    assert_eq!(snap.pending_approvals[0].payload["nativeEventId"], "ev-9");
+    assert_eq!(request_id, commands::native_waterfall_key("cli-42", "ev-9"));
+    let other = SessionKey::validated("work", ProviderId::Dsh, "someone-else").unwrap();
+    assert!(driver.respond_approval(&ctx, &other, &request_id, Some(json!({"decision":"allowed-once"})), None).await.is_err());
+    assert!(driver.respond_approval(&ctx, &created.key, &request_id, None, None).await.is_err());
+    assert!(driver.respond_approval(&ctx, &created.key, &request_id, Some(json!({"decision":"not-a-cli-decision"})), None).await.is_err());
+    assert!(seen_rpcs.lock().unwrap().iter().all(|(ep, _)| ep != "$events/result"));
+    driver.respond_approval(&ctx, &created.key, &request_id, Some(json!({ "decision": "allowed-once" })), None).await.unwrap();
+    assert!(driver.respond_approval(&ctx, &created.key, &request_id, Some(json!({"decision":"allowed-once"})), None).await.is_err());
+    assert!(driver.respond_approval(&ctx, &created.key, "call-1", Some(json!({
+        "continued": true, "callId": "call-1", "answers": [{"id":"question","selected":["first","second"]}]
+    })), None).await.is_err());
+    let selected = driver.set_config(&ctx, &created.key, json!({"model":"other:tag:child","reasoningEffort":"max"})).await.unwrap();
+    assert_eq!(selected["selectedModel"]["selected"]["model"], "tag:child");
+    let permission = driver.set_config(&ctx, &created.key, json!({"permissionPreset":"read"})).await.unwrap();
+    assert_eq!(permission["permissionPreset"]["currentValue"], "read");
+    assert!(driver.set_config(&ctx, &created.key, json!({"planMode":"unrecognized"})).await.is_err());
+    assert!(driver.set_config(&ctx, &created.key, json!({"expectedModel":"native:stale","reasoningEffort":"low"})).await.is_err());
+    assert!(driver.set_config(&ctx, &created.key, json!({"planMode":true})).await.is_ok());
+    assert!(driver.set_config(&ctx, &created.key, json!({"planMode":"off"})).await.is_ok());
+    assert_eq!(store.snapshot(&created.key).unwrap().native_ext["modelSelection"]["next"]["model"], "live");
     driver.send_turn(&ctx, &created.key, json!("ping"), vec![], json!({}), None).await.unwrap();
     driver.cancel_turn(&ctx, &created.key).await.unwrap();
+    assert_eq!(store.snapshot(&created.key).unwrap().run_state.phase, RunPhase::Running);
     let bal = driver.native_action(&ctx, &created.key, "account_balance", json!({})).await.unwrap();
     assert_eq!(bal["value"][0]["balance"], "12.50");
     let pricing = driver.native_action(&ctx, &created.key, "estimate_token_pricing", json!({
@@ -85,7 +140,16 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
     assert!(pricing["cost"].as_f64().unwrap() > 0.0);
 
     let rpcs = seen_rpcs.lock().unwrap().clone();
+    assert_eq!(rpcs.iter().filter(|(ep, _)| ep == "$events/result").count(), 1);
     assert!(rpcs.iter().any(|(ep, a)| ep == "$events/result" && a["clientId"] == "cli-42" && a["eventId"] == "ev-9"));
+    assert!(rpcs.iter().any(|(ep, a)| ep == "session/selectModel" && a["request"]["provider"] == "other"
+        && a["request"]["model"] == "tag:child" && a["request"]["reasoningEffort"] == "max"));
+    assert!(rpcs.iter().any(|(ep, a)| ep == "userQuestions/answer"
+        && a["answer"]["answers"][0]["selected"] == json!(["first", "second"])));
+    assert_eq!(rpcs.iter().filter(|(ep, _)| ep == "permissionPresets/set").count(), 1);
+    let plan_lines: Vec<&str> = rpcs.iter().filter(|(ep, _)| ep == "commands/execute")
+        .filter_map(|(_, args)| args["line"].as_str()).collect();
+    assert_eq!(plan_lines, ["/plan", "/plan off"]);
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/prompt"));
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/cancel"));
     server.abort();
@@ -98,4 +162,108 @@ async fn dsh_driver_rejects_dispatch_without_bound_daemon() {
     let ctx = DriverContext { profile: "default".into(), ..Default::default() };
     let key = SessionKey::validated("default", ProviderId::Dsh, "s1").unwrap();
     assert!(driver.send_turn(&ctx, &key, json!("hi"), vec![], json!({}), None).await.is_err());
+}
+
+#[tokio::test]
+async fn dsh_native_session_owner_does_not_follow_foreground_runtime() {
+    async fn mock_daemon(label: &'static str) -> (u16, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let app = Router::new()
+            .route("/api/remote.mux", get(move |ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(move |mut socket| async move {
+                    while let Some(Ok(Message::Text(raw))) = socket.next().await {
+                        let wire: Value = serde_json::from_str(&raw).unwrap();
+                        let sid = wire["streamId"].as_str().unwrap();
+                        let frame = match wire["endpoint"].as_str() {
+                            Some("$events") => json!({"type":"ready","clientId":label}),
+                            Some("session/follow") => json!({
+                                "type":"snapshot", "projections":{"asOfSeq":1,"values":{"title":label}},
+                                "records":[]
+                            }),
+                            _ => continue,
+                        };
+                        socket.send(Message::Text(json!({"type":"item","streamId":sid,"value":frame}).to_string().into())).await.unwrap();
+                        if wire["endpoint"] == "session/follow" {
+                            let event = json!({"type":"item","streamId":sid,"value":{"type":"event","event":{"type":"noop"}}});
+                            let _ = socket.send(Message::Text(event.to_string().into())).await;
+                        }
+                    }
+                })
+            }))
+            .route("/api/{*endpoint}", post(move |axum::extract::Path(ep): axum::extract::Path<String>, Json(body): Json<Value>| {
+                let seen = seen.clone();
+                async move {
+                    seen.lock().unwrap().push(ep.clone());
+                    let value = match ep.as_str() {
+                        "session/create" => json!({"sessionId":"same-id"}),
+                        "session/projections" if body["payload"]["args"]["request"]["sessionId"] == "same-id" =>
+                            json!({"kind":"sequenced","asOfSeq":1,"values":{}}),
+                        "session/projections" => Value::Null,
+                        "session/prompt" => json!({"accepted":true}),
+                        "session/selectModel" => json!({"selected":{"provider":"native","model":"chosen"}}),
+                        "$events/result" => json!({"ok":true}),
+                        _ => json!({}),
+                    };
+                    Json(json!({"type":"server-response","result":{"ok":true,"value":value}}))
+                }
+            }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        (port, requests, tokio::spawn(async move { let _ = axum::serve(listener, app).await; }))
+    }
+
+    let (port_a, calls_a, server_a) = mock_daemon("native-A1").await;
+    let (port_b, calls_b, server_b) = mock_daemon("native-B").await;
+    let (port_next, calls_next, server_next) = mock_daemon("native-A2").await;
+    let (_stop, shutdown) = watch::channel(false);
+    let host = dsh_host::Host::new(std::path::PathBuf::from("runtime-core"), shutdown);
+    let (_stopped_a, done_a) = host.insert_for_test("work", "runtime-a", "generation-a1", port_a);
+    let (_stopped_b, _done_b) = host.insert_for_test("work", "runtime-b", "generation-b", port_b);
+    let store = SessionStore::new();
+    let driver = DshDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile:"work".into(), ..Default::default() };
+    assert!(driver.list_sessions(&ctx).await.is_err());
+    assert!(driver.create_session(&ctx, json!({"runtimeId":"missing"})).await.is_err());
+    let snap = driver.create_session(&ctx, json!({"runtimeId":"runtime-a"})).await.unwrap();
+    assert_eq!(snap.native_ext["dshOwner"]["runtimeId"], "runtime-a");
+    assert_eq!(snap.native_ext["title"], "native-A1");
+
+    let foreground_b = DriverContext { instance_id:Some("runtime-b".into()), ..ctx.clone() };
+    driver.send_turn(&foreground_b, &snap.key, json!("send A, not B"), vec![], json!({}), None).await.unwrap();
+    driver.set_config(&foreground_b, &snap.key, json!({"model":"native:chosen"})).await.unwrap();
+    assert!(driver.set_config(&ctx, &snap.key, json!({"runtimeId":"runtime-b","model":"native:chosen"})).await.is_err());
+    assert!(driver.resume_session(&ctx, &snap.key, json!({"runtimeId":"runtime-b"})).await.is_err());
+    let foreign = DriverContext { profile:"personal".into(), instance_id:Some("runtime-a".into()), ..Default::default() };
+    assert!(driver.list_sessions(&foreign).await.is_err());
+    assert!(driver.send_turn(&foreign, &snap.key, json!("wrong profile"), vec![], json!({}), None).await.is_err());
+    let missing = SessionKey::validated("work", ProviderId::Dsh, "missing").unwrap();
+    assert!(driver.resume_session(&ctx, &missing, json!({"runtimeId":"runtime-a"})).await.is_err());
+    assert!(store.snapshot(&missing).is_none());
+    assert!(calls_b.lock().unwrap().is_empty());
+
+    let old_req = commands::native_waterfall_key("native-A1", "zero");
+    store.apply_delta(&snap.key, SessionDelta::ApprovalAdded { approval: ApprovalItem {
+        request_id: old_req.clone(), kind:"dsh_permission".into(), title:"Approve".into(),
+        preview: None,
+        options: Vec::new(),
+        payload:json!({"ownerClientId":"native-A1","nativeEventId":"zero"}),
+    } });
+    done_a.send_replace(Some(true));
+    assert!(driver.send_turn(&foreground_b, &snap.key, json!("must not hop"), vec![], json!({}), None).await.is_err());
+    let (_stopped_next, _done_next) = host.insert_for_test("work", "runtime-a", "generation-a2", port_next);
+    assert!(driver.set_config(&foreground_b, &snap.key, json!({"model":"native:chosen"})).await.is_err());
+    assert!(driver.respond_approval(&ctx, &snap.key, &old_req, Some(json!({"decision":"allowed-once"})), None).await.is_err());
+    let reopened = driver.resume_session(&foreground_b, &snap.key, json!({})).await.unwrap();
+    assert_eq!(reopened.native_ext["dshOwner"]["generation"], "generation-a2");
+    assert_eq!(reopened.native_ext["title"], "native-A2");
+    assert!(reopened.pending_approvals.is_empty());
+    assert!(driver.respond_approval(&ctx, &snap.key, &old_req, Some(json!({"decision":"allowed-once"})), None).await.is_err());
+    driver.send_turn(&ctx, &snap.key, json!("resumed A"), vec![], json!({}), None).await.unwrap();
+    let calls_a = calls_a.lock().unwrap();
+    assert_eq!(calls_a.iter().filter(|rpc| *rpc == "session/prompt").count(), 1);
+    assert_eq!(calls_a.iter().filter(|rpc| *rpc == "session/selectModel").count(), 1);
+    assert_eq!(*calls_next.lock().unwrap(), ["session/projections", "session/prompt"]);
+    assert!(calls_b.lock().unwrap().is_empty());
+    for server in [server_a, server_b, server_next] { server.abort(); }
 }

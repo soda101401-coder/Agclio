@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -27,6 +28,7 @@ import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.PendingToolApproval
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.QueuedMessageDelivery
 import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.domain.model.ToolCall
@@ -50,10 +52,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
@@ -114,8 +120,7 @@ class AgySessionFacade(
     private val _hasReceivedInitialSync = MutableStateFlow(true)
     val hasReceivedInitialSync: StateFlow<Boolean> = _hasReceivedInitialSync.asStateFlow()
 
-    private val _isConversationsLoading = MutableStateFlow(false)
-    val isConversationsLoading: StateFlow<Boolean> = _isConversationsLoading.asStateFlow()
+    val isConversationsLoading: StateFlow<Boolean> = rustBackend.isLoadingConversation
 
     private val _artifacts = MutableStateFlow<List<ArtifactSnapshot>>(emptyList())
     val artifacts: StateFlow<List<ArtifactSnapshot>> = _artifacts.asStateFlow()
@@ -164,8 +169,25 @@ class AgySessionFacade(
     private val _isCurrentChatBackgroundActive = MutableStateFlow(false)
     val isCurrentChatBackgroundActive: StateFlow<Boolean> = _isCurrentChatBackgroundActive.asStateFlow()
 
-    private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
+    val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
+        val native = ext as? JsonObject ?: return@map emptyList()
+        val attempts = native["agyQueueAttempts"] as? JsonObject
+        (native["agyQueuedSlots"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            val row = entry as? JsonObject ?: return@mapNotNull null
+            fun value(key: String) = (row[key] as? JsonPrimitive)?.contentOrNull
+            val id = value("id") ?: return@mapNotNull null
+            val attempted = attempts?.containsKey(id) == true
+            QueuedMessage(
+                id = id, text = value("text").orEmpty(),
+                attachmentCount = value("attachmentCount")?.toIntOrNull() ?: 0,
+                canSendNow = value("canSendNow") == "true" && !attempted,
+                canDelete = value("canDelete") == "true",
+                delivery = if (attempted) QueuedMessageDelivery.SYNC_PENDING else
+                    if (value("delivery") == "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION")
+                        QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN,
+            )
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _activeSideQuestion = MutableStateFlow<SideQuestionState?>(null)
     val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()
@@ -511,11 +533,13 @@ class AgySessionFacade(
         )
     }
 
-    fun proceedAfterTermination(
-        @Suppress("UNUSED_PARAMETER") toolCall: ToolCall,
-        @Suppress("UNUSED_PARAMETER") messageId: String,
-        @Suppress("UNUSED_PARAMETER") userInstructions: String?,
-    ) = Unit
+    fun proceedAfterTermination(toolCall: ToolCall, messageId: String, userInstructions: String?) {
+        val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
+        rustBackend.dispatchCurrentAgyAction(conversation.id, "ContinueAfterTermination", buildJsonObject {
+            put("toolId", tool.id)
+            userInstructions?.takeIf { it.isNotBlank() }?.let { put("userInstructions", it) }
+        })
+    }
 
     private fun respondToQuestion(
         toolCall: ToolCall,
@@ -546,14 +570,51 @@ class AgySessionFacade(
     fun cancelUserChoices(toolCall: ToolCall, messageId: String) =
         respondToQuestion(toolCall, messageId, emptyList(), cancelled = true)
 
-    fun retryMessage(@Suppress("UNUSED_PARAMETER") messageId: String) = Unit
-    fun revertAndEditLastUserMessage(@Suppress("UNUSED_PARAMETER") targetMsg: ChatMessage, @Suppress("UNUSED_PARAMETER") onRestored: (String) -> Unit) = Unit
-    fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = Unit
-    fun deleteQueued(@Suppress("UNUSED_PARAMETER") id: String) = Unit
+    fun retryMessage(messageId: String) {
+        val id = rustBackend.currentConversation.value?.id ?: return
+        rustBackend.dispatchCurrentAgyAction(id, "RetryUserMessage", buildJsonObject { put("messageId", messageId) }) { reply ->
+            val notice = ((reply as? JsonObject)?.get("notice") as? JsonPrimitive)?.contentOrNull
+            if (notice != null) reportNativeActionFailure(notice)
+        }
+    }
+
+    fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
+        val conversation = rustBackend.currentConversation.value?.takeIf { it.id == targetMsg.conversationId } ?: return
+        rustBackend.dispatchCurrentAgyAction(conversation.id, "RewindUserMessage", buildJsonObject {
+            put("messageId", targetMsg.id)
+        }) { reply ->
+            val obj = reply as? JsonObject ?: return@dispatchCurrentAgyAction
+            val draft = (obj["draftText"] as? JsonPrimitive)?.contentOrNull ?: return@dispatchCurrentAgyAction
+            onRestored(draft)
+            if ((obj["deleted"] as? JsonPrimitive)?.contentOrNull == "true") {
+                rustBackend.startNewDraft(
+                    workspace = conversation.workspaceUri.orEmpty().ifBlank { conversation.workingDirectory.orEmpty() },
+                    modelId = rustBackend.selectedModelId.value,
+                )
+                rustBackend.refreshSessions()
+            }
+        }
+    }
+    fun sendQueuedNow(id: String) = mutateQueued(id, "SendQueuedMessageNow")
+    fun deleteQueued(id: String) = mutateQueued(id, "DeleteQueuedMessage")
+
+    private fun mutateQueued(id: String, action: String) {
+        val conversation = rustBackend.currentConversation.value ?: return
+        rustBackend.dispatchCurrentAgyAction(conversation.id, action, buildJsonObject { put("messageId", id) }) { receipt ->
+            ((receipt as? JsonObject)?.get("notice") as? JsonPrimitive)?.contentOrNull?.let(::reportNativeActionFailure)
+        }
+    }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) =
         readNativeAccount(force = force, reportFailure = showToastFeedback)
     fun setNewChatCloudProject(@Suppress("UNUSED_PARAMETER") projectId: String?) = Unit
-    fun startPersistentStream(@Suppress("UNUSED_PARAMETER") conversationId: String) = Unit
+    fun startPersistentStream(conversationId: String) {
+        val focused = rustBackend.currentConversation.value ?: return
+        if (focused.id != conversationId || focused.agent != AgentKind.AGY || focused.acpProvider != null ||
+            focused.paseo || rustBackend.isDraft(conversationId) || rustBackend.isLoadingConversation.value) return
+        if (rustBackend.controls(conversationId)?.connection != AgentConnection.READY) {
+            rustBackend.selectConversation(conversationId)
+        }
+    }
 
     fun requestContextCompaction(hubScope: SlashCommandsCache.Scope?, onDeclined: () -> Unit): Boolean {
         val conversation = rustBackend.currentConversation.value ?: return false

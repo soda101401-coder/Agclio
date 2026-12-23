@@ -2,6 +2,13 @@ package ai.antigem.data.agent.claude
 
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.toAgentControl
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.session.AgclioV2ServicesClient
@@ -21,10 +28,22 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 
 /**
  * Thin UI/settings facade replacing deleted legacy `ClaudeChatBackend`.
@@ -75,8 +94,12 @@ class ClaudeSessionFacade(
     private val _activeModel = MutableStateFlow<String?>(null)
     val activeModel: StateFlow<String?> = _activeModel.asStateFlow()
 
-    private val _permissionMode = MutableStateFlow("")
-    val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
+    val permissionMode: StateFlow<String> = combine(
+        currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions,
+    ) { conversation, options, draft ->
+        if (conversation?.id?.let(rustBackend::isDraft) == true) draft["permissionMode"].orEmpty()
+        else (options.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull.orEmpty()
+    }.stateIn(scope, SharingStarted.Eagerly, "")
 
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
@@ -102,11 +125,31 @@ class ClaudeSessionFacade(
     private val _needsLogin = MutableStateFlow(false)
     val needsLogin: StateFlow<Boolean> = _needsLogin.asStateFlow()
 
-    private val _pendingPermissions = MutableStateFlow<List<ClaudePendingPermission>>(emptyList())
-    val pendingPermissions: StateFlow<List<ClaudePendingPermission>> = _pendingPermissions.asStateFlow()
+    val pendingPermissions: StateFlow<List<ClaudePendingPermission>> = combine(
+        currentConversation, rustBackend.pendingApprovals,
+    ) { conversation, approvals ->
+        val id = conversation?.id ?: return@combine emptyList()
+        val owner = rustBackend.claudeInteractionOwner(id) ?: return@combine emptyList()
+        approvals.mapNotNull { approval ->
+            ClaudePendingPermission.fromNative(id, approval, owner)
+                ?.takeIf { rustBackend.ownsPendingApproval(id, approval) }
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
+    val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
+        val queue = (ext as? JsonObject)?.get("queuedMessages") as? JsonObject
+        queue?.entries.orEmpty().mapNotNull { (id, value) ->
+            val item = value as? JsonObject ?: return@mapNotNull null
+            if ((item["state"] as? JsonPrimitive)?.contentOrNull != "queued") return@mapNotNull null
+            val text = (item["text"] as? JsonPrimitive)?.contentOrNull ?: listOfNotNull(
+                (item["command"] as? JsonPrimitive)?.contentOrNull, (item["args"] as? JsonPrimitive)?.contentOrNull,
+            ).joinToString(" ")
+            QueuedMessage(
+                id = id, text = text, attachmentCount = (item["attachmentCount"] as? JsonPrimitive)?.intOrNull ?: 0,
+                canSendNow = true, canDelete = true, interruptsCurrentTurn = true,
+            )
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _controlMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val controlMessages: SharedFlow<String> = _controlMessages.asSharedFlow()
@@ -121,13 +164,74 @@ class ClaudeSessionFacade(
     fun stop() = Unit
     fun retryConnections() = rustBackend.retryConnections()
     fun onAppForegrounded() = rustBackend.onAppForegrounded()
-    override fun observeChatOptions(@Suppress("UNUSED_PARAMETER") modelId: String): Flow<List<AgentControl>> = flowOf(emptyList())
-    override fun selectChatOption(
-        @Suppress("UNUSED_PARAMETER") conversationId: String?,
-        @Suppress("UNUSED_PARAMETER") modelId: String,
-        @Suppress("UNUSED_PARAMETER") optionId: String,
-        @Suppress("UNUSED_PARAMETER") choiceId: String,
-    ) = Unit
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> = combine(
+        currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions, modelInfos,
+    ) { conversation, options, draft, models ->
+        if (conversation?.id?.let(rustBackend::isDraft) == true) draftOptions(modelId, draft, models)
+        else options.map { it.toAgentControl().copy(confirmedWrite = true) }
+            .filterNot { it.id == "model" || it.id == "output_style" }
+    }
+
+    private fun draftOptions(modelId: String, choices: Map<String, String>, models: List<ClaudeModelInfo>): List<AgentControl> =
+        buildList {
+            // "Default" passes no permission override and leaves the CLI's own default intact.
+            add(AgentControl("permission_mode", "Permission Mode", choices["permissionMode"] ?: "default",
+                listOf(AgentControlChoice("default", "Default"), AgentControlChoice("plan", "Plan")), category = "permission"))
+            val efforts = models.firstOrNull { it.value == modelId || it.resolvedModel == modelId }
+                ?.supportedEffortLevels.orEmpty().filter { it.isNotBlank() && it != "default" }.distinct()
+            if (efforts.isNotEmpty()) add(AgentControl("effort", "Effort", choices["effort"] ?: "default",
+                listOf(AgentControlChoice("default", "Default")) + efforts.map { AgentControlChoice(it, it) }, category = "thought_level"))
+        }
+
+    override fun confirmedChatOptionsScope(): Any? = rustBackend.claudeInteractionOwner(currentConversation.value?.id)
+    override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? {
+        val conversation = currentConversation.value?.takeIf { it.id == conversationId } ?: return null
+        if (selectedModelId.value != modelId) return null
+        if (rustBackend.isDraft(conversation.id)) {
+            if (draftOptions(modelId, rustBackend.claudeDraftOptions.value, modelInfos.value).none { it.id == option.id }) return null
+            return AgentControlBinding(conversation.id, option.scope, conversationId,
+                conversation.sessionId, conversation.workspaceUri, modelId)
+        }
+        val owner = rustBackend.claudeInteractionOwner(conversationId) ?: return null
+        if (rustBackend.configOptions.value.none { it.id == option.id }) return null
+        return AgentControlBinding(owner, option.scope, conversationId, conversation.sessionId, conversation.workspaceUri, modelId)
+    }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        if (conversationId != null && rustBackend.isDraft(conversationId) &&
+            currentConversation.value?.id == conversationId && selectedModelId.value == modelId
+        ) {
+            val option = draftOptions(modelId, rustBackend.claudeDraftOptions.value, modelInfos.value)
+                .firstOrNull { it.id == optionId } ?: return
+            if (option.choices.none { it.id == choiceId }) return
+            val name = if (optionId == "permission_mode") "permissionMode" else optionId
+            rustBackend.setClaudeDraftOption(conversationId, name, choiceId.takeUnless { it == "default" })
+            return
+        }
+        val option = rustBackend.configOptions.value.firstOrNull { it.id == optionId }?.toAgentControl() ?: return
+        val binding = controlBinding(conversationId, modelId, option) ?: return
+        selectConfirmedChatOption(AgentControlRequest(binding, optionId, choiceId, option.semantic)) { result ->
+            if (result is AgentControlWriteState.Rejected) result.reason?.let(_controlMessages::tryEmit)
+        }
+    }
+
+    override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        val option = rustBackend.configOptions.value.firstOrNull { it.id == request.optionId }?.toAgentControl()
+        val binding = request.binding
+        if (option == null || option.choices.none { it.id == request.choiceId } ||
+            controlBinding(binding.conversationId, binding.modelId, option) != binding
+        ) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        rustBackend.configureClaude(binding.owner, binding.conversationId, buildJsonObject {
+            put("configId", request.optionId)
+            put("value", request.choiceId)
+        }) { result ->
+            onComplete(result.fold({ AgentControlWriteState.AwaitingNative }, { AgentControlWriteState.Rejected(it.message) }))
+        }
+    }
+
     fun observeDefaultChatOptions(@Suppress("UNUSED_PARAMETER") config: ClaudeConfigManager): Flow<List<AgentControl>> = flowOf(emptyList())
     fun selectDefaultChatOption(
         @Suppress("UNUSED_PARAMETER") config: ClaudeConfigManager,
@@ -135,25 +239,42 @@ class ClaudeSessionFacade(
         @Suppress("UNUSED_PARAMETER") choice: String,
     ) = Unit
     fun loadChatDefaults() = Unit
-    fun refreshContextUsage() = Unit
+    fun refreshContextUsage() {
+        val id = currentConversation.value?.id ?: return
+        if (rustBackend.claudeInteractionOwner(id) != null) rustBackend.dispatchNativeAction(id, "context_usage")
+    }
     fun dropLiveRateLimits() { _rateLimits.value = emptyMap() }
     fun selectModel(modelId: String) = rustBackend.selectModel(modelId)
 
     fun setComposerPlanMode(planning: Boolean) {
-        _permissionMode.value = if (planning) "plan" else ""
+        val id = currentConversation.value?.id ?: return
+        if (rustBackend.isDraft(id)) {
+            rustBackend.setClaudeDraftOption(id, "permissionMode", if (planning) "plan" else null)
+            return
+        }
+        val owner = rustBackend.claudeInteractionOwner(id) ?: return
+        rustBackend.configureClaude(owner, id, buildJsonObject { put("planEnabled", planning) }) { result ->
+            result.onFailure { it.message?.let(_controlMessages::tryEmit) }
+        }
     }
 
-    fun canChangeWorkspace(): Boolean = rustBackend.messages.value.isEmpty()
-    fun setWorkspaceOfNewChat(@Suppress("UNUSED_PARAMETER") path: String) = Unit
+    fun canChangeWorkspace(): Boolean = currentConversation.value?.id?.let(rustBackend::isDraft) == true
 
-    fun nativeRuntimeId(@Suppress("UNUSED_PARAMETER") id: String): String? = null
-    fun requiresNativeAccount(@Suppress("UNUSED_PARAMETER") id: String): Boolean = false
+    fun setWorkspaceOfNewChat(path: String) {
+        currentConversation.value?.id?.let { rustBackend.selectDraftWorkspace(it, path) }
+    }
+
+    fun nativeRuntimeId(id: String): String? =
+        if (AuthPreferences.isRemoteEndpoint()) null
+        else runCatching { RustClaudeRuntime.runtimeIdForSession(application, id) }.getOrNull()
+    fun requiresNativeAccount(id: String): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && !rustBackend.isDraft(id)
 
     suspend fun refreshSessions() {
         rustBackend.refreshSessions()
     }
 
-    suspend fun loadMessages(@Suppress("UNUSED_PARAMETER") conversationId: String): List<ChatMessage> = emptyList()
+    suspend fun loadMessages(conversationId: String): List<ChatMessage> = rustBackend.readClaudeMessages(conversationId)
 
     fun refreshInfoForChat() = refreshInfo(force = false)
 
@@ -280,33 +401,68 @@ class ClaudeSessionFacade(
         rustBackend.selectModel(pending.modelId)
     }
 
-    fun approveTool(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall) = Unit
-    fun approveToolAlways(toolUseId: String, @Suppress("UNUSED_PARAMETER") suggestionIndex: Int) {
-        _pendingPermissions.value = _pendingPermissions.value.filterNot { it.toolUseId == toolUseId }
-    }
-    fun rejectTool(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") reason: String? = null) = Unit
-    fun rejectToolById(
-        toolUseId: String,
-        @Suppress("UNUSED_PARAMETER") reason: String?,
-        @Suppress("UNUSED_PARAMETER") interrupt: Boolean = false,
-    ) {
-        _pendingPermissions.value = _pendingPermissions.value.filterNot { it.toolUseId == toolUseId }
-    }
-    fun approvePlan(toolUseId: String, nextMode: String) {
-        _permissionMode.value = nextMode
-        _pendingPermissions.value = _pendingPermissions.value.filterNot { it.toolUseId == toolUseId }
-    }
-    fun keepPlanning(toolUseId: String, @Suppress("UNUSED_PARAMETER") feedback: String) {
-        _pendingPermissions.value = _pendingPermissions.value.filterNot { it.toolUseId == toolUseId }
+    private fun currentPermission(toolCall: ToolCall): ClaudePendingPermission? =
+        pendingPermissions.value.singleOrNull { it.toolUseId == toolCall.id && it.conversationId == currentConversation.value?.id }
+
+    private fun respond(pending: ClaudePendingPermission, result: JsonObject? = null, error: JsonObject? = null) {
+        val native = pending.nativeRequest ?: return
+        val id = pending.conversationId ?: return
+        if (pending.nativeOwner == null || rustBackend.claudeInteractionOwner(id) !== pending.nativeOwner) return
+        rustBackend.respondCurrentApproval(id, native, result, error) { _controlMessages.tryEmit(it) }
     }
 
-    fun submitChoices(
-        @Suppress("UNUSED_PARAMETER") toolCall: ToolCall,
-        @Suppress("UNUSED_PARAMETER") responses: List<AskQuestionResponseItemDto>,
-        @Suppress("UNUSED_PARAMETER") summaryDisplay: String,
-    ) = Unit
-    fun skipChoices(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall) = Unit
-    fun cancelChoices(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall) = Unit
+    fun approveTool(toolCall: ToolCall) { currentPermission(toolCall)?.let { approveToolAlways(it, -1) } }
+
+    fun approveToolAlways(pending: ClaudePendingPermission, suggestionIndex: Int) {
+        if (pending.toolName == "ExitPlanMode" || pending.toolName == "AskUserQuestion") return
+        if (suggestionIndex >= 0 && pending.suggestions?.getOrNull(suggestionIndex) !is JsonObject) return
+        respond(pending, buildJsonObject {
+            if (suggestionIndex >= 0) put("suggestionIndex", suggestionIndex) else put("decision", "allow")
+        })
+    }
+
+    fun rejectTool(toolCall: ToolCall, reason: String? = null) { currentPermission(toolCall)?.let { rejectToolById(it, reason) } }
+
+    fun rejectToolById(pending: ClaudePendingPermission, reason: String?, interrupt: Boolean = false) {
+        respond(pending, error = buildJsonObject {
+            reason?.takeIf { it.isNotBlank() }?.let { put("message", it) }
+            if (interrupt) put("interrupt", true)
+        })
+    }
+
+    fun approvePlan(pending: ClaudePendingPermission, nextMode: String) {
+        if (pending.toolName == "ExitPlanMode") respond(pending, buildJsonObject { put("nextMode", nextMode) })
+    }
+
+    fun keepPlanning(pending: ClaudePendingPermission, feedback: String) {
+        if (pending.toolName != "ExitPlanMode") return
+        respond(pending, buildJsonObject {
+            put("decision", "keep_planning")
+            if (feedback.isNotBlank()) put("feedback", feedback)
+        })
+    }
+
+    fun submitChoices(pending: ClaudePendingPermission, responses: List<AskQuestionResponseItemDto>) {
+        if (pending.toolName == "AskUserQuestion") respond(pending, buildJsonObject {
+            put("responses", Json.encodeToJsonElement(responses))
+        })
+    }
+
+    fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>, @Suppress("UNUSED_PARAMETER") summaryDisplay: String) {
+        currentPermission(toolCall)?.let { submitChoices(it, responses) }
+    }
+
+    fun skipChoices(pending: ClaudePendingPermission) {
+        if (pending.toolName == "AskUserQuestion") respond(pending, buildJsonObject { put("skip", true) })
+    }
+
+    fun skipChoices(toolCall: ToolCall) { currentPermission(toolCall)?.let(::skipChoices) }
+
+    fun cancelChoices(pending: ClaudePendingPermission) {
+        if (pending.toolName == "AskUserQuestion") rejectToolById(pending, "The user cancelled the question.", interrupt = true)
+    }
+
+    fun cancelChoices(toolCall: ToolCall) { currentPermission(toolCall)?.let(::cancelChoices) }
 
     fun editMessage(
         @Suppress("UNUSED_PARAMETER") userMessageId: String,
@@ -314,8 +470,14 @@ class ClaudeSessionFacade(
         @Suppress("UNUSED_PARAMETER") onRestored: (String) -> Unit,
     ) = Unit
     fun regenerate(@Suppress("UNUSED_PARAMETER") assistantMessageId: String) = Unit
-    fun sendQueuedNow(id: String) { _queuedMessages.value = _queuedMessages.value.filterNot { it.id == id } }
-    fun deleteQueued(id: String) { _queuedMessages.value = _queuedMessages.value.filterNot { it.id == id } }
+    fun sendQueuedNow(id: String) = queuedAction("send_queued_now", id)
+    fun deleteQueued(id: String) = queuedAction("cancel_queued", id)
+
+    private fun queuedAction(action: String, id: String) {
+        val current = currentConversation.value?.id ?: return
+        if (rustBackend.claudeInteractionOwner(current) == null || queuedMessages.value.none { it.id == id }) return
+        rustBackend.dispatchNativeAction(current, action, buildJsonObject { put("messageUuid", id) })
+    }
 
     fun appCommand(text: String): ClaudeAppCommand? {
         val trimmed = text.trim()

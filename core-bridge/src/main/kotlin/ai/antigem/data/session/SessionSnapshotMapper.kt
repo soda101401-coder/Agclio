@@ -393,3 +393,16 @@ fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
         updatedAtMs = updatedAtMs,
     )
 }
+
+internal fun List<SessionSummary>.openCodeCatalogOwners(): Map<String, String> =
+    mapNotNull { row ->
+        val value = (row.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive
+        value?.contentOrNull?.let { row.key.conversationId to it }
+    }.toMap()
+
+internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
+    val agyApprovals = if (key.provider == ProviderId.AGY) {
+        pendingApprovals.associateBy(ApprovalItem::requestId)
+    } else null
+    return messages.map { it.toChatMessage(key.conversationId, agyApprovals) }
+}

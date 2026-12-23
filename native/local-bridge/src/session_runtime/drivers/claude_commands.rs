@@ -64,7 +64,7 @@ impl ProviderDriver for ClaudeDriver {
             let mut out = Vec::new();
             let mut seen = HashSet::new();
 
-            if let Ok(dir) = self.resolve_config_dir(None, None).await {
+            if let Ok(dir) = self.resolve_config_dir(&ctx.profile, None, None).await {
                 if let Ok((rows, _rev)) =
                     claude_stdio::history::list_sessions(self.host(), dir).await
                 {
@@ -126,7 +126,7 @@ impl ProviderDriver for ClaudeDriver {
             }
 
             for id in self.host().session_ids().await {
-                if !seen.insert(id.clone()) {
+                if self.assert_managed_live_owner(&ctx.profile, &id).await.is_err() || !seen.insert(id.clone()) {
                     continue;
                 }
                 let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Claude, &id) else {
@@ -192,6 +192,7 @@ impl ProviderDriver for ClaudeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
             let full = params["full"].as_bool().unwrap_or(false);
             let snapshot = self
                 .hydrate_from_history_and_live(key, Some(&params), full)
@@ -216,9 +217,11 @@ impl ProviderDriver for ClaudeDriver {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(new_uuid_v4);
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
             let recalled = params["recalledMemory"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty());
+            let queue_text = input.as_str().map(str::to_owned);
             let frame = build_user_turn_frame(&msg_uuid, input, &attachments, &params, recalled)?;
 
             self.ensure_remote_prepared(&key.conversation_id, &params)
@@ -235,6 +238,7 @@ impl ProviderDriver for ClaudeDriver {
                             "queuedMessages": {
                                 &msg_uuid: {
                                     "id": &msg_uuid,
+                                    "text": queue_text,
                                     "state": "queued",
                                     "attachmentCount": attachments.len(),
                                     "updatedAtMs": now_ms(),
@@ -257,10 +261,14 @@ impl ProviderDriver for ClaudeDriver {
                 );
             }
             self.ensure_event_bridge(key).await;
-            self.host()
-                .send_frame(&key.conversation_id, frame)
-                .await
-                .map_err(map_io_err)?;
+            if let Err(error) = self.host().send_frame(&key.conversation_id, frame).await {
+                if was_running {
+                    self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                        patch: json!({ "queuedMessages": { &msg_uuid: Value::Null } }),
+                    });
+                }
+                return Err(map_io_err(error));
+            }
             Ok(json!({ "written": true, "uuid": msg_uuid, "queued": was_running }))
         })
     }
@@ -271,6 +279,7 @@ impl ProviderDriver for ClaudeDriver {
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
             let interrupt = json!({
                 "type": "control_request",
                 "request_id": format!("interrupt-{}", now_ms()),
@@ -304,57 +313,34 @@ impl ProviderDriver for ClaudeDriver {
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
             let pending = self.store.snapshot(key).and_then(|s| {
                 s.pending_approvals
                     .into_iter()
                     .find(|a| a.request_id == request_id)
-            });
-            let (response_frame, followup_mode_frame, next_mode) =
-                build_approval_frames(pending.as_ref(), request_id, result, error)?;
+            }).ok_or_else(|| DriverError::bad_request("Claude approval is no longer pending in this session"))?;
+            let (response_frame, followup_mode_frame, _) =
+                build_approval_frames(Some(&pending), request_id, result, error)?;
             self.ensure_event_bridge(key).await;
             self.host()
                 .send_frame(&key.conversation_id, response_frame)
                 .await
                 .map_err(map_io_err)?;
-            if let Some(mode_frame) = followup_mode_frame {
-                self.host()
-                    .send_frame(&key.conversation_id, mode_frame)
-                    .await
-                    .map_err(map_io_err)?;
-            }
-            if let Some(mode) = &next_mode {
-                let mut opts = self
-                    .store
-                    .snapshot(key)
-                    .map(|s| s.config_options)
-                    .unwrap_or_default();
-                upsert_config_option(
-                    &mut opts,
-                    ConfigOption {
-                        id: "permission_mode".to_owned(),
-                        category: "permission".to_owned(),
-                        label: "Permission Mode".to_owned(),
-                        description: None,
-                        control_type: None,
-                        value: json!(mode),
-                        choices: VALID_PERMISSION_MODES.iter().map(|m| json!(m)).collect(),
-                    },
-                );
-                self.store
-                    .apply_delta(key, SessionDelta::ConfigUpdated { config_options: opts });
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::NativeExtPatched {
-                        patch: json!({ "permissionMode": mode }),
-                    },
-                );
-            }
             self.store.apply_delta(
                 key,
                 SessionDelta::ApprovalResolved {
                     request_id: request_id.to_owned(),
                 },
             );
+            let mut next_mode = Value::Null;
+            if let Some(mode_frame) = followup_mode_frame {
+                let req = &mode_frame["request"];
+                let receipt = self.host().session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                    .await.map_err(map_io_err)?;
+                let confirmed = acknowledged_claude_control(req, &receipt)?;
+                next_mode = confirmed["mode"].clone();
+                apply_config_patch_to_store(&self.store, key, &[confirmed]);
+            }
             Ok(json!({ "resolved": request_id, "permissionMode": next_mode }))
         })
     }
@@ -366,31 +352,47 @@ impl ProviderDriver for ClaudeDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let await_reply = patch["awaitResponse"].as_bool().unwrap_or(false);
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let scoped = patch.get("configId").is_some() || patch.get("planEnabled").is_some();
+            let snapshot = self.store.snapshot(key);
+            let patch = if scoped {
+                native_session_config_patch(
+                    &snapshot.ok_or_else(|| DriverError::unavailable("Claude session is not ready"))?,
+                    &patch,
+                )?
+            } else {
+                patch
+            };
             let requests = build_config_control_requests(&patch)?;
             self.ensure_event_bridge(key).await;
             let mut responses = Vec::new();
             for req in &requests {
-                if await_reply {
-                    let resp = self
-                        .host()
-                        .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
-                        .await
-                        .map_err(map_io_err)?;
-                    responses.push(resp);
+                let previous_mode = if req["subtype"] == "set_permission_mode" {
+                    self.store.snapshot(key).and_then(|snap| {
+                        snap.config_options.into_iter().find(|opt| opt.id == "permission_mode")
+                            .and_then(|opt| opt.value.as_str().map(str::to_owned))
+                    })
                 } else {
-                    let frame = json!({
-                        "type": "control_request",
-                        "request_id": format!("cfg-{}", new_uuid_v4()),
-                        "request": req,
-                    });
-                    self.host()
-                        .send_frame(&key.conversation_id, frame)
-                        .await
-                        .map_err(map_io_err)?;
+                    None
+                };
+                let resp = self
+                    .host()
+                    .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                    .await
+                    .map_err(map_io_err)?;
+                let confirmed = acknowledged_claude_control(req, &resp)?;
+                if confirmed["subtype"] == "set_permission_mode" {
+                    let new_mode = confirmed["mode"].as_str().filter(|mode| *mode != "plan");
+                    let previous = previous_mode.as_deref().filter(|mode| *mode != "plan");
+                    if let Some(mode) = new_mode.or(previous) {
+                        self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                            patch: json!({ "previousPermissionMode": mode }),
+                        });
+                    }
                 }
+                apply_config_patch_to_store(&self.store, key, &[confirmed]);
+                responses.push(resp);
             }
-            apply_config_patch_to_store(&self.store, key, &requests);
             Ok(json!({
                 "written": true,
                 "requests": requests,
@@ -406,7 +408,7 @@ impl ProviderDriver for ClaudeDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let dir = self
-                .resolve_config_dir(Some(&key.conversation_id), None)
+                .resolve_config_dir(&key.profile, Some(&key.conversation_id), None)
                 .await?;
             claude_stdio::history::mutate_session(
                 self.host(),
@@ -435,7 +437,7 @@ impl ProviderDriver for ClaudeDriver {
                 return Err(DriverError::bad_request("Claude session title is required"));
             }
             let dir = self
-                .resolve_config_dir(Some(&key.conversation_id), None)
+                .resolve_config_dir(&key.profile, Some(&key.conversation_id), None)
                 .await?;
             claude_stdio::history::mutate_session(
                 self.host(),
@@ -460,7 +462,7 @@ impl ProviderDriver for ClaudeDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let dir = self
-                .resolve_config_dir(Some(&key.conversation_id), None)
+                .resolve_config_dir(&key.profile, Some(&key.conversation_id), None)
                 .await?;
             claude_stdio::history::archive_session(
                 self.host(),
@@ -493,7 +495,7 @@ impl ProviderDriver for ClaudeDriver {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
             let dir = self
-                .resolve_config_dir(Some(&key.conversation_id), Some(&params))
+                .resolve_config_dir(&key.profile, Some(&key.conversation_id), Some(&params))
                 .await?;
             claude_stdio::history::mutate_session(
                 self.host(),
@@ -612,7 +614,7 @@ impl ProviderDriver for ClaudeDriver {
             }
 
             let dir = self
-                .resolve_config_dir(Some(&key.conversation_id), Some(&params))
+                .resolve_config_dir(&key.profile, Some(&key.conversation_id), Some(&params))
                 .await?;
             claude_stdio::history::mutate_session(
                 self.host(),
@@ -645,6 +647,7 @@ impl ProviderDriver for ClaudeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
             let control = self.host().control();
             match action {
                 "status" | "auth_status" => {

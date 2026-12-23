@@ -13,6 +13,11 @@ impl AgyDriver {
         Box::pin(async move {
             let target = self.resolve_session_target(ctx, key, &params, false).await?;
             match action {
+                "RewindUserMessage" => self.recover_message(ctx, key, &target, &params, false).await,
+                "RetryUserMessage" => self.recover_message(ctx, key, &target, &params, true).await,
+                "ContinueAfterTermination" => self.continue_after_termination(ctx, key, &target, &params).await,
+                "SendQueuedMessageNow" => self.mutate_queued_message(ctx, key, &target, &params, true).await,
+                "DeleteQueuedMessage" => self.mutate_queued_message(ctx, key, &target, &params, false).await,
                 "GetAvailableModels" | "get_available_models" => {
                     let body = json!({
                         "forceRefresh": params["forceRefresh"].as_bool().unwrap_or(false)

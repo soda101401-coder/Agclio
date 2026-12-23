@@ -388,7 +388,8 @@ internal fun AgentComposerRequests(
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
             } else if (state.isClaudeChat) {
-                { state.claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { viewModel.claudeBackend.approveToolAlways(it.toolUseId, -1) } }
+                { state.claudePending.filterNot { it.toolName == "ExitPlanMode" || it.toolName == "AskUserQuestion" }
+                    .forEach { viewModel.claudeBackend.approveToolAlways(it, -1) } }
             } else if (state.isDshChat) {
                 {
                     val sid = currentConv?.id
@@ -404,7 +405,8 @@ internal fun AgentComposerRequests(
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
             } else if (state.isClaudeChat) {
-                { state.claudePending.forEach { viewModel.claudeBackend.rejectToolById(it.toolUseId, null) } }
+                { state.claudePending.filterNot { it.toolName == "AskUserQuestion" }
+                    .forEach { viewModel.claudeBackend.rejectToolById(it, null) } }
             } else if (state.isDshChat) {
                 {
                     val sid = currentConv?.id
@@ -434,15 +436,29 @@ internal fun AgentComposerRequests(
         val sid = currentConv?.id
         state.dshPendingQuestions.firstOrNull { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
     } else null
-    val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
+    val nativeClaudeQuestion = remember(state.isClaudeChat, state.claudePending, state.isReadOnlyChat, approvalItems.isEmpty()) {
+        if (!state.isClaudeChat || state.isReadOnlyChat || approvalItems.isNotEmpty()) null
+        else state.claudePending.firstNotNullOfOrNull { pending -> pending.questionnaire()?.let { pending to it } }
     }
-    SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id ?:
+    val dockedQuestion = pendingQuestion?.takeIf {
+        !state.isReadOnlyChat && nativeClaudeQuestion == null && acpQuestion == null && paseoQuestion == null &&
+            codexElicitation == null && openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
+    }
+    SideEffect { onDockedQuestionChanged(nativeClaudeQuestion?.first?.toolUseId ?: dockedQuestion?.toolCall?.id ?:
         openCodeForm?.takeIf { approvalItems.isEmpty() && !state.isReadOnlyChat }
             ?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
     DsExpandableContent(
-        expanded = dockedQuestion != null
+        expanded = dockedQuestion != null || nativeClaudeQuestion != null
     ) {
+        nativeClaudeQuestion?.let { (pending, questionnaire) ->
+            ai.antigem.ui.agents.AgentQuestionPanel(
+                requestId = pending.requestId,
+                questionnaire = questionnaire,
+                onSubmit = { responses, _ -> viewModel.claudeBackend.submitChoices(pending, responses) },
+                onDismiss = { viewModel.claudeBackend.skipChoices(pending) },
+                submitting = false,
+            )
+        }
         dockedQuestion?.let { q ->
             ai.antigem.ui.agents.AgentQuestionPanel(
                 question = q,
@@ -576,7 +592,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

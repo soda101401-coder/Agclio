@@ -22,6 +22,8 @@ struct MockHubState {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     reject_annotations: bool,
     completed_trajectory: bool,
+    recovery_steps: Option<Vec<Value>>,
+    reject_queue_delete: bool,
 }
 
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
@@ -124,6 +126,8 @@ async fn handle_mock_rpc(
         "StartCascade" => grpc_web_ok(&json!({
             "cascadeId": req_json["cascadeId"].as_str().unwrap_or("cas-created")
         })),
+        "GetCascadeTrajectorySteps" if state.recovery_steps.is_some() =>
+            grpc_web_ok(&json!({"steps":state.recovery_steps.as_ref().unwrap()})),
         "GetCascadeTrajectorySteps" => grpc_web_ok(&json!({
             "steps": [
                 {
@@ -148,6 +152,7 @@ async fn handle_mock_rpc(
                 }
             ]
         })),
+        "StreamAgentStateUpdates" if state.recovery_steps.is_some() => grpc_web_err(5, "fixture complete"),
         "StreamAgentStateUpdates" => {
             let mut out = encode_grpc_web_frame(&serde_json::to_vec(&json!({
                 "update": {
@@ -194,6 +199,7 @@ async fn handle_mock_rpc(
         "GetTrajectoryFileDiffs" => grpc_web_ok(&json!({ "diffs": [] })),
         "GetMcpServerStates" => grpc_web_ok(&json!({ "states": [] })),
         "ListTerminals" => grpc_web_ok(&json!({ "terminals": [{ "terminalId": "term-1" }] })),
+        "DeleteAgentMessage" if state.reject_queue_delete => grpc_web_err(9, "queue deletion not confirmed"),
         "UpdateConversationAnnotations" if state.reject_annotations => {
             grpc_web_err(9, "annotations were rejected")
         }
@@ -614,5 +620,167 @@ async fn agy_commands_use_the_native_resume_owner_not_the_new_ui_selection() {
     let calls = state.calls.lock().unwrap();
     assert_eq!(calls.iter().map(|(method, _)| method.as_str()).collect::<Vec<_>>(),
         vec!["GetCascadeTrajectorySteps","GetSlashCommands","SendUserCascadeMessage"]);
+    server.abort();
+}
+
+fn agy_recovery_fixture_steps() -> Vec<Value> {
+    vec![
+        json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"first"}]}}),
+        json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"messageId":"reply:first","response":"first response"}}),
+        json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"second"}],"media":[{"mimeType":"image/jpeg","uri":"file:///fixture.jpg"}],"tags":["keep-me","client_msg:previous"]}}),
+        json!({"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_CANCELED","runCommand":{"commandLine":"fixture-command","stdout":"partial"}}),
+        json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"messageId":"reply:second","response":"second response"}}),
+    ]
+}
+
+async fn agy_recovery_fixture(steps: Vec<Value>) -> (MockHubState, SessionStore, AgyDriver, DriverContext, SessionKey, tokio::task::JoinHandle<()>) {
+    let state = MockHubState { recovery_steps: Some(steps), ..Default::default() };
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".to_owned(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
+    driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
+    (state, store, driver, ctx, key, server)
+}
+
+#[tokio::test]
+async fn agy_edit_rewinds_before_native_user_step_and_only_then_restores_prompt() {
+    let (state, store, driver, ctx, key, server) = agy_recovery_fixture(agy_recovery_fixture_steps()).await;
+    let wrong = driver.native_action(&ctx, &key, "RewindUserMessage", json!({"messageId":"reply:first"})).await.unwrap_err();
+    assert_eq!(wrong.status, StatusCode::BAD_REQUEST);
+    assert!(!state.calls.lock().unwrap().iter().any(|(method,_)| method == "RevertToCascadeStep"));
+    let receipt = driver.native_action(&ctx, &key, "RewindUserMessage", json!({"messageId":"step:2"})).await.unwrap();
+    assert_eq!(receipt["draftText"], "second");
+    assert_eq!(receipt["revertedToStep"], 1);
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["step:0","reply:first"]);
+    let calls = state.calls.lock().unwrap();
+    let rewind = &calls.iter().find(|(method,_)| method == "RevertToCascadeStep").unwrap().1;
+    assert_eq!(rewind, &json!({"cascadeId":"cas-1","stepIndex":1,"conversationOnly":true}));
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_retry_replays_original_native_input_without_copying_old_delivery_id() {
+    let (state, _, driver, ctx, key, server) = agy_recovery_fixture(agy_recovery_fixture_steps()).await;
+    let first = driver.native_action(&ctx, &key, "RetryUserMessage", json!({"messageId":"reply:first"})).await.unwrap_err();
+    assert_eq!(first.status, StatusCode::CONFLICT);
+    assert!(!state.calls.lock().unwrap().iter().any(|(method,_)| method == "DeleteCascadeTrajectory" || method == "RevertToCascadeStep"));
+    let receipt = driver.native_action(&ctx, &key, "RetryUserMessage", json!({"messageId":"step:3:turn"})).await.unwrap();
+    assert_eq!(receipt["retryAccepted"], true);
+    let calls = state.calls.lock().unwrap();
+    let rewind = calls.iter().position(|(method,_)| method == "RevertToCascadeStep").unwrap();
+    let send = calls.iter().position(|(method,_)| method == "SendUserCascadeMessage").unwrap();
+    assert!(rewind < send);
+    let body = &calls[send].1;
+    assert_eq!(body["items"][0]["text"], "second");
+    assert_eq!(body["media"][0]["uri"], "file:///fixture.jpg");
+    assert!(body["tags"].as_array().unwrap().iter().any(|tag| tag == "keep-me"));
+    assert!(!body["tags"].as_array().unwrap().iter().any(|tag| tag == "client_msg:previous"));
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_continue_requires_native_cancelled_terminal_and_never_cancels_it_again() {
+    let (state, _, driver, ctx, key, server) = agy_recovery_fixture(agy_recovery_fixture_steps()).await;
+    let mismatch = driver.native_action(&ctx, &key, "ContinueAfterTermination", json!({"toolId":"step:1"})).await.unwrap_err();
+    assert_eq!(mismatch.status, StatusCode::CONFLICT);
+    assert!(!state.calls.lock().unwrap().iter().any(|(method,_)| method == "SendUserCascadeMessage"));
+    let ok = driver.native_action(&ctx, &key, "ContinueAfterTermination", json!({"toolId":"step:3","userInstructions":"skip it"})).await.unwrap();
+    assert_eq!(ok["continued"], true);
+    let calls = state.calls.lock().unwrap();
+    assert!(!calls.iter().any(|(method,_)| method == "CancelCascadeSteps"));
+    let body = &calls.iter().find(|(method,_)| method == "SendUserCascadeMessage").unwrap().1;
+    let text = body["items"][0]["text"].as_str().unwrap();
+    assert!(text.contains("fixture-command") && text.contains("partial") && text.contains("skip it"));
+    server.abort();
+}
+
+fn agy_queue_wire_bytes(tag: u16, bytes: &[u8]) -> Vec<u8> {
+    fn append(mut value: u32, out: &mut Vec<u8>) {
+        while value > 127 { out.push((value as u8 & 127) | 128); value >>= 7; }
+        out.push(value as u8);
+    }
+    let mut out = Vec::new();
+    append((u32::from(tag) << 3) | 2, &mut out);
+    append(bytes.len() as u32, &mut out);
+    out.extend_from_slice(bytes);
+    out
+}
+
+fn agy_wire_queue_message(id: &str, text: &str) -> Value {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let item = agy_queue_wire_bytes(1, text.as_bytes());
+    let mut media = agy_queue_wire_bytes(1, b"image/jpeg");
+    media.extend(agy_queue_wire_bytes(2, &[0,127,255]));
+    let mut input = agy_queue_wire_bytes(3, &item);
+    input.extend(agy_queue_wire_bytes(9, &media));
+    input.extend(agy_queue_wire_bytes(16, b"preserve-tag"));
+    input.extend(agy_queue_wire_bytes(19, format!("client:{id}").as_bytes()));
+    json!({"id":id,"recipient":"cas-1","deliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+        "stepPayload":STANDARD.encode(agy_queue_wire_bytes(19, &input))})
+}
+
+fn agy_wire_queue_update(store: &SessionStore, key: &SessionKey, length: u32, indices: &[u32], messages: Vec<Value>) {
+    project_agy_event(store,key,&json!({"update":{
+        "conversationId":key.conversation_id,
+        "pendingAgentMessagesUpdate":{"totalLength":length,"indices":indices,"pendingAgentMessages":messages}
+    }}));
+}
+
+#[tokio::test]
+async fn agy_queue_merges_native_indices_and_promotes_only_exact_row_without_flushing() {
+    let (state, store, driver, ctx, key, server) = agy_recovery_fixture(agy_recovery_fixture_steps()).await;
+    agy_wire_queue_update(&store,&key,2,&[0],vec![agy_wire_queue_message("q1","第一条")]);
+    agy_wire_queue_update(&store,&key,2,&[1],vec![agy_wire_queue_message("q2","第二条")]);
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.native_ext["agyQueuedSlots"][0]["text"],"第一条");
+    assert_eq!(snapshot.native_ext["agyQueuedSlots"][1]["attachmentCount"],1);
+    let receipt = driver.native_action(&ctx,&key,"SendQueuedMessageNow",json!({"messageId":"q2"})).await.unwrap();
+    assert_eq!(receipt["sendAccepted"],true);
+    assert_eq!(receipt["deleteAccepted"],true);
+    assert!(driver.native_action(&ctx,&key,"SendQueuedMessageNow",json!({"messageId":"q2"})).await.is_err());
+    assert!(driver.native_action(&ctx,&key,"DeleteQueuedMessage",json!({"messageId":"foreign"})).await.is_err());
+    // Native RPC acknowledgement alone must not hide a row.
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["agyQueuedSlots"].as_array().unwrap().len(),2);
+    agy_wire_queue_update(&store,&key,1,&[],vec![]);
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.native_ext["agyQueuedSlots"].as_array().unwrap().len(),1);
+    assert_eq!(snapshot.native_ext["agyQueuedSlots"][0]["id"],"q1");
+    let calls = state.calls.lock().unwrap();
+    let sends = calls.iter().filter(|(method,_)| method == "SendUserCascadeMessage").collect::<Vec<_>>();
+    assert_eq!(sends.len(),1);
+    let body = &sends[0].1;
+    assert_eq!(body["deliveryStrategy"],"MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION");
+    assert_eq!(body["clientMessageId"],"client:q2");
+    assert_eq!(body["items"][0]["text"],"第二条");
+    assert_eq!(body["media"][0]["inlineData"],"AH//");
+    let deletes = calls.iter().filter(|(method,_)| method == "DeleteAgentMessage").collect::<Vec<_>>();
+    assert_eq!(deletes.len(),1);
+    assert_eq!(deletes[0].1,json!({"messageId":"q2","recipient":"cas-1"}));
+    assert!(!calls.iter().any(|(method,_)| method == "SendAllQueuedMessages"));
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_queue_keeps_original_and_disallows_second_send_when_native_delete_fails() {
+    let state = MockHubState { reject_queue_delete:true, ..Default::default() };
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile:"work".to_owned(), ..Default::default() };
+    let key = SessionKey::validated("work",ProviderId::Agy,"cas-1").unwrap();
+    driver.resume_session(&ctx,&key,json!({"attachStream":false})).await.unwrap();
+    agy_wire_queue_update(&store,&key,1,&[0],vec![agy_wire_queue_message("q1","queued")]);
+    let receipt = driver.native_action(&ctx,&key,"SendQueuedMessageNow",json!({"messageId":"q1"})).await.unwrap();
+    assert_eq!(receipt["sendAccepted"],true);
+    assert_eq!(receipt["deleteAccepted"],false);
+    assert!(receipt["notice"].as_str().unwrap().contains("Do not send it again"));
+    assert!(driver.native_action(&ctx,&key,"SendQueuedMessageNow",json!({"messageId":"q1"})).await.is_err());
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.native_ext["agyQueuedSlots"][0]["id"],"q1");
+    let calls = state.calls.lock().unwrap();
+    assert_eq!(calls.iter().filter(|(method,_)| method == "SendUserCascadeMessage").count(),1);
     server.abort();
 }

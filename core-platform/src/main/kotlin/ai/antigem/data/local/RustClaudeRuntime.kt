@@ -188,9 +188,15 @@ object RustClaudeRuntime {
      * of its previous manager. Reconnect never invokes this operation.
      * Returns true only when a new native generation was bound.
      */
-    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean): Boolean {
+    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean, expectedProfile: String? = null): Boolean {
         if (AuthPreferences.isRemoteEndpoint()) return false
         val context = checkNotNull(app) { "Claude local runtime is not initialized" }
+        fun checkProfile() {
+            if (expectedProfile != null) check(AgentPersistentStorage.configuredProfile(context) == expectedProfile) {
+                "Claude active storage profile changed."
+            }
+        }
+        checkProfile()
         val origin = if (existing) sessionRuntime(context, id)
             ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
             else sessionRuntime(context, id) ?: selected(context) ?: error("Claude Rust 运行环境不可用。")
@@ -199,6 +205,7 @@ object RustClaudeRuntime {
                 val runtime = selected(context, origin.id) ?: error("Claude 会话所属运行环境不可用。")
                 check(localEnabled(context)) { "Claude Rust 运行环境不可用。" }
                 val host = LocalServerManager.ensureRustHost(context)
+                checkProfile()
                 check(LocalServerManager.isCurrentRustHost(host))
                 val prefs = ownerPrefs(context, runtime)
                 if (ownsChat(context, id, runtime)) {
@@ -238,6 +245,7 @@ object RustClaudeRuntime {
                 }
                 check(marker(context, id, runtime)?.isDirectory == true) { "Rust 所有权标记未确认。" }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context, runtime.id) != null)
+                checkProfile()
                 bindClaimedLocked(context, runtime, host, id, options)
                 true
             }

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.contentOrNull
  * question panel instead.
  */
 fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.PendingPermission>, backend: ClaudeSessionFacade): List<ApprovalItem> =
-    pending.map { p ->
+    pending.filterNot { it.toolName == "AskUserQuestion" }.map { p ->
         if (p.toolName == "ExitPlanMode") {
             ApprovalItem(
                 key = p.toolUseId,
@@ -30,11 +30,11 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
                 title = context.getString(R.string.claude_permission_panel_review_plan),
                 subtitle = context.getString(R.string.claude_permission_panel_plan_mode),
                 markdown = (p.input["plan"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { context.getString(R.string.claude_permission_panel_empty_plan) },
-                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_auto_accept)) { backend.approvePlan(p.toolUseId, "acceptEdits") },
-                secondary = listOf(ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_review_each)) { backend.approvePlan(p.toolUseId, "default") }),
+                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_auto_accept)) { backend.approvePlan(p, "acceptEdits") },
+                secondary = listOf(ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_review_each)) { backend.approvePlan(p, "default") }),
                 denyLabel = context.getString(R.string.claude_permission_panel_keep_planning),
                 denyPlaceholder = context.getString(R.string.claude_permission_panel_plan_change_hint),
-                onDeny = { backend.keepPlanning(p.toolUseId, it.orEmpty()) }
+                onDeny = { backend.keepPlanning(p, it.orEmpty()) }
             )
         } else {
             val (icon, title) = toolTitle(context, p.toolName)
@@ -47,12 +47,12 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
                 target = toolTarget(p.toolName, p.input, p.blockedPath),
                 preview = toolPreview(context, p.toolName, p.input),
                 reason = p.reason,
-                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_allow)) { backend.approveToolAlways(p.toolUseId, -1) },
+                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_allow)) { backend.approveToolAlways(p, -1) },
                 always = p.suggestions.orEmpty().mapIndexedNotNull { i, s ->
-                    (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { backend.approveToolAlways(p.toolUseId, i) } }
+                    (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { backend.approveToolAlways(p, i) } }
                 },
                 denyPlaceholder = context.getString(R.string.claude_permission_panel_deny_placeholder),
-                onDeny = { backend.rejectToolById(p.toolUseId, it) }
+                onDeny = { backend.rejectToolById(p, it) }
             )
         }
     }

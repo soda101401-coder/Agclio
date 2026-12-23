@@ -27,6 +27,7 @@ class AgentBackendRegistry(
     private val codex: AgentChatBackend,
     val acp: AcpSessionFacade,
     private val dsh: AgentChatBackend? = null,
+    private val useRustDsh: () -> Boolean = { true },
     val rustHub: RustSessionHub? = null,
     private val rustProviders: Set<ProviderId> = ProviderId.entries.toSet(),
 ) {
@@ -43,7 +44,7 @@ class AgentBackendRegistry(
     }
 
     fun rustBackend(provider: ProviderId): RustAgentChatBackend? =
-        rustHub?.takeIf { provider in rustProviders }?.backend(provider)
+        rustHub?.takeIf { provider in rustProviders && (provider != ProviderId.DSH || useRustDsh()) }?.backend(provider)
 
     fun rustBackendFor(conversation: Conversation?): RustAgentChatBackend? =
         conversation?.let { rustBackend(it.toProviderId()) }
@@ -145,6 +146,10 @@ class AgentBackendRegistry(
     }
 
     fun selectModel(conversation: Conversation?, modelId: String) {
+        if (conversation != null && ownerOf(conversation) == Owner.NATIVE && conversation.agent == AgentKind.DSH && dsh != null) {
+            dsh.selectModel(modelId)
+            return
+        }
         if (conversation != null) {
             rustBackend(conversation.toProviderId())?.let {
                 it.selectModel(conversation.id, modelId)

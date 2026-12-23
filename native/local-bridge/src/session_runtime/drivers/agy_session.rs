@@ -28,6 +28,11 @@ impl ProviderDriver for AgyDriver {
                 "ResolveOutstandingSteps".to_owned(),
                 "DeleteAgentMessage".to_owned(),
                 "SendAllQueuedMessages".to_owned(),
+                "SendQueuedMessageNow".to_owned(),
+                "DeleteQueuedMessage".to_owned(),
+                "RetryUserMessage".to_owned(),
+                "RewindUserMessage".to_owned(),
+                "ContinueAfterTermination".to_owned(),
                 "GetAvailableModels".to_owned(),
                 "GetCascadeModelConfigs".to_owned(),
                 "GetSlashCommands".to_owned(),
@@ -194,6 +199,14 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let target = self.resolve_session_target(ctx, key, &params, false).await?;
+            let mut params = params;
+            if params["queued"].is_null() && params["deliveryStrategy"].is_null()
+                && params["steer"] != true && params["isSupplement"] != true
+                && self.store.inspect_snapshot(key, |snapshot| matches!(snapshot.run_state.phase,
+                    RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling)) == Some(true) {
+                if !params.is_object() { params = json!({}); }
+                params["queued"] = json!(true);
+            }
             let cfg = self.session_config(key);
             let (client_message_id, req_body) = build_send_message_request(
                 &key.conversation_id,
@@ -209,7 +222,7 @@ impl ProviderDriver for AgyDriver {
             let resp = self
                 .rpc(&target, "SendUserCascadeMessage", &req_body, timeout)
                 .await?;
-            let is_queued = params["queued"].as_bool().unwrap_or(false);
+            let is_queued = req_body["deliveryStrategy"] == "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
             if !is_queued {
                 self.store.apply_delta(
                     key,

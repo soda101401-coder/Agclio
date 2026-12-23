@@ -11,6 +11,10 @@ mod interactions;
 mod projection;
 #[path = "agy_session.rs"]
 mod session;
+#[path = "agy_recovery.rs"]
+mod recovery;
+#[path = "agy_queue.rs"]
+mod queue;
 
 #[cfg(test)]
 #[path = "agy_tests.rs"]
@@ -170,6 +174,12 @@ impl AgyDriver {
         }
         config.discovered_hub = Some((runtime.clone(), *generation));
         if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
+        if let Some(ext) = snapshot.native_ext.as_object_mut() {
+            if ext.get("agyHub") != Some(&check) {
+                ext.remove("agyQueuedSlots");
+                ext.remove("agyQueueObservedEpoch");
+            }
+        }
         snapshot.native_ext["agyHub"] = check;
         Ok(())
     }
@@ -243,6 +253,7 @@ impl AgyDriver {
         let resolver = self.resolver.clone();
         let ctx_cloned = ctx.clone();
         let binding = target.runtime_binding.clone();
+        let stream_binding = binding.clone();
         let reconnect_params = binding.map_or_else(
             || json!({}),
             |(runtime, generation)| json!({ "runtimeId": runtime, "generation": generation }),
@@ -283,7 +294,11 @@ impl AgyDriver {
                     .await
                 })
             },
-            move |frame| project_agy_event_inner(&store, &target_key, frame),
+            move |frame| {
+                let current = store.inspect_snapshot(&target_key, Self::snapshot_binding).flatten();
+                if current != stream_binding { return None; }
+                project_agy_event_inner(&store, &target_key, frame)
+            },
         );
     }
 

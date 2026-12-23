@@ -1,9 +1,12 @@
 package ai.antigem.data.session
 
+import ai.antigem.domain.model.ChatMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
     ProviderCapabilityGuard.unsupportedReason(
@@ -197,3 +200,65 @@ internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, a
     }
 }
 
+internal suspend fun RustAgentChatBackend.revertFocusedOpenCodeNative(id: String, params: JsonElement): Result<JsonElement> = runCatching {
+    val owner = focus?.takeIf { provider == ProviderId.OPENCODE && it.key.conversationId == id && isCurrentFocus(it) }
+        ?: error("OpenCode 会话已切换。")
+    ProviderCapabilityGuard.unsupportedReason(provider, currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.REVERT)?.let { error(it) }
+    val headers = sessionCommandHeaders(id)
+    check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
+    val response = client.revertSession(owner.key, params, headers).getOrThrow()
+    check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
+    response
+}.onFailure { if (it is CancellationException) throw it }
+
+internal suspend fun RustAgentChatBackend.readNativeOpenCodeHistory(id: String): Result<List<ChatMessage>> = runCatching {
+    check(provider == ProviderId.OPENCODE)
+    val route = currentRoute()
+    val key = SessionKey(route.profile, provider, id)
+    val headers = sessionCommandHeaders(id)
+    check(isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
+    val snapshot = client.resumeSession(key, extraHeaders = headers).getOrThrow()
+    check(snapshot.key == key && isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
+    snapshot.messages.map { it.toChatMessage(id) }
+}.onFailure { if (it is CancellationException) throw it }
+
+internal suspend fun RustAgentChatBackend.readNativeClaudeHistory(conversationId: String): List<ChatMessage> {
+    if (provider != ProviderId.CLAUDE) return emptyList()
+    val route = currentRoute()
+    val key = SessionKey(profile = route.profile, provider = provider, conversationId = conversationId)
+    if (!isCurrentRoute(route)) return emptyList()
+    val result = client.resumeSession(key, params = buildJsonObject { put("full", true) },
+        extraHeaders = extraHeadersProvider())
+    result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+    val snap = result.getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) } ?: return emptyList()
+    return snap.messages.map { it.toChatMessage(conversationId) }
+}
+
+internal fun RustAgentChatBackend.dispatchFocusedAgyNativeAction(id: String, action: String, params: JsonElement, onResult: (JsonElement) -> Unit): Boolean {
+    val owner = focus?.takeIf { provider == ProviderId.AGY && it.key.conversationId == id } ?: return false
+    val isOwner = { isCurrentFocus(owner) && currentConversation.value?.id == id }
+    if (!isOwner()) return false
+    ProviderCapabilityGuard.unsupportedNativeActionReason(provider, currentCapabilities(), action)?.let {
+        store.conversationError.value = it
+        return false
+    }
+    scope.launchNativeSessionAction(client, owner.key, action, params, extraHeadersProvider, isOwner, isOwner, onResult) {
+        store.conversationError.value = it
+    }
+    return true
+}
+
+internal fun RustAgentChatBackend.configureFocusedClaudeNative(ownerToken: Any, conversationId: String?, patch: JsonObject,
+    onResult: (Result<JsonElement>) -> Unit) {
+    val changed = Result.failure<JsonElement>(IllegalStateException("Claude conversation changed"))
+    val owner = (ownerToken as? RustAgentChatBackend.Focus)?.takeIf { claudeInteractionOwner(conversationId) === it }
+        ?: return onResult(changed)
+    fun current() = claudeInteractionOwner(conversationId) === owner
+    scope.launch {
+        if (!current()) return@launch onResult(changed)
+        val result = client.setConfig(owner.key, patch, extraHeadersProvider())
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        onResult(if (current()) result else changed)
+    }
+}

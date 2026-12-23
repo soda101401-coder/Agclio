@@ -19,6 +19,7 @@ pub(crate) struct Host {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LaunchEndpoint {
+    profile: String,
     port: u16,
     base_url: String,
     launch_url: String,
@@ -27,6 +28,7 @@ struct LaunchEndpoint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveEndpoint {
     pub(crate) runtime_id: String,
+    pub(crate) generation: String,
     pub(crate) port: u16,
     pub(crate) base_url: String,
     pub(crate) launch_url: String,
@@ -77,6 +79,7 @@ impl Host {
     }
 
     async fn bind(&self, launch: BindRequest) -> io::Result<Value> {
+        let profile = profile_from_dsh_home(launch.env.get("DSH_HOME").map(String::as_str))?;
         let spec = LaunchSpec {
             runtime_id: launch.runtime_id,
             execution_id: launch.execution_id,
@@ -92,11 +95,15 @@ impl Host {
             service_label: "DSH",
             port_reservation: None,
         };
+        let launch_profile = profile.clone();
         let probe = OutputLineProbe::new(
             "DSH output stream closed before printing launch URL",
-            extract_launch_endpoint,
+            move |line| extract_launch_endpoint(line, &launch_profile),
         );
         let bound = self.inner.bind(spec, probe).await?;
+        if bound.metadata.profile != profile {
+            return Err(io::Error::other("This DSH runtime is already running for another storage profile"));
+        }
         Ok(format_bind_response(&bound))
     }
 
@@ -124,38 +131,52 @@ impl Host {
         self.inner.snapshot().await
     }
 
-    pub(crate) async fn active_endpoint(&self, runtime_id: Option<&str>) -> Option<ActiveEndpoint> {
-        if let Some(id) = runtime_id.map(str::trim).filter(|s| !s.is_empty()) {
-            let bound = self.inner.status(id).await?;
-            return Some(ActiveEndpoint {
+    pub(crate) async fn active_endpoint(&self, profile: &str, runtime_id: Option<&str>) -> Option<ActiveEndpoint> {
+        fn endpoint(bound: BoundDaemon<LaunchEndpoint>, profile: &str) -> Option<ActiveEndpoint> {
+            if bound.metadata.profile != profile {
+                return None;
+            }
+            Some(ActiveEndpoint {
                 runtime_id: bound.runtime_id.clone(),
+                generation: bound.generation.clone(),
                 port: bound.port,
                 base_url: resolve_base_url(&bound),
                 launch_url: bound.metadata.launch_url,
-            });
+            })
         }
-        let snap = self.inner.snapshot().await;
-        let instances = snap["instances"].as_array()?;
-        for row in instances {
+        if let Some(id) = runtime_id {
+            return endpoint(self.inner.status(id).await?, profile);
+        }
+        let snapshot = self.inner.snapshot().await;
+        let mut matches = None;
+        for row in snapshot["instances"].as_array()? {
+            // The inventory reports a busy slot as running=false without a phase.
+            // It is not evidence that no other runtime owns this profile.
+            row["phase"].as_str()?;
             if row["running"].as_bool() != Some(true) {
                 continue;
             }
-            if let Some(id) = row["runtimeId"].as_str().filter(|s| !s.is_empty()) {
-                if let Some(bound) = self.inner.status(id).await {
-                    return Some(ActiveEndpoint {
-                        runtime_id: bound.runtime_id.clone(),
-                        port: bound.port,
-                        base_url: resolve_base_url(&bound),
-                        launch_url: bound.metadata.launch_url,
-                    });
-                }
+            let Some(id) = row["runtimeId"].as_str() else { continue; };
+            let Some(bound) = self.inner.status(id).await else { continue; };
+            let Some(active) = endpoint(bound, profile) else { continue; };
+            if matches.is_some() {
+                return None;
             }
+            matches = Some(active);
         }
-        None
+        matches
     }
 
-    pub(crate) async fn active_base_url(&self, runtime_id: Option<&str>) -> Option<String> {
-        self.active_endpoint(runtime_id).await.map(|ep| ep.base_url)
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&self, profile: &str, runtime_id: &str, generation: &str, port: u16)
+        -> (watch::Receiver<bool>, watch::Sender<Option<bool>>)
+    {
+        self.inner.insert_for_test(runtime_id, "0123456789abcdef0123456789abcdef", generation, port, LaunchEndpoint {
+            profile: profile.to_owned(),
+            port,
+            base_url: format!("http://127.0.0.1:{port}"),
+            launch_url: format!("http://127.0.0.1:{port}"),
+        }, "DSH")
     }
 
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
@@ -442,7 +463,22 @@ fn format_status_response(bound: &BoundDaemon<LaunchEndpoint>) -> Value {
     })
 }
 
-fn extract_launch_endpoint(line: &str) -> Option<LaunchEndpoint> {
+// Android's existing AgentPersistentStorage guest path is .../profiles/<profile>/dsh.
+// Derive the scope from the actual launch environment (not the request's session header).
+fn profile_from_dsh_home(home: Option<&str>) -> io::Result<String> {
+    let Some(home) = home else { return Ok("default".to_owned()); };
+    let path = std::path::Path::new(home);
+    let profile = path.parent().and_then(|parent| {
+        if path.file_name()?.to_str()? != "dsh" || parent.parent()?.file_name()?.to_str()? != "profiles" {
+            return None;
+        }
+        let profile = parent.file_name()?.to_str()?;
+        crate::services::storage::shared_profile(profile).then_some(profile)
+    });
+    profile.map(str::to_owned).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "DSH_HOME is not scoped to an Agent storage profile"))
+}
+
+fn extract_launch_endpoint(line: &str, profile: &str) -> Option<LaunchEndpoint> {
     let cleaned = strip_ansi(line);
     let mut rest = cleaned.as_str();
     while let Some(idx) = rest.find("http://") {
@@ -459,6 +495,7 @@ fn extract_launch_endpoint(line: &str) -> Option<LaunchEndpoint> {
             if parsed.scheme() == "http" && is_loopback && has_token {
                 if let Some(port) = parsed.port_or_known_default() {
                     return Some(LaunchEndpoint {
+                        profile: profile.to_owned(),
                         port,
                         base_url: format!("http://127.0.0.1:{port}"),
                         launch_url: raw.to_owned(),
@@ -523,21 +560,21 @@ mod tests {
     #[test]
     fn extracts_launch_url_base_url_and_port() {
         let loopback =
-            extract_launch_endpoint("  Local: \x1b[36mhttp://127.0.0.1:43210/?token=tok_123-abc\x1b[0m  ")
+            extract_launch_endpoint("  Local: \x1b[36mhttp://127.0.0.1:43210/?token=tok_123-abc\x1b[0m  ", "default")
                 .unwrap();
         assert_eq!(loopback.port, 43210);
         assert_eq!(loopback.base_url, "http://127.0.0.1:43210");
         assert_eq!(loopback.launch_url, "http://127.0.0.1:43210/?token=tok_123-abc");
 
         let localhost =
-            extract_launch_endpoint("Open (http://localhost:8765/?token=one-time).").unwrap();
+            extract_launch_endpoint("Open (http://localhost:8765/?token=one-time).", "default").unwrap();
         assert_eq!(localhost.port, 8765);
         assert_eq!(localhost.base_url, "http://127.0.0.1:8765");
         assert_eq!(localhost.launch_url, "http://localhost:8765/?token=one-time");
 
-        assert!(extract_launch_endpoint("http://127.0.0.1:8765/").is_none());
-        assert!(extract_launch_endpoint("http://127.0.0.1:8765/?token=").is_none());
-        assert!(extract_launch_endpoint("http://example.com:8765/?token=secret").is_none());
+        assert!(extract_launch_endpoint("http://127.0.0.1:8765/", "default").is_none());
+        assert!(extract_launch_endpoint("http://127.0.0.1:8765/?token=", "default").is_none());
+        assert!(extract_launch_endpoint("http://example.com:8765/?token=secret", "default").is_none());
     }
 
     #[test]
@@ -563,6 +600,7 @@ mod tests {
             "01234567-89ab-cdef-0123-456789abcdef",
             41234,
             LaunchEndpoint {
+                profile: "default".into(),
                 port: 41234,
                 base_url: "http://127.0.0.1:41234".into(),
                 launch_url: "http://127.0.0.1:41234/?token=live-token".into(),

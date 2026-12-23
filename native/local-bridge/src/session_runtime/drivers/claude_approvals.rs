@@ -69,6 +69,9 @@ pub(crate) fn build_approval_frames(
         .or_else(|| res["mode"].as_str())
         .filter(|s| !s.is_empty());
     if let Some(mode) = next_mode {
+        if tool_name != "ExitPlanMode" {
+            return Err(DriverError::bad_request("Claude Plan exit mode requires an ExitPlanMode request"));
+        }
         if !VALID_PERMISSION_MODES.contains(&mode) {
             return Err(DriverError::bad_request(format!(
                 "Unsupported Claude permission mode '{mode}'"
@@ -125,9 +128,10 @@ pub(crate) fn build_approval_frames(
         ));
     }
 
+    let decision = res["decision"].as_str().or_else(|| res["choiceId"].as_str());
     // 3. Always-Allow rule update
     let is_always = res["alwaysAllow"].as_bool() == Some(true)
-        || res["decision"].as_str() == Some("always_allow")
+        || matches!(decision, Some("always_allow" | "alwaysAllow"))
         || res.get("suggestionIndex").is_some()
         || res.get("updatedPermissions").is_some()
         || res.get("rule").is_some();
@@ -147,10 +151,9 @@ pub(crate) fn build_approval_frames(
             let suggestion = payload
                 .and_then(|p| p["permission_suggestions"].as_array())
                 .and_then(|arr| arr.get(idx))
-                .cloned();
-            suggestion
-                .map(|s| json!([s]))
-                .unwrap_or_else(|| json!([]))
+                .filter(|item| item.is_object())
+                .ok_or_else(|| DriverError::bad_request("Claude did not offer this permission suggestion"))?;
+            json!([suggestion])
         };
         let mut perm = json!({
             "behavior": "allow",
@@ -171,7 +174,6 @@ pub(crate) fn build_approval_frames(
     }
 
     // 4. Deny / Reject / Keep planning via result object
-    let decision = res["decision"].as_str();
     if matches!(decision, Some("deny" | "reject" | "keep_planning" | "cancel"))
         || res["approved"].as_bool() == Some(false)
     {

@@ -24,14 +24,16 @@ use chrono::{Datelike, FixedOffset, Timelike, TimeZone, Weekday};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
+
+use owner::{EndpointOwner, session_owner};
 
 static RPC_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -44,14 +46,27 @@ struct DshEndpoint {
     base_url: String,
     authority: String,
     launch_token: Option<String>,
+    owner: EndpointOwner,
+    profile: String,
+}
+
+type TransportKey = (String, EndpointOwner);
+
+impl DshEndpoint {
+    fn transport_key(&self) -> TransportKey {
+        (self.profile.clone(), self.owner.clone())
+    }
+}
+
+struct FollowStream {
+    key: SessionKey,
+    ready: watch::Sender<bool>,
 }
 
 struct MuxHandle {
     tx: mpsc::UnboundedSender<String>,
     client_id: watch::Receiver<Option<String>>,
-    followed: Mutex<HashSet<String>>,
-    stream_keys: Arc<Mutex<HashMap<String, SessionKey>>>,
-    snapshot_notify: Arc<Notify>,
+    streams: Arc<Mutex<HashMap<String, FollowStream>>>,
 }
 
 pub struct DshDriver {
@@ -59,9 +74,10 @@ pub struct DshDriver {
     store: SessionStore,
     client: Client,
     no_redirect_client: Client,
-    cookies: Arc<Mutex<HashMap<String, String>>>,
-    last_endpoints: Arc<Mutex<HashMap<String, DshEndpoint>>>,
-    mux_pool: Arc<tokio::sync::Mutex<HashMap<String, Arc<MuxHandle>>>>,
+    cookies: Arc<Mutex<HashMap<TransportKey, String>>>,
+    direct_endpoints: Mutex<HashMap<TransportKey, DshEndpoint>>,
+    owner_commit: Arc<Mutex<()>>,
+    mux_pool: Arc<tokio::sync::Mutex<HashMap<TransportKey, Arc<MuxHandle>>>>,
 }
 
 impl DshDriver {
@@ -76,6 +92,7 @@ impl DshDriver {
     fn build(host: Option<dsh_host::Host>, store: SessionStore) -> Self {
         let client = Client::builder()
             .no_proxy()
+            .redirect(Policy::none())
             .timeout(Duration::from_secs(60))
             .build()
             .unwrap_or_default();
@@ -91,82 +108,10 @@ impl DshDriver {
             client,
             no_redirect_client,
             cookies: Arc::new(Mutex::new(HashMap::new())),
-            last_endpoints: Arc::new(Mutex::new(HashMap::new())),
+            direct_endpoints: Mutex::new(HashMap::new()),
+            owner_commit: Arc::new(Mutex::new(())),
             mux_pool: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
-    }
-
-    async fn resolve_endpoint(
-        &self,
-        ctx: &DriverContext,
-        params: Option<&Value>,
-    ) -> Result<DshEndpoint, DriverError> {
-        if let Some(p) = params {
-            if let Some(launch) = p["launchUrl"].as_str().and_then(parse_launch_url) {
-                let ep = DshEndpoint {
-                    base_url: launch.base_url,
-                    authority: launch.authority,
-                    launch_token: Some(launch.token),
-                };
-                self.remember_endpoint(&ctx.profile, &ep);
-                return Ok(ep);
-            }
-            if let Some(raw_base) = p["dshBaseUrl"]
-                .as_str()
-                .or_else(|| p["baseUrl"].as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let parsed = url::Url::parse(raw_base)
-                    .map_err(|e| DriverError::bad_request(format!("Invalid DSH baseUrl: {e}")))?;
-                let host = parsed.host_str().ok_or_else(|| DriverError::bad_request("Missing DSH host"))?;
-                let authority = match parsed.port() {
-                    Some(port) => format!("{host}:{port}"),
-                    None => host.to_owned(),
-                };
-                let ep = DshEndpoint {
-                    base_url: raw_base.trim_end_matches('/').to_owned(),
-                    authority,
-                    launch_token: p["token"].as_str().filter(|s| !s.is_empty()).map(str::to_owned),
-                };
-                if let Some(cookie) = p["cookie"].as_str().filter(|s| !s.is_empty()) {
-                    self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.base_url.clone(), cookie.to_owned());
-                }
-                self.remember_endpoint(&ctx.profile, &ep);
-                return Ok(ep);
-            }
-        }
-        if let Some(host) = &self.host {
-            let runtime_hint = params
-                .and_then(|p| p["runtimeId"].as_str())
-                .or(ctx.instance_id.as_deref());
-            if let Some(active) = host.active_endpoint(runtime_hint).await {
-                let parsed = parse_launch_url(&active.launch_url);
-                let base_url = active.base_url.trim_end_matches('/').to_owned();
-                let authority = parsed
-                    .as_ref()
-                    .map(|l| l.authority.clone())
-                    .unwrap_or_else(|| format!("127.0.0.1:{}", active.port));
-                let ep = DshEndpoint {
-                    base_url,
-                    authority,
-                    launch_token: parsed.map(|l| l.token),
-                };
-                self.remember_endpoint(&ctx.profile, &ep);
-                return Ok(ep);
-            }
-        }
-        if let Some(ep) = self.last_endpoints.lock().unwrap_or_else(|e| e.into_inner()).get(&ctx.profile).cloned() {
-            return Ok(ep);
-        }
-        Err(DriverError::unavailable("DSH daemon is not running or bound"))
-    }
-
-    fn remember_endpoint(&self, profile: &str, ep: &DshEndpoint) {
-        self.last_endpoints
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(profile.to_owned(), ep.clone());
     }
 
     async fn exchange_launch_token(&self, ep: &DshEndpoint, token: &str) -> Result<String, DriverError> {
@@ -177,6 +122,7 @@ impl DshDriver {
             format!("{}/connect?token={encoded}&interactions=none", ep.base_url),
         ];
         for url in candidates {
+            self.check_endpoint_live(ep).await?;
             let resp = self
                 .no_redirect_client
                 .get(&url)
@@ -194,7 +140,7 @@ impl DshDriver {
                 }
                 let cookie_hdr = format!("{name}={val}");
                 if name == expected {
-                    self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.base_url.clone(), cookie_hdr.clone());
+                    self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.transport_key(), cookie_hdr.clone());
                     return Ok(cookie_hdr);
                 }
                 if fallback.is_none() {
@@ -202,27 +148,25 @@ impl DshDriver {
                 }
             }
             if let Some(cookie_hdr) = fallback {
-                self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.base_url.clone(), cookie_hdr.clone());
+                self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.transport_key(), cookie_hdr.clone());
                 return Ok(cookie_hdr);
             }
         }
         Err(DriverError::unavailable("DSH did not return a dsh-auth session cookie"))
     }
 
-    async fn ensure_cookie(&self, ep: &DshEndpoint) -> Option<String> {
-        if let Some(c) = self.cookies.lock().unwrap_or_else(|e| e.into_inner()).get(&ep.base_url).cloned() {
-            return Some(c);
+    async fn ensure_cookie(&self, ep: &DshEndpoint) -> Result<Option<String>, DriverError> {
+        if let Some(c) = self.cookies.lock().unwrap_or_else(|e| e.into_inner()).get(&ep.transport_key()).cloned() {
+            return Ok(Some(c));
         }
-        if let Some(tok) = ep.launch_token.as_deref() {
-            if let Ok(c) = self.exchange_launch_token(ep, tok).await {
-                return Some(c);
-            }
+        match ep.launch_token.as_deref() {
+            Some(token) => self.exchange_launch_token(ep, token).await.map(Some),
+            None => Ok(None),
         }
-        None
     }
 
     async fn call_rpc(&self, ep: &DshEndpoint, endpoint: &str, args: Value) -> Result<Value, DriverError> {
-        let cookie = self.ensure_cookie(ep).await;
+        let cookie = self.ensure_cookie(ep).await?;
         let body = encode_rpc_request(endpoint, args, &next_id("rpc"))
             .map_err(|e| DriverError::bad_request(e.to_string()))?;
         let url = format!("{}/api/{endpoint}", ep.base_url);
@@ -236,7 +180,8 @@ impl DshDriver {
         if let Some(c) = cookie {
             req = req.header("Cookie", c);
         }
-        let resp = req.send().await.map_err(|e| DriverError::unavailable(e.to_string()))?;
+        self.check_endpoint_live(ep).await?;
+        let resp = req.send().await.map_err(|e| DriverError::internal(format!("DSH {endpoint} outcome unknown: {e}")))?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
@@ -254,7 +199,7 @@ impl DshDriver {
     }
 
     async fn upload_file(&self, ep: &DshEndpoint, session_id: &str, bytes: &[u8], name: Option<&str>) -> Result<String, DriverError> {
-        let cookie = self.ensure_cookie(ep).await;
+        let cookie = self.ensure_cookie(ep).await?;
         let mut qs = format!("sessionId={}", url::form_urlencoded::byte_serialize(session_id.as_bytes()).collect::<String>());
         if let Some(n) = name.filter(|s| !s.is_empty()) {
             qs.push_str("&name=");
@@ -271,6 +216,7 @@ impl DshDriver {
         if let Some(c) = cookie {
             req = req.header("Cookie", c);
         }
+        self.check_endpoint_live(ep).await?;
         if let Ok(resp) = req.send().await {
             if resp.status().is_success() {
                 if let Ok(val) = resp.json::<Value>().await {
@@ -298,20 +244,23 @@ impl DshDriver {
             .ok_or_else(|| DriverError::internal("DSH fileUploads/upload returned no receiptId"))
     }
 
-    async fn ensure_mux(&self, ep: &DshEndpoint, profile: &str) -> Result<Arc<MuxHandle>, DriverError> {
+    async fn ensure_mux(&self, ep: &DshEndpoint) -> Result<Arc<MuxHandle>, DriverError> {
+        self.check_endpoint_live(ep).await?;
+        let owner_key = ep.transport_key();
         let mut pool = self.mux_pool.lock().await;
-        if let Some(existing) = pool.get(&ep.base_url) {
+        if let Some(existing) = pool.get(&owner_key) {
             if !existing.tx.is_closed() {
                 return Ok(existing.clone());
             }
         }
-        let cookie = self.ensure_cookie(ep).await;
+        let cookie = self.ensure_cookie(ep).await?;
         let ws_url = if let Some(rest) = ep.base_url.strip_prefix("http://") {
             format!("ws://{rest}{REMOTE_MUX_PATH}")
         } else {
             return Err(DriverError::unavailable("DSH mux requires loopback ws:// endpoint"));
         };
         let headers: Vec<(&str, &str)> = cookie.as_deref().map(|c| vec![("Cookie", c)]).unwrap_or_default();
+        self.check_endpoint_live(ep).await?;
         let (mut writer, mut reader) = ws_client::connect(&ws_url, &headers)
             .await
             .map_err(|e| DriverError::unavailable(format!("DSH /api/remote.mux connect failed: {e}")))?;
@@ -324,23 +273,26 @@ impl DshDriver {
             .await
             .map_err(|e| DriverError::unavailable(format!("DSH $events subscribe failed: {e}")))?;
 
+        let control_stream_id = next_id("control");
+        let open_control = encode_mux_open(&control_stream_id, "session/control", json!({}))
+            .map_err(|e| DriverError::internal(e.to_string()))?;
+        writer.send_text(&open_control).await
+            .map_err(|e| DriverError::unavailable(format!("DSH session/control subscribe failed: {e}")))?;
+
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         let (client_id_tx, client_id_rx) = watch::channel(None::<String>);
-        let stream_keys: Arc<Mutex<HashMap<String, SessionKey>>> = Arc::new(Mutex::new(HashMap::new()));
-        let snapshot_notify = Arc::new(Notify::new());
+        let streams = Arc::new(Mutex::new(HashMap::new()));
         let handle = Arc::new(MuxHandle {
             tx,
             client_id: client_id_rx,
-            followed: Mutex::new(HashSet::new()),
-            stream_keys: stream_keys.clone(),
-            snapshot_notify: snapshot_notify.clone(),
+            streams: streams.clone(),
         });
-        pool.insert(ep.base_url.clone(), handle.clone());
+        pool.insert(owner_key.clone(), handle.clone());
 
         let store = self.store.clone();
-        let prof = profile.to_owned();
+        let owner_commit = self.owner_commit.clone();
         let pool_ref = self.mux_pool.clone();
-        let base_key = ep.base_url.clone();
+        let owner = Arc::downgrade(&handle);
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -356,14 +308,10 @@ impl DshDriver {
                         }
                         Ok(Some(WsMessage::Text(text))) => {
                             if let Ok(frame) = decode_mux_frame(&text) {
+                                let _commit = owner_commit.lock().unwrap_or_else(|e| e.into_inner());
                                 handle_mux_frame(
-                                    frame,
-                                    &events_stream_id,
-                                    &prof,
-                                    &store,
-                                    &client_id_tx,
-                                    &stream_keys,
-                                    &snapshot_notify,
+                                    frame, &events_stream_id, &control_stream_id,
+                                    &owner_key, &store, &client_id_tx, &streams,
                                 );
                             }
                         }
@@ -372,39 +320,53 @@ impl DshDriver {
                     }
                 }
             }
-            pool_ref.lock().await.remove(&base_key);
+            streams.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            client_id_tx.send_replace(None);
+            let mut pool = pool_ref.lock().await;
+            if owner.upgrade().is_some_and(|old| pool.get(&owner_key).is_some_and(|current| Arc::ptr_eq(&old, current))) {
+                pool.remove(&owner_key);
+            }
         });
 
+        drop(pool);
         let mut cid_wait = handle.client_id.clone();
         let _ = tokio::time::timeout(Duration::from_secs(5), cid_wait.wait_for(|v| v.is_some())).await;
         Ok(handle)
     }
 
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
-        let mux = self.ensure_mux(ep, &key.profile).await?;
-        let already = !mux.followed.lock().unwrap_or_else(|e| e.into_inner()).insert(key.conversation_id.clone());
-        if !already {
-            let stream_id = next_id("follow");
-            mux.stream_keys
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(stream_id.clone(), key.clone());
-            let args = json!({
-                "request": {
+        let mux = self.ensure_mux(ep).await?;
+        let mut ready = {
+            let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(follow) = streams.values().find(|follow| follow.key == *key) {
+                follow.ready.subscribe()
+            } else {
+                let stream_id = next_id("follow");
+                let args = json!({ "request": {
                     "address": { "kind": "session", "sessionId": key.conversation_id },
                     "activate": true,
                     "assistantStream": true,
                     "turnWindow": { "minMessages": 50, "minTurns": 2 },
-                    "maxMessages": 500
+                    "maxMessages": 500,
+                } });
+                let frame = encode_mux_open(&stream_id, "session/follow", args)
+                    .map_err(|e| DriverError::internal(e.to_string()))?;
+                let state_frame = encode_mux_open(&format!("{stream_id}-state"), "session/observeState", json!({
+                    "request": { "sessionId": key.conversation_id }
+                })).map_err(|error| DriverError::internal(error.to_string()))?;
+                let (ready, receiver) = watch::channel(false);
+                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready });
+                if mux.tx.send(frame).is_err() || mux.tx.send(state_frame).is_err() {
+                    streams.remove(&stream_id);
+                    return Err(DriverError::unavailable("DSH mux stream channel closed"));
                 }
-            });
-            let frame = encode_mux_open(&stream_id, "session/follow", args)
-                .map_err(|e| DriverError::internal(e.to_string()))?;
-            if mux.tx.send(frame).is_err() {
-                let _ = encode_mux_cancel(&stream_id);
-                return Err(DriverError::unavailable("DSH mux stream channel closed"));
+                receiver
             }
+        };
+        if !matches!(tokio::time::timeout(Duration::from_secs(5), ready.wait_for(|ready| *ready)).await, Ok(Ok(_))) {
+            return Err(DriverError::unavailable("DSH did not activate this session"));
         }
+        self.check_endpoint_live(ep).await?;
         Ok(mux)
     }
 }
@@ -412,12 +374,14 @@ impl DshDriver {
 fn handle_mux_frame(
     frame: DshMuxFrame,
     events_stream_id: &str,
-    profile: &str,
+    control_stream_id: &str,
+    transport: &TransportKey,
     store: &SessionStore,
     client_id_tx: &watch::Sender<Option<String>>,
-    stream_keys: &Arc<Mutex<HashMap<String, SessionKey>>>,
-    snapshot_notify: &Arc<Notify>,
+    streams: &Mutex<HashMap<String, FollowStream>>,
 ) {
+    let (profile, owner) = transport;
+    let owns = |key: &SessionKey| session_owner(store, key).as_ref() == Some(owner);
     match frame {
         DshMuxFrame::Item { stream_id, value } if stream_id == events_stream_id => {
             let Ok(event) = decode_host_event(&value) else { return };
@@ -428,12 +392,17 @@ fn handle_mux_frame(
                     }
                 }
                 DshHostEvent::Waterfall { event_id, name, agent_id, payload } => {
+                    if name != "approval/request" && name != "user-questions/request" {
+                        return;
+                    }
+                    let Some(client_id) = client_id_tx.borrow().clone() else { return };
                     let sid = agent_id
                         .filter(|s| !s.is_empty())
                         .or_else(|| payload["sessionId"].as_str().map(str::to_owned))
                         .or_else(|| payload["agentId"].as_str().map(str::to_owned))
                         .unwrap_or_default();
                     if let Ok(key) = SessionKey::validated(profile, ProviderId::Dsh, &sid) {
+                        if !owns(&key) { return; }
                         let is_question = name == "user-questions/request";
                         let is_plan = is_question
                             && payload["questions"].as_array().is_some_and(|qs| {
@@ -448,6 +417,7 @@ fn handle_mux_frame(
                         };
                         let title = payload["toolName"]
                             .as_str()
+                            .or_else(|| payload["questions"][0]["question"].as_str())
                             .or_else(|| payload["question"].as_str())
                             .or_else(|| payload["reason"].as_str())
                             .unwrap_or("DSH Approval")
@@ -456,27 +426,30 @@ fn handle_mux_frame(
                             &key,
                             SessionDelta::ApprovalAdded {
                                 approval: ApprovalItem {
-                                    request_id: event_id,
+                                    request_id: commands::native_waterfall_key(&client_id, &event_id),
                                     kind: kind.to_owned(),
                                     title,
                                     preview: payload["command"].as_str().or_else(|| payload["reason"].as_str()).map(str::to_owned),
                                     options: Vec::new(),
-                                    payload: json!({ "event": name, "payload": payload }),
+                                    payload: json!({ "event": name, "payload": payload, "ownerClientId": client_id, "nativeEventId": event_id }),
                                 },
                             },
                         );
                     }
                 }
                 DshHostEvent::Cancel { event_id } => {
+                    let Some(client_id) = client_id_tx.borrow().clone() else { return };
+                    let request_id = commands::native_waterfall_key(&client_id, &event_id);
                     for key in store.list_keys_for(profile, Some(ProviderId::Dsh)) {
-                        if store.snapshot(&key).is_some_and(|s| s.pending_approvals.iter().any(|a| a.request_id == event_id)) {
-                            store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: event_id.clone() });
+                        if owns(&key) && store.inspect_snapshot(&key, |s| s.pending_approvals.iter().any(|a| a.request_id == request_id)).unwrap_or(false) {
+                            store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: request_id.clone() });
                         }
                     }
                 }
                 DshHostEvent::Emit { name, payload } => {
                     if let Some(sid) = payload["sessionId"].as_str().or_else(|| payload["agentId"].as_str()) {
                         if let Ok(key) = SessionKey::validated(profile, ProviderId::Dsh, sid) {
+                            if !owns(&key) { return; }
                             store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "lastHostEvent": { "name": name, "payload": payload } }) });
                         }
                     }
@@ -484,24 +457,71 @@ fn handle_mux_frame(
                 DshHostEvent::Unknown { .. } => {}
             }
         }
+        DshMuxFrame::Item { stream_id, value } if stream_id == control_stream_id => {
+            let keys = streams.lock().unwrap_or_else(|e| e.into_inner()).values()
+                .map(|follow| &follow.key).filter(|key| owns(key)).cloned().collect();
+            commands::project_control_frame(store, keys, &value);
+        }
+        DshMuxFrame::Item { stream_id, value } if stream_id.ends_with("-state") => {
+            let key = streams.lock().unwrap_or_else(|e| e.into_inner()).get(stream_id.trim_end_matches("-state"))
+                .map(|follow| follow.key.clone());
+            if let Some(key) = key.filter(|key| owns(key)) {
+                if let Some(running) = value["running"].as_bool() {
+                    let phase = if running { RunPhase::Running } else { RunPhase::Idle };
+                    let changed = store.inspect_snapshot(&key, |snapshot|
+                        snapshot.run_state.phase != phase && (running || snapshot.run_state.phase == RunPhase::Running)
+                    ).unwrap_or(false);
+                    if changed {
+                        store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState { phase, ..RunState::default() } });
+                    }
+                }
+                if let Some(queue) = value.get("queue").filter(|queue| queue.is_null() || queue.is_array()) {
+                    let view = native_queue_view(queue);
+                    if !store.inspect_snapshot(&key, |snapshot| snapshot.native_ext["dshQueue"] == view).unwrap_or(false) {
+                        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "dshQueue": view }) });
+                    }
+                }
+            }
+        }
         DshMuxFrame::Item { stream_id, value } => {
-            let key = stream_keys.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id).cloned();
-            if let Some(key) = key {
+            let follow = streams.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id)
+                .map(|follow| (follow.key.clone(), follow.ready.clone()));
+            if let Some((key, ready)) = follow.filter(|(key, _)| owns(key)) {
                 project_follow_frame(store, &key, &value);
                 if value["type"].as_str() == Some("snapshot") {
-                    snapshot_notify.notify_waiters();
+                    ready.send_replace(true);
                 }
             }
         }
         DshMuxFrame::End { stream_id } | DshMuxFrame::Error { stream_id, .. } => {
-            stream_keys.lock().unwrap_or_else(|e| e.into_inner()).remove(&stream_id);
+            streams.lock().unwrap_or_else(|e| e.into_inner()).remove(&stream_id);
         }
     }
+}
+
+fn native_queue_view(queue: &Value) -> Value {
+    let Some(items) = queue.as_array() else { return Value::Null; };
+    Value::Array(items.iter().filter_map(|item| {
+        let id = item["id"].as_str().filter(|id| !id.is_empty())?;
+        let placement = item["placement"].as_str()?;
+        if !matches!(placement, "queued" | "steering") { return None; }
+        let mut text = String::new();
+        let mut attachment_count = 0;
+        for part in item["content"].as_array().into_iter().flatten() {
+            match part["type"].as_str() {
+                Some("text") => text.push_str(part["text"].as_str().unwrap_or_default()),
+                Some("image" | "file") => attachment_count += 1,
+                _ => {}
+            }
+        }
+        Some(json!({ "id": id, "placement": placement, "text": text, "attachmentCount": attachment_count }))
+    }).collect())
 }
 
 fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value) {
     match frame["type"].as_str() {
         Some("snapshot") => {
+            commands::project_control_baseline(store, key, &frame["projections"]);
             if let Some(values) = frame["projections"]["values"].as_object().or_else(|| frame["projections"].as_object()) {
                 let mut patch = serde_json::Map::new();
                 for k in ["title", "actionCards", "goal", "agentTeam", "inbox", "todos", "planMode", "suggestedActions"] {
@@ -671,6 +691,8 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
 
 #[path = "dsh_commands.rs"]
 mod commands;
+#[path = "dsh_owner.rs"]
+mod owner;
 
 /// Projects native DSH events into `SessionStore`, preserving `suggestedActions`,
 /// `planMode`, native compaction records, thinking, and tool calls.

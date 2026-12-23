@@ -67,6 +67,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -80,6 +84,7 @@ class DshChatBackend(
     context: Context,
     parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val store: ChatSessionStore? = null,
+    private val nativeChat: DshNativeChat? = null,
     private val onCurrentConversationChanged: (Conversation?) -> Unit = {}
 ) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentRuntimeFailureBackend {
 
@@ -91,7 +96,7 @@ class DshChatBackend(
     private var attached = false
 
     private val app = context.applicationContext
-    val service = DshBackendService(app, scope)
+    val service = DshBackendService(app, scope, autoConnectLocalChat = nativeChat == null)
     val localTeam = DshLocalTeam(this)
 
     init {
@@ -106,30 +111,44 @@ class DshChatBackend(
             }
         }
     }
+    fun usesNativeChat(): Boolean = nativeChat != null && service.preferences.remoteBaseUrl.value.isBlank()
+    private fun localChat(): DshNativeChat? = nativeChat.takeIf { usesNativeChat() }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun <T> chatState(legacy: StateFlow<T>, native: StateFlow<T>?): StateFlow<T> =
+        if (native == null) legacy else service.preferences.remoteBaseUrl.flatMapLatest { base ->
+            if (base.isBlank()) native else legacy
+        }.stateIn(scope, SharingStarted.Eagerly, if (usesNativeChat()) native.value else legacy.value)
+
     val accountManager: DshAccountManager get() = service.accountManager
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> get() = service.runtimeStatus
     val accountState: StateFlow<DshAccountManager.State> get() = service.accountState
-    val pendingInteractions: StateFlow<DshPendingInteractions> get() = service.pendingInteractions
+    val pendingInteractions: StateFlow<DshPendingInteractions> = chatState(service.pendingInteractions, nativeChat?.pending)
     val connected: StateFlow<Boolean> get() = service.connected
-    val modelCatalog: StateFlow<DshModelCatalog> get() = service.modelCatalog
-    val reasoningEffort: StateFlow<String> get() = service.reasoningEffort
+    val chatConnected: StateFlow<Boolean> = chatState(service.connected, nativeChat?.let {
+        DshLocalRuntime.status.map { status -> status.isRunning }.stateIn(scope, SharingStarted.Eagerly, false)
+    })
+    val chatAccountState = chatState(service.accountState, nativeChat?.account)
+    suspend fun warmChat() { localChat()?.let { it.warmChat(); return }; service.ensureLocalRpcReady(allowOnDemandWake = true) }
+    val modelCatalog: StateFlow<DshModelCatalog> = chatState(service.modelCatalog, nativeChat?.modelCatalog)
+    val reasoningEffort: StateFlow<String> = chatState(service.reasoningEffort, nativeChat?.reasoning)
     val remoteBaseUrl: StateFlow<String> get() = service.preferences.remoteBaseUrl
     val remoteHostHeader: StateFlow<String> get() = service.preferences.remoteHostHeader
     val mcpServers: StateFlow<List<DshMcpServerView>> get() = service.mcpServers
     val runtimeSkills: StateFlow<List<DshSkillInfo>> get() = service.runtimeSkills
     val pluginInstallRequestId: StateFlow<String?> get() = service.pluginInstallRequestId
     val pluginDownloadActive: StateFlow<Boolean> get() = service.pluginDownloadActive
-    val slashCommands: StateFlow<List<SlashCommandItem>> get() = service.slashCommands
-    val queuedMessages: StateFlow<List<QueuedMessage>> get() = service.queuedMessages
-    val permissionPresets: StateFlow<List<DshPermissionPreset>> get() = service.permissionPresets
-    val activePermissionPreset: StateFlow<String> get() = service.activePermissionPreset
+    val slashCommands: StateFlow<List<SlashCommandItem>> = chatState(service.slashCommands, nativeChat?.commands)
+    val queuedMessages: StateFlow<List<QueuedMessage>> = chatState(service.queuedMessages, nativeChat?.queue)
+    val permissionPresets: StateFlow<List<DshPermissionPreset>> = chatState(service.permissionPresets, nativeChat?.permissionPresets)
+    val activePermissionPreset: StateFlow<String> = chatState(service.activePermissionPreset, nativeChat?.activePermission)
     val defaultPermissionPreset: StateFlow<String> get() = service.defaultPermissionPreset
 
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> =
         service.setDefaultPermissionPreset(preset)
-    val agentPresets: StateFlow<List<DshAgentPreset>> get() = service.agentPresets
-    val activeAgentPreset: StateFlow<String> get() = service.activeAgentPreset
-    val planModeActive: StateFlow<Boolean> get() = service.planModeActive
+    val agentPresets: StateFlow<List<DshAgentPreset>> = chatState(service.agentPresets, nativeChat?.agentPresets)
+    val activeAgentPreset: StateFlow<String> = chatState(service.activeAgentPreset, nativeChat?.activeAgent)
+    val planModeActive: StateFlow<Boolean> = chatState(service.planModeActive, nativeChat?.plan)
     val actionCards: StateFlow<List<DshActionCard>> get() = service.actionCards
     val goalState: StateFlow<DshGoalState?> get() = service.goalState
     val agentTeamState: StateFlow<DshAgentTeamState?> get() = service.agentTeamState
@@ -147,7 +166,7 @@ class DshChatBackend(
 
     override val kind: AgentKind = AgentKind.DSH
     override val conversations: StateFlow<List<Conversation>> get() = service.conversations
-    override val currentConversation: StateFlow<Conversation?> get() = service.currentConversation
+    override val currentConversation: StateFlow<Conversation?> = chatState(service.currentConversation, nativeChat?.current)
     override val messages: StateFlow<List<ChatMessage>> get() = service.messages
     override val isStreaming: StateFlow<Boolean> get() = service.isStreaming
 
@@ -155,11 +174,11 @@ class DshChatBackend(
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
 
     override val conversationError: StateFlow<String?> get() = service.error
-    override val availableModels: StateFlow<List<AiModel>> get() = service.availableModels
-    override val selectedModelId: StateFlow<String> get() = service.selectedModelId
+    override val availableModels: StateFlow<List<AiModel>> = chatState(service.availableModels, nativeChat?.models)
+    override val selectedModelId: StateFlow<String> = chatState(service.selectedModelId, nativeChat?.backend?.selectedModelId)
 
     private val _isRefreshingModels = MutableStateFlow(false)
-    override val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
+    override val isRefreshingModels: StateFlow<Boolean> = chatState(_isRefreshingModels.asStateFlow(), nativeChat?.refreshing)
 
     override val runState: StateFlow<AgentRunSnapshot> get() = service.runState
     override val contextState: StateFlow<ContextWindowState> get() = service.contextState
@@ -247,6 +266,7 @@ class DshChatBackend(
     }
 
     fun refreshSlashCommands() {
+        localChat()?.let { it.refreshCommands(); return }
         scope.launch {
             service.refreshSlashCommandsAndSkills()
         }
@@ -395,7 +415,7 @@ class DshChatBackend(
     suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)
 
     suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> =
-        service.executeSlashCommand(commandLine)
+        localChat()?.slash(commandLine) ?: service.executeSlashCommand(commandLine)
 
     fun connectRemote(baseUrlOrLaunchUrl: String, hostHeader: String? = null) {
         scope.launch {
@@ -411,7 +431,10 @@ class DshChatBackend(
         }
     }
 
+    fun startChat() { localChat()?.let { it.refresh(userInitiated = true); return }; start(autoInstallIfMissing = false) }
+
     fun refreshModels() {
+        localChat()?.let { it.refresh(); return }
         if (remoteBaseUrl.value.isNotBlank()) return onAppForegrounded()
         scope.launch {
             _isRefreshingModels.value = true
@@ -428,7 +451,13 @@ class DshChatBackend(
     }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
-        combine(
+        localChat()?.options(modelId, ::permissionPresetLabel) { draft, unknown ->
+            app.getString(when {
+                draft -> R.string.dsh_preset_title
+                unknown -> R.string.dsh_preset_current_unconfirmed
+                else -> R.string.dsh_preset_current
+            })
+        } ?: combine(
             combine(modelCatalog, service.preferences.reasoningEffort, currentConversation, service._sessionControls) { catalog, draftEffort, chat, projection ->
                 val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
                 Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat?.let { live?.compositeId == modelId })
@@ -542,14 +571,17 @@ class DshChatBackend(
     }
 
     override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
-        service.dshControlBinding(conversationId, modelId, option.scope)
+        if (usesNativeChat()) localChat()?.binding(conversationId, modelId)
+        else service.dshControlBinding(conversationId, modelId, option.scope)
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
-        val binding = service.dshControlBinding(conversationId, modelId, AgentControlScope.SESSION) ?: return
+        val binding = (if (usesNativeChat()) localChat()?.binding(conversationId, modelId)
+            else service.dshControlBinding(conversationId, modelId, AgentControlScope.SESSION)) ?: return
         selectChatOption(AgentControlRequest(binding, optionId, choiceId))
     }
 
     override fun selectChatOption(request: AgentControlRequest) {
+        localChat()?.let { it.write(request); return }
         val binding = request.binding
         if (binding.scope != AgentControlScope.SESSION) return
         val id = binding.conversationId
@@ -574,6 +606,7 @@ class DshChatBackend(
     }
 
     override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        localChat()?.let { it.write(request, onComplete); return }
         val binding = request.binding
         if (request.optionId != "permission_preset" || binding.scope != AgentControlScope.SESSION) {
             onComplete(AgentControlWriteState.Rejected())
@@ -585,48 +618,68 @@ class DshChatBackend(
     }
 
     fun respondApproval(eventId: String, allow: Boolean, reason: String? = null) {
+        localChat()?.let { it.respond(eventId, allow); return }
         scope.launch {
             service.respondApproval(eventId, allow, reason)
         }
     }
 
     fun approveAndEnableAutoPreset(eventId: String, sessionId: String, preset: String = "auto") {
+        localChat()?.let { if (it.current.value?.id == sessionId) it.respond(eventId, true, preset); return }
         scope.launch {
             service.approveAndSwitchPermissionPreset(eventId, sessionId, preset)
         }
     }
 
     fun answerQuestion(request: DshUserQuestionRequest, answers: List<DshQuestionAnswer>) {
+        localChat()?.let { it.answer(request, answers); return }
         scope.launch {
             service.answerQuestion(request, answers)
         }
     }
 
     fun rejectQuestion(request: DshUserQuestionRequest) {
+        localChat()?.let { it.answer(request, null); return }
         scope.launch {
             service.rejectQuestion(request)
         }
     }
 
     fun sendQueuedNow(id: String) {
+        localChat()?.let { it.queueAction(id, remove = false); return }
         scope.launch {
             service.sendQueuedNow(id)
         }
     }
 
     fun deleteQueued(id: String) {
+        localChat()?.let { it.queueAction(id, remove = true); return }
         scope.launch {
             service.deleteQueued(id)
         }
     }
 
     fun exitPlanMode() {
+        localChat()?.let { native ->
+            native.binding(native.current.value?.id, native.backend.selectedModelId.value)?.let {
+                native.write(AgentControlRequest(it, "plan_mode", "execute"))
+            }
+            return
+        }
         val conversationId = service.currentConversation.value?.id ?: return
         val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
         scope.launch { service.changeComposerPlanMode(conversationId, planning = false, binding = binding) }
     }
 
     fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
+        localChat()?.let {
+            it.action("action_card", kotlinx.serialization.json.buildJsonObject {
+                put("cardId", kotlinx.serialization.json.JsonPrimitive(cardId))
+                put("verb", kotlinx.serialization.json.JsonPrimitive(verb))
+                payload?.let { put("payload", it) }
+            })
+            return
+        }
         scope.launch {
             service.actOnActionCard(cardId, verb, payload)
         }
@@ -648,7 +701,8 @@ class DshChatBackend(
         }
     }
 
-    fun nativeRuntimeId(conversationId: String): String? = service.nativeRuntimeId()
+    fun nativeRuntimeId(conversationId: String): String? =
+        if (usesNativeChat()) localChat()?.runtimeOf(conversationId) else service.nativeRuntimeId()
 
     fun fileLinkOrigin(conversationId: String, messageId: String): DshFileLinkOrigin? =
         service.activeTranscript?.takeIf { it.conversationId == conversationId }?.fileLinks?.forMessage(messageId)
@@ -668,6 +722,7 @@ class DshChatBackend(
     }
 
     override fun selectModel(modelId: String) {
+        localChat()?.let { it.selectModel(modelId); return }
         val conversationId = service.currentConversation.value?.id
         val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
         scope.launch { service.selectModel(modelId, conversationId = conversationId, binding = binding) }
@@ -726,7 +781,7 @@ class DshChatBackend(
     }
 
     suspend fun loadMessages(conversationId: String): List<ChatMessage> =
-        service.loadSessionMessages(conversationId)
+        localChat()?.loadMessages(conversationId) ?: service.loadSessionMessages(conversationId)
 
     override fun deleteConversation(id: String) {
         setArchived(id, archived = true)
@@ -752,6 +807,7 @@ class DshChatBackend(
     }
 
     override fun retryConnections() {
+        localChat()?.let { it.retry(); return }
         val remote = remoteBaseUrl.value
         if (remote.isNotBlank()) {
             val host = remoteHostHeader.value
@@ -773,6 +829,7 @@ class DshChatBackend(
     }
 
     override fun onAppForegrounded() {
+        localChat()?.let { it.refresh(); return }
         scope.launch {
             service.onAppForegrounded()
         }

@@ -2,7 +2,6 @@
 //! - `GET/POST /api/v2/codex/cloud/workspaces`
 //! - `POST     /api/v2/codex/goal`
 //! - `GET      /api/v2/claude/quota-groups`
-//! - `GET      /api/v2/claude/voice-token`
 
 use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
 use axum::{
@@ -17,11 +16,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fmt, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-const EXPIRY_REFRESH_BUFFER_MS: i64 = 120_000;
 const CLAUDE_QUOTA_ALL_ID: &str = "all";
 const MAX_WORKSPACES: usize = 256;
 
@@ -37,10 +35,6 @@ impl ExtrasState {
             .join(".agclio")
             .join("provider_extras")
             .join(format!("{profile}.json"))
-    }
-
-    fn claude_credentials_path(&self) -> PathBuf {
-        self.home_dir.join(".claude").join(".credentials.json")
     }
 
     fn claude_usage_cache_path(&self, profile: &str) -> PathBuf {
@@ -69,7 +63,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
         )
         .route("/api/v2/codex/goal", post(dispatch_codex_goal))
         .route("/api/v2/claude/quota-groups", get(get_claude_quota_groups))
-        .route("/api/v2/claude/voice-token", get(get_claude_voice_token))
         .with_state(state)
 }
 
@@ -960,200 +953,9 @@ async fn get_claude_quota_groups(
         .into_response()
 }
 
-// -----------------------------------------------------------------------------
-// 4. Claude Voice OAuth Token (/api/v2/claude/voice-token)
-// -----------------------------------------------------------------------------
-
-#[derive(Deserialize)]
-struct ClaudeCredentialsFile {
-    #[serde(default, rename = "claudeAiOauth")]
-    claude_ai_oauth: Option<ClaudeOAuthBlock>,
-}
-
-#[derive(Deserialize)]
-struct ClaudeOAuthBlock {
-    #[serde(default, rename = "accessToken")]
-    access_token: Option<String>,
-    #[serde(default, rename = "expiresAt")]
-    expires_at: Option<i64>,
-    #[serde(default, rename = "subscriptionType")]
-    subscription_type: Option<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaudeVoiceTokenStatusDto {
-    pub available: bool,
-    pub status: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub access_token: Option<String>,
-    #[serde(default)]
-    pub expires_at_ms: Option<i64>,
-    #[serde(default)]
-    pub needs_refresh: bool,
-    #[serde(default)]
-    pub subscription_type: Option<String>,
-}
-
-impl fmt::Debug for ClaudeVoiceTokenStatusDto {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ClaudeVoiceTokenStatusDto")
-            .field("available", &self.available)
-            .field("status", &self.status)
-            .field(
-                "access_token",
-                &self.access_token.as_ref().map(|_| "<redacted>"),
-            )
-            .field("expires_at_ms", &self.expires_at_ms)
-            .field("needs_refresh", &self.needs_refresh)
-            .field("subscription_type", &self.subscription_type)
-            .finish()
-    }
-}
-
-pub fn read_claude_voice_token_at(path: &Path, current_ms: i64) -> ClaudeVoiceTokenStatusDto {
-    let raw = match fs::read(path) {
-        Ok(b) => b,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return ClaudeVoiceTokenStatusDto {
-                available: false,
-                status: "missing_credentials".to_owned(),
-                access_token: None,
-                expires_at_ms: None,
-                needs_refresh: false,
-                subscription_type: None,
-            };
-        }
-        Err(_) => {
-            return ClaudeVoiceTokenStatusDto {
-                available: false,
-                status: "read_error".to_owned(),
-                access_token: None,
-                expires_at_ms: None,
-                needs_refresh: false,
-                subscription_type: None,
-            };
-        }
-    };
-
-    let parsed: ClaudeCredentialsFile = match serde_json::from_slice(&raw) {
-        Ok(p) => p,
-        Err(_) => {
-            return ClaudeVoiceTokenStatusDto {
-                available: false,
-                status: "corrupt_credentials".to_owned(),
-                access_token: None,
-                expires_at_ms: None,
-                needs_refresh: false,
-                subscription_type: None,
-            };
-        }
-    };
-
-    let Some(oauth) = parsed.claude_ai_oauth else {
-        return ClaudeVoiceTokenStatusDto {
-            available: false,
-            status: "missing_oauth".to_owned(),
-            access_token: None,
-            expires_at_ms: None,
-            needs_refresh: false,
-            subscription_type: None,
-        };
-    };
-
-    let token = oauth
-        .access_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let Some(access_token) = token else {
-        return ClaudeVoiceTokenStatusDto {
-            available: false,
-            status: "missing_token".to_owned(),
-            access_token: None,
-            expires_at_ms: oauth.expires_at,
-            needs_refresh: false,
-            subscription_type: oauth.subscription_type,
-        };
-    };
-
-    let expires_at = oauth.expires_at;
-    let is_expired = expires_at.is_some_and(|exp| current_ms >= exp);
-    let needs_refresh =
-        expires_at.is_some_and(|exp| current_ms + EXPIRY_REFRESH_BUFFER_MS >= exp);
-
-    if is_expired {
-        return ClaudeVoiceTokenStatusDto {
-            available: false,
-            status: "expired".to_owned(),
-            access_token: None,
-            expires_at_ms: expires_at,
-            needs_refresh: true,
-            subscription_type: oauth.subscription_type,
-        };
-    }
-
-    ClaudeVoiceTokenStatusDto {
-        available: true,
-        status: if needs_refresh {
-            "expiring_soon".to_owned()
-        } else {
-            "valid".to_owned()
-        },
-        access_token: Some(access_token),
-        expires_at_ms: expires_at,
-        needs_refresh,
-        subscription_type: oauth.subscription_type,
-    }
-}
-
-async fn get_claude_voice_token(State(state): State<ExtrasState>) -> Response {
-    let status = read_claude_voice_token_at(&state.claude_credentials_path(), now_ms());
-    (
-        StatusCode::OK,
-        Json(json!({
-            "success": true,
-            "token": status,
-        })),
-    )
-        .into_response()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn parses_credentials_json_and_checks_expiry_and_redacts_debug() {
-        let dir = tempdir().unwrap();
-        let cred = dir.path().join(".credentials.json");
-        fs::write(
-            &cred,
-            r#"{"claudeAiOauth":{"accessToken":"secret-tok-123","expiresAt":2000000,"subscriptionType":"max"}}"#,
-        )
-        .unwrap();
-
-        let valid = read_claude_voice_token_at(&cred, 1_000_000);
-        assert!(valid.available);
-        assert_eq!(valid.status, "valid");
-        assert!(!valid.needs_refresh);
-        assert_eq!(valid.access_token.as_deref(), Some("secret-tok-123"));
-        let dbg = format!("{valid:?}");
-        assert!(!dbg.contains("secret-tok-123"));
-        assert!(dbg.contains("<redacted>"));
-
-        let expiring = read_claude_voice_token_at(&cred, 1_900_000);
-        assert!(expiring.available);
-        assert_eq!(expiring.status, "expiring_soon");
-        assert!(expiring.needs_refresh);
-
-        let expired = read_claude_voice_token_at(&cred, 2_000_001);
-        assert!(!expired.available);
-        assert_eq!(expired.status, "expired");
-        assert!(expired.access_token.is_none());
-    }
 
     #[test]
     fn normalizes_claude_quota_groups_with_live_precedence_and_dedup() {

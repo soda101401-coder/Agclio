@@ -4,7 +4,6 @@ import ai.antigem.ui.team.TeamDotConfig
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
 import ai.antigem.data.agent.VoiceLiveSessionBridge
-import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
 import ai.antigem.data.local.LocalServerManager
@@ -139,24 +138,8 @@ internal fun rememberChatVoiceBinding(
     val currentDotVoiceBridge by rememberUpdatedState(dotVoiceBridge)
     val foreground by rememberUpdatedState(visible)
     val currentConversationId by rememberUpdatedState(conversationId)
-    val v2Services = remember { AgclioV2ServicesClient.forSharedBridge() }
-    val resolveClaudeToken: suspend () -> Result<String> = remember(v2Services, viewModel) {
-        {
-            val initial = v2Services.claudeVoiceToken()
-            val resolved = initial.getOrNull()?.let { token ->
-                if (token.needsRefresh || token.status == "expired") {
-                    runCatching { viewModel.claudeClient.status() }
-                    v2Services.claudeVoiceToken().takeIf { it.isSuccess } ?: initial
-                } else {
-                    initial
-                }
-            } ?: initial
-            resolved.mapCatching { token ->
-                token.accessToken
-                    ?.takeIf { token.available && it.isNotBlank() }
-                    ?: throw IllegalStateException("Claude voice token unavailable (${token.status})")
-            }
-        }
+    val resolveClaudeToken: suspend () -> Result<ClaudeVoiceAccess> = remember(context) {
+        { resolveClaudeVoiceAccess(context.applicationContext) }
     }
 
     val agyDictationAvailable = remember(agyAuthInfo, agyEnabledModels, agyAvailableModels) {

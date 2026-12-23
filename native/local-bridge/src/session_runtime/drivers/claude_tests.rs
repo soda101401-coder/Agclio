@@ -99,6 +99,23 @@ fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
     )
     .unwrap();
     assert_eq!(always_resp["response"]["response"]["updatedPermissions"][0]["type"], "addRules");
+    let (typed_resp, _, _) = build_approval_frames(
+        Some(&bash_item),
+        "req-bash",
+        Some(json!({ "choiceId": "alwaysAllow", "decision": "alwaysAllow" })),
+        None,
+    )
+    .unwrap();
+    assert_eq!(typed_resp, always_resp);
+    let mut without_suggestion = bash_item.clone();
+    without_suggestion.payload["permission_suggestions"] = json!([]);
+    assert!(build_approval_frames(
+        Some(&without_suggestion),
+        "req-bash",
+        Some(json!({ "choiceId": "alwaysAllow" })),
+        None,
+    )
+    .is_err());
 
     // 3. AskUserQuestion structured answers
     let ask_item = ApprovalItem {
@@ -210,17 +227,26 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
     let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
 
     // set_config dispatches set_model, set_permission_mode, set_max_thinking_tokens
-    driver
-        .set_config(
-            &ctx,
-            &key,
-            json!({ "model": "claude-opus-4-6", "permissionMode": "plan", "thinkingBudget": 16000 }),
-        )
-        .await
-        .unwrap();
-    let f1 = written_rx.recv().await.unwrap();
-    let f2 = written_rx.recv().await.unwrap();
-    let f3 = written_rx.recv().await.unwrap();
+    let (result, mut frames) = tokio::join!(
+        driver.set_config(
+            &ctx, &key, json!({ "model": "claude-opus-4-6", "permissionMode": "plan", "thinkingBudget": 16000 })
+        ),
+        async {
+            let mut frames = Vec::new();
+            for _ in 0..3 {
+                let frame = written_rx.recv().await.unwrap();
+                inject_tx.send(json!({"type":"control_response","response":{
+                    "request_id":frame["request_id"],"subtype":"success","response":{}
+                }})).await.unwrap();
+                frames.push(frame);
+            }
+            frames.into_iter()
+        },
+    );
+    result.unwrap();
+    let f1 = frames.next().unwrap();
+    let f2 = frames.next().unwrap();
+    let f3 = frames.next().unwrap();
     assert_eq!(f1["request"]["subtype"], "set_model");
     assert_eq!(f2["request"]["subtype"], "set_permission_mode");
     assert_eq!(f3["request"]["subtype"], "set_max_thinking_tokens");
@@ -244,12 +270,18 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
     inject_tx.send(req_ev.clone()).await.unwrap();
     project_claude_stream_event(&store, &key, &req_ev);
     tokio::time::sleep(Duration::from_millis(30)).await;
-    driver
-        .respond_approval(&ctx, &key, "req-live-1", Some(json!({ "nextMode": "acceptEdits" })), None)
-        .await
-        .unwrap();
-    let approval_resp = written_rx.recv().await.unwrap();
-    let mode_ctrl = written_rx.recv().await.unwrap();
+    let (receipt, (approval_resp, mode_ctrl)) = tokio::join!(
+        driver.respond_approval(&ctx, &key, "req-live-1", Some(json!({ "nextMode": "acceptEdits" })), None),
+        async {
+            let approval = written_rx.recv().await.unwrap();
+            let mode = written_rx.recv().await.unwrap();
+            inject_tx.send(json!({"type":"control_response","response":{
+                "request_id": mode["request_id"], "subtype": "success", "response": {"permissionMode":"acceptEdits"}
+            }})).await.unwrap();
+            (approval, mode)
+        },
+    );
+    receipt.unwrap();
     assert_eq!(approval_resp["type"], "control_response");
     assert_eq!(approval_resp["response"]["response"]["updatedPermissions"][0]["mode"], "acceptEdits");
     assert_eq!(mode_ctrl["request"]["subtype"], "set_permission_mode");
@@ -275,4 +307,64 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
         .unwrap();
     assert_eq!(quota["quotaGroups"][0]["id"], "all");
     assert_eq!(quota["quotaGroups"][1]["id"], "model:opus");
+}
+
+#[tokio::test]
+async fn claude_session_controls_do_not_project_before_native_receipt() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "73333333-6666-4666-8666-666666666666";
+    let (mut written_rx, inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::new(host, store.clone());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+    let mode = || store.snapshot(&key).unwrap().config_options.iter()
+        .find(|o| o.id == "permission_mode").unwrap().value.clone();
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"system","subtype":"init","model":"claude","permissionMode":"acceptEdits",
+    }));
+    assert_eq!(mode(), "acceptEdits");
+    let (failed, ()) = tokio::join!(
+        driver.set_config(&ctx, &key, json!({"planEnabled":true})),
+        async {
+            let wire = written_rx.recv().await.unwrap();
+            assert_eq!(wire["request"]["mode"], "plan");
+            assert_eq!(mode(), "acceptEdits");
+            inject_tx.send(json!({"type":"control_response","response":{
+                "request_id":wire["request_id"],"subtype":"error","error":"not allowed"
+            }})).await.unwrap();
+        },
+    );
+    assert!(failed.is_err());
+    assert_eq!(mode(), "acceptEdits");
+
+    let (entered, ()) = tokio::join!(
+        driver.set_config(&ctx, &key, json!({"configId":"permission_mode","value":"plan"})),
+        async {
+            let wire = written_rx.recv().await.unwrap();
+            assert_eq!(mode(), "acceptEdits");
+            inject_tx.send(json!({"type":"control_response","response":{
+                "request_id":wire["request_id"],"subtype":"success","response":{}
+            }})).await.unwrap();
+        },
+    );
+    entered.unwrap();
+    assert_eq!(mode(), "plan");
+    assert!(driver.set_config(&ctx, &key, json!({"configId":"permission_mode","value":"not-offered"})).await.is_err());
+    assert!(written_rx.try_recv().is_err());
+
+    let (left, ()) = tokio::join!(
+        driver.set_config(&ctx, &key, json!({"planEnabled":false})),
+        async {
+            let wire = written_rx.recv().await.unwrap();
+            assert_eq!(wire["request"]["mode"], "acceptEdits");
+            assert_eq!(mode(), "plan");
+            inject_tx.send(json!({"type":"control_response","response":{
+                "request_id":wire["request_id"],"subtype":"success","response":{"permissionMode":"default"}
+            }})).await.unwrap();
+        },
+    );
+    left.unwrap();
+    assert_eq!(mode(), "default");
 }

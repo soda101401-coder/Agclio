@@ -44,7 +44,7 @@ data class DictationRequestConfig(
 class VoiceDictationController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val resolveClaudeAccessToken: suspend () -> Result<String> = {
+    private val resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
     private val transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
@@ -550,18 +550,27 @@ class VoiceDictationController(
         transcribeJob = scope.launch(Dispatchers.IO) {
             val tokenResult = resolveClaudeAccessToken()
             if (!isActive || activeConfig !== config) return@launch
-            val token = tokenResult.getOrElse { err ->
-                withContext(Dispatchers.Main.immediate) {
-                    if (activeConfig === config && !tryAutoFallback(config)) {
-                        activeConfig = null
-                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
-                    }
+            suspend fun rejectVoiceSetup() = withContext(Dispatchers.Main.immediate) {
+                if (activeConfig === config) {
+                    activeConfig = null
+                    claudeVoiceClient.disconnect()
+                    reportError(
+                        if (zh()) "Claude 登录或运行环境不可用，请确认后重试。"
+                        else "Claude sign-in or runtime is unavailable. Check it and try again."
+                    )
                 }
+            }
+            val access = tokenResult.getOrElse {
+                rejectVoiceSetup()
+                return@launch
+            }
+            if (!access.isCurrent()) {
+                rejectVoiceSetup()
                 return@launch
             }
             val lang = config.language.trim().ifEmpty { java.util.Locale.getDefault().language.ifEmpty { "en" } }
             claudeVoiceClient.connect(
-                accessToken = token,
+                accessToken = access.token,
                 language = lang,
                 scope = scope,
                 onEvent = { ev ->
@@ -606,7 +615,7 @@ class VoiceDictationController(
                                 if (activeConfig === config) {
                                     stopAudioEngine()
                                     claudeVoiceClient.disconnect()
-                                    if (!tryAutoFallback(config)) {
+                                    if (!access.isCurrent() || !tryAutoFallback(config)) {
                                         activeConfig = null
                                         _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
                                     }
@@ -633,6 +642,11 @@ class VoiceDictationController(
                     }
                 }
             )
+            if (!isActive || activeConfig !== config) return@launch
+            if (!access.isCurrent()) {
+                rejectVoiceSetup()
+                return@launch
+            }
             val engine = DuplexAudioEngine(
                 context = appContext,
                 captureSampleRate = CAPTURE_SAMPLE_RATE,

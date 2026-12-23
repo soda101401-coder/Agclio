@@ -4,7 +4,6 @@ import ai.antigem.data.agent.BackgroundChatTurn
 import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpRuntimeIdleCandidate
-import ai.antigem.data.agent.dsh.ensureLocalRpcReady
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.automation.LocalAutomationScheduler
@@ -87,8 +86,8 @@ internal fun ChatViewModel.observeAgentResidency() {
             focus?.takeIf { window.foreground } to revision
         }.distinctUntilChanged().collect { (focus, _) ->
             if (focus?.agent == AgentKind.DSH && isDshEnabled && Signal.isFocused(AgentKind.DSH, focus.runtimeId) &&
-                focus.runtimeId == RuntimeEnvironments.current(app).id && !dshBackend.connected.value) {
-                dshBackend.start(autoInstallIfMissing = false, userInitiated = false)
+                focus.runtimeId == RuntimeEnvironments.current(app).id && !dshBackend.chatConnected.value) {
+                dshBackend.refreshModels()
             }
             if (focus != null) store.currentConversation.value?.takeIf {
                 it.id == focus.conversation && it.acpProvider != null
@@ -116,7 +115,7 @@ internal fun ChatViewModel.observeAgentResidency() {
                     window = state.window,
                     revision = state.revision,
                     executorRevision = state.executorRevision,
-                    onWarmDsh = { dshBackend.service.ensureLocalRpcReady(allowOnDemandWake = true) },
+                    onWarmDsh = { dshBackend.warmChat() },
                 )
             } catch (failure: CancellationException) {
                 if (!isActive) throw failure

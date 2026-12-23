@@ -46,8 +46,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     internal val store = ai.antigem.data.agent.ChatSessionStore()
+    private fun chatStorageProfile(): String =
+        if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(getApplication<Application>())
+
+    private fun selectedDshRuntimeId(): String? =
+        if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(getApplication<Application>()).id
+
+    private suspend fun prepareDshChat(runtimeId: String?, userInitiated: Boolean): String? {
+        val selected = selectedDshRuntimeId() ?: return null
+        if (runtimeId != null && runtimeId != selected) return runtimeId
+        return ai.antigem.data.local.DshLocalRuntime.ensureStarted(
+            getApplication<Application>(), autoInstallIfMissing = false, userInitiated = userInitiated,
+            stillRequested = { selected == selectedDshRuntimeId() },
+        ).runtimeId
+    }
+
     val rustSessionHub = ai.antigem.data.agent.RustSessionHub(
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
+        prepareDshSession = { prepareDshChat(it, false) },
+        dshRuntimeId = ::selectedDshRuntimeId,
+        dshDraftOptions = { id -> dshNativeChat.draftParams(id) },
         prepareOpenCodeSession = { conversationId, runtimeId, start ->
             openCodeBackend.prepareNativeSessionHeaders(conversationId, runtimeId, start)
         },
@@ -55,9 +73,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpLaunch = { profile, providerId, cwd, runtimeId ->
             ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, providerId, cwd, runtimeId)
         },
-    ) {
-        if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(application)
-    }
+        profileProvider = ::chatStorageProfile,
+    )
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {
             ai.antigem.ui.components.ToolCallExpansionCache.setChat(conversationId)
@@ -107,7 +124,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
     val codexBackend = ai.antigem.data.agent.codex.CodexChatBackend(application, viewModelScope, store, codexPrefs)
     /** DeepSeek Harness (dsh web): on-device or remote DSH engine with official DeepSeek Account OAuth login. */
-    val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope, store) { conv ->
+    private val dshNativeChat: ai.antigem.data.agent.dsh.DshNativeChat = ai.antigem.data.agent.dsh.DshNativeChat(
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.DSH), rustSessionHub.client,
+        ::chatStorageProfile, ::selectedDshRuntimeId, ::prepareDshChat, viewModelScope,
+    )
+    val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope, store, dshNativeChat) { conv ->
         if (conv != null) store.currentConversation.value = conv
     }
     internal val acpPrefs = ai.antigem.data.agent.acp.AcpPreferences.get(application)
@@ -124,13 +145,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         codex = codexBackend,
         acp = acpBackend,
         dsh = dshBackend,
+        useRustDsh = dshBackend::usesNativeChat,
         rustHub = rustSessionHub,
     )
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
         when (backendRegistry.ownerOf(conversation)) {
-            AgentBackendRegistry.Owner.NATIVE -> backendRegistry.backendOf(conversation?.agent ?: draftAgent)
-                as? ai.antigem.data.agent.AgentChatOptionsBackend
+            AgentBackendRegistry.Owner.NATIVE -> (conversation?.agent ?: draftAgent).let { agent ->
+                if (agent == AgentKind.DSH) dshBackend
+                else backendRegistry.backendOf(agent) as? ai.antigem.data.agent.AgentChatOptionsBackend
+            }
             else -> null
         }
 
@@ -338,13 +362,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
     }
-    private fun chatModels(backend: AgentChatBackend) =
-        if (backend.kind == AgentKind.OPENCODE) openCodeBackend.chatAvailableModels else backend.availableModels
+    private fun chatModels(backend: AgentChatBackend) = when (backend.kind) {
+        AgentKind.OPENCODE -> openCodeBackend.chatAvailableModels
+        AgentKind.DSH -> dshBackend.availableModels
+        else -> backend.availableModels
+    }
 
     val availableModels = routed(::chatModels, acpFallback = emptyList(), acpControls = { it.models })
     val enabledModels = routed({ if (it.kind == AgentKind.AGY) agyBackend.enabledModels else chatModels(it) },
         acpFallback = emptyList(), acpControls = { it.models }, started = SharingStarted.WhileSubscribed(5_000))
-    val isRefreshingModels = routed({ if (it.kind == AgentKind.OPENCODE) openCodeBackend.chatIsRefreshingModels else it.isRefreshingModels },
+    val isRefreshingModels = routed({ when (it.kind) {
+        AgentKind.OPENCODE -> openCodeBackend.chatIsRefreshingModels
+        AgentKind.DSH -> dshBackend.isRefreshingModels
+        else -> it.isRefreshingModels
+    } },
         acpFallback = true, paseoFallback = false, acp = { it.connecting }, started = SharingStarted.WhileSubscribed(5_000))
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
     override val currentModelDisplayName: StateFlow<String> = buildCurrentModelDisplayNameFlow()

@@ -321,7 +321,7 @@ fn apply_step_to_snapshot(
     }
 }
 
-fn extract_user_input_text(user_input: &Value) -> String {
+pub(super) fn extract_user_input_text(user_input: &Value) -> String {
     if let Some(items) = user_input["items"].as_array() {
         let joined: String = items
             .iter()
@@ -351,7 +351,7 @@ fn map_step_status(status: &str) -> &'static str {
     }
 }
 
-fn tool_record_from_step(step_idx: usize, step: &Value) -> Option<ToolRecord> {
+pub(super) fn tool_record_from_step(step_idx: usize, step: &Value) -> Option<ToolRecord> {
     let status = map_step_status(step["status"].as_str().unwrap_or("")).to_owned();
     if let Some(rc) = step.get("runCommand").filter(|v| v.is_object()) {
         let cmd = rc["commandLine"]
@@ -600,7 +600,7 @@ fn project_agent_state_update(
         .get("pendingAgentMessagesUpdate")
         .filter(|v| v.is_object())
     {
-        ext_patch.insert("pendingAgentMessagesUpdate".to_owned(), pending.clone());
+        super::queue::project_queued_messages(store, key, pending, &mut ext_patch);
     }
     if let Some(bg) = update
         .get("backgroundTasksUpdate")

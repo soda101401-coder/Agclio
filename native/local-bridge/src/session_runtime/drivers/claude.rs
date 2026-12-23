@@ -91,11 +91,50 @@ impl ClaudeDriver {
         }
     }
 
+    fn managed_profile_config(&self, profile: &str) -> Result<Option<PathBuf>, DriverError> {
+        if !matches!(&self.source, ClaudeSource::Local { .. }) ||
+            std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_none() {
+            return Ok(None);
+        }
+        if !crate::session_runtime::types::valid_profile(profile) {
+            return Err(DriverError::bad_request("Invalid Claude storage profile"));
+        }
+        let mut dir = self.store.sync()
+            .ok_or_else(|| DriverError::unavailable("Claude profile storage unavailable"))?
+            .home_dir().canonicalize().map_err(map_io_err)?;
+        for component in ["agent-data", "profiles", profile, "claude"] {
+            dir.push(component);
+            match std::fs::symlink_metadata(&dir) {
+                Ok(metadata) if metadata.is_dir() => {},
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Ok(_) => return Err(DriverError::bad_request("Invalid Claude profile directory")),
+                Err(error) => return Err(map_io_err(error)),
+            }
+        }
+        Ok(Some(dir))
+    }
+
+    async fn assert_managed_live_owner(&self, profile: &str, session_id: &str) -> Result<(), DriverError> {
+        if let Some(expected) = self.managed_profile_config(profile)? {
+            if self.host().session_config_dir(session_id).await.is_some_and(|actual| actual != expected) {
+                return Err(DriverError::bad_request("Claude session belongs to another storage profile"));
+            }
+        }
+        Ok(())
+    }
+
     async fn resolve_config_dir(
         &self,
+        profile: &str,
         session_id: Option<&str>,
         params: Option<&Value>,
     ) -> Result<PathBuf, DriverError> {
+        if let Some(dir) = self.managed_profile_config(profile)? {
+            if let Some(id) = session_id {
+                self.assert_managed_live_owner(profile, id).await?;
+            }
+            return Ok(dir);
+        }
         match &self.source {
             ClaudeSource::Remote(remote) => Ok(remote.config_dir().clone()),
             ClaudeSource::Local { host, config_dir } => {
@@ -186,6 +225,9 @@ impl ClaudeDriver {
     }
 
     async fn ensure_event_bridge(&self, key: &SessionKey) {
+        if self.assert_managed_live_owner(&key.profile, &key.conversation_id).await.is_err() {
+            return;
+        }
         let Ok((generation, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
             return;
         };
@@ -216,7 +258,7 @@ impl ClaudeDriver {
         let mut history_entries = Vec::new();
         let mut model_ref = String::new();
         if let Ok(dir) = self
-            .resolve_config_dir(Some(&key.conversation_id), params)
+            .resolve_config_dir(&key.profile, Some(&key.conversation_id), params)
             .await
         {
             if let Ok((entries, mref)) = claude_stdio::history::read_session_entries(
@@ -506,6 +548,77 @@ pub(crate) fn build_config_control_requests(patch: &Value) -> Result<Vec<Value>,
     Ok(requests)
 }
 
+fn native_session_config_patch(snapshot: &SessionSnapshot, patch: &Value) -> Result<Value, DriverError> {
+    if let Some(enabled) = patch["planEnabled"].as_bool() {
+        let current = snapshot.config_options.iter().find(|option| option.id == "permission_mode")
+            .and_then(|option| option.value.as_str())
+            .ok_or_else(|| DriverError::unavailable("Claude permission mode is not yet confirmed"))?;
+        let mode = if enabled { "plan" } else if current != "plan" { current } else {
+            snapshot.native_ext["previousPermissionMode"].as_str().filter(|mode| *mode != "plan")
+                .ok_or_else(|| DriverError::bad_request("Choose a permission mode to leave Plan"))?
+        };
+        return Ok(json!({ "permissionMode": mode }));
+    }
+    let id = patch["configId"].as_str()
+        .ok_or_else(|| DriverError::bad_request("Claude configId is required"))?;
+    let value = patch["value"].as_str()
+        .ok_or_else(|| DriverError::bad_request("Claude option value is required"))?;
+    let option = snapshot.config_options.iter().find(|option| option.id == id)
+        .ok_or_else(|| DriverError::bad_request("Claude option is unavailable in this session"))?;
+    if !option.choices.iter().any(|choice| {
+        choice.as_str().or_else(|| choice["value"].as_str()).or_else(|| choice["id"].as_str()) == Some(value)
+    }) {
+        return Err(DriverError::bad_request("Claude did not advertise this option value"));
+    }
+    Ok(match id {
+        "model" => json!({ "model": value }),
+        "permission_mode" => json!({ "permissionMode": value }),
+        "effort" => json!({ "effort": value }),
+        "fast_mode" => json!({ "fastMode": value == "on" }),
+        _ => return Err(DriverError::bad_request("Claude has no live command for this option")),
+    })
+}
+
+fn acknowledged_claude_control(request: &Value, receipt: &Value) -> Result<Value, DriverError> {
+    if receipt["subtype"] != "success" {
+        return Err(DriverError::bad_request(receipt["error"].as_str().unwrap_or("Claude rejected the control request")));
+    }
+    let body = &receipt["response"];
+    let observed = if body["applied"].is_object() { &body["applied"] } else { body };
+    let mut confirmed = request.clone();
+    match request["subtype"].as_str() {
+        Some("set_model") => {
+            if let Some(value) = observed["model"].as_str() {
+                confirmed["model"] = json!(value);
+            }
+        }
+        Some("set_permission_mode") => {
+            if let Some(value) = observed["permissionMode"].as_str().or_else(|| observed["mode"].as_str()) {
+                confirmed["mode"] = json!(value);
+            }
+        }
+        Some("apply_flag_settings") => {
+            if request["settings"].get("effortLevel").is_some() {
+                if let Some(value) = observed.get("effortLevel").or_else(|| observed.get("effort")) {
+                    confirmed["settings"]["effortLevel"] = value.clone();
+                }
+            }
+            if request["settings"].get("fastMode").is_some() {
+                if let Some(value) = observed["fastMode"].as_bool()
+                    .or_else(|| match observed["fast_mode_state"].as_str() {
+                        Some("on") => Some(true),
+                        Some("off") => Some(false),
+                        _ => None,
+                    }) {
+                    confirmed["settings"]["fastMode"] = json!(value);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(confirmed)
+}
+
 fn apply_config_patch_to_store(store: &SessionStore, key: &SessionKey, requests: &[Value]) {
     let mut opts = store
         .snapshot(key)
@@ -562,6 +675,20 @@ fn apply_config_patch_to_store(store: &SessionStore, key: &SessionKey, requests:
                             choices: Vec::new(),
                         },
                     );
+                    changed = true;
+                }
+            }
+            Some("apply_flag_settings") => {
+                for (field, id) in [("effortLevel", "effort"), ("fastMode", "fast_mode")] {
+                    let Some(value) = req["settings"].get(field) else { continue };
+                    let Some(option) = opts.iter_mut().find(|option| option.id == id) else { continue };
+                    match field {
+                        "effortLevel" => option.value = if value.is_null() { json!("default") } else { value.clone() },
+                        "fastMode" => {
+                            if let Some(fast) = value.as_bool() { option.value = json!(if fast { "on" } else { "off" }); }
+                        }
+                        _ => unreachable!(),
+                    }
                     changed = true;
                 }
             }

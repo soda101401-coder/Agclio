@@ -17,6 +17,7 @@ pub(crate) mod paseo_config;
 pub(crate) mod paseo_connection;
 pub(crate) mod agy_extras;
 pub(crate) mod provider_extras;
+mod claude_voice_token;
 pub(crate) mod extensions_gateway;
 mod fs_guest;
 pub mod git;
@@ -58,7 +59,7 @@ impl PublicServices {
         (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state))
     }
 
-    pub fn routes<S>(self) -> Router<S>
+    pub fn routes<S>(self, managed_profiles: bool) -> Router<S>
     where
         S: Clone + Send + Sync + 'static,
     {
@@ -208,6 +209,7 @@ impl PublicServices {
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
             .merge(agy_extras::routes(self.home_dir.clone()))
             .merge(provider_extras::routes(self.home_dir.clone()))
+            .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)

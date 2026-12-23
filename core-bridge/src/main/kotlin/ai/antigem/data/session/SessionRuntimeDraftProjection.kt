@@ -107,3 +107,23 @@ internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kin
         paseo = provider == ProviderId.PASEO,
         acpProvider = if (provider == ProviderId.ACP) "acp" else null,
     )
+
+internal fun Conversation.withDraftWorkspace(workspace: String): Conversation {
+    val cwd = workspace.removePrefix("file://")
+    return copy(
+        workspaceUri = workspace,
+        workingDirectory = cwd,
+        paseoWorkspaceId = if (workingDirectory == cwd) paseoWorkspaceId else null,
+    )
+}
+
+internal fun claudeTurnParams(
+    target: Conversation?,
+    modelId: String?,
+    options: Map<String, String>,
+): JsonObject = buildJsonObject {
+    (target?.workingDirectory ?: target?.workspaceUri?.removePrefix("file://"))
+        ?.takeIf(String::isNotBlank)?.let { put("cwd", it) }
+    modelId?.takeIf(String::isNotBlank)?.let { put("model", it) }
+    options.forEach { (id, value) -> put(id, value) }
+}

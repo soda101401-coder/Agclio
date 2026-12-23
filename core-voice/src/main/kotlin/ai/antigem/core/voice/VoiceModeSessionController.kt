@@ -46,7 +46,7 @@ class VoiceModeSessionController(
         Result.failure(IllegalStateException("Codex native realtime requires an active Codex thread."))
     },
     private val onExecuteAgentTask: (suspend (String) -> String)? = null,
-    resolveClaudeAccessToken: suspend () -> Result<String> = {
+    resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
     transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,

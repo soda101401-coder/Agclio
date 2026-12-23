@@ -46,6 +46,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Unified thin Kotlin [AgentChatBackend] + [AgentChatControlBackend] + [AgentMessageDeliveryBackend]
@@ -61,6 +62,9 @@ class RustAgentChatBackend(
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
     private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val prepareClaudeSession: (suspend (SessionKey, JsonObject, Boolean) -> Unit)? = null,
+    private val prepareDshSession: (suspend (String?) -> String?)? = null,
+    private val dshDraftOptions: ((String?) -> JsonObject)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
     private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
     private val openCodeDraftOptions: (() -> JsonObject)? = null,
@@ -157,13 +161,13 @@ class RustAgentChatBackend(
         acpRestore?.resume(owner.key, headers, { owner.route.generation }) { isCurrentFocus(owner) }
             ?: client.resumeSession(owner.key, extraHeaders = headers)
 
-    private suspend fun sessionCommandHeaders(conversationId: String? = null, start: Boolean = true): Map<String, String> {
+    internal suspend fun sessionCommandHeaders(conversationId: String? = null, start: Boolean = true): Map<String, String> {
         val headers = extraHeadersProvider()
         prepareOpenCodeSession?.let { prepare ->
             val owner = conversationId?.let(::openCodeRuntimeId)
             return headers + prepare(conversationId, owner, start)
         }
-        val runtimeId = preparePaseoSession?.invoke()
+        val runtimeId = preparePaseoSession?.invoke() ?: prepareDshSession?.invoke(dshHostId())
         return if (runtimeId == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
     }
 
@@ -172,7 +176,24 @@ class RustAgentChatBackend(
         return Focus(key, route).also { focus = it }
     }
     internal var draftId: String? = null
+    private val claudeDraftSends = ConcurrentHashMap.newKeySet<String>()
+    private val _claudeDraftOptions = MutableStateFlow<Map<String, String>>(emptyMap())
+    val claudeDraftOptions: StateFlow<Map<String, String>> = _claudeDraftOptions.asStateFlow()
+
+    fun setClaudeDraftOption(draft: String, name: String, value: String?) {
+        if (provider != ProviderId.CLAUDE || !isDraft(draft) || currentConversation.value?.id != draft) return
+        val current = _claudeDraftOptions.value
+        _claudeDraftOptions.value = if (value == null) current - name else current + (name to value)
+    }
     private var lastSnapshot: SessionSnapshot? = null
+
+    fun dshFocusToken(id: String? = null): Any? = focus?.takeIf { provider == ProviderId.DSH && isCurrentFocus(it) && (id == null || it.key.conversationId == id) }
+
+    fun reportDshFailure(message: String) {
+        if (provider == ProviderId.DSH) store.conversationError.value = message
+    }
+
+    private fun dshHostId(): String? = dshText(dshObject(lastSnapshot?.nativeExt, "dshOwner"), "runtimeId")
 
     fun openCodeRuntimeId(conversationId: String): String? {
         if (provider != ProviderId.OPENCODE) return null
@@ -242,10 +263,7 @@ class RustAgentChatBackend(
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
                         if (prepareOpenCodeSession != null) {
-                            openCodeCatalogOwners = rows.mapNotNull { row ->
-                                val value = (row.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive
-                                value?.contentOrNull?.let { row.key.conversationId to it }
-                            }.toMap()
+                            openCodeCatalogOwners = rows.openCodeCatalogOwners()
                         }
                         _conversations.value = rows.map { it.toConversation() }
                     }
@@ -254,11 +272,15 @@ class RustAgentChatBackend(
     }
 
     override fun selectModel(modelId: String) {
+        if (provider == ProviderId.CLAUDE) {
+            currentConversation.value?.id?.let { selectModel(it, modelId) }
+            return
+        }
         if (provider == ProviderId.ACP) {
             activeKey?.let { selectModel(it.conversationId, modelId) }
             return
         }
-        _selectedModelId.value = modelId
+        if (provider != ProviderId.DSH || draftId != null) _selectedModelId.value = modelId
         val key = activeKey ?: return
         scope.launch {
             client.setConfig(
@@ -270,6 +292,20 @@ class RustAgentChatBackend(
     }
 
     override fun selectModel(conversationId: String, modelId: String) {
+        if (provider == ProviderId.CLAUDE) {
+            if (currentConversation.value?.id != conversationId) return
+            if (isDraft(conversationId)) {
+                _selectedModelId.value = modelId
+                return
+            }
+            val owner = claudeInteractionOwner(conversationId) ?: return
+            configureClaude(owner, conversationId, buildJsonObject { put("model", modelId) }) { result ->
+                if (claudeInteractionOwner(conversationId) === owner) {
+                    result.onFailure { store.conversationError.value = it.message }
+                }
+            }
+            return
+        }
         if (provider == ProviderId.ACP) {
             val options = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
                 ?.acpSessionOptions().orEmpty()
@@ -277,7 +313,8 @@ class RustAgentChatBackend(
                 ?.let { selectOption(conversationId, it.control.id, modelId) }
             return
         }
-        _selectedModelId.value = modelId
+        if (provider == ProviderId.DSH && draftId == conversationId) return selectModel(modelId)
+        if (provider != ProviderId.DSH) _selectedModelId.value = modelId
         val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         scope.launch {
             client.setConfig(
@@ -300,7 +337,7 @@ class RustAgentChatBackend(
         paseoWorkspaceId: String? = null,
     ) {
         detach()
-        if (!modelId.isNullOrBlank()) _selectedModelId.value = modelId
+        if (provider == ProviderId.DSH || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
         store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
@@ -314,14 +351,7 @@ class RustAgentChatBackend(
 
     fun selectDraftWorkspace(id: String, workspace: String): Boolean {
         if (!isDraft(id) || currentConversation.value?.id != id) return false
-        store.currentConversation.updateFocusedConversation(id) {
-            val cwd = workspace.removePrefix("file://")
-            it.copy(
-                workspaceUri = workspace,
-                workingDirectory = cwd,
-                paseoWorkspaceId = if (it.workingDirectory == cwd) it.paseoWorkspaceId else null,
-            )
-        }
+        store.currentConversation.updateFocusedConversation(id) { it.withDraftWorkspace(workspace) }
         return true
     }
 
@@ -395,25 +425,59 @@ class RustAgentChatBackend(
         if (conversationId.isNullOrBlank() && currentKey == null &&
             focused?.id?.let(::isDraft) != true) return false
         val openCodeDraft = if (focused?.id?.let(::isDraft) == true) openCodeDraftOptions?.invoke() else null
-        scope.launch {
+        val claudeDraft = focused?.takeIf {
+            provider == ProviderId.CLAUDE && currentKey == null && isDraft(it.id) &&
+                (conversationId.isNullOrBlank() || it.id == conversationId)
+        }
+        val claudeModel = _selectedModelId.value
+        val claudeOptions = if (provider == ProviderId.CLAUDE) {
+            val target = if (conversationId.isNullOrBlank() || focused?.id == conversationId) focused
+                else _conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
+                    ?.firstOrNull { it.id == conversationId }
+            claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused },
+                _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
+        } else JsonObject(emptyMap())
+        if (claudeDraft != null && !claudeDraftSends.add(claudeDraft.id)) return false
+        val sending = scope.launch {
+            fun sameFocus() = focus === originalFocus && currentConversation.value?.id == focused?.id
+            suspend fun prepareClaude(key: SessionKey, existing: Boolean, requireFocus: Boolean): Boolean {
+                val prepare = prepareClaudeSession ?: return true
+                return try {
+                    prepare(key, claudeOptions, existing)
+                    if (isCurrentRoute(route) && (!requireFocus || sameFocus())) true else {
+                        onNotSent("The active Claude conversation changed before sending")
+                        false
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    val message = failure.message ?: "Claude local service could not start"
+                    if (isCurrentRoute(route) && sameFocus()) store.conversationError.value = message
+                    onNotSent(message)
+                    false
+                }
+            }
             if (!isCurrentRoute(route)) {
                 onNotSent("The active storage profile changed")
                 return@launch
             }
             val headers = try {
-                sessionCommandHeaders(conversationId?.takeIf { it.isNotBlank() } ?: currentKey?.conversationId)
+                sessionCommandHeaders(conversationId?.takeIf { it.isNotBlank() && claudeDraft == null }
+                    ?: currentKey?.conversationId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (isCurrentRoute(route)) onNotSent(failure.message ?: "Local service could not start")
                 return@launch
             }
-            if (!isCurrentRoute(route) || ((preparePaseoSession != null || prepareOpenCodeSession != null) && conversationId.isNullOrBlank() &&
-                    (focus !== originalFocus || currentConversation.value?.id != focused?.id))) {
+            if (!isCurrentRoute(route) || ((preparePaseoSession != null || prepareOpenCodeSession != null) &&
+                    conversationId.isNullOrBlank() && !sameFocus()) || (claudeDraft != null && !sameFocus())) {
                 onNotSent("The active conversation changed before sending")
                 return@launch
             }
-            val explicitKey = conversationId?.takeIf { it.isNotBlank() && (provider != ProviderId.ACP || !isDraft(it)) }?.let {
+            val explicitKey = conversationId?.takeIf {
+                it.isNotBlank() && claudeDraft == null && (provider != ProviderId.ACP || !isDraft(it))
+            }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
@@ -456,11 +520,16 @@ class RustAgentChatBackend(
                     onNotSent("The active ACP launch route changed")
                     return@launch
                 }
+                val draftParams = draftCreateParams(provider, if (claudeDraft != null) claudeModel else _selectedModelId.value,
+                    openCodeDraft, resolvedCwd, providerId, bound, focused, text, sessionAttachments)
+                    .withDshDraft(dshDraftOptions?.invoke(focused?.id))
+                val createParams = if (claudeDraft == null) draftParams else JsonObject(
+                    draftParams + ("conversationId" to JsonPrimitive(claudeDraft.id.removePrefix("claude-new-"))),
+                )
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = draftCreateParams(provider, _selectedModelId.value, openCodeDraft, resolvedCwd,
-                        providerId, bound, focused, text, sessionAttachments),
+                    params = createParams,
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     releaseUnclaimedAcp()
@@ -475,10 +544,18 @@ class RustAgentChatBackend(
                     return@launch
                 }
                 if (created.key.profile != route.profile || created.key.provider != provider) return@launch
+                if (claudeDraft != null) {
+                    if (created.key.conversationId != claudeDraft.id.removePrefix("claude-new-")) {
+                        onNotSent("Claude returned a different native conversation")
+                        return@launch
+                    }
+                    if (!prepareClaude(created.key, existing = false, requireFocus = true)) return@launch
+                    _claudeDraftOptions.value = emptyMap()
+                }
                 draftId = null
                 val owner = selectFocus(created.key, route)
                 store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
-                    _selectedModelId.value, text, attachments.firstOrNull()?.name)
+                    if (claudeDraft != null) claudeModel else _selectedModelId.value, text, attachments.firstOrNull()?.name)
                 attachStream(owner)
                 applySnapshot(created)
                 created.key
@@ -489,11 +566,16 @@ class RustAgentChatBackend(
                 return@launch
             }
 
+            if (provider == ProviderId.CLAUDE && existing != null &&
+                !prepareClaude(key, existing = true, requireFocus = explicitKey == null)
+            ) return@launch
+
             client.sendTurn(
                 key = key,
                 input = JsonPrimitive(text),
                 attachments = sessionAttachments,
-                params = turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior),
+                params = if (provider == ProviderId.CLAUDE) claudeOptions
+                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior),
                 extraHeaders = headers,
             ).onSuccess {
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
@@ -505,6 +587,7 @@ class RustAgentChatBackend(
                 if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg)
             }
         }
+        if (claudeDraft != null) sending.invokeOnCompletion { claudeDraftSends.remove(claudeDraft.id) }
         return true
     }
 
@@ -597,6 +680,19 @@ class RustAgentChatBackend(
         return true
     }
 
+    fun claudeInteractionOwner(conversationId: String?): Any? =
+        focus?.takeIf { provider == ProviderId.CLAUDE && it.key.conversationId == conversationId &&
+            currentConversation.value?.id == conversationId && isCurrentFocus(it) }
+
+    fun ownsPendingApproval(conversationId: String, approval: ApprovalItem): Boolean =
+        activeKey?.takeIf { it.conversationId == conversationId }?.let { key ->
+            lastSnapshot?.takeIf { it.key == key }?.pendingApprovals?.any { it === approval }
+        } == true
+
+    fun configureClaude(ownerToken: Any, conversationId: String?, patch: JsonObject,
+        onResult: (Result<JsonElement>) -> Unit) =
+        configureFocusedClaudeNative(ownerToken, conversationId, patch, onResult)
+
     fun updateConfig(patch: JsonElement) {
         val key = activeKey ?: return
         scope.launch {
@@ -607,6 +703,7 @@ class RustAgentChatBackend(
     override fun detach() {
         focus = null
         draftId = null
+        if (provider == ProviderId.CLAUDE) _claudeDraftOptions.value = emptyMap()
         lastSnapshot = null
         closeStream()
     }
@@ -621,29 +718,20 @@ class RustAgentChatBackend(
 
     fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) = revertNativeConversation(id, params)
 
-    suspend fun revertCurrentOpenCode(id: String, params: JsonElement): Result<JsonElement> = runCatching {
-        val owner = focus?.takeIf { provider == ProviderId.OPENCODE && it.key.conversationId == id && isCurrentFocus(it) }
-            ?: error("OpenCode 会话已切换。")
-        val headers = sessionCommandHeaders(id)
-        check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
-        val response = client.revertSession(owner.key, params, headers).getOrThrow()
-        check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
-        response
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun revertCurrentOpenCode(id: String, params: JsonElement): Result<JsonElement> =
+        revertFocusedOpenCodeNative(id, params)
 
-    suspend fun readOpenCodeMessages(id: String): Result<List<ChatMessage>> = runCatching {
-        check(provider == ProviderId.OPENCODE)
-        val route = currentRoute()
-        val key = SessionKey(route.profile, provider, id)
-        val headers = sessionCommandHeaders(id)
-        check(isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
-        val snapshot = client.resumeSession(key, extraHeaders = headers).getOrThrow()
-        check(snapshot.key == key && isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
-        snapshot.messages.map { it.toChatMessage(id) }
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun readOpenCodeMessages(id: String): Result<List<ChatMessage>> =
+        readNativeOpenCodeHistory(id)
+
+    suspend fun readClaudeMessages(conversationId: String): List<ChatMessage> =
+        readNativeClaudeHistory(conversationId)
 
     fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) =
         dispatchNativeConversationAction(id, action, params)
+
+    fun dispatchCurrentAgyAction(id: String, action: String, params: JsonElement, onResult: (JsonElement) -> Unit = {}): Boolean =
+        dispatchFocusedAgyNativeAction(id, action, params, onResult)
 
     override fun retryConnections() {
         val owner = reconnectFocus() ?: return
@@ -863,10 +951,7 @@ class RustAgentChatBackend(
         val published = _pendingApprovals.value
         val snap = if (sameApprovalScope && published !== incoming.pendingApprovals && published == incoming.pendingApprovals) incoming.copy(pendingApprovals = published) else incoming
         lastSnapshot = snap
-        val agyApprovals = if (snap.key.provider == ProviderId.AGY) {
-            snap.pendingApprovals.associateBy(ApprovalItem::requestId)
-        } else null
-        store.messages.value = snap.messages.map { it.toChatMessage(snap.key.conversationId, agyApprovals) }
+        store.messages.value = snap.projectChatMessages()
         val run = snap.toAgentRunSnapshot()
         _runState.value = run
         _isStreaming.value = run.phase.isActive
@@ -905,6 +990,7 @@ class RustAgentChatBackend(
     }
 
     private fun extractModels(snap: SessionSnapshot) {
+        if (provider == ProviderId.DSH) dshNativeSelectedModel(snap.nativeExt)?.let { _selectedModelId.value = it }
         val (models, selectedModelId) = snap.projectChatModels()
         models?.let { _availableModels.value = it }
         selectedModelId?.let { _selectedModelId.value = it }

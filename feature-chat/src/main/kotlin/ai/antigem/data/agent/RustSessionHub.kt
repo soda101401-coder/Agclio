@@ -3,6 +3,7 @@ package ai.antigem.data.agent
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.util.EnumMap
+import org.json.JSONObject
 
 /**
  * Single entry point in `feature-chat` owning one authenticated [AgclioSessionClient],
@@ -28,6 +30,9 @@ class RustSessionHub(
     private val store: ChatSessionStore,
     private val scope: CoroutineScope,
     private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val prepareDshSession: (suspend (String?) -> String?)? = null,
+    private val dshRuntimeId: () -> String? = { null },
+    private val dshDraftOptions: ((String?) -> kotlinx.serialization.json.JsonObject)? = null,
     private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
     private val openCodeDraftOptions: (() -> kotlinx.serialization.json.JsonObject)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
@@ -74,8 +79,18 @@ class RustSessionHub(
             RustAgentChatBackend(
                 provider = provider,
                 preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
+                prepareDshSession = prepareDshSession.takeIf { provider == ProviderId.DSH },
+                dshDraftOptions = dshDraftOptions.takeIf { provider == ProviderId.DSH },
                 prepareOpenCodeSession = prepareOpenCodeSession.takeIf { provider == ProviderId.OPENCODE },
                 openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
+                prepareClaudeSession = if (provider == ProviderId.CLAUDE) { key, params, existing ->
+                    if (!AuthPreferences.isRemoteEndpoint()) {
+                        val launch = JSONObject(params.toString())
+                        launch.optString("permissionMode").takeIf(String::isNotBlank)
+                            ?.let { launch.put("permission_mode", it) }
+                        RustClaudeRuntime.prepareSend(key.conversationId, launch, existing, expectedProfile = key.profile)
+                    }
+                } else null,
                 acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },
                 client = client,
                 store = store,
@@ -87,6 +102,8 @@ class RustSessionHub(
                         LocalServerManager.currentAgyHubRpcBinding()?.let {
                             mapOf("X-Agclio-Instance-Id" to it.runtimeId)
                         }.orEmpty()
+                    } else if (provider == ProviderId.DSH) {
+                        dshRuntimeId()?.let { mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to it) }.orEmpty()
                     } else emptyMap()
                 },
                 parentScope = scope,
