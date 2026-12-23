@@ -13,7 +13,6 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
@@ -841,22 +840,6 @@ internal fun CodexChatBackend.setArchivedImpl(id: String, archived: Boolean) {
             }
             .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
     }
-}
-
-internal suspend fun CodexChatBackend.loadMessagesImpl(id: String) : List<ChatMessage> {
-    val origin = defaultAccountScope()
-    val binding = try { client.captureLocalBinding(id) } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (_: Exception) { return emptyList() }
-    val res = client.rpc("thread/turns/list", buildJsonObject {
-        put("threadId", id); put("limit", 100); put("itemsView", "full"); put("sortDirection", "desc")
-    }, binding = binding).getOrNull() ?: return emptyList()
-    val t = CodexTranscript(id, application)
-    t.loadHistory(res.obj().a("data").orEmpty().mapNotNull { it.obj() }.asReversed(), active = false)
-    client.turnsMeta(id, binding).getOrNull()?.let { t.applyMeta(it) }
-    if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return emptyList()
-    if (binding == null && origin != defaultAccountScope()) return emptyList()
-    return t.toChatMessages(id, emptySet(), null)
 }
 
 /** Synchronize the shared MCP before a new Codex thread is created; keep unrelated names untouched. */

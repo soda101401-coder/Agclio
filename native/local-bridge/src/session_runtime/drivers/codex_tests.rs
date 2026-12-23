@@ -141,3 +141,72 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     assert_eq!(cfg_call.1["approvalPolicy"], "on-request");
     assert_eq!(cfg_call.1["sandboxPolicy"]["type"], "workspaceWrite");
 }
+
+#[tokio::test]
+async fn exports_native_history_in_order_with_rollout_metadata_without_touching_live_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let rollout = dir.path().join("sessions/rollout.jsonl");
+    std::fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+    std::fs::write(&rollout, concat!(
+        "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"old\",\"model\":\"gpt-codex\",\"effort\":\"high\"}}\n",
+        "{\"type\":\"token_usage_record\",\"payload\":{\"turn_id\":\"old\",\"turn_token_usage\":{\"input_tokens\":17,\"cached_input_tokens\":3,\"output_tokens\":8,\"total_tokens\":25}}}\n",
+        "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"old\",\"duration_ms\":731}}\n",
+        "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"unlisted\",\"model\":\"unlisted\",\"effort\":\"low\"}}\n",
+    )).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let records = calls.clone();
+    let store = SessionStore::new();
+    let key = SessionKey::validated("profile-a", ProviderId::Codex, "thread").unwrap();
+    let other = SessionKey::validated("profile-a", ProviderId::Codex, "other").unwrap();
+    let driver = CodexDriver::new(
+        CodexSource::Mock(Arc::new(move |method, params| {
+            records.lock().unwrap().push(method.to_owned());
+            match method {
+                "thread/turns/list" => {
+                    assert_eq!(params["limit"], 100);
+                    assert_eq!(params["itemsView"], "full");
+                    assert_eq!(params["sortDirection"], "desc");
+                    json!({"success": true, "result": {"data": [
+                        {"id":"new","items":[{"type":"agentMessage","text":"done"}]},
+                        {"id":"old","items":[{"type":"userMessage","content":[{"type":"localImage","path":"/work/ui.png"}]}]},
+                    ]}})
+                }
+                "thread/read" => json!({"success": true, "result": {"thread": {
+                    "id": "thread", "path": "/guest/codex/sessions/rollout.jsonl"
+                }}}),
+                _ => panic!("Unexpected native operation: {method}"),
+            }
+        }), Some(RolloutPaths { host: dir.path().to_owned(), guest: "/guest/codex".into() })),
+        store.clone(),
+    );
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+    let response = driver.native_action(&ctx, &key, history::EXPORT_ACTION, json!({"limit":1})).await.unwrap();
+    assert_eq!(response["key"], json!(key));
+    assert_eq!(response["turns"][0]["id"], "old");
+    assert_eq!(response["turns"][1]["id"], "new");
+    assert_eq!(response["turns"][0]["items"][0]["content"][0]["path"], "/work/ui.png");
+    assert_eq!(response["turnsMeta"]["old"]["model"], "gpt-codex");
+    assert_eq!(response["turnsMeta"]["old"]["effort"], "high");
+    assert_eq!(response["turnsMeta"]["old"]["duration_ms"], 731);
+    assert_eq!(response["turnsMeta"]["old"]["usage"]["total_tokens"], 25);
+    assert_eq!(response["turnsMeta"].as_object().unwrap().len(), 1);
+
+    let mismatched = driver.native_action(&ctx, &other, history::EXPORT_ACTION, json!({})).await.unwrap();
+    assert_eq!(mismatched["turns"][0]["id"], "old");
+    assert_eq!(mismatched["turnsMeta"], json!({}));
+    assert_eq!(*calls.lock().unwrap(), ["thread/turns/list", "thread/read", "thread/turns/list", "thread/read"]);
+    assert!(store.snapshot(&key).is_none() && store.snapshot(&other).is_none());
+}
+
+#[tokio::test]
+async fn codex_history_export_rejects_a_malformed_page_without_restoring_a_thread() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("profile-a", ProviderId::Codex, "malformed").unwrap();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(|method, _| {
+        assert_eq!(method, "thread/turns/list");
+        json!({"success":true,"result":{"data":["not a turn"]}})
+    }), None), store.clone());
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+    assert!(driver.native_action(&ctx, &key, history::EXPORT_ACTION, json!({})).await.is_err());
+    assert!(store.snapshot(&key).is_none());
+}

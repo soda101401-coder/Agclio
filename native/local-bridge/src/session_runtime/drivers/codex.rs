@@ -136,6 +136,8 @@ impl CodexDriver {
 
 #[path = "codex_commands.rs"]
 mod commands;
+#[path = "codex_history.rs"]
+mod history;
 
 fn resolve_codex_native_action(
     action: &str,

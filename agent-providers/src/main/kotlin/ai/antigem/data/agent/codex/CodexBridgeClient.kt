@@ -558,7 +558,7 @@ class CodexBridgeClient(
     companion object {
         /** The bridge's turns-meta answer → turn id → model, effort, usage and duration. */
         fun parseTurnsMeta(o: JsonObject?): Map<String, CodexTurnMeta> =
-            o.o("turns")?.mapValues { (_, v) ->
+            (o.o("turnsMeta") ?: o.o("turns"))?.mapValues { (_, v) ->
                 val t = v.obj()
                 val u = t.o("usage")
                 val model = t.str("model")?.ifBlank { null }

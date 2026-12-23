@@ -6,6 +6,7 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.domain.model.ChatMessage
 import android.util.Log
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -188,4 +189,48 @@ private suspend fun CodexChatBackend.readHistory(
         if (historyFocus === ticket.focus && attachedId == id && !_goalBusy.value) readGoal(id)
     }
     return if (catalogUpdated) CodexHistoryReload.TRANSCRIPT_AND_CATALOG else CodexHistoryReload.TRANSCRIPT_ONLY
+}
+
+internal suspend fun CodexChatBackend.loadMessagesImpl(id: String): List<ChatMessage> {
+    val origin = defaultAccountScope()
+    val binding = try { client.captureLocalBinding(id) } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { return emptyList() }
+
+    if (binding == null && origin != defaultAccountScope()) return emptyList()
+    // Android only renders the native items here, including the original image
+    // previews, review/tool rows and per-turn telemetry. Rust owns the local read.
+    val turns: List<JsonObject>
+    val meta: Map<String, CodexTurnMeta>
+    if (binding != null) {
+        val key = ai.antigem.data.session.SessionKey(binding.profile, ai.antigem.data.session.ProviderId.CODEX, id)
+        val response = client.sessionClient(binding).nativeAction(key, "thread/history/export").getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return emptyList()
+        }.obj() ?: return emptyList()
+        val owner = response.o("key")
+        if (owner.str("provider") != "codex" || owner.str("profile") != key.profile ||
+            owner.str("conversationId") != id || !RustCodexRuntime.isActiveBinding(application, binding)) return emptyList()
+        turns = response.a("turns")?.map { it.obj() ?: return emptyList() } ?: return emptyList()
+        meta = CodexBridgeClient.parseTurnsMeta(response)
+    } else {
+        // An unmanaged remote bridge may not implement the v2 Codex export.
+        val response = client.rpc("thread/turns/list", buildJsonObject {
+            put("threadId", id); put("limit", 100); put("itemsView", "full"); put("sortDirection", "desc")
+        }).getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return emptyList()
+        }
+        turns = response.obj().a("data").orEmpty().mapNotNull { it.obj() }.asReversed()
+        if (origin != defaultAccountScope()) return emptyList()
+        meta = client.turnsMeta(id).getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            emptyMap()
+        }
+        if (origin != defaultAccountScope()) return emptyList()
+    }
+    return CodexTranscript(id, application).also {
+        it.loadHistory(turns, active = false)
+        if (meta.isNotEmpty()) it.applyMeta(meta)
+    }.toChatMessages(id, emptySet(), null)
 }
