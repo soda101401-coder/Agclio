@@ -22,6 +22,7 @@ pub(crate) fn acp() -> ProviderCapabilities {
             "session_options".to_owned(),
             "close_session".to_owned(),
             "auth_status".to_owned(),
+            "quota_status".to_owned(),
             "authenticate".to_owned(),
             "logout".to_owned(),
             "extension".to_owned(),

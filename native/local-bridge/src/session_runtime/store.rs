@@ -4,8 +4,8 @@
 use super::{
     sync::SessionSync,
     types::{
-        now_ms, RunPhase, SessionDelta, SessionEventEnvelope, SessionKey, SessionMessage,
-        SessionSnapshot,
+        now_ms, ProviderId, RunPhase, SessionCanonicalMeta, SessionDelta, SessionEventEnvelope,
+        SessionKey, SessionMessage, SessionSnapshot,
     },
 };
 use crate::services::storage::write_json_atomic;
@@ -60,6 +60,7 @@ impl SessionSlot {
     fn from_snapshot(mut snapshot: SessionSnapshot, bridge_epoch: u64) -> Self {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         snapshot.bridge_epoch = bridge_epoch;
+        sync_canonical_meta(&mut snapshot);
         let last_touch_ms = snapshot.updated_at_ms.max(now_ms());
         let durable_revision = snapshot.revision;
         Self {
@@ -192,6 +193,7 @@ impl SessionStore {
             return None;
         }
         snapshot.bridge_epoch = self.bridge_epoch;
+        sync_canonical_meta(&mut snapshot);
         Some(snapshot)
     }
 
@@ -268,6 +270,7 @@ impl SessionStore {
             snapshot.bridge_epoch = epoch;
             snapshot.revision = next_rev;
             snapshot.updated_at_ms = ts;
+            sync_canonical_meta(&mut snapshot);
             slot.snapshot = snapshot.clone();
             slot.last_touch_ms = ts;
             let event = Arc::new(SessionEventEnvelope {
@@ -682,6 +685,7 @@ fn apply_delta_to_snapshot(
         }
         SessionDelta::ConfigUpdated { config_options } => {
             snapshot.config_options = config_options.clone();
+            sync_canonical_meta(snapshot);
         }
         SessionDelta::SlashCommandsUpdated { slash_commands } => {
             snapshot.slash_commands = slash_commands.clone();
@@ -698,6 +702,7 @@ fn apply_delta_to_snapshot(
         }
         SessionDelta::NativeExtPatched { patch } => {
             merge_json(&mut snapshot.native_ext, patch);
+            sync_canonical_meta(snapshot);
         }
         SessionDelta::SnapshotReplaced { snapshot: next } => {
             let key = snapshot.key.clone();
@@ -705,8 +710,83 @@ fn apply_delta_to_snapshot(
             snapshot.key = key;
             snapshot.revision = revision;
             snapshot.updated_at_ms = ts_ms;
+            sync_canonical_meta(snapshot);
         }
     }
+}
+
+fn non_empty_trimmed(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn extract_queued_count(ext: &Value) -> u32 {
+    if let Some(arr) = ext.get("queuedMessages").and_then(Value::as_array) {
+        return arr.len().min(u32::MAX as usize) as u32;
+    }
+    if let Some(queue) = ext.get("dshQueue") {
+        if let Some(arr) = queue.as_array() {
+            return arr.len().min(u32::MAX as usize) as u32;
+        }
+        if let Some(arr) = queue.get("items").and_then(Value::as_array) {
+            return arr.len().min(u32::MAX as usize) as u32;
+        }
+    }
+    0
+}
+
+fn config_indicates_plan_mode(snapshot: &SessionSnapshot) -> bool {
+    snapshot.config_options.iter().any(|opt| {
+        let is_mode_control = opt.category.eq_ignore_ascii_case("mode")
+            || matches!(
+                opt.id.as_str(),
+                "mode" | "permissionMode" | "collaborationMode" | "planMode"
+            );
+        if !is_mode_control {
+            return false;
+        }
+        opt.value.as_bool() == Some(true)
+            || opt
+                .value
+                .as_str()
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("plan"))
+    })
+}
+
+pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
+    let ext = &snapshot.native_ext;
+    let title = non_empty_trimmed(ext.get("title"))
+        .or_else(|| non_empty_trimmed(ext.pointer("/sessionInfo/title")));
+    let cwd = non_empty_trimmed(ext.get("cwd"))
+        .or_else(|| non_empty_trimmed(ext.get("directory")));
+    let archived = ext.get("archived").and_then(Value::as_bool).unwrap_or(false);
+    let compacting = ext.get("compacting").and_then(Value::as_bool).unwrap_or(false);
+    let plan_mode = ext.get("planMode").and_then(Value::as_bool).unwrap_or(false)
+        || ext
+            .get("currentMode")
+            .and_then(Value::as_str)
+            .is_some_and(|m| m.trim().eq_ignore_ascii_case("plan"))
+        || config_indicates_plan_mode(snapshot);
+    let can_steer = ext.get("canSteer").and_then(Value::as_bool).unwrap_or(false)
+        || ext
+            .get("supportsSteeringExtension")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        || matches!(snapshot.key.provider, ProviderId::Codex | ProviderId::Dsh);
+    let queued_count = extract_queued_count(ext);
+
+    snapshot.canonical_meta = SessionCanonicalMeta {
+        title,
+        cwd,
+        archived,
+        compacting,
+        plan_mode,
+        can_steer,
+        queued_count,
+    };
 }
 
 fn merge_json(target: &mut Value, patch: &Value) {

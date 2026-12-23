@@ -296,3 +296,70 @@ fn interrupt_receipt_only_marks_the_same_live_turn() {
     store.mark_turn_cancelling(&key, unlabelled);
     assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
 }
+
+#[test]
+fn canonical_meta_syncs_from_native_ext_config_and_disk_reload() {
+    use super::super::types::ConfigOption;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let key = SessionKey::validated("default", ProviderId::Claude, "canonical-meta-1").unwrap();
+
+    store.apply_delta(
+        &key,
+        SessionDelta::NativeExtPatched {
+            patch: json!({
+                "title": "  Refactor Core  ",
+                "cwd": "/workspace/agclio",
+                "archived": true,
+                "compacting": true,
+                "supportsSteeringExtension": true,
+                "queuedMessages": ["follow-up 1", "follow-up 2"]
+            }),
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::ConfigUpdated {
+            config_options: vec![ConfigOption {
+                id: "permissionMode".into(),
+                category: "mode".into(),
+                label: "Mode".into(),
+                description: None,
+                control_type: Some("select".into()),
+                value: json!("plan"),
+                choices: vec![json!("default"), json!("plan")],
+            }],
+        },
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.canonical_meta.title.as_deref(), Some("Refactor Core"));
+    assert_eq!(snap.canonical_meta.cwd.as_deref(), Some("/workspace/agclio"));
+    assert!(snap.canonical_meta.archived);
+    assert!(snap.canonical_meta.compacting);
+    assert!(snap.canonical_meta.plan_mode);
+    assert!(snap.canonical_meta.can_steer);
+    assert_eq!(snap.canonical_meta.queued_count, 2);
+
+    // Reload from disk and verify canonical_meta is preserved and synced.
+    let reloaded = SessionStore::with_home_dir(home.path().to_path_buf());
+    let restored = reloaded.snapshot(&key).unwrap();
+    assert_eq!(restored.canonical_meta, snap.canonical_meta);
+
+    // Clearing fields updates canonical_meta cleanly.
+    store.apply_delta(
+        &key,
+        SessionDelta::NativeExtPatched {
+            patch: json!({
+                "archived": false,
+                "compacting": false,
+                "queuedMessages": null
+            }),
+        },
+    );
+    let cleared = store.snapshot(&key).unwrap();
+    assert!(!cleared.canonical_meta.archived);
+    assert!(!cleared.canonical_meta.compacting);
+    assert_eq!(cleared.canonical_meta.queued_count, 0);
+}

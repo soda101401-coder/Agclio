@@ -301,6 +301,44 @@ pub struct SessionAttachment {
     pub reference: bool,
 }
 
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
+/// so any UI shell (Compose, SwiftUI, Web, TUI) can render core chrome and controls
+/// without provider-specific JSON probing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCanonicalMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacting: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_mode: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_steer: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub queued_count: u32,
+}
+
+impl SessionCanonicalMeta {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.cwd.is_none()
+            && !self.archived
+            && !self.compacting
+            && !self.plan_mode
+            && !self.can_steer
+            && self.queued_count == 0
+    }
+}
+
 /// Complete renderable state for a single conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -319,6 +357,8 @@ pub struct SessionSnapshot {
     pub slash_commands: Vec<SlashCommand>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plans: Vec<SessionPlan>,
+    #[serde(default, skip_serializing_if = "SessionCanonicalMeta::is_empty")]
+    pub canonical_meta: SessionCanonicalMeta,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub native_ext: Value,
     pub updated_at_ms: i64,
@@ -338,6 +378,7 @@ impl SessionSnapshot {
             config_options: Vec::new(),
             slash_commands: Vec::new(),
             plans: Vec::new(),
+            canonical_meta: SessionCanonicalMeta::default(),
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
         }
