@@ -368,8 +368,7 @@ private fun routedComposerSections(
         surface == null -> emptyList()
         provider == null -> liveComposerControlGroups(viewModel, surface, controls.options)
         else -> {
-            val id = controls.conversationId
-            val nativeSession = viewModel.acpBackend.sessions.value[id]?.transcript?.conversation?.sessionId
+            val nativeSession = state.currentConv?.takeIf { it.id == controls.conversationId }?.sessionId
             projectAcpSessionControlGroups(context, viewModel, controls, provider, nativeSession)
         }
     }

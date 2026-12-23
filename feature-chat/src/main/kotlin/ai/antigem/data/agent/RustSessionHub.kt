@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
@@ -27,6 +28,7 @@ class RustSessionHub(
     private val store: ChatSessionStore,
     private val scope: CoroutineScope,
     private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
     private val profileProvider: () -> String = { "default" },
 ) {
     val client: AgclioSessionClient = AgclioSessionClient(
@@ -70,6 +72,7 @@ class RustSessionHub(
             RustAgentChatBackend(
                 provider = provider,
                 preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
+                acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },
                 client = client,
                 store = store,
                 profileProvider = profileProvider,

@@ -219,6 +219,34 @@ impl AcpDiscoveryService {
             saved_count: saved.len(), discovered_count,
         })
     }
+    pub fn resolve_provider(&self, id: &str, runtime_id: &str) -> io::Result<AcpProviderConfig> {
+        if id.trim().is_empty() || runtime_id.trim().is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP provider and runtime IDs are required"));
+        }
+        let mut matching = self.load_registry()?.providers.into_iter().filter(|provider| provider.id == id);
+        if let Some(provider) = matching.next() {
+            if !provider.enabled || provider.detected_runtime_id.as_deref().is_some_and(|id| id != runtime_id) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "ACP provider is not enabled in this runtime"));
+            }
+            return Ok(provider);
+        }
+
+        // Built-in provider IDs are the public selection IDs, not scan-result IDs.
+        let registry_id = match id {
+            "claude" => "claude-acp",
+            "codex" => "codex-acp",
+            "dsh" => "deepseek-harness",
+            id => id,
+        };
+        let Some(&(_, name, programs, args, uses_agy_account)) = CLI_PRESETS.iter().find(|row| row.0 == registry_id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "ACP provider is not registered"));
+        };
+        let command = std::iter::once(programs[0]).chain(args.iter().copied()).map(str::to_owned).collect();
+        let mut provider = AcpProviderConfig::discovered(runtime_id, registry_id, name, command, ProviderSource::Path, uses_agy_account, None);
+        provider.id = id.to_owned();
+        Ok(provider)
+    }
+
     pub fn mutate_registry(&self, req: RegistryMutationReq) -> io::Result<AcpRegistryFile> {
         let _guard = self.write_lock.lock().unwrap_or_else(|err| err.into_inner());
         let mut registry = self.load_registry()?;
@@ -252,6 +280,7 @@ impl AcpDiscoveryService {
     pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
         Router::new()
             .route("/api/v2/acp/discover", get(handle_discover))
+            .route("/api/v2/acp/provider", get(handle_provider))
             .route(
                 "/api/v2/acp/registry",
                 get(handle_get_registry).post(handle_post_registry).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
@@ -268,6 +297,29 @@ pub fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> 
 #[serde(rename_all = "camelCase")]
 struct DiscoverQuery {
     #[serde(default)] runtime_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProviderQuery {
+    provider_id: String,
+    runtime_id: String,
+}
+
+async fn handle_provider(State(s): State<AcpDiscoveryService>, Query(q): Query<ProviderQuery>) -> Response {
+    match tokio::task::spawn_blocking(move || s.resolve_provider(&q.provider_id, &q.runtime_id)).await {
+        Ok(Ok(provider)) => (StatusCode::OK, Json(json!({ "success":true, "provider":provider }))).into_response(),
+        Ok(Err(error)) => {
+            let status = match error.kind() {
+                io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+                io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                io::ErrorKind::PermissionDenied => StatusCode::CONFLICT,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status, Json(json!({"success":false,"error":error.to_string()}))).into_response()
+        }
+        Err(error) => reply_err(io::Error::other(error)),
+    }
 }
 
 #[derive(Debug, Deserialize)]

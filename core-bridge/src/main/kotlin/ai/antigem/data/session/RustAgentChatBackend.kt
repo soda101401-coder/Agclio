@@ -4,11 +4,15 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.agent.AgentContextUsage
-import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.data.agent.AgentControlType
+import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.data.agent.AgentControlBinding
+import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentMessageDeliveryBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.updateFocusedConversation
+import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -19,6 +23,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +59,7 @@ class RustAgentChatBackend(
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
     private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     private val scope = CoroutineScope(
@@ -97,6 +103,9 @@ class RustAgentChatBackend(
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
 
+    private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
+    val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
+
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
 
@@ -129,6 +138,12 @@ class RustAgentChatBackend(
     }
 
     private fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
+
+    private val acpRestore = acpLaunch?.let { RustAcpSessionRestore(client, it) }
+
+    private suspend fun resumeAcp(owner: Focus, headers: Map<String, String>): Result<SessionSnapshot> =
+        acpRestore?.resume(owner.key, headers, { owner.route.generation }) { isCurrentFocus(owner) }
+            ?: client.resumeSession(owner.key, extraHeaders = headers)
 
     private suspend fun sessionCommandHeaders(): Map<String, String> {
         val runtimeId = preparePaseoSession?.invoke()
@@ -169,6 +184,10 @@ class RustAgentChatBackend(
     }
 
     override fun selectModel(modelId: String) {
+        if (provider == ProviderId.ACP) {
+            activeKey?.let { selectModel(it.conversationId, modelId) }
+            return
+        }
         _selectedModelId.value = modelId
         val key = activeKey ?: return
         scope.launch {
@@ -181,6 +200,13 @@ class RustAgentChatBackend(
     }
 
     override fun selectModel(conversationId: String, modelId: String) {
+        if (provider == ProviderId.ACP) {
+            val options = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+                ?.acpSessionOptions().orEmpty()
+            options.firstOrNull { it.control.semantic == ai.antigem.data.agent.AgentControlCategory.MODEL }
+                ?.let { selectOption(conversationId, it.control.id, modelId) }
+            return
+        }
         _selectedModelId.value = modelId
         val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         scope.launch {
@@ -274,7 +300,8 @@ class RustAgentChatBackend(
                 return@launch
             }
             if (!isCurrentFocus(owner)) return@launch
-            client.resumeSession(key, extraHeaders = headers)
+            (if (provider == ProviderId.ACP) resumeAcp(owner, headers)
+                else client.resumeSession(key, extraHeaders = headers))
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key &&
                         (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.let {
@@ -335,22 +362,61 @@ class RustAgentChatBackend(
                 onNotSent("The active conversation changed before sending")
                 return@launch
             }
-            val explicitKey = conversationId?.takeIf { it.isNotBlank() }?.let {
+            val explicitKey = conversationId?.takeIf { it.isNotBlank() && (provider != ProviderId.ACP || !isDraft(it)) }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
             var initialTurnDispatched = false
-            val key = explicitKey ?: currentKey ?: run {
+            val existing = explicitKey ?: currentKey
+            if (provider == ProviderId.ACP && existing != null) {
+                val owner = focus?.takeIf { it.key == existing && isCurrentFocus(it) }
+                if (owner != null) {
+                    resumeAcp(owner, headers).getOrElse { failure ->
+                        if (failure is CancellationException) throw failure
+                        if (isCurrentRoute(route)) onNotSent(failure.message ?: "ACP session could not resume")
+                        return@launch
+                    }
+                    if (!isCurrentFocus(owner)) {
+                        onNotSent("The selected ACP session changed")
+                        return@launch
+                    }
+                }
+            }
+            val key = existing ?: run {
                 val resolvedCwd = (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
                     ?.takeIf { it.isNotBlank() }
+                val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
+                val bound = if (provider == ProviderId.ACP && providerId != null) {
+                    try {
+                        acpLaunch?.invoke(profile, providerId, resolvedCwd, null)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        if (isCurrentRoute(route)) onNotSent(error.message ?: "Could not start ACP")
+                        return@launch
+                    }
+                } else null
+                suspend fun releaseUnclaimedAcp() {
+                    if (bound != null) withContext(NonCancellable) { runCatching { bound.release() } }
+                }
+                if (bound != null && (!isCurrentRoute(route) || focus !== originalFocus ||
+                        currentConversation.value?.id != focused?.id || route.generation != bound.hostGeneration)
+                ) {
+                    releaseUnclaimedAcp()
+                    onNotSent("The active ACP launch route changed")
+                    return@launch
+                }
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
                     params = buildJsonObject {
                         if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
-                        resolvedCwd?.let { put("cwd", it) }
+                        (bound?.cwd ?: resolvedCwd)?.let { put("cwd", it) }
                         if (provider == ProviderId.ACP) {
-                            focused?.acpProvider?.takeIf { it.isNotBlank() }?.let { put("providerId", it) }
+                            providerId?.let { put("providerId", it) }
+                            bound?.let {
+                                put("runtimeId", it.runtimeId)
+                                put("executionId", it.executionId)
+                            }
                         }
                         if (provider == ProviderId.PASEO) {
                             focused?.paseoProvider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
@@ -364,6 +430,7 @@ class RustAgentChatBackend(
                     },
                     extraHeaders = headers,
                 ).getOrElse { err ->
+                    releaseUnclaimedAcp()
                     if (err is CancellationException) throw err
                     if (isCurrentRoute(route)) onNotSent(err.message ?: "Failed to create session")
                     return@launch
@@ -686,33 +753,7 @@ class RustAgentChatBackend(
             _isLoadingConversation.value -> AgentConnection.CONNECTING
             else -> AgentConnection.DISCONNECTED
         }
-        val commands = ((snap.nativeExt as? JsonObject)?.get("slashCommands") as? JsonArray)
-            ?.mapNotNull { elem ->
-                val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-                AgentControlChoice(
-                    id = name,
-                    label = name,
-                    description = (obj["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                    argumentHint = (obj["argumentHint"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                )
-            }
-            .orEmpty()
-        val ctx = if (snap.contextState.maxTokens > 0L) {
-            AgentContextUsage(used = snap.contextState.usedTokens, limit = snap.contextState.maxTokens)
-        } else null
-        return AgentChatControls(
-            conversationId = conversationId,
-            connection = connection,
-            models = _availableModels.value,
-            modelId = _selectedModelId.value,
-            options = snap.configOptions.map { it.toAgentControl() },
-            context = ctx,
-            commands = commands,
-            approval = snap.pendingApprovals.firstOrNull()?.toAgentApproval(),
-            canSteer = snap.runState.phase == RunPhase.RUNNING,
-            canSend = snap.runState.phase != RunPhase.CANCELLING,
-        )
+        return snap.projectChatControls(connection, _availableModels.value, _selectedModelId.value)
     }
 
     override fun connect(conversationId: String) {
@@ -722,7 +763,63 @@ class RustAgentChatBackend(
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean =
         sendMessageWithAttachments(content = content, attachments = attachments, conversationId = conversationId)
 
+    override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? {
+        if (provider != ProviderId.ACP) return null
+        val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return null
+        val projected = controls(conversationId)?.takeIf { it.connection == AgentConnection.READY } ?: return null
+        if (projected.options.none { it.id == option.id && it.scope == option.scope }) return null
+        val conversation = currentConversation.value?.takeIf { it.id == conversationId } ?: return null
+        return AgentControlBinding(owner, option.scope, conversationId, conversation.sessionId,
+            conversation.workspaceUri, projected.modelId)
+    }
+
+    override fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        if (provider != ProviderId.ACP) {
+            super<AgentChatControlBackend>.selectOption(request, onComplete)
+            return
+        }
+        val owner = request.binding.owner as? Focus
+        fun offered(): AcpSessionOption? = owner?.let {
+            lastSnapshot?.takeIf { snap -> snap.key == it.key }?.acpSessionOptions()
+                ?.firstOrNull { native -> native.control.id == request.optionId }
+        }
+        val option = offered()
+        val patch = option?.patch(request.choiceId)
+        fun stillCurrent(): Boolean = owner != null && isCurrentFocus(owner) && option != null &&
+            option.control.type != AgentControlType.READ_ONLY &&
+            controlBinding(owner.key.conversationId, option.control) == request.binding &&
+            offered()?.patch(request.choiceId) == patch
+        if (owner == null || patch == null || !stillCurrent()) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
+        scope.launch {
+            if (!stillCurrent()) {
+                onComplete(AgentControlWriteState.Rejected())
+                return@launch
+            }
+            client.setConfig(key = owner.key, patch = patch, extraHeaders = extraHeadersProvider())
+                .fold(
+                    onSuccess = { onComplete(if (isCurrentFocus(owner)) AgentControlWriteState.AwaitingNative
+                        else AgentControlWriteState.Rejected()) },
+                    onFailure = { error ->
+                        if (error is CancellationException) throw error
+                        onComplete(AgentControlWriteState.Rejected(if (stillCurrent()) error.message else null))
+                    },
+                )
+        }
+    }
+
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
+        if (provider == ProviderId.ACP) {
+            val option = controls(conversationId)?.options?.firstOrNull { it.id == optionId } ?: return
+            val binding = controlBinding(conversationId, option) ?: return
+            selectOption(AgentControlRequest(binding, optionId, choiceId, option.semantic)) { result ->
+                if (result is AgentControlWriteState.Rejected && !result.reason.isNullOrBlank() &&
+                    activeKey?.conversationId == conversationId) store.conversationError.value = result.reason
+            }
+            return
+        }
         val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         scope.launch {
             client.setConfig(
@@ -734,6 +831,16 @@ class RustAgentChatBackend(
     }
 
     override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {
+        if (provider == ProviderId.ACP) {
+            val approval = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+                ?.pendingApprovals?.firstOrNull { it.requestId == requestId && it.kind == "acp_permission" }
+                ?: return
+            val permission = approval.toAcpPermission() ?: return
+            if (choiceId != null && permission.choices.none { it.id == choiceId }) return
+            val result = choiceId?.let { buildJsonObject { put("optionId", it) } }
+            respondCurrentApproval(conversationId, approval, result, onFailure = { store.conversationError.value = it })
+            return
+        }
         val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         val result = choiceId?.let {
             buildJsonObject {
@@ -789,6 +896,7 @@ class RustAgentChatBackend(
         collectorJob = null
         stream?.close()
         stream = null
+        if (provider == ProviderId.ACP) refreshAcpControls()
     }
 
     private fun attachStream(owner: Focus) {
@@ -819,6 +927,11 @@ class RustAgentChatBackend(
             }
             stream = next
             streamRoute = owner.route
+            if (provider == ProviderId.ACP) launch {
+                next.connected.collect {
+                    if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) refreshAcpControls()
+                }
+            }
             next.snapshot.collect { snap ->
                 val current = focus
                 if (snap != null && current != null && snap.key == current.key && isCurrentRoute(owner.route) &&
@@ -851,6 +964,7 @@ class RustAgentChatBackend(
         _configOptions.value = snap.configOptions
         _nativeExt.value = snap.nativeExt
         extractModels(snap)
+        if (provider == ProviderId.ACP) refreshAcpControls()
         if (snap.runState.error != null) {
             store.conversationError.value = snap.runState.error
         }
@@ -866,38 +980,20 @@ class RustAgentChatBackend(
         _pendingApprovals.value = emptyList()
         _configOptions.value = emptyList()
         _nativeExt.value = JsonNull
+        if (provider == ProviderId.ACP) {
+            _availableModels.value = emptyList()
+            _selectedModelId.value = ""
+            _acpControls.value = null
+        }
+    }
+
+    private fun refreshAcpControls() {
+        _acpControls.value = activeKey?.conversationId?.let(::controls)
     }
 
     private fun extractModels(snap: SessionSnapshot) {
-        val modelOption = snap.configOptions.firstOrNull {
-            it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true)
-        }
-        if (modelOption != null) {
-            (modelOption.value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
-                _selectedModelId.value = it
-            }
-            val parsed = modelOption.choices.mapNotNull { elem ->
-                when (elem) {
-                    is JsonPrimitive -> elem.contentOrNull?.let { AiModel(id = it, displayName = it) }
-                    is JsonObject -> {
-                        val id = (elem["id"] as? JsonPrimitive)?.contentOrNull
-                            ?: (elem["value"] as? JsonPrimitive)?.contentOrNull
-                            ?: return@mapNotNull null
-                        val name = (elem["label"] as? JsonPrimitive)?.contentOrNull
-                            ?: (elem["name"] as? JsonPrimitive)?.contentOrNull
-                            ?: id
-                        AiModel(
-                            id = id,
-                            displayName = name,
-                            description = (elem["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                        )
-                    }
-                    else -> null
-                }
-            }
-            if (parsed.isNotEmpty()) {
-                _availableModels.value = parsed
-            }
-        }
+        val (models, selectedModelId) = snap.projectChatModels()
+        models?.let { _availableModels.value = it }
+        selectedModelId?.let { _selectedModelId.value = it }
     }
 }

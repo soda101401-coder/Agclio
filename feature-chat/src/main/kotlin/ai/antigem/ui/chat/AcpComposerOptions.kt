@@ -31,12 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Only synthetic booleans and fully localized, collision-free option sets use application labels.
  * Avoid half-translated mixed-language rows (e.g. "高 | On (default)" or "Always Ask | 计划 | Auto"). */
@@ -149,10 +147,10 @@ internal fun projectAcpSessionControlGroups(
     localize: (AgentControl) -> AgentControl = { acpControlText(context, it) },
 ): List<ComposerOptionGroup> {
     val id = controls.conversationId
-    val actual = viewModel.acpBackend.sessions.value[id]?.transcript ?: return emptyList()
+    val actual = viewModel.currentConversation.value?.takeIf { it.id == id } ?: return emptyList()
     val surface = viewModel.routedControlSurface(controls)
-    if (nativeSession.isNullOrBlank() || actual.conversation.sessionId != nativeSession ||
-        actual.provider.id != provider || surface == null) return emptyList()
+    if (nativeSession.isNullOrBlank() || actual.sessionId != nativeSession ||
+        actual.acpProvider != provider || surface == null) return emptyList()
     return liveComposerControlGroups(viewModel, surface, controls.options, "$id:$nativeSession", localize)
 }
 
@@ -164,10 +162,8 @@ internal fun AcpSessionSettingsPage(
     target: AcpSessionSettingsTarget,
     onBack: () -> Unit,
 ) {
-    val sessions by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
-    val transcript = sessions[target.conversationId]?.transcript
-    val provider = conversation?.acpProvider?.takeIf { it == transcript?.provider?.id }
-    val isCurrent = target.matches(conversation?.id, provider, transcript?.conversation?.sessionId)
+    val provider = conversation?.acpProvider
+    val isCurrent = target.matches(conversation?.id, provider, conversation?.sessionId)
     if (!isCurrent) {
         LaunchedEffect(target, isCurrent) { onBack() }
         return

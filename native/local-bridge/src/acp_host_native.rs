@@ -1,0 +1,349 @@
+//! Rust-owned ACP v1 connections for the unified session runtime.
+use super::{
+    AcpInboundFrame, AsyncBufReadExt, AsyncWriteExt, Host, Launch, LiveChannel, StatusCode,
+    decode_line, encode_response_err, io, json, mpsc, oneshot, seal_failed_unstarted, terminate, timeout, valid_profile,
+    wait_for_shutdown, watch,
+};
+use axum::{Json, extract::State};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    io::BufReader,
+    process::{Child, ChildStderr, ChildStdin, ChildStdout},
+};
+
+pub(super) type Pipes = (Child, ChildStdin, BufReader<ChildStdout>, ChildStderr);
+
+pub(super) struct Owner {
+    runtime_id: String,
+    provider_id: String,
+    cwd: String,
+    ready: AtomicBool,
+    stop: watch::Sender<bool>,
+}
+
+impl Owner {
+    pub(super) fn request_stop(&self) {
+        self.stop.send_replace(true);
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct Bind {
+    #[serde(flatten)]
+    launch: Launch,
+    provider_id: String,
+    agent_cwd: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Release {
+    execution_id: String,
+    profile: String,
+}
+
+type Reply = (StatusCode, Json<Value>);
+
+pub(super) async fn bind(State(host): State<Host>, Json(req): Json<Bind>) -> Reply {
+    match bind_child(host, req).await {
+        Ok(execution_id) => (
+            StatusCode::OK,
+            Json(json!({"success":true,"executionId":execution_id})),
+        ),
+        Err(error) => (
+            if error.kind() == io::ErrorKind::InvalidInput {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            },
+            Json(json!({"success":false,"error":error.to_string()})),
+        ),
+    }
+}
+
+struct StopOnDrop(Option<watch::Sender<bool>>);
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        if let Some(stop) = self.0.take() {
+            stop.send_replace(true);
+        }
+    }
+}
+
+async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
+    let Bind {
+        launch,
+        provider_id,
+        agent_cwd,
+    } = req;
+    let profile = launch
+        .profile
+        .as_deref()
+        .filter(|p| valid_profile(p))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP profile is required"))?
+        .to_owned();
+    let runtime_id = launch
+        .runtime_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP runtime is required"))?
+        .to_owned();
+    if provider_id.trim().is_empty()
+        || !agent_cwd.starts_with('/')
+        || launch.account_mutation
+        || launch.shared_workspace.is_some()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid ACP hosted session launch",
+        ));
+    }
+    let execution_id = launch.execution_id.clone();
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let (ready_tx, ready_rx) = oneshot::channel();
+    let mut cleanup = StopOnDrop(Some(stop_tx.clone()));
+    let background = host.clone();
+    let task_id = execution_id.clone();
+    let task_profile = profile.clone();
+    tokio::spawn(async move {
+        let admission = background
+            .active
+            .clone()
+            .try_read_owned()
+            .map_err(io::Error::other)
+            .and_then(|active| {
+                if *background.shutdown.borrow() {
+                    return Err(io::Error::other("Bridge is stopping"));
+                }
+                background.admit(&launch)?;
+                Ok(active)
+            });
+        let _active = match admission {
+            Ok(active) => active,
+            Err(error) => {
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    seal_failed_unstarted(&background.core, &task_id).await;
+                }
+                let _ = ready_tx.send(Err(error));
+                return;
+            }
+        };
+        let (pipes, _, _) = match background.launch_admitted(launch).await {
+            Ok(pipes) => pipes,
+            Err(error) => {
+                let _ = ready_tx.send(Err(error));
+                return;
+            }
+        };
+        let (stdin_tx, stdin_rx) = mpsc::unbounded_channel();
+        let mut channel = LiveChannel::new(task_id.clone(), task_profile.clone(), stdin_tx);
+        channel.native = Some(Owner {
+            runtime_id,
+            provider_id,
+            cwd: agent_cwd,
+            ready: AtomicBool::new(false),
+            stop: stop_tx,
+        });
+        let channel = Arc::new(channel);
+        background
+            .channels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(task_id.clone(), channel.clone());
+        let _ = ready_tx.send(Ok(channel));
+        serve_native(background, task_id, task_profile, pipes, stdin_rx, stop_rx).await;
+    });
+    let channel = ready_rx.await.map_err(io::Error::other)??;
+    let (_, initialized) = host.rpc_request(
+        &profile, None, Some(&execution_id), "initialize",
+        json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}}),
+        Duration::from_secs(20),
+    ).await?;
+    if initialized["protocolVersion"].as_u64() != Some(1) {
+        return Err(io::Error::other(
+            "ACP agent did not negotiate protocol version 1",
+        ));
+    }
+    channel
+        .native
+        .as_ref()
+        .expect("native channel")
+        .ready
+        .store(true, Ordering::Release);
+    cleanup.0 = None;
+    Ok(execution_id)
+}
+
+pub(super) async fn release(State(host): State<Host>, Json(req): Json<Release>) -> Reply {
+    let result = host.resolve_channel(&req.profile, None, Some(&req.execution_id));
+    let requested = result
+        .ok()
+        .and_then(|channel| {
+            channel
+                .native
+                .as_ref()
+                .map(|owner| owner.stop.send_replace(true))
+        })
+        .is_some();
+    (
+        StatusCode::OK,
+        Json(json!({"success":true,"stopRequested":requested})),
+    )
+}
+
+impl Host {
+    pub(crate) fn verify_native_owner(
+        &self,
+        profile: &str,
+        runtime_id: &str,
+        provider_id: &str,
+        cwd: &str,
+        execution_id: &str,
+    ) -> io::Result<()> {
+        let channel = self.resolve_channel(profile, None, Some(execution_id))?;
+        match &channel.native {
+            Some(owner)
+                if owner.ready.load(Ordering::Acquire)
+                    && !*owner.stop.borrow()
+                    && owner.runtime_id == runtime_id
+                    && owner.provider_id == provider_id
+                    && owner.cwd == cwd =>
+            {
+                Ok(())
+            }
+            _ => Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "ACP execution does not own the selected runtime, provider and workspace",
+            )),
+        }
+    }
+}
+
+async fn serve_native(
+    host: Host,
+    id: String,
+    profile: String,
+    pipes: Pipes,
+    mut incoming: mpsc::UnboundedReceiver<String>,
+    stop: watch::Receiver<bool>,
+) {
+    let (mut child, mut stdin, stdout, mut stderr) = pipes;
+    let mut lines = stdout.lines();
+    let read = async {
+        while let Some(line) = lines.next_line().await? {
+            let claimed = host.project_acp_stdout(&id, &profile, &line);
+            if !claimed {
+                if let Ok(AcpInboundFrame::Request {
+                    id: rpc_id, method, ..
+                }) = decode_line(&line)
+                {
+                    if method != "session/request_permission" && !method.contains("elicitation") {
+                        let channel = host.resolve_channel(&profile, None, Some(&id))?;
+                        let error = encode_response_err(&rpc_id, -32601, "ACP client method not advertised");
+                        channel.stdin_tx.send(error.to_string())
+                            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
+                    }
+                }
+            }
+        }
+        Ok::<(), io::Error>(())
+    };
+    let write = async {
+        while let Some(line) = incoming.recv().await {
+            timeout(Duration::from_secs(30), async {
+                stdin.write_all(line.as_bytes()).await?;
+                stdin.write_all(b"\n").await
+            })
+            .await
+            .map_err(io::Error::other)??;
+        }
+        Ok::<(), io::Error>(())
+    };
+    let diagnostics = async {
+        let mut sink = tokio::io::sink();
+        let _ = tokio::io::copy(&mut stderr, &mut sink).await;
+        std::future::pending::<()>().await;
+    };
+    tokio::pin!(read);
+    let exit = tokio::select! {
+        status = child.wait() => {
+            let _ = timeout(Duration::from_secs(2), &mut read).await;
+            status.ok()
+        }
+        result = &mut read => {
+            if result.is_ok() { timeout(Duration::from_millis(750), child.wait()).await.ok().and_then(Result::ok) }
+            else { None }
+        }
+        _ = write => None,
+        _ = diagnostics => None,
+        _ = wait_for_shutdown(stop) => None,
+        _ = wait_for_shutdown(host.shutdown.clone()) => None,
+    };
+    host.set_phase(&id, "stopping");
+    drop(stdin);
+    let exit = match exit {
+        Some(exit) => Some(exit),
+        None => terminate(&mut child).await.ok(),
+    };
+    host.finish(&id, exit.as_ref());
+}
+
+#[cfg(test)]
+impl Host {
+    pub(crate) fn attach_ready_native_fixture(
+        &self, execution: &str, profile: &str, runtime_id: &str, provider_id: &str, cwd: &str,
+    ) -> mpsc::UnboundedReceiver<String> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (stop, _rx) = watch::channel(false);
+        let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
+        channel.native = Some(Owner {
+            runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
+            cwd: cwd.to_owned(), ready: AtomicBool::new(true), stop,
+        });
+        self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
+        rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cold_binding_disallows_other_profiles_runtimes_providers_and_workspaces() {
+        let (_, shutdown) = watch::channel(false);
+        let host = Host::new("/unused".into(), shutdown);
+        let (input, _) = mpsc::unbounded_channel();
+        let (stop, _) = watch::channel(false);
+        let mut ch = LiveChannel::new("execution-1".into(), "profile-a".into(), input);
+        ch.native = Some(Owner {
+            runtime_id: "app:linux:debian".into(),
+            provider_id: "provider-a".into(),
+            cwd: "/project".into(),
+            ready: AtomicBool::new(false),
+            stop,
+        });
+        let ch = Arc::new(ch);
+        host.channels.lock().unwrap().insert("execution-1".into(), ch.clone());
+        let owns = |profile, runtime, provider, cwd, id| {
+            host.verify_native_owner(profile, runtime, provider, cwd, id).is_ok()
+        };
+        assert!(!owns("profile-a", "app:linux:debian", "provider-a", "/project", "execution-1"));
+        ch.native.as_ref().unwrap().ready.store(true, Ordering::Release);
+        assert!(owns("profile-a", "app:linux:debian", "provider-a", "/project", "execution-1"));
+        assert!(!owns("profile-b", "app:linux:debian", "provider-a", "/project", "execution-1"));
+        assert!(!owns("profile-a", "app:linux:ubuntu", "provider-a", "/project", "execution-1"));
+        assert!(!owns("profile-a", "app:linux:debian", "provider-b", "/project", "execution-1"));
+        assert!(!owns("profile-a", "app:linux:debian", "provider-a", "/elsewhere", "execution-1"));
+        assert!(!owns("profile-a", "app:linux:debian", "provider-a", "/project", "not-bound"));
+        assert!(!host.has_live_channel("profile-b"));
+        assert!(host.resolve_channel("profile-a", Some("another-session"), None).is_err());
+    }
+}

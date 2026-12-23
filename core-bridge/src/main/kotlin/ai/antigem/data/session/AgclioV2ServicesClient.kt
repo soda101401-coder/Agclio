@@ -183,6 +183,20 @@ class AgclioV2ServicesClient(
         }
     }
 
+    suspend fun resolveAcpProvider(providerId: String, runtimeId: String): Result<AcpProviderConfigDto> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl()}/api/v2/acp/provider".toHttpUrl().newBuilder()
+                    .addQueryParameter("providerId", providerId)
+                    .addQueryParameter("runtimeId", runtimeId)
+                    .build()
+                val request = Request.Builder().url(url).applyHeaders().get().build()
+                val raw = executeCheckedEnvelope(request)
+                val provider = SessionRuntimeJson.parseToJsonElement(raw).jsonObject.getValue("provider")
+                SessionRuntimeJson.decodeFromJsonElement(AcpProviderConfigDto.serializer(), provider)
+            }
+        }
+
     suspend fun getAcpRegistry(
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<AcpRegistryResponse> = withContext(Dispatchers.IO) {

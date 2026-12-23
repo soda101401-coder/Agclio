@@ -414,7 +414,7 @@ class AgclioSessionClient(
     }
 }
 
-internal class SessionCommandFailure(message: String, outcome: String?, cause: Throwable? = null) :
+internal class SessionCommandFailure(message: String, val outcome: String?, cause: Throwable? = null) :
     IOException(message, cause) {
     val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
 }

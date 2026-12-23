@@ -48,6 +48,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val store = ai.antigem.data.agent.ChatSessionStore()
     val rustSessionHub = ai.antigem.data.agent.RustSessionHub(
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
+        acpLaunch = { profile, providerId, cwd, runtimeId ->
+            ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, providerId, cwd, runtimeId)
+        },
     ) {
         if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(application)
     }
@@ -171,12 +174,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it.id) }
     }
 
-    val activeControls: StateFlow<AgentChatControls?> = combine(displayRoute, activeAcp) { route, session ->
-        val (owner, _, id) = route
-        when (owner) {
-            AgentBackendRegistry.Owner.ACP -> id?.takeIf { it == session?.transcript?.conversation?.id }?.let(acpBackend::controls)
-            else -> null
-        }
+    val activeControls: StateFlow<AgentChatControls?> = combine(
+        displayRoute,
+        backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP)?.acpControls ?: flowOf(null),
+    ) { (owner, _, id), controls ->
+        controls?.takeIf { owner == AgentBackendRegistry.Owner.ACP && it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init { initAcpAndControlObservers() }

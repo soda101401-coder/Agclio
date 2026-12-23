@@ -273,6 +273,26 @@ impl ProviderDriver for AcpDriver {
                         });
                 }
             }
+            for key in self.store.list_keys_for(&ctx.profile, Some(ProviderId::Acp)) {
+                let Some(snapshot) = self.store.snapshot(&key) else { continue };
+                let Some(provider_id) = snapshot.native_ext["acpProvider"].as_str() else { continue };
+                let cwd = snapshot.native_ext["cwd"].as_str().map(str::to_owned);
+                let title = snapshot.native_ext["title"].as_str().filter(|title| !title.is_empty())
+                    .or_else(|| snapshot.messages.iter().find(|msg| msg.role == "user" && !msg.text.is_empty()).map(|msg| msg.text.as_str()))
+                    .unwrap_or(provider_id).chars().take(80).collect::<String>();
+                by_id.entry(key.conversation_id.clone())
+                    .and_modify(|row| {
+                        if let Some(ext) = snapshot.native_ext.as_object() {
+                            if let Some(row_ext) = row.native_ext.as_object_mut() {
+                                row_ext.extend(ext.clone());
+                            }
+                        }
+                    })
+                    .or_insert(SessionSummary {
+                        key, title, cwd, updated_at_ms: snapshot.updated_at_ms,
+                        phase: snapshot.run_state.phase, native_ext: snapshot.native_ext.clone(),
+                    });
+            }
             let mut list: Vec<_> = by_id.into_values().collect();
             list.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
             Ok(list)
@@ -290,13 +310,24 @@ impl ProviderDriver for AcpDriver {
             let mcp_servers = params["mcpServers"].as_array().cloned().unwrap_or_default();
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
             let initial_config = Self::parse_initial_config(&params)?;
+            let process = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty());
+            let runtime_id = params["runtimeId"].as_str().filter(|id| !id.is_empty());
+            if let Some(provider_id) = provider_id {
+                let runtime_id = runtime_id.ok_or_else(|| DriverError::bad_request("ACP create requires its runtimeId"))?;
+                let process = process.ok_or_else(|| DriverError::unavailable("ACP provider has not been initialized"))?;
+                host.verify_native_owner(&ctx.profile, runtime_id, provider_id, cwd, process)
+                    .map_err(Self::map_io_err)?;
+            } else if process.is_none() {
+                return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
+            }
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
             let (exec_id, result) = host
                 .rpc_request(
                     &ctx.profile,
                     None,
-                    params["executionId"].as_str().or(ctx.instance_id.as_deref()),
+                    process,
                     "session/new",
                     frame["params"].clone(),
                     DEFAULT_RPC_TIMEOUT,
@@ -313,7 +344,7 @@ impl ProviderDriver for AcpDriver {
             self.store.replace_snapshot(SessionSnapshot::empty(key.clone()));
             self.store.apply_delta(
                 &key,
-                SessionDelta::NativeExtPatched { patch: json!({ "cwd": cwd, "executionId": exec_id }) },
+                SessionDelta::NativeExtPatched { patch: json!({ "cwd": cwd, "executionId": exec_id, "acpProvider": provider_id, "runtimeId": runtime_id }) },
             );
             self.apply_session_setup_response(&key, &result);
             Ok(self.store.snapshot_or_empty(&key))
@@ -327,7 +358,36 @@ impl ProviderDriver for AcpDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or("/");
+            let ensure = params["ensureConnected"] == true;
+            let saved = self.store.snapshot(key);
+            let ext = saved.as_ref().map(|snap| &snap.native_ext);
+            let requested_exec = params["executionId"].as_str();
+            let live = self.host.as_ref().is_some_and(|host| host.has_live_session(&ctx.profile, &key.conversation_id));
+            if ensure && live && requested_exec.is_none() {
+                return Ok(self.store.snapshot_or_empty(key));
+            }
+            if ensure && !live && requested_exec.is_none() {
+                return Err(DriverError {
+                    outcome: Some("notConnected"),
+                    ..DriverError::unavailable("ACP session process is not connected")
+                });
+            }
+            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty())
+                .or_else(|| ext.and_then(|e| e["cwd"].as_str()).filter(|s| !s.is_empty()))
+                .unwrap_or("/");
+            if ensure {
+                if let Some(execution) = requested_exec {
+                    let provider_id = ext.and_then(|e| e["acpProvider"].as_str())
+                        .ok_or_else(|| DriverError::unavailable("ACP session has no saved provider"))?;
+                    let runtime_id = ext.and_then(|e| e["runtimeId"].as_str())
+                        .ok_or_else(|| DriverError::unavailable("ACP session has no saved runtime"))?;
+                    if ext.and_then(|e| e["cwd"].as_str()) != Some(cwd) {
+                        return Err(DriverError::conflict("ACP session workspace changed"));
+                    }
+                    self.require_host()?.verify_native_owner(&ctx.profile, runtime_id, provider_id, cwd, execution)
+                        .map_err(Self::map_io_err)?;
+                }
+            }
             let mcp_servers = params["mcpServers"].as_array().cloned().unwrap_or_default();
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
             let initial_config = Self::parse_initial_config(&params)?;
@@ -352,13 +412,21 @@ impl ProviderDriver for AcpDriver {
                 };
                 match resp {
                     Ok((exec_id, result)) => {
-                        host.register_session_route(&ctx.profile, &key.conversation_id, &exec_id);
+                        if !host.register_session_route(&ctx.profile, &key.conversation_id, &exec_id) {
+                            return Err(DriverError::conflict("ACP session is bound to another execution"));
+                        }
+                        self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                            patch: json!({ "executionId": exec_id }),
+                        });
                         self.apply_session_setup_response(key, &result);
                         resumed_live = true;
                     }
-                    Err(err) if self.home_dir.is_none() => return Err(Self::map_io_err(err)),
+                    Err(err) if ensure || self.home_dir.is_none() => return Err(Self::map_io_err(err)),
                     Err(_) => {}
                 }
+            }
+            if ensure && !resumed_live {
+                return Err(DriverError::unavailable("ACP session was not resumed"));
             }
             let current_empty = self.store.snapshot(key).is_none_or(|s| s.messages.is_empty());
             let loaded_hist = if current_empty { self.hydrate_from_history(key) } else { false };
@@ -491,10 +559,11 @@ impl ProviderDriver for AcpDriver {
                     None => json!({ "outcome": { "outcome": "cancelled" } }),
                 })
             };
+            let execution = pending.as_ref().and_then(|a| a.payload["executionId"].as_str());
             host.rpc_respond(
                 &ctx.profile,
                 Some(&key.conversation_id),
-                ctx.instance_id.as_deref(),
+                execution.or(ctx.instance_id.as_deref()),
                 &rpc_id,
                 normalized_result,
                 error,
@@ -561,6 +630,11 @@ impl ProviderDriver for AcpDriver {
                     )
                     .await
                     .map_err(Self::map_io_err)?;
+                let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(model_id);
+                self.apply_session_setup_response(key, &res);
+                self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                    patch: json!({ "models": { "currentModelId": confirmed } }),
+                });
                 results.push(res);
             }
             if results.is_empty() {
@@ -625,6 +699,11 @@ impl ProviderDriver for AcpDriver {
             } else if !deleted_remote {
                 return Err(DriverError::unavailable("No live ACP channel available to delete session"));
             }
+            if deleted_remote {
+                if let Some(host) = self.host.as_ref() {
+                    host.release_session_route(&ctx.profile, &key.conversation_id);
+                }
+            }
             Ok(json!({ "deleted": true, "sessionId": key.conversation_id }))
         })
     }
@@ -658,9 +737,12 @@ impl ProviderDriver for AcpDriver {
         Box::pin(async move {
             if archived {
                 if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
-                    let _ = host
+                    if host
                         .rpc_request(&ctx.profile, Some(&key.conversation_id), ctx.instance_id.as_deref(), "session/close", json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
-                        .await;
+                        .await.is_ok()
+                    {
+                        host.release_session_route(&ctx.profile, &key.conversation_id);
+                    }
                 }
             }
             let Some(home) = self.home_dir.as_deref() else {
@@ -716,9 +798,11 @@ impl ProviderDriver for AcpDriver {
                     Ok(res)
                 }
                 "close_session" => {
-                    let (_, res) = self.require_host()?
+                    let host = self.require_host()?;
+                    let (_, res) = host
                         .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/close", json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
                         .await.map_err(Self::map_io_err)?;
+                    host.release_session_route(&ctx.profile, &key.conversation_id);
                     Ok(res)
                 }
                 "extension" => {
@@ -840,116 +924,5 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::sync::watch;
-
-    #[tokio::test]
-    async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SessionStore::with_home_dir(dir.path().to_path_buf());
-        let (_tx, rx) = watch::channel(false);
-        let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
-        host.attach_session_store(store.clone());
-        let mut stdin_rx = host.attach_test_channel("exec-1", "work", None);
-
-        // Mock ACP stdio responder loop
-        let responder_host = host.clone();
-        let responder = tokio::spawn(async move {
-            let mut seen = Vec::new();
-            while let Some(line) = stdin_rx.recv().await {
-                let frame: Value = serde_json::from_str(&line).unwrap();
-                let method = frame["method"].as_str().unwrap_or("").to_owned();
-                seen.push(frame.clone());
-                if let Some(id) = frame.get("id").filter(|v| !v.is_null()) {
-                    let result = match method.as_str() {
-                        "session/new" => json!({ "sessionId": "11111111-1111-1111-1111-111111111111", "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": true }] }),
-                        "session/list" => json!({ "sessions": [{ "sessionId": "11111111-1111-1111-1111-111111111111", "title": "Work Chat", "cwd": "/repo" }] }),
-                        "session/prompt" => {
-                            // Emit a session/update notification under real profile "work"
-                            responder_host.inject_stdout_for_test("exec-1", "work", &json!({
-                                "jsonrpc": "2.0", "method": "session/update",
-                                "params": { "sessionId": "11111111-1111-1111-1111-111111111111", "update": { "sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": { "type": "text", "text": "ACP Live!" } } }
-                            }).to_string());
-                            json!({ "stopReason": "end_turn" })
-                        }
-                        "session/set_config_option" => json!({ "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": false }] }),
-                        "session/set_mode" => json!({ "ok": true }),
-                        "session/fork" => json!({ "sessionId": "22222222-2222-2222-2222-222222222222" }),
-                        "session/delete" => json!({}),
-                        _ => continue,
-                    };
-                    let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
-                    assert!(responder_host.inject_stdout_for_test("exec-1", "work", &resp));
-                    if method == "session/delete" {
-                        break;
-                    }
-                }
-            }
-            seen
-        });
-
-        let driver = AcpDriver::with_host(host.clone(), store.clone());
-        let ctx = DriverContext { profile: "work".into(), ..Default::default() };
-
-        // 1. session/new
-        let snap = driver.create_session(&ctx, json!({ "cwd": "/repo" })).await.unwrap();
-        assert_eq!(snap.key.profile, "work");
-        assert_eq!(snap.key.conversation_id, "11111111-1111-1111-1111-111111111111");
-        assert_eq!(snap.config_options[0].value, json!(true));
-
-        // 2. session/list
-        let sessions = driver.list_sessions(&ctx).await.unwrap();
-        assert_eq!(sessions.len(), 1);
-        assert_eq!(sessions[0].title, "Work Chat");
-
-        // 3. session/prompt with attachment + streamed update under "work" (not hardcoded "default")
-        let att = SessionAttachment {
-            name: "doc.pdf".into(),
-            mime_type: Some("application/pdf".into()),
-            base64: Some(BASE64.encode(b"%PDF-1.4")),
-            ..Default::default()
-        };
-        let prompt_res = driver.send_turn(&ctx, &snap.key, json!("Inspect PDF"), vec![att], json!({}), Some(5000)).await.unwrap();
-        assert_eq!(prompt_res["stopReason"], "end_turn");
-        assert_eq!(store.snapshot(&snap.key).unwrap().messages[0].text, "ACP Live!");
-        assert!(store.snapshot(&SessionKey::validated("default", ProviderId::Acp, &snap.key.conversation_id).unwrap()).is_none());
-
-        // 4. Inbound permission request -> respond_approval sends JSON-RPC response
-        host.inject_stdout_for_test("exec-1", "work", &json!({
-            "jsonrpc": "2.0", "id": "perm-7", "method": "session/request_permission",
-            "params": { "sessionId": snap.key.conversation_id, "toolCall": { "title": "Run cargo" } }
-        }).to_string());
-        assert_eq!(store.snapshot(&snap.key).unwrap().pending_approvals.len(), 1);
-        driver.respond_approval(&ctx, &snap.key, "perm-7", Some(json!({ "optionId": "allow_once" })), None).await.unwrap();
-        assert!(store.snapshot(&snap.key).unwrap().pending_approvals.is_empty());
-
-        // 5. set_config + fork + cancel + rename/archive + delete
-        driver.set_config(&ctx, &snap.key, json!({ "configId": "thinking", "value": false, "modeId": "architect" })).await.unwrap();
-        assert_eq!(store.snapshot(&snap.key).unwrap().native_ext["currentMode"], "architect");
-        let forked = driver.fork_session(&ctx, &snap.key, json!({ "cwd": "/repo", "agyForkStep": "step-42" })).await.unwrap();
-        assert_eq!(forked.key.conversation_id, "22222222-2222-2222-2222-222222222222");
-        driver.cancel_turn(&ctx, &snap.key).await.unwrap();
-        driver.rename_session(&ctx, &snap.key, "Renamed".into()).await.unwrap();
-        driver.archive_session(&ctx, &snap.key, true).await.unwrap();
-        driver.delete_session(&ctx, &snap.key).await.unwrap();
-
-        drop(driver);
-        drop(host);
-        let seen = responder.await.unwrap();
-        assert!(seen.iter().any(|f| f["method"] == "session/prompt" && f["params"]["prompt"][1]["resource"]["blob"].is_string()));
-        assert!(seen.iter().any(|f| f["id"] == "perm-7" && f["result"]["outcome"]["optionId"] == "allow_once"));
-        assert!(seen.iter().any(|f| f["method"] == "session/cancel"));
-        assert!(seen.iter().any(|f| f["method"] == "session/fork" && f["params"]["_meta"]["jetbrains"]["air"]["fork"]["messageId"] == "step-42"));
-    }
-
-    #[tokio::test]
-    async fn acp_driver_rejects_dispatch_without_host_no_fake_stub() {
-        let store = SessionStore::new();
-        let driver = AcpDriver::new(store);
-        let ctx = DriverContext { profile: "default".into(), ..Default::default() };
-        let key = SessionKey::validated("default", ProviderId::Acp, "s1").unwrap();
-        assert!(driver.send_turn(&ctx, &key, json!("hi"), vec![], json!({}), None).await.is_err());
-        assert!(driver.cancel_turn(&ctx, &key).await.is_err());
-    }
-}
+#[path = "acp_tests.rs"]
+mod tests;

@@ -1,4 +1,6 @@
 //! Android ACP connections use Runtime Core's owned stdio supervisor.
+#[path = "acp_host_native.rs"]
+mod native;
 use crate::{
     protocols::acp::{
         AcpInboundFrame, RpcId, decode_line, encode_notification, encode_request,
@@ -19,7 +21,7 @@ use axum::{
     },
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -54,7 +56,7 @@ pub(crate) struct Host {
     connections: Arc<std::sync::Mutex<BTreeMap<String, Connection>>>,
     channels: Arc<std::sync::Mutex<BTreeMap<String, Arc<LiveChannel>>>>,
     session_routes: Arc<std::sync::Mutex<HashMap<(String, String), String>>>,
-    approval_routes: Arc<std::sync::Mutex<HashMap<RpcId, (String, String)>>>,
+    approval_routes: Arc<std::sync::Mutex<HashMap<(String, RpcId), (String, String)>>>,
     next_rpc_id: Arc<AtomicI64>,
     released: Arc<Notify>,
     session_store: Arc<std::sync::RwLock<Option<crate::session_runtime::store::SessionStore>>>,
@@ -64,12 +66,13 @@ struct LiveChannel {
     execution_id: String,
     profile: String,
     stdin_tx: mpsc::UnboundedSender<String>,
+    native: Option<native::Owner>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
 }
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::UnboundedSender<String>) -> Self {
-        Self { execution_id, profile, stdin_tx, pending: std::sync::Mutex::new(HashMap::new()) }
+        Self { execution_id, profile, stdin_tx, native: None, pending: std::sync::Mutex::new(HashMap::new()) }
     }
 
     fn resolve_pending(&self, id: &RpcId, outcome: Result<Value, Value>) -> bool {
@@ -159,16 +162,31 @@ impl Host {
         *self.session_store.write().unwrap_or_else(|e| e.into_inner()) = Some(store);
     }
 
-    pub(crate) fn register_session_route(&self, profile: &str, session_id: &str, execution_id: &str) {
-        if !session_id.is_empty() && !execution_id.is_empty() {
-            self.session_routes.lock().unwrap_or_else(|e| e.into_inner())
-                .insert((profile.to_owned(), session_id.to_owned()), execution_id.to_owned());
+    pub(crate) fn register_session_route(&self, profile: &str, session_id: &str, execution_id: &str) -> bool {
+        if session_id.is_empty() || execution_id.is_empty() { return false; }
+        let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+        routes.entry((profile.to_owned(), session_id.to_owned())).or_insert_with(|| execution_id.to_owned()).as_str() == execution_id
+    }
+
+    pub(crate) fn has_live_session(&self, profile: &str, session_id: &str) -> bool {
+        self.resolve_channel(profile, Some(session_id), None).is_ok()
+    }
+
+    pub(crate) fn release_session_route(&self, profile: &str, session_id: &str) {
+        let execution = {
+            let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(execution) = routes.remove(&(profile.to_owned(), session_id.to_owned())) else { return };
+            if routes.values().any(|owner| owner == &execution) { return; }
+            execution
+        };
+        if let Ok(channel) = self.resolve_channel(profile, None, Some(&execution)) {
+            if let Some(owner) = channel.native.as_ref() { owner.request_stop(); }
         }
     }
 
     pub(crate) fn has_live_channel(&self, profile: &str) -> bool {
         let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
-        channels.values().any(|ch| ch.profile == profile) || !channels.is_empty()
+        channels.values().any(|ch| ch.profile == profile)
     }
 
     fn resolve_channel(
@@ -178,20 +196,30 @@ impl Host {
         execution_id: Option<&str>,
     ) -> io::Result<Arc<LiveChannel>> {
         let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ch) = execution_id.filter(|s| !s.is_empty()).and_then(|id| channels.get(id)) {
-            return Ok(ch.clone());
+        let unavailable = || io::Error::new(io::ErrorKind::NotConnected, "No matching ACP stdio session available");
+        if let Some(id) = execution_id.filter(|s| !s.is_empty()) {
+            if let Some(sid) = session_id.filter(|sid| !sid.is_empty()) {
+                let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+                if routes.get(&(profile.to_owned(), sid.to_owned())).is_some_and(|owner| owner != id) {
+                    return Err(unavailable());
+                }
+            }
+            return channels.get(id).filter(|ch| ch.profile == profile).cloned().ok_or_else(unavailable);
         }
         if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
-            let routed = self.session_routes.lock().unwrap_or_else(|e| e.into_inner())
-                .get(&(profile.to_owned(), sid.to_owned())).cloned();
-            if let Some(ch) = routed.and_then(|id| channels.get(&id)) {
-                return Ok(ch.clone());
-            }
+            let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+            return routes.get(&(profile.to_owned(), sid.to_owned()))
+                .and_then(|id| channels.get(id))
+                .filter(|ch| ch.profile == profile)
+                .cloned()
+                .ok_or_else(unavailable);
         }
-        if let Some(ch) = channels.values().find(|ch| ch.profile == profile).or_else(|| channels.values().next()) {
-            return Ok(ch.clone());
+        let mut candidates = channels.values().filter(|ch| ch.profile == profile);
+        let found = candidates.next().cloned().ok_or_else(unavailable)?;
+        if candidates.next().is_some() {
+            return Err(io::Error::other("ACP request requires an explicit execution"));
         }
-        Err(io::Error::new(io::ErrorKind::NotConnected, "No active ACP stdio session available"))
+        Ok(found)
     }
 
     pub(crate) async fn rpc_request(
@@ -224,7 +252,9 @@ impl Host {
         match outcome {
             Ok(result) => {
                 if let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) {
-                    self.register_session_route(profile, sid, &channel.execution_id);
+                    if !self.register_session_route(profile, sid, &channel.execution_id) {
+                        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ACP session id is already owned by another execution"));
+                    }
                 }
                 Ok((channel.execution_id.clone(), result))
             }
@@ -267,18 +297,24 @@ impl Host {
             encode_response_ok(id, result.unwrap_or_else(|| json!({})))
         };
         let line = serde_json::to_string(&frame).map_err(io::Error::other)?;
-        self.approval_routes.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        let key = (channel.execution_id.clone(), id.clone());
+        let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
+        let owned = approvals.get(&key).is_some_and(|(owner, session)| {
+            owner.as_str() == profile && session_id == Some(session.as_str())
+        });
+        if !owned {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "ACP approval is no longer pending for this session"));
+        }
         channel.stdin_tx.send(line)
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
+        approvals.remove(&key);
+        Ok(())
     }
 
     fn project_acp_stdout(&self, execution_id: &str, profile: &str, line: &str) -> bool {
         let Ok(frame) = decode_line(line) else { return false };
         match frame {
             AcpInboundFrame::ResponseOk { id, result } => {
-                if let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) {
-                    self.register_session_route(profile, sid, execution_id);
-                }
                 let ch = self.channels.lock().unwrap_or_else(|e| e.into_inner()).get(execution_id).cloned();
                 return ch.is_some_and(|c| c.resolve_pending(&id, Ok(result)));
             }
@@ -293,7 +329,7 @@ impl Host {
             AcpInboundFrame::Notification { method, raw } if method == "session/update" => {
                 let Some(params) = raw.get("params") else { return false };
                 let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
-                self.register_session_route(profile, session_id, execution_id);
+                if !self.register_session_route(profile, session_id, execution_id) { return false; }
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
                     crate::session_runtime::drivers::acp::project_acp_update(&store, &key, &params["update"]);
@@ -304,9 +340,9 @@ impl Host {
             {
                 let params = raw.get("params").cloned().unwrap_or(Value::Null);
                 let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
-                self.register_session_route(profile, session_id, execution_id);
+                if !self.register_session_route(profile, session_id, execution_id) { return false; }
                 self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
-                    .insert(id.clone(), (profile.to_owned(), session_id.to_owned()));
+                    .insert((execution_id.to_owned(), id.clone()), (profile.to_owned(), session_id.to_owned()));
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
                     let is_elicitation = method.contains("elicitation");
@@ -320,13 +356,14 @@ impl Host {
                             request_id: rpc_id_string(&id),
                             kind: if is_elicitation { "acp_elicitation" } else { "acp_permission" }.to_owned(),
                             title,
-                            payload: json!({ "rpcId": id.to_value(), "method": method, "params": params }),
+                            payload: json!({ "executionId": execution_id, "rpcId": id.to_value(), "method": method, "params": params }),
                         },
                     });
                 }
             }
             AcpInboundFrame::CancelRequest { request_id } => {
-                let target = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
+                let target = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
+                    .remove(&(execution_id.to_owned(), request_id.clone()));
                 if let (Some((prof, sid)), Some(store)) = (target, self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone()) {
                     if let Ok(key) = SessionKey::validated(prof, ProviderId::Acp, sid) {
                         store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: rpc_id_string(&request_id) });
@@ -353,7 +390,12 @@ impl Host {
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
-        Router::new().route("/api/local/acp/socket", get(upgrade)).with_state(self.clone())
+        Router::new()
+            .route("/api/local/acp/socket", get(upgrade))
+            .route("/api/local/acp/bind", post(native::bind))
+            .route("/api/local/acp/release", post(native::release))
+            .layer(axum::extract::DefaultBodyLimit::max(LAUNCH_LIMIT))
+            .with_state(self.clone())
     }
 
     pub(crate) fn snapshot(&self) -> Value {
@@ -397,6 +439,34 @@ impl Host {
         Ok(())
     }
 
+    async fn launch_admitted(&self, plan: Launch) -> io::Result<(native::Pipes, String, String)> {
+        let profile = plan.resolved_profile();
+        let mut started_supervisor = false;
+        let result = async {
+            let record = fresh_execution_record(&plan.execution_id)?;
+            let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
+                .map_err(io::Error::other)?;
+            if frame.len() > LAUNCH_LIMIT || *self.shutdown.borrow() {
+                return Err(io::Error::other("ACP launch plan unavailable"));
+            }
+            started_supervisor = true;
+            let child = launch_runtime(&self.core, &plan.cwd, &frame, Some(&record)).await?;
+            self.set_phase(&plan.execution_id, "live");
+            Ok::<_, io::Error>((child, plan.execution_id.clone(), profile))
+        }.await;
+        if result.is_err() {
+            if !started_supervisor {
+                seal_failed_unstarted(&self.core, &plan.execution_id).await;
+                self.remove(&plan.execution_id);
+            } else if confirm_failed_start_cleanup(&self.core, &plan.execution_id).await {
+                self.remove(&plan.execution_id);
+            } else {
+                self.finish(&plan.execution_id, None);
+            }
+        }
+        result
+    }
+
     async fn wait_for_admission(&self, plan: &Launch) -> io::Result<()> {
         let pending = async {
             loop {
@@ -422,6 +492,8 @@ impl Host {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|_, exec_id| exec_id != id);
+        self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
+            .retain(|(execution_id, _), _| execution_id != id);
     }
 
     fn remove(&self, id: &str) {
@@ -499,31 +571,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             }
             return Err(error);
         }
-        let profile = plan.resolved_profile();
-        let mut started_supervisor = false;
-        let result = async {
-            let record = fresh_execution_record(&plan.execution_id)?;
-            let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
-                .map_err(io::Error::other)?;
-            if frame.len() > LAUNCH_LIMIT || *host.shutdown.borrow() {
-                return Err(io::Error::other("ACP launch plan unavailable"));
-            }
-            started_supervisor = true;
-            let child = launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await?;
-            host.set_phase(&plan.execution_id, "live");
-            Ok::<_, io::Error>((child, plan.execution_id.clone(), profile))
-        }.await;
-        if result.is_err() {
-            if !started_supervisor {
-                seal_failed_unstarted(&host.core, &plan.execution_id).await;
-                host.remove(&plan.execution_id);
-            } else if confirm_failed_start_cleanup(&host.core, &plan.execution_id).await {
-                host.remove(&plan.execution_id);
-            } else {
-                host.finish(&plan.execution_id, None);
-            }
-        }
-        result
+        host.launch_admitted(plan).await
     }.await;
     let ((mut child, mut stdin, stdout, stderr), execution_id, profile) = match launched {
         Ok(child) => child,

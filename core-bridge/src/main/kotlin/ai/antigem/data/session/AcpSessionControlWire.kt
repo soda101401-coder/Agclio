@@ -1,0 +1,100 @@
+package ai.antigem.data.session
+
+import ai.antigem.data.agent.AgentApproval
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlType
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/** Project the options offered by the running CLI, with exactly their native write payload. */
+internal class AcpSessionOption(val control: AgentControl, private val encode: (String) -> JsonObject) {
+    fun patch(choice: String): JsonObject? =
+        choice.takeIf { id -> control.choices.any { it.id == id } }?.let(encode)
+}
+
+private fun JsonObject.text(key: String): String? =
+    (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+
+internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = buildList {
+    configOptions.forEach { native ->
+        val value = native.value as? JsonPrimitive
+        val isBoolean = value != null && !value.isString && value.booleanOrNull != null
+        val choices = native.choices.flatMap { choice ->
+            val group = choice as? JsonObject
+            val grouped = group?.get("options") as? JsonArray
+            if (grouped == null) listOf(choice)
+            else grouped.map { item ->
+                if (item is JsonObject) JsonObject(item + ("groupLabel" to JsonPrimitive(group?.text("name"))))
+                else item
+            }
+        }
+        val control = native.copy(choices = choices.map { item ->
+            ((item as? JsonObject)?.text("value"))?.let { JsonObject((item as JsonObject) + ("id" to JsonPrimitive(it))) }
+                ?: item
+        }).toAgentControl()
+        val visible = if (isBoolean) control.copy(
+            type = AgentControlType.TOGGLE,
+            choices = listOf(AgentControlChoice("false", "Off"), AgentControlChoice("true", "On")),
+        ) else control
+        add(AcpSessionOption(visible) { choice ->
+            buildJsonObject {
+                put("configId", native.id)
+                put("value", if (isBoolean) JsonPrimitive(choice.toBooleanStrict()) else JsonPrimitive(choice))
+            }
+        })
+    }
+    val ext = nativeExt as? JsonObject ?: return@buildList
+    fun negotiatedLegacy(
+        catalog: String,
+        options: String,
+        current: String,
+        field: String,
+        method: String,
+        category: String,
+        label: String,
+        semantic: AgentControlCategory,
+    ) {
+        if (any { it.control.semantic == semantic }) return
+        val state = ext[catalog] as? JsonObject ?: return
+        val choices = (state[options] as? JsonArray).orEmpty().mapNotNull { item ->
+            val row = item as? JsonObject ?: return@mapNotNull null
+            val id = row.text(field) ?: return@mapNotNull null
+            AgentControlChoice(id, row.text("name") ?: id, row.text("description").orEmpty())
+        }
+        if (choices.isEmpty()) return
+        val selected = if (field == "modeId") ext.text("currentMode") ?: state.text(current) else state.text(current)
+        add(AcpSessionOption(AgentControl(method, label, selected, choices, category)) { id ->
+            buildJsonObject { put(field, id) }
+        })
+    }
+    if (configOptions.isEmpty()) {
+        negotiatedLegacy("modes", "availableModes", "currentModeId", "modeId", "session/set_mode", "mode", "Mode", AgentControlCategory.MODE)
+    }
+    negotiatedLegacy("models", "availableModels", "currentModelId", "modelId", "session/set_model", "model", "Model", AgentControlCategory.MODEL)
+}
+
+internal fun ApprovalItem.toAcpPermission(): AgentApproval? {
+    if (kind != "acp_permission") return null
+    val raw = payload as? JsonObject ?: return null
+    val native = (raw["params"] as? JsonObject) ?: raw
+    val choices = (native["options"] as? JsonArray).orEmpty().mapNotNull { item ->
+        val row = item as? JsonObject ?: return@mapNotNull null
+        val id = row.text("optionId") ?: return@mapNotNull null
+        AgentControlChoice(id, row.text("name") ?: id, approvalKind = row.text("kind"))
+    }
+    if (choices.isEmpty()) return null
+    return AgentApproval(
+        id = requestId,
+        title = title,
+        preview = (native["toolCall"] as? JsonObject)?.text("title"),
+        choices = choices,
+        denyId = choices.firstOrNull { it.approvalKind?.startsWith("reject_") == true }?.id,
+    )
+}
