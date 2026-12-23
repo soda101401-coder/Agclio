@@ -163,11 +163,24 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
         serve_native(background, task_id, task_profile, pipes, stdin_rx, stop_rx).await;
     });
     let channel = ready_rx.await.map_err(io::Error::other)??;
+    let initialized = initialize_v1(&host, &profile, &execution_id).await?;
+    let caps = crate::protocols::acp::AcpCapabilities {
+        initialization: initialized.as_object().cloned().unwrap_or_default(),
+    };
+    let owner = channel.native.as_ref().expect("native channel");
+    owner.steering_supported.store(caps.supports_steering_extension(), Ordering::Relaxed);
+    owner.ready.store(true, Ordering::Release);
+    cleanup.0 = None;
+    Ok(execution_id)
+}
+
+async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Result<Value> {
     let (_, initialized) = host.rpc_request(
-        &profile, None, Some(&execution_id), "initialize",
+        profile, None, Some(execution_id), "initialize",
         json!({
             "protocolVersion": 1,
             "clientCapabilities": {
+                "plan": {},
                 "session": { "configOptions": { "boolean": {} } }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
@@ -178,14 +191,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
     if initialized["protocolVersion"].as_u64() != Some(1) {
         return Err(io::Error::other("ACP agent did not negotiate protocol version 1"));
     }
-    let caps = crate::protocols::acp::AcpCapabilities {
-        initialization: initialized.as_object().cloned().unwrap_or_default(),
-    };
-    let owner = channel.native.as_ref().expect("native channel");
-    owner.steering_supported.store(caps.supports_steering_extension(), Ordering::Relaxed);
-    owner.ready.store(true, Ordering::Release);
-    cleanup.0 = None;
-    Ok(execution_id)
+    Ok(initialized)
 }
 
 pub(super) async fn release(State(host): State<Host>, Json(req): Json<Release>) -> Reply {
@@ -329,6 +335,27 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn initialize_v1_negotiates_plan_events_on_native_stdio() {
+        let (_, shutdown) = watch::channel(false);
+        let host = Host::new("/unused".into(), shutdown);
+        let mut input = host.attach_test_channel("execution-1", "profile-a", None);
+        let (result, ()) = tokio::join!(
+            initialize_v1(&host, "profile-a", "execution-1"),
+            async {
+                let line = input.recv().await.unwrap();
+                let frame: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(frame["method"], "initialize");
+                assert_eq!(frame["params"]["protocolVersion"], 1);
+                assert_eq!(frame["params"]["clientCapabilities"]["plan"], json!({}));
+                assert_eq!(frame["params"]["clientCapabilities"]["session"]["configOptions"]["boolean"], json!({}));
+                let reply = json!({"jsonrpc": "2.0", "id": frame["id"], "result": {"protocolVersion": 1}});
+                assert!(host.inject_stdout_for_test("execution-1", "profile-a", &reply.to_string()));
+            },
+        );
+        assert_eq!(result.unwrap()["protocolVersion"], 1);
+    }
 
     #[test]
     fn cold_binding_disallows_other_profiles_runtimes_providers_and_workspaces() {
