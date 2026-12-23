@@ -121,6 +121,7 @@ fun ChatScreen(
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
     var paseoTurnBehavior by remember(currentConv?.id) { mutableStateOf("steer") }
+    var busyDeliveryMode by remember(currentConv?.id) { mutableStateOf("followUp") }
     LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
         if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
             currentConv?.paseo != true && currentConv?.acpProvider == null) {
@@ -436,6 +437,7 @@ fun ChatScreen(
         paseoSelection = paseoSelection,
         paseoChatUsage = paseoChatUsage,
         paseoTurnBehavior = paseoTurnBehavior,
+        busyDeliveryMode = busyDeliveryMode,
         shouldFoldTools = shouldFoldTools,
         activeConversationKey = draftState.activeConversationKey,
         selectedModelId = selectedModelId,
@@ -527,6 +529,7 @@ fun ChatScreen(
                 expandedToolRuns = emptySet()
             },
             onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
+            onSetBusyDeliveryMode = { busyDeliveryMode = it },
             onSetExpandedToolRuns = { expandedToolRuns = it },
             onUserSentMessage = scrollState.onUserSentMessage,
             onOpenChatTelemetry = {

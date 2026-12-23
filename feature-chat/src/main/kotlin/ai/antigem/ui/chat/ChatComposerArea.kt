@@ -75,6 +75,7 @@ internal data class ChatComposerUiState(
     val paseoSelection: PaseoSelectionState,
     val paseoChatUsage: PaseoChatUsage?,
     val paseoTurnBehavior: String,
+    val busyDeliveryMode: String = "followUp",
     val shouldFoldTools: Boolean,
     val activeConversationKey: String,
     val selectedModelId: String,
@@ -134,6 +135,7 @@ internal data class ChatComposerCallbacks(
     val onSetPaseoDelegateParent: (String?) -> Unit,
     val onSetPaseoFoldOverride: (Boolean?) -> Unit,
     val onSetPaseoTurnBehavior: (String) -> Unit,
+    val onSetBusyDeliveryMode: (String) -> Unit = {},
     val onUpdateSwipeQuote: ((ai.antigem.ui.components.ChatComposerSwipeQuote) -> Unit)? = null,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
@@ -367,6 +369,7 @@ internal fun ChatComposerArea(
         activeSubagents.count { it.status.isActive },
         visibleRunSnapshot?.activeSubagentCount ?: 0
     )
+    val serverQueuedCount = activeControls?.queuedCount ?: 0
     val collapsedMetaParts = buildList {
         if (latestPlan != null && latestPlan.steps.isNotEmpty()) {
             add("${latestPlan.completedCount}/${latestPlan.steps.size}")
@@ -374,9 +377,22 @@ internal fun ChatComposerArea(
         if (activeSubagentCount > 0) {
             add(stringResource(R.string.composer_scroll_pill_subagents, activeSubagentCount))
         }
+        if (serverQueuedCount > 0 && size < 2) {
+            add(stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount))
+        }
         if (isPlanModeActive && size < 2) {
             add(stringResource(R.string.composer_scroll_pill_plan_mode))
         }
+    }
+    val canSendWhileRunning = !hasBackendControls ||
+        activeControls?.canSteer == true ||
+        activeControls?.canQueue == true
+    val effectiveDeliveryMode = when {
+        !isActivelyRunning || isPaseoChat -> null
+        activeControls?.canSteer == true && activeControls.canQueue -> state.busyDeliveryMode
+        activeControls?.canSteer == true -> "steer"
+        activeControls?.canQueue == true -> "followUp"
+        else -> null
     }
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
@@ -488,14 +504,15 @@ internal fun ChatComposerArea(
                 )
             }
         } else null,
-        showStopWhileSending = isPaseoChat,
+        showStopWhileSending = isPaseoChat || (hasBackendControls && canSendWhileRunning),
+        allowQueueWhileStreaming = canSendWhileRunning,
         composerActions = null,
         textFieldState = inputState,
         onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
         isStreaming = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         onSendMessage = { text ->
-            if (hasBackendControls && isActivelyRunning && activeControls?.canSteer != true) {
+            if (hasBackendControls && isActivelyRunning && !canSendWhileRunning) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),
@@ -548,6 +565,7 @@ internal fun ChatComposerArea(
             val sendResult = viewModel.sendMessage(
                 content = text,
                 paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
+                deliveryMode = effectiveDeliveryMode,
                 allowAcpConnectionWait = allowAcpConnectionWait,
                 onUndelivered = { failedId, failedText ->
                     val visible = latestConversationKey == failedId &&

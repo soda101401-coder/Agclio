@@ -124,4 +124,6 @@
     <string name="open_code_default_shell_effective_mismatch">The effective shell differs from your selection. Check OpenCode configuration precedence.</string>
     <string name="open_code_default_shell_change_unconfirmed">Could not confirm the shell change. Refresh settings: %1$s</string>
     <string name="open_code_default_shell_unsupported">This OpenCode version does not expose readable shell settings.</string>
+    <string name="open_code_mcp_redacted_headers_hint">%1$d header value(s) are hidden as [REDACTED]. Leave [REDACTED] unchanged to keep the saved secret, replace it to update, or use {env:VAR}.</string>
+    <string name="open_code_mcp_redacted_env_hint">%1$d environment value(s) are hidden as [REDACTED]. Leave [REDACTED] unchanged to keep the saved secret, replace it to update, or use {env:VAR}.</string>
 </resources>

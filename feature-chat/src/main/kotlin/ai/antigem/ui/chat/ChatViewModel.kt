@@ -601,6 +601,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun sendMessage(
         content: String,
         paseoTurnBehavior: String? = null,
+        deliveryMode: String? = null,
         onUndelivered: ((String, String) -> Unit)? = null,
         allowAcpConnectionWait: Boolean = false,
         onOutcome: ((SendMessageResult) -> Unit)? = null,
@@ -612,6 +613,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return sendMessageImpl(
         content = content,
         paseoTurnBehavior = paseoTurnBehavior,
+        deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
         onOutcome = onOutcome,
         allowAcpConnectionWait = allowAcpConnectionWait,

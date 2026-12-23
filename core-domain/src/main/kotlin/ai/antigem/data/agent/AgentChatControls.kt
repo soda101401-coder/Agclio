@@ -162,6 +162,8 @@ data class AgentChatControls(
     val commands: List<AgentControlChoice> = emptyList(),
     val approval: AgentApproval? = null,
     val canSteer: Boolean = false,
+    val canQueue: Boolean = false,
+    val queuedCount: Int = 0,
     val canSend: Boolean = false,
 )
 

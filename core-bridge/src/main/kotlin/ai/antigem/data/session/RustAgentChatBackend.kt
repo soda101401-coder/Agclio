@@ -414,6 +414,7 @@ class RustAgentChatBackend(
         attachments: List<ChatAttachment>,
         conversationId: String? = null,
         paseoTurnBehavior: String? = null,
+        deliveryMode: String? = null,
         onNotSent: (String) -> Unit = {},
         onAccepted: (String) -> Unit = {},
     ): Boolean {
@@ -579,6 +580,8 @@ class RustAgentChatBackend(
                 attachments = sessionAttachments,
                 params = if (provider == ProviderId.CLAUDE) claudeOptions
                     else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior),
+                clientTxnId = java.util.UUID.randomUUID().toString(),
+                deliveryMode = deliveryMode,
                 extraHeaders = headers,
             ).onSuccess {
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)

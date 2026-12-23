@@ -225,4 +225,7 @@
     </string-array>
     <string name="chat_screen_pull_new_chat">上滑新建对话</string>
     <string name="chat_screen_pull_new_chat_release">松开新建对话</string>
+    <string name="composer_delivery_mode_queue">排队等待下轮</string>
+    <string name="composer_delivery_mode_steer">实时引导当前轮</string>
+    <string name="composer_scroll_pill_queued">排队中 %1$d</string>
 </resources>

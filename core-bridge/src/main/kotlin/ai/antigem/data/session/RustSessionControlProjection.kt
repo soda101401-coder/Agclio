@@ -30,6 +30,18 @@ internal fun SessionSnapshot.canSteerNow(
     }
 }
 
+internal fun SessionSnapshot.canQueueNow(
+    capabilities: ProviderCapabilities? = null,
+): Boolean {
+    if (runState.phase != RunPhase.RUNNING) return false
+    val current = capabilities?.takeIf { it.provider == key.provider }
+    return current?.supportsQueue ?: when (key.provider) {
+        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.PASEO,
+        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH -> true
+        ProviderId.ACP -> false
+    }
+}
+
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
@@ -85,7 +97,9 @@ internal fun SessionSnapshot.projectChatControls(
         commands = commands,
         approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }
             else pendingApprovals.firstOrNull()?.toAgentApproval(),
-        canSteer = canSteerNow(capabilities),
+        canSteer = (runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer) || canSteerNow(capabilities),
+        canQueue = canQueueNow(capabilities),
+        queuedCount = canonicalMeta.queuedCount.coerceAtLeast(0),
         canSend = runState.phase != RunPhase.CANCELLING,
     )
 }

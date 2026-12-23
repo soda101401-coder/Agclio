@@ -597,8 +597,12 @@ private fun OpenCodeMcpExpandCard(
                             showDivider = false
                         )
                     }
+                    val redactedHeaderCount = countRedactedLines(d.headers, ':')
                     DsSettingsGroup(1) {
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                        Column(
+                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
                             DsTextField(
                                 value = d.headers,
                                 onValueChange = { d = d.copy(headers = it) },
@@ -609,6 +613,15 @@ private fun OpenCodeMcpExpandCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = "Authorization: Bearer ..."
                             )
+                            if (redactedHeaderCount > 0) {
+                                DsHintBanner(
+                                    text = stringResource(
+                                        R.string.open_code_mcp_redacted_headers_hint,
+                                        redactedHeaderCount
+                                    ),
+                                    tone = DsStatusTone.NEUTRAL
+                                )
+                            }
                         }
                     }
                 } else {
@@ -629,6 +642,7 @@ private fun OpenCodeMcpExpandCard(
                             modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                         ) {
+                            val redactedEnvCount = countRedactedLines(d.env, '=')
                             DsTextField(
                                 value = d.env,
                                 onValueChange = { d = d.copy(env = it) },
@@ -639,6 +653,15 @@ private fun OpenCodeMcpExpandCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = "API_KEY=your_value"
                             )
+                            if (redactedEnvCount > 0) {
+                                DsHintBanner(
+                                    text = stringResource(
+                                        R.string.open_code_mcp_redacted_env_hint,
+                                        redactedEnvCount
+                                    ),
+                                    tone = DsStatusTone.NEUTRAL
+                                )
+                            }
                             Text(
                                 text = serverHint,
                                 style = AgclioDesign.typography.rowSubtitle,
@@ -665,3 +688,9 @@ private fun OpenCodeMcpExpandCard(
         )
     }
 }
+
+private fun countRedactedLines(raw: String, separator: Char): Int =
+    raw.lineSequence().count { line ->
+        val idx = line.indexOf(separator)
+        idx > 0 && line.substring(idx + 1).trim() == "[REDACTED]"
+    }

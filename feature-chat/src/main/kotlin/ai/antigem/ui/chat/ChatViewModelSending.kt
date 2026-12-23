@@ -94,6 +94,7 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
 internal fun ChatViewModel.sendMessageImpl(
     content: String,
     paseoTurnBehavior: String? = null,
+    deliveryMode: String? = null,
     onUndelivered: ((String, String) -> Unit)? = null,
     onOutcome: ((SendMessageResult) -> Unit)? = null,
     allowAcpConnectionWait: Boolean = false,
@@ -115,6 +116,7 @@ internal fun ChatViewModel.sendMessageImpl(
         }
         return sendNow(
             content, paseoTurnBehavior, origin, onUndelivered,
+            deliveryMode = deliveryMode,
             voiceTurn = voiceTurn, contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
         )
     }
@@ -133,7 +135,7 @@ internal fun ChatViewModel.sendMessageImpl(
     }
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
-            content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
+            content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
             allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
         )
     }
@@ -156,7 +158,7 @@ internal fun ChatViewModel.sendMessageImpl(
                 return@launch
             }
             submitPreparedMessage(
-                content, paseoTurnBehavior, origin, onUndelivered, onOutcome,
+                content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
                 allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
             )
         } finally {
@@ -170,6 +172,7 @@ internal fun ChatViewModel.sendMessageImpl(
 private fun ChatViewModel.submitPreparedMessage(
     content: String,
     paseoTurnBehavior: String?,
+    deliveryMode: String?,
     origin: SendOrigin,
     onUndelivered: ((String, String) -> Unit)?,
     onOutcome: ((SendMessageResult) -> Unit)?,
@@ -200,6 +203,7 @@ private fun ChatViewModel.submitPreparedMessage(
     }
     return sendNow(
         content, paseoTurnBehavior, origin, onUndelivered,
+        deliveryMode = deliveryMode,
         contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
     ).also { onOutcome?.invoke(it) }
 }
@@ -226,6 +230,7 @@ internal fun ChatViewModel.sendNow(
     onUndelivered: ((String, String) -> Unit)? = null,
     firstAcpPrompt: AcpFirstPrompt? = null,
     onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
+    deliveryMode: String? = null,
     voiceTurn: PhoneCallTurn? = null,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
@@ -397,6 +402,7 @@ internal fun ChatViewModel.sendNow(
                     content = prompt,
                     attachments = batchAttachments,
                     paseoTurnBehavior = paseoTurnBehavior,
+                    deliveryMode = deliveryMode,
                     onNotSent = recoverUnsent,
                     onAccepted = { acceptedId -> armMemory(acceptedId) },
                 )
@@ -514,7 +520,13 @@ internal fun ChatViewModel.sendNow(
             accepted(acceptedId)
         }
         return if (this is ai.antigem.data.session.RustAgentChatBackend) {
-            sendMessageWithAttachments(prompt, batchAttachments, onNotSent = recoverUnsent, onAccepted = receipt)
+            sendMessageWithAttachments(
+                content = prompt,
+                attachments = batchAttachments,
+                deliveryMode = deliveryMode,
+                onNotSent = recoverUnsent,
+                onAccepted = receipt,
+            )
         } else if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
         } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)

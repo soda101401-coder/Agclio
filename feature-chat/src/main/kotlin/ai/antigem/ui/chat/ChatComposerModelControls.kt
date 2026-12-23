@@ -286,6 +286,29 @@ internal fun ChatComposerModelControls(
                     )
                 )
             )
+        } else if (state.isActivelyRunning && activeControls?.canSteer == true && activeControls.canQueue) {
+            add(
+                ComposerOptionGroup(
+                    category = AgentControlCategory.OTHER,
+                    title = stringResource(R.string.agclio_composer_send_while_running),
+                    advanced = false,
+                    id = "busy-delivery-mode",
+                    options = listOf(
+                        ComposerControlOption(
+                            id = "followUp",
+                            label = stringResource(R.string.composer_delivery_mode_queue),
+                            selected = state.busyDeliveryMode != "steer",
+                            onSelect = { callbacks.onSetBusyDeliveryMode("followUp") }
+                        ),
+                        ComposerControlOption(
+                            id = "steer",
+                            label = stringResource(R.string.composer_delivery_mode_steer),
+                            selected = state.busyDeliveryMode == "steer",
+                            onSelect = { callbacks.onSetBusyDeliveryMode("steer") }
+                        )
+                    )
+                )
+            )
         }
         if (isPaseoChat && state.messages.isNotEmpty()) {
             add(ComposerOptionGroup(

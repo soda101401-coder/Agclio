@@ -100,4 +100,39 @@ class RustSessionControlProjectionTest {
         assertFalse(runningSnapshot(ProviderId.AGY).canSteerNow(null))
         assertFalse(runningSnapshot(ProviderId.DSH).canSteerNow(null))
     }
+
+    @Test
+    fun canQueueAndQueuedCountProjectFromCapabilitiesAndCanonicalMeta() {
+        val openCodeCaps = ProviderCapabilities(
+            provider = ProviderId.OPENCODE,
+            protocol = "http-sse",
+            permissionModel = "opencode_rule_permissions",
+            supportsSteer = false,
+            supportsQueue = true,
+        )
+        val openCodeRunning = runningSnapshot(ProviderId.OPENCODE).copy(
+            canonicalMeta = SessionCanonicalMeta(queuedCount = 2),
+        ).projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
+
+        assertFalse(openCodeRunning.canSteer)
+        assertTrue(openCodeRunning.canQueue)
+        assertEquals(2, openCodeRunning.queuedCount)
+
+        val openCodeIdle = runningSnapshot(ProviderId.OPENCODE, phase = RunPhase.IDLE)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
+        assertFalse(openCodeIdle.canQueue)
+
+        assertTrue(runningSnapshot(ProviderId.CODEX).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.CLAUDE).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.OPENCODE).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.AGY).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.DSH).canQueueNow(null))
+        assertFalse(runningSnapshot(ProviderId.ACP).canQueueNow(null))
+
+        val canonicalSteer = runningSnapshot(ProviderId.ACP).copy(
+            canonicalMeta = SessionCanonicalMeta(canSteer = true, queuedCount = -1),
+        ).projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertTrue(canonicalSteer.canSteer)
+        assertEquals(0, canonicalSteer.queuedCount)
+    }
 }

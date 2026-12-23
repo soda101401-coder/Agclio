@@ -225,4 +225,7 @@
     </string-array>
     <string name="chat_screen_pull_new_chat">Pull up to start a new chat</string>
     <string name="chat_screen_pull_new_chat_release">Release to start a new chat</string>
+    <string name="composer_delivery_mode_queue">Queue for next turn</string>
+    <string name="composer_delivery_mode_steer">Steer active turn</string>
+    <string name="composer_scroll_pill_queued">%1$d queued</string>
 </resources>
