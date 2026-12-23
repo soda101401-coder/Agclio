@@ -20,7 +20,7 @@ impl ProviderDriver for ClaudeDriver {
             supports_queue: true,
             supports_slash_commands: true,
             supports_mcp: true,
-            native_actions_complete: false,
+            native_actions_complete: true,
             native_actions: vec![
                 "steer".to_owned(),
                 "queue_message".to_owned(),

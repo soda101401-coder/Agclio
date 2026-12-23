@@ -363,3 +363,95 @@ fn canonical_meta_syncs_from_native_ext_config_and_disk_reload() {
     assert!(!cleared.canonical_meta.compacting);
     assert_eq!(cleared.canonical_meta.queued_count, 0);
 }
+
+
+#[test]
+fn terminal_run_state_clears_orphaned_approvals_and_seals_streaming_messages() {
+    use super::super::types::ApprovalItem;
+
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "orphan-approval").unwrap();
+    store.apply_delta(
+        &key,
+        SessionDelta::MessageAppend {
+            message_id: "m1".into(),
+            role: "assistant".into(),
+            turn_id: Some("t1".into()),
+            delta: "partial reply".into(),
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: "req-1".into(),
+                kind: "permission".into(),
+                title: "Run bash".into(),
+                preview: Some("cargo test".into()),
+                options: Vec::new(),
+                payload: Value::Null,
+            },
+        },
+    );
+    let mid = store.snapshot(&key).unwrap();
+    assert_eq!(mid.run_state.phase, RunPhase::WaitingApproval);
+    assert_eq!(mid.pending_approvals.len(), 1);
+    assert!(mid.messages[0].streaming);
+
+    store.apply_delta(
+        &key,
+        SessionDelta::RunStateChanged {
+            run_state: RunState {
+                phase: RunPhase::Error,
+                active_turn_id: None,
+                status_text: None,
+                error: Some("stream dropped".into()),
+            },
+        },
+    );
+    let after = store.snapshot(&key).unwrap();
+    assert!(after.pending_approvals.is_empty());
+    assert!(!after.messages[0].streaming);
+    assert_eq!(after.messages[0].meta["aborted"], true);
+}
+
+#[test]
+fn crash_recovery_normalizes_non_terminal_snapshots_and_checkpoints_long_streams() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let key = SessionKey::validated("default", ProviderId::Codex, "crash-recover").unwrap();
+
+    store.apply_delta(
+        &key,
+        SessionDelta::RunStateChanged {
+            run_state: RunState {
+                phase: RunPhase::Running,
+                active_turn_id: Some("t-live".into()),
+                status_text: Some("Streaming".into()),
+                error: None,
+            },
+        },
+    );
+    // Exceed 4 KiB stream checkpoint threshold without sending MessageFinish.
+    let chunk = "x".repeat(5 * 1024);
+    store.apply_delta(
+        &key,
+        SessionDelta::MessageAppend {
+            message_id: "m-stream".into(),
+            role: "assistant".into(),
+            turn_id: Some("t-live".into()),
+            delta: chunk.clone(),
+        },
+    );
+
+    // Simulate daemon restart by reloading from disk.
+    let reloaded = SessionStore::with_home_dir(home.path().to_path_buf());
+    let restored = reloaded.snapshot(&key).unwrap();
+    assert_eq!(restored.run_state.phase, RunPhase::Idle);
+    assert!(restored.run_state.active_turn_id.is_none());
+    assert!(restored.pending_approvals.is_empty());
+    assert_eq!(restored.messages.len(), 1);
+    assert_eq!(restored.messages[0].text, chunk);
+    assert!(!restored.messages[0].streaming);
+    assert_eq!(restored.messages[0].meta["aborted"], true);
+}

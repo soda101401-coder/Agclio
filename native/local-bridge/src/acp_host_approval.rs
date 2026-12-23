@@ -69,12 +69,17 @@ impl Host {
         let mut resolved = Vec::new();
         let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
         let pending: Vec<_> = approvals.iter().filter_map(|((execution, id), route)| {
-            (execution == &channel.execution_id && route.permission
-                && route.profile == key.profile && route.session_id == key.conversation_id)
-                .then_some(id.clone())
+            (execution == &channel.execution_id
+                && route.profile == key.profile
+                && route.session_id == key.conversation_id)
+                .then_some((id.clone(), route.permission))
         }).collect();
-        let outcome = pending.into_iter().try_for_each(|id| {
-            cancel_permission(&channel, &id)?;
+        let outcome = pending.into_iter().try_for_each(|(id, is_permission)| {
+            if is_permission {
+                cancel_permission(&channel, &id)?;
+            } else {
+                send(&channel, encode_response_ok(&id, json!({ "action": "cancel" })))?;
+            }
             let request_id = rpc_id_string(&id);
             approvals.remove(&(channel.execution_id.clone(), id));
             resolved.push(request_id);

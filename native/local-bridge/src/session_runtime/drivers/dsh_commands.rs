@@ -20,8 +20,9 @@ impl ProviderDriver for DshDriver {
             supports_queue: true,
             supports_slash_commands: false,
             supports_mcp: false,
-            native_actions_complete: false,
+            native_actions_complete: true,
             native_actions: vec![
+                "estimate_token_pricing".to_owned(),
                 "list_models".to_owned(),
                 "initialize_default_model".to_owned(),
                 "update_queue".to_owned(),

@@ -17,7 +17,7 @@ pub(crate) fn acp() -> ProviderCapabilities {
         supports_queue: false,
         supports_slash_commands: true,
         supports_mcp: true,
-        native_actions_complete: false,
+        native_actions_complete: true,
         native_actions: vec![
             "session_options".to_owned(),
             "close_session".to_owned(),

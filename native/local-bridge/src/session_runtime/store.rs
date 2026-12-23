@@ -24,6 +24,8 @@ use tokio::sync::broadcast;
 const MAX_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
 const BROADCAST_CAPACITY: usize = 512;
+const STREAM_CHECKPOINT_BYTES: usize = 4 * 1024;
+const STREAM_CHECKPOINT_INTERVAL_MS: i64 = 2_000;
 pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
 const TOOL_OUTPUT_TRUNCATION_MARKER: &str = "\n...[output truncated]...\n";
 
@@ -41,6 +43,8 @@ struct SessionSlot {
     tx: broadcast::Sender<Arc<SessionEventEnvelope>>,
     last_touch_ms: i64,
     durable_revision: u64,
+    unpersisted_stream_bytes: usize,
+    last_persist_ms: i64,
 }
 
 impl SessionSlot {
@@ -48,12 +52,15 @@ impl SessionSlot {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let mut snapshot = SessionSnapshot::empty(key);
         snapshot.bridge_epoch = bridge_epoch;
+        let now = now_ms();
         Self {
             snapshot,
             events: VecDeque::new(),
             tx,
-            last_touch_ms: now_ms(),
+            last_touch_ms: now,
             durable_revision: 0,
+            unpersisted_stream_bytes: 0,
+            last_persist_ms: now,
         }
     }
 
@@ -69,6 +76,8 @@ impl SessionSlot {
             tx,
             last_touch_ms,
             durable_revision,
+            unpersisted_stream_bytes: 0,
+            last_persist_ms: last_touch_ms,
         }
     }
 
@@ -148,7 +157,10 @@ impl SessionStore {
                 if path.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
-                if let Some(snap) = read_snapshot(&path) {
+                if let Some(mut snap) = read_snapshot(&path) {
+                    // Normalize crashed non-terminal snapshots on startup so clients never
+                    // reconnect to zombie Running/WaitingApproval/Cancelling states.
+                    normalize_recovered_snapshot(&mut snap);
                     let key = snap.key.clone();
                     map.insert(key, SessionSlot::from_snapshot(snap, bridge_epoch));
                 }
@@ -323,10 +335,11 @@ impl SessionStore {
         delta: SessionDelta,
         accepts: impl FnOnce(Option<&SessionSnapshot>) -> bool,
     ) -> Option<Arc<SessionEventEnvelope>> {
-        let should_persist = should_persist_delta(&delta);
-        let persistence = if should_persist { self.lock_persistence() } else { None };
+        let delta_is_durable = should_persist_delta(&delta);
+        let stream_bytes = stream_delta_bytes(&delta);
+        let mut persistence = if delta_is_durable { self.lock_persistence() } else { None };
         let epoch = self.bridge_epoch;
-        let (event, persisted_snap) = {
+        let (event, persisted_snap, checkpoint_needed) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             if !accepts(guard.get(key).map(|slot| &slot.snapshot)) { return None; }
             evict_if_needed(&mut guard, key, self.persist_dir.is_some());
@@ -339,6 +352,21 @@ impl SessionStore {
             slot.snapshot.bridge_epoch = epoch;
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
             slot.last_touch_ms = ts;
+            let mut checkpoint_needed = false;
+            if delta_is_durable {
+                slot.unpersisted_stream_bytes = 0;
+                slot.last_persist_ms = ts;
+            } else if stream_bytes > 0 {
+                slot.unpersisted_stream_bytes = slot.unpersisted_stream_bytes.saturating_add(stream_bytes);
+                if self.persist_dir.is_some()
+                    && (slot.unpersisted_stream_bytes >= STREAM_CHECKPOINT_BYTES
+                        || ts.saturating_sub(slot.last_persist_ms) >= STREAM_CHECKPOINT_INTERVAL_MS)
+                {
+                    slot.unpersisted_stream_bytes = 0;
+                    slot.last_persist_ms = ts;
+                    checkpoint_needed = true;
+                }
+            }
             let event = Arc::new(SessionEventEnvelope {
                 key: key.clone(),
                 bridge_epoch: epoch,
@@ -347,14 +375,21 @@ impl SessionStore {
                 delta,
             });
             slot.push_event(event.clone());
-            let snap = should_persist.then(|| slot.snapshot.clone());
-            (event, snap)
+            let snap = (delta_is_durable || checkpoint_needed).then(|| slot.snapshot.clone());
+            (event, snap, checkpoint_needed)
         };
         if let Some(snap) = persisted_snap {
+            // Acquire the persistence lock outside `self.inner` if this was a throttled
+            // mid-stream checkpoint, preserving lock order (persistence -> inner).
+            if checkpoint_needed && persistence.is_none() {
+                persistence = self.lock_persistence();
+            }
             self.persist_snapshot(&snap);
             drop(persistence);
-            if let Some(sync) = &self.sync {
-                sync.sync_snapshot(&snap);
+            if delta_is_durable {
+                if let Some(sync) = &self.sync {
+                    sync.sync_snapshot(&snap);
+                }
             }
         }
         Some(event)
@@ -400,10 +435,20 @@ impl SessionStore {
             return;
         };
         let path = snapshot_file_path(dir, &snapshot.key);
-        if write_json_atomic(&path, snapshot).is_ok() {
-            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(slot) = guard.get_mut(&snapshot.key) {
-                slot.durable_revision = snapshot.revision;
+        match write_json_atomic(&path, snapshot) {
+            Ok(()) => {
+                let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+                if let Some(slot) = guard.get_mut(&snapshot.key) {
+                    if snapshot.revision > slot.durable_revision {
+                        slot.durable_revision = snapshot.revision;
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!(
+                    "[session_runtime] failed to persist snapshot for {}:{}: {}",
+                    snapshot.key.provider, snapshot.key.conversation_id, error
+                );
             }
         }
     }
@@ -421,6 +466,55 @@ fn should_persist_delta(delta: &SessionDelta) -> bool {
             | SessionDelta::ThoughtAppend { .. }
             | SessionDelta::ToolOutputAppend { .. }
     )
+}
+
+fn stream_delta_bytes(delta: &SessionDelta) -> usize {
+    match delta {
+        SessionDelta::MessageAppend { delta, .. }
+        | SessionDelta::ThoughtAppend { delta, .. }
+        | SessionDelta::ToolOutputAppend { delta, .. } => delta.len(),
+        _ => 0,
+    }
+}
+
+fn mark_message_aborted(msg: &mut SessionMessage) {
+    msg.streaming = false;
+    match &mut msg.meta {
+        Value::Object(map) => {
+            map.insert("aborted".to_owned(), Value::Bool(true));
+        }
+        _ => {
+            let mut map = serde_json::Map::new();
+            map.insert("aborted".to_owned(), Value::Bool(true));
+            msg.meta = Value::Object(map);
+        }
+    }
+}
+
+fn seal_streaming_messages(snapshot: &mut SessionSnapshot, aborted: bool) {
+    for msg in &mut snapshot.messages {
+        if msg.streaming {
+            if aborted {
+                mark_message_aborted(msg);
+            } else {
+                msg.streaming = false;
+            }
+        }
+    }
+}
+
+fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
+    let was_non_terminal = matches!(
+        snapshot.run_state.phase,
+        RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+    );
+    if was_non_terminal {
+        snapshot.run_state.phase = RunPhase::Idle;
+        snapshot.run_state.active_turn_id = None;
+        snapshot.run_state.status_text = None;
+        snapshot.pending_approvals.clear();
+        seal_streaming_messages(snapshot, true);
+    }
 }
 
 fn snapshot_file_path(dir: &Path, key: &SessionKey) -> PathBuf {
@@ -650,6 +744,12 @@ fn apply_delta_to_snapshot(
         }
         SessionDelta::RunStateChanged { run_state } => {
             snapshot.run_state = run_state.clone();
+            if matches!(snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
+                && snapshot.run_state.active_turn_id.is_none()
+            {
+                snapshot.pending_approvals.clear();
+                seal_streaming_messages(snapshot, snapshot.run_state.phase == RunPhase::Error);
+            }
         }
         SessionDelta::ApprovalAdded { approval } => {
             if let Some(existing) = snapshot

@@ -22,7 +22,7 @@ impl ProviderDriver for AgyDriver {
             supports_queue: true,
             supports_slash_commands: true,
             supports_mcp: true,
-            native_actions_complete: false,
+            native_actions_complete: true,
             native_actions: vec![
                 "CancelCascadeSteps".to_owned(),
                 "ResolveOutstandingSteps".to_owned(),
