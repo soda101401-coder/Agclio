@@ -49,7 +49,7 @@ private val LINE_COL_SUFFIX_REGEX = Regex(""":\d+(?::\d+)?$""")
 
 internal fun compactFileLabel(label: String, density: Density? = null): String {
     val singleLine = label.replace('\n', ' ')
-    if (estimateFilePillWidthSp(singleLine, hasIcon = true, density = density) <= 236f) return singleLine
+    if (measureUnclampedFilePillWidthSp(singleLine, hasIcon = true, density = density) <= 236f) return singleLine
     val leaf = singleLine.trimEnd('/').substringAfterLast('/')
     return if ('/' in singleLine && leaf.isNotEmpty()) "…/$leaf" else singleLine
 }
@@ -81,7 +81,7 @@ internal fun isDirectoryReference(path: String): Boolean {
         ('/' in withoutQueryOrFragment && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
 }
 
-private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
+private fun measureUnclampedFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
     val chromeDp = (if (hasIcon) 17f else 0f) + 16f // icon 13dp + gap 4dp + hPadding 14dp + border/safety 2dp
     val paint = filePillMeasurePaint.get()!!
     if (density != null) {
@@ -89,12 +89,20 @@ private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, dens
         val measuredPx = try { paint.measureText(label) } catch (_: Throwable) { 0f }
         val textPx = if (measuredPx > 0f || label.isEmpty()) measuredPx else with(density) { (label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()).sp.toPx() }
         val totalPx = textPx + with(density) { chromeDp.dp.toPx() }
-        return with(density) { totalPx.coerceIn(32.dp.toPx(), 236.dp.toPx()).toSp().value }
+        return with(density) { totalPx.toSp().value }
     }
     paint.textSize = 12.2f
     val measuredSp = try { paint.measureText(label) } catch (_: Throwable) { 0f }
     val textSp = if (measuredSp > 0f || label.isEmpty()) measuredSp else label.sumOf { if (it.code < 128) 7.3 else 12.2 }.toFloat()
-    return (textSp + chromeDp).coerceIn(32f, 236f)
+    return textSp + chromeDp
+}
+
+private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
+    val unclampedSp = measureUnclampedFilePillWidthSp(label, hasIcon, density)
+    if (density != null) {
+        return with(density) { unclampedSp.sp.toPx().coerceIn(32.dp.toPx(), 236.dp.toPx()).toSp().value }
+    }
+    return unclampedSp.coerceIn(32f, 236f)
 }
 
 internal fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
