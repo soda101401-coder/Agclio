@@ -23,6 +23,7 @@ sha1.workspace = true
 sha2.workspace = true
 tar.workspace = true
 tokio.workspace = true
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 url.workspace = true
 zip.workspace = true
 

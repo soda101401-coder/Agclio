@@ -11,6 +11,8 @@ pub(super) enum EndpointOwner {
     Direct {
         #[serde(rename = "baseUrl")]
         base_url: String,
+        authority: String,
+        generation: String,
     },
 }
 
@@ -18,7 +20,8 @@ impl EndpointOwner {
     pub(super) fn same_origin(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Hosted { runtime_id: a, .. }, Self::Hosted { runtime_id: b, .. }) => a == b,
-            _ => self == other,
+            (Self::Direct { base_url: a, authority: ah, .. }, Self::Direct { base_url: b, authority: bh, .. }) => a == b && ah == bh,
+            _ => false,
         }
     }
 }
@@ -31,7 +34,11 @@ pub(super) fn session_owner(store: &SessionStore, key: &SessionKey) -> Option<En
                 runtime_id: owner["runtimeId"].as_str()?.to_owned(),
                 generation: owner["generation"].as_str()?.to_owned(),
             }),
-            "direct" => Some(EndpointOwner::Direct { base_url: owner["baseUrl"].as_str()?.to_owned() }),
+            "direct" => Some(EndpointOwner::Direct {
+                base_url: owner["baseUrl"].as_str()?.to_owned(),
+                authority: owner["authority"].as_str()?.to_owned(),
+                generation: owner["generation"].as_str()?.to_owned(),
+            }),
             _ => None,
         }
     }).flatten()
@@ -45,28 +52,49 @@ fn requested_runtime(params: &Value) -> Result<Option<&str>, DriverError> {
     }
 }
 
-fn direct_url(params: &Value) -> Result<Option<(String, String, Option<String>)>, DriverError> {
-    if let Some(raw) = params.get("launchUrl") {
+struct DirectSpec {
+    base_url: String,
+    authority: String,
+    launch_token: Option<String>,
+    cookie: Option<String>,
+}
+
+fn direct_spec(params: &Value) -> Result<Option<DirectSpec>, DriverError> {
+    let (base_url, default_authority, launch_token) = if let Some(raw) = params.get("launchUrl") {
         let launch = raw.as_str().and_then(parse_launch_url)
             .ok_or_else(|| DriverError::bad_request("Invalid DSH launchUrl"))?;
-        return Ok(Some((launch.base_url, launch.authority, Some(launch.token))));
-    }
-    let Some(raw) = params.get("dshBaseUrl").or_else(|| params.get("baseUrl")) else { return Ok(None); };
-    let raw = raw.as_str().map(str::trim).filter(|url| !url.is_empty())
-        .ok_or_else(|| DriverError::bad_request("Invalid DSH baseUrl"))?;
-    let parsed = url::Url::parse(raw)
-        .map_err(|err| DriverError::bad_request(format!("Invalid DSH baseUrl: {err}")))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.query().is_some() ||
-        parsed.fragment().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(DriverError::bad_request("DSH baseUrl must be an HTTP endpoint without credentials"));
-    }
-    let host = parsed.host_str().ok_or_else(|| DriverError::bad_request("Missing DSH host"))?;
-    let authority = match parsed.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_owned(),
+        (launch.base_url, launch.authority, Some(launch.token))
+    } else {
+        let Some(raw) = params.get("dshBaseUrl").or_else(|| params.get("baseUrl")) else { return Ok(None) };
+        let raw = raw.as_str().map(str::trim).filter(|url| !url.is_empty())
+            .ok_or_else(|| DriverError::bad_request("Invalid DSH baseUrl"))?;
+        let parsed = url::Url::parse(raw)
+            .map_err(|_| DriverError::bad_request("Invalid DSH baseUrl"))?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.query().is_some() ||
+            parsed.fragment().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(DriverError::bad_request("DSH baseUrl must be an HTTP endpoint without credentials"));
+        }
+        let host = parsed.host_str().ok_or_else(|| DriverError::bad_request("Missing DSH host"))?;
+        let authority = match parsed.port() { Some(port) => format!("{host}:{port}"), None => host.to_owned() };
+        let token = params["token"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        (parsed.as_str().trim_end_matches('/').to_owned(), authority, token)
     };
-    let token = params["token"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
-    Ok(Some((parsed.as_str().trim_end_matches('/').to_owned(), authority, token)))
+    let authority = params["hostHeader"].as_str().map(str::trim).filter(|s| !s.is_empty())
+        .unwrap_or(&default_authority);
+    if authority.contains('@') || authority.parse::<axum::http::uri::Authority>().is_err() {
+        return Err(DriverError::bad_request("Invalid DSH Host header"));
+    }
+    let cookie = if launch_token.is_none() {
+        params["cookie"].as_str().map(|cookie| {
+            let (name, value) = cookie.split_once('=').ok_or_else(|| DriverError::bad_request("Invalid DSH session cookie"))?;
+            if name != expected_cookie_name(authority) || value.is_empty() || value.contains(';')
+                || reqwest::header::HeaderValue::from_str(cookie).is_err() {
+                return Err(DriverError::bad_request("DSH session cookie does not belong to this Host"));
+            }
+            Ok(cookie.to_owned())
+        }).transpose()?
+    } else { None };
+    Ok(Some(DirectSpec { base_url, authority: authority.to_owned(), launch_token, cookie }))
 }
 
 impl DshDriver {
@@ -109,7 +137,17 @@ impl DshDriver {
         &self, ctx: &DriverContext, params: &Value, owner: Option<&EndpointOwner>,
     ) -> Result<DshEndpoint, DriverError> {
         let explicit = requested_runtime(params)?;
-        let direct = direct_url(params)?;
+        let direct = direct_spec(params)?;
+        let instance = ctx.instance_id.as_deref();
+        let remote_instance = instance.filter(|instance| instance.starts_with("dsh-remote-"));
+        let remote_session = owner.is_some_and(|owner| matches!(owner, EndpointOwner::Direct { .. }));
+        if remote_session || remote_instance.is_some() ||
+            (self.host.is_none() && direct.is_some() && owner.is_none() && explicit.is_none() && instance.is_none()) {
+            if explicit.is_some() || instance.is_some() && remote_instance.is_none() {
+                return Err(DriverError::conflict("DSH direct endpoint cannot use a hosted runtime binding"));
+            }
+            return self.resolve_direct(ctx, owner, remote_instance, direct).await;
+        }
         if let Some(host) = &self.host {
             let runtime = match owner {
                 Some(EndpointOwner::Hosted { runtime_id, .. }) => {
@@ -128,7 +166,7 @@ impl DshDriver {
                 return Err(DriverError::conflict("DSH runtime generation changed; reopen the session"));
             }
             let base_url = active.base_url.trim_end_matches('/').to_owned();
-            if direct.as_ref().is_some_and(|(url, _, _)| *url != base_url) {
+            if direct.as_ref().is_some_and(|spec| spec.base_url != base_url) {
                 return Err(DriverError::conflict("DSH endpoint is not the selected hosted runtime"));
             }
             let parsed = parse_launch_url(&active.launch_url);
@@ -142,31 +180,87 @@ impl DshDriver {
             });
         }
 
-        if explicit.is_some() || ctx.instance_id.is_some() || matches!(owner, Some(EndpointOwner::Hosted { .. })) {
+        if explicit.is_some() || instance.is_some() || matches!(owner, Some(EndpointOwner::Hosted { .. })) {
             return Err(DriverError::unavailable("DSH managed runtime is not available on this bridge"));
         }
-        let mut endpoints = self.direct_endpoints.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((base_url, authority, launch_token)) = direct {
-            let endpoint_owner = EndpointOwner::Direct { base_url: base_url.clone() };
-            if owner.is_some_and(|old| old != &endpoint_owner) {
-                return Err(DriverError::conflict("DSH session belongs to another direct endpoint"));
+        self.resolve_direct(ctx, owner, None, direct).await
+    }
+
+    async fn resolve_direct(
+        &self, ctx: &DriverContext, owner: Option<&EndpointOwner>, instance: Option<&str>, direct: Option<DirectSpec>,
+    ) -> Result<DshEndpoint, DriverError> {
+        let available = || DriverError::unavailable("DSH direct endpoint unavailable; select the intended endpoint");
+        let (ep, replaced) = {
+            let mut endpoints = self.direct_endpoints.lock().unwrap_or_else(|e| e.into_inner());
+            let selected = instance.map(|id| {
+                endpoints.values().find(|ep| ep.profile == ctx.profile
+                    && matches!(&ep.owner, EndpointOwner::Direct { generation, .. } if generation == id))
+                    .cloned().ok_or_else(available)
+            }).transpose()?;
+            if let Some(spec) = direct {
+                let origin = EndpointOwner::Direct {
+                    base_url: spec.base_url.clone(), authority: spec.authority.clone(), generation: String::new(),
+                };
+                if owner.is_some_and(|bound| !bound.same_origin(&origin))
+                    || selected.as_ref().is_some_and(|ep| !ep.owner.same_origin(&origin)) {
+                    return Err(DriverError::conflict("DSH session belongs to another direct endpoint"));
+                }
+                if let Some(selected) = selected { return Ok(selected); }
+                let previous = endpoints.values().find(|ep| ep.profile == ctx.profile && ep.owner.same_origin(&origin)).cloned();
+                let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(previous) = &previous {
+                    let same_token = spec.launch_token.as_ref().is_none_or(|token| previous.launch_token.as_ref() == Some(token));
+                    let same_cookie = spec.cookie.as_ref().is_none_or(|cookie| cookies.get(&previous.transport_key()) == Some(cookie));
+                    if same_token && same_cookie { return Ok(previous.clone()); }
+                }
+                let replaced = previous.map(|previous| previous.transport_key());
+                if let Some(old) = &replaced {
+                    endpoints.remove(old);
+                    cookies.remove(old);
+                }
+                let ep = DshEndpoint {
+                    owner: EndpointOwner::Direct {
+                        base_url: spec.base_url.clone(), authority: spec.authority.clone(), generation: next_id("dsh-remote"),
+                    },
+                    base_url: spec.base_url, authority: spec.authority, launch_token: spec.launch_token, profile: ctx.profile.clone(),
+                };
+                let transport = ep.transport_key();
+                if let Some(cookie) = spec.cookie { cookies.insert(transport.clone(), cookie); }
+                endpoints.insert(transport, ep.clone());
+                (ep, replaced)
+            } else {
+                let ep = if let Some(selected) = selected {
+                    if owner.is_some_and(|bound| !bound.same_origin(&selected.owner)) {
+                        return Err(DriverError::conflict("DSH session belongs to another direct endpoint"));
+                    }
+                    Some(selected)
+                } else if let Some(owner) = owner {
+                    endpoints.get(&(ctx.profile.clone(), owner.clone())).cloned()
+                } else {
+                    let mut available = endpoints.values().filter(|ep| ep.profile == ctx.profile);
+                    let first = available.next();
+                    if available.next().is_none() { first.cloned() } else { None }
+                };
+                (ep.ok_or_else(available)?, None)
             }
-            let ep = DshEndpoint { base_url, authority, launch_token, profile: ctx.profile.clone(), owner: endpoint_owner };
-            let transport = ep.transport_key();
-            if let Some(cookie) = params["cookie"].as_str().filter(|s| !s.is_empty()) {
-                self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(transport.clone(), cookie.to_owned());
-            }
-            endpoints.insert(transport, ep.clone());
-            return Ok(ep);
-        }
-        let ep = if let Some(owner) = owner {
-            endpoints.get(&(ctx.profile.clone(), owner.clone())).cloned()
-        } else {
-            let mut available = endpoints.values().filter(|ep| ep.profile == ctx.profile);
-            let first = available.next();
-            if available.next().is_none() { first.cloned() } else { None }
         };
-        ep.ok_or_else(|| DriverError::unavailable("DSH direct endpoint unavailable; select the intended endpoint"))
+        if let Some(old) = replaced { self.mux_pool.lock().await.remove(&old); }
+        Ok(ep)
+    }
+
+    pub(super) async fn connect_remote(&self, ctx: &DriverContext, params: &Value) -> Result<Value, DriverError> {
+        let spec = direct_spec(params)?.ok_or_else(|| DriverError::bad_request("A DSH remote endpoint is required"))?;
+        let ep = self.resolve_direct(ctx, None, None, Some(spec)).await?;
+        let EndpointOwner::Direct { generation, .. } = &ep.owner else {
+            return Err(DriverError::internal("Expected DSH direct endpoint"));
+        };
+        // Probe the endpoint before selecting a session. The real $events
+        // subscription starts after its session owner is recorded, not here.
+        self.call_rpc(&ep, "account/getState", json!({})).await?;
+        let mut socket = self.open_mux_socket(&ep).await?;
+        let _ = socket.close(None).await;
+        self.check_endpoint_live(&ep).await?;
+        Ok(json!({ "instanceId": generation, "baseUrl": ep.base_url, "authority": ep.authority }))
     }
 
     pub(super) async fn check_endpoint_live(&self, ep: &DshEndpoint) -> Result<(), DriverError> {
@@ -177,6 +271,8 @@ impl DshDriver {
             }) {
                 return Err(DriverError::unavailable("DSH runtime changed; reopen the session"));
             }
+        } else if !self.direct_endpoints.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&ep.transport_key()) {
+            return Err(DriverError::unavailable("DSH remote connection changed; reopen the session"));
         }
         Ok(())
     }

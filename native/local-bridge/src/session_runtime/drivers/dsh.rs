@@ -2,7 +2,7 @@
 //! HTTP RPC (`/api/<endpoint>`), Cookie authentication, and `/api/remote.mux` WebSocket mux.
 
 use crate::{
-    dsh_host::{self, ws_client::{self, WsMessage}},
+    dsh_host,
     protocols::dsh::{
         DshHostEvent, DshMuxFrame, DshRpcOutcome, HOST_EVENTS_ENDPOINT,
         HOST_EVENTS_RESULT_ENDPOINT, REMOTE_MUX_PATH, decode_host_event, decode_mux_frame,
@@ -21,6 +21,7 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{Datelike, FixedOffset, Timelike, TimeZone, Weekday};
+use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
@@ -32,6 +33,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::{mpsc, watch};
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use owner::{EndpointOwner, session_owner};
 
@@ -75,7 +77,7 @@ pub struct DshDriver {
     client: Client,
     no_redirect_client: Client,
     cookies: Arc<Mutex<HashMap<TransportKey, String>>>,
-    direct_endpoints: Mutex<HashMap<TransportKey, DshEndpoint>>,
+    direct_endpoints: Arc<Mutex<HashMap<TransportKey, DshEndpoint>>>,
     owner_commit: Arc<Mutex<()>>,
     mux_pool: Arc<tokio::sync::Mutex<HashMap<TransportKey, Arc<MuxHandle>>>>,
 }
@@ -108,7 +110,7 @@ impl DshDriver {
             client,
             no_redirect_client,
             cookies: Arc::new(Mutex::new(HashMap::new())),
-            direct_endpoints: Mutex::new(HashMap::new()),
+            direct_endpoints: Arc::new(Mutex::new(HashMap::new())),
             owner_commit: Arc::new(Mutex::new(())),
             mux_pool: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
@@ -129,7 +131,7 @@ impl DshDriver {
                 .header("Host", &ep.authority)
                 .send()
                 .await
-                .map_err(|e| DriverError::unavailable(format!("DSH cookie exchange failed: {e}")))?;
+                .map_err(|e| DriverError::unavailable(format!("DSH cookie exchange failed: {}", e.without_url())))?;
             let mut fallback = None;
             for header in resp.headers().get_all(reqwest::header::SET_COOKIE) {
                 let Ok(raw) = header.to_str() else { continue };
@@ -143,7 +145,7 @@ impl DshDriver {
                     self.cookies.lock().unwrap_or_else(|e| e.into_inner()).insert(ep.transport_key(), cookie_hdr.clone());
                     return Ok(cookie_hdr);
                 }
-                if fallback.is_none() {
+                if fallback.is_none() && matches!(ep.owner, EndpointOwner::Hosted { .. }) {
                     fallback = Some(cookie_hdr);
                 }
             }
@@ -253,30 +255,21 @@ impl DshDriver {
                 return Ok(existing.clone());
             }
         }
-        let cookie = self.ensure_cookie(ep).await?;
-        let ws_url = if let Some(rest) = ep.base_url.strip_prefix("http://") {
-            format!("ws://{rest}{REMOTE_MUX_PATH}")
-        } else {
-            return Err(DriverError::unavailable("DSH mux requires loopback ws:// endpoint"));
-        };
-        let headers: Vec<(&str, &str)> = cookie.as_deref().map(|c| vec![("Cookie", c)]).unwrap_or_default();
-        self.check_endpoint_live(ep).await?;
-        let (mut writer, mut reader) = ws_client::connect(&ws_url, &headers)
-            .await
-            .map_err(|e| DriverError::unavailable(format!("DSH /api/remote.mux connect failed: {e}")))?;
+        let socket = self.open_mux_socket(ep).await?;
+        let (mut writer, mut reader) = socket.split();
 
         let events_stream_id = next_id("events");
         let open_events = encode_mux_open(&events_stream_id, HOST_EVENTS_ENDPOINT, json!({}))
             .map_err(|e| DriverError::internal(e.to_string()))?;
         writer
-            .send_text(&open_events)
+            .send(WsMessage::Text(open_events.into()))
             .await
             .map_err(|e| DriverError::unavailable(format!("DSH $events subscribe failed: {e}")))?;
 
         let control_stream_id = next_id("control");
         let open_control = encode_mux_open(&control_stream_id, "session/control", json!({}))
             .map_err(|e| DriverError::internal(e.to_string()))?;
-        writer.send_text(&open_control).await
+        writer.send(WsMessage::Text(open_control.into())).await
             .map_err(|e| DriverError::unavailable(format!("DSH session/control subscribe failed: {e}")))?;
 
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
@@ -292,31 +285,37 @@ impl DshDriver {
         let store = self.store.clone();
         let owner_commit = self.owner_commit.clone();
         let pool_ref = self.mux_pool.clone();
+        let direct_endpoints = self.direct_endpoints.clone();
         let owner = Arc::downgrade(&handle);
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     outbound = rx.recv() => match outbound {
                         Some(text) => {
-                            if writer.send_text(&text).await.is_err() { break; }
+                            if writer.send(WsMessage::Text(text.into())).await.is_err() { break; }
                         }
                         None => break,
                     },
-                    inbound = reader.next_message() => match inbound {
-                        Ok(Some(WsMessage::Ping(data))) => {
-                            let _ = writer.send_pong(&data).await;
+                    inbound = reader.next() => match inbound {
+                        Some(Ok(WsMessage::Ping(_))) => {
+                            // The established framer queues the RFC-required Pong while reading.
+                            if writer.flush().await.is_err() { break; }
                         }
-                        Ok(Some(WsMessage::Text(text))) => {
+                        Some(Ok(WsMessage::Text(text))) => {
                             if let Ok(frame) = decode_mux_frame(&text) {
                                 let _commit = owner_commit.lock().unwrap_or_else(|e| e.into_inner());
+                                if matches!(owner_key.1, EndpointOwner::Direct { .. })
+                                    && !direct_endpoints.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&owner_key) {
+                                    break;
+                                }
                                 handle_mux_frame(
                                     frame, &events_stream_id, &control_stream_id,
                                     &owner_key, &store, &client_id_tx, &streams,
                                 );
                             }
                         }
-                        Ok(Some(WsMessage::Binary(_))) => {}
-                        Ok(None) | Err(_) => break,
+                        Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
+                        Some(Ok(_)) => {},
                     }
                 }
             }
@@ -693,6 +692,8 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
 mod commands;
 #[path = "dsh_owner.rs"]
 mod owner;
+#[path = "dsh_transport.rs"]
+mod transport;
 
 /// Projects native DSH events into `SessionStore`, preserving `suggestedActions`,
 /// `planMode`, native compaction records, thinking, and tool calls.

@@ -37,6 +37,7 @@ impl ProviderDriver for DshDriver {
                 "account_cancel_sign_in".to_owned(),
                 "account_sign_out".to_owned(),
                 "login_launch_token".to_owned(),
+                "connect_remote".to_owned(),
                 "goal_get".to_owned(),
                 "goal_edit".to_owned(),
                 "goal_pause".to_owned(),
@@ -436,6 +437,9 @@ impl ProviderDriver for DshDriver {
         Box::pin(async move {
             if action == "estimate_token_pricing" {
                 return estimate_deepseek_token_pricing(&params);
+            }
+            if action == "connect_remote" {
+                return self.connect_remote(ctx, &params).await;
             }
             // Native catalog/account actions can use an unbound settings key. Actions that
             // name a conversation always require its owner; a bound chat keeps using

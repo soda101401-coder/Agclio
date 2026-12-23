@@ -5,10 +5,24 @@ use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
+    roundtrip_dsh_mux_and_rpc(false).await;
+}
+
+#[tokio::test]
+async fn managed_bridge_uses_rust_native_remote_owner_without_switching_local() {
+    roundtrip_dsh_mux_and_rpc(true).await;
+}
+
+async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     let seen_rpcs: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     let seen_clone = seen_rpcs.clone();
     let app = Router::new()
-        .route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
+        .route("/api/remote.mux", get(move |headers: axum::http::HeaderMap, ws: WebSocketUpgrade| async move {
+            if with_host {
+                assert_eq!(headers["host"], "dsh.fixture");
+                assert_eq!(headers["cookie"], format!("{}=fixture-bound", expected_cookie_name("dsh.fixture")));
+                assert!(!headers.contains_key("origin"));
+            }
             ws.on_upgrade(|mut socket| async move {
                 let mut control_stream_id = None;
                 while let Some(Ok(Message::Text(raw))) = socket.next().await {
@@ -54,9 +68,14 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
                 }
             })
         }))
-        .route("/api/{*endpoint}", post(move |axum::extract::Path(ep): axum::extract::Path<String>, Json(body): Json<Value>| {
+        .route("/api/{*endpoint}", post(move |axum::extract::Path(ep): axum::extract::Path<String>, headers: axum::http::HeaderMap, Json(body): Json<Value>| {
             let seen = seen_clone.clone();
             async move {
+                if with_host {
+                    assert_eq!(headers["host"], "dsh.fixture");
+                    assert_eq!(headers["cookie"], format!("{}=fixture-bound", expected_cookie_name("dsh.fixture")));
+                    assert!(!headers.contains_key("origin"));
+                }
                 seen.lock().unwrap().push((ep.clone(), body["payload"]["args"].clone()));
                 let val = match ep.as_str() {
                     "session/list" => json!({ "items": [{ "sessionId": "sess-1", "title": "Mux Chat", "running": false }] }),
@@ -80,11 +99,30 @@ async fn dsh_driver_real_mux_ws_and_rpc_roundtrip() {
     let server = tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
 
     let store = SessionStore::new();
-    let driver = DshDriver::new(store.clone());
-    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let (_shutdown, receiver) = watch::channel(false);
+    let driver = if with_host { DshDriver::with_host(dsh_host::Host::new("runtime-core".into(), receiver), store.clone()) }
+        else { DshDriver::new(store.clone()) };
+    let mut ctx = DriverContext { profile: "work".into(), ..Default::default() };
     let base = format!("http://{addr}");
-
-    let created = driver.create_session(&ctx, json!({ "dshBaseUrl": base, "cwd": "/repo" })).await.unwrap();
+    let mut creation = json!({ "dshBaseUrl": base, "cwd": "/repo" });
+    if with_host {
+        let settings = SessionKey::validated("work", ProviderId::Dsh, "settings").unwrap();
+        assert!(driver.native_action(&ctx, &settings, "connect_remote",
+            json!({"dshBaseUrl":base,"hostHeader":"dsh.fixture","cookie":"dsh-auth-wrong=private"})).await.is_err());
+        let peer = driver.native_action(&ctx, &settings, "connect_remote", json!({
+            "dshBaseUrl":base,"hostHeader":"dsh.fixture",
+            "cookie":format!("{}=fixture-bound", expected_cookie_name("dsh.fixture")),
+        })).await.unwrap();
+        assert_eq!(peer["authority"], "dsh.fixture");
+        assert!(peer.get("cookie").is_none());
+        ctx.instance_id = Some(peer["instanceId"].as_str().unwrap().to_owned());
+        assert_eq!(driver.list_sessions(&ctx).await.unwrap()[0].key.conversation_id, "sess-1");
+        let foreign = DriverContext { profile: "other".into(), ..ctx.clone() };
+        assert!(driver.list_sessions(&foreign).await.is_err());
+        assert!(driver.list_sessions(&DriverContext { instance_id: None, ..ctx.clone() }).await.is_err());
+        creation = json!({ "cwd": "/repo" });
+    }
+    let created = driver.create_session(&ctx, creation).await.unwrap();
     assert_eq!(created.key.conversation_id, "sess-1");
 
     // Wait briefly for mux snapshot + delta + waterfall approval
