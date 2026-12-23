@@ -66,6 +66,7 @@ object AgentAccountVault {
         val savedAt: Long,
         val usedAt: Long,
         val active: Boolean,
+        val avatarUrl: String? = null,
     )
 
     data class AgyColdState(
@@ -121,6 +122,9 @@ object AgentAccountVault {
             throw t
         }
     }
+
+    fun hasLiveCredentials(context: Context, provider: VaultProvider): Boolean =
+        runCatching { primaryLiveFile(context, provider).let { it.isFile && it.length() > 0L } }.getOrDefault(false)
 
     private fun primaryLiveFile(context: Context, provider: VaultProvider): File = when (provider) {
         VaultProvider.CODEX -> File(AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEX), "auth.json")
@@ -577,6 +581,9 @@ object AgentAccountVault {
                 if (email.isBlank()) return@mapNotNull null
                 val name = obj.optString("name").trim().ifBlank { email }
                 val active = liveEmail.isNotBlank() && email.equals(liveEmail, ignoreCase = true)
+                val avatar = obj.optString("avatarUrl")
+                    .ifBlank { obj.optString("profilePictureUrl") }
+                    .takeIf { it.isNotBlank() }
                 AgyColdAccount(
                     name = name,
                     email = email,
@@ -584,6 +591,7 @@ object AgentAccountVault {
                     savedAt = obj.optLong("savedAt"),
                     usedAt = obj.optLong("usedAt"),
                     active = active,
+                    avatarUrl = avatar,
                 )
             }.distinctBy { it.email.lowercase() }
                 .sortedBy { it.name.lowercase() }

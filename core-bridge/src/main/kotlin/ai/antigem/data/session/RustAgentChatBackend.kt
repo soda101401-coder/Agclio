@@ -193,12 +193,10 @@ class RustAgentChatBackend(
             return headers + prepare(conversationId, owner, start)
         }
         if (!start) return dshHostId()?.let { headers + (AgclioSessionClient.INSTANCE_ID_HEADER to it) } ?: headers
-        val agyOwner = conversationId?.let { id ->
+        val effectiveConversationId = conversationId?.takeUnless(::isDraft)
+        val agyOwner = effectiveConversationId?.let { id ->
             agyHubRuntimeId(id) ?: lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == id }
                 ?.nativeExt?.let { dshText(dshObject(it, "agyHub"), "runtimeId") }
-        }
-        check(prepareAgySession == null || AuthPreferences.isRemoteEndpoint() || conversationId == null || agyOwner != null) {
-            "AGY 会话所属运行环境尚未确认。"
         }
         val runtimeId = preparePaseoSession?.invoke() ?: prepareDshSession?.invoke(dshHostId())
             ?: prepareAgySession?.invoke(agyOwner)
@@ -1039,7 +1037,9 @@ class RustAgentChatBackend(
         _runState.value = run
         _isStreaming.value = run.phase.isActive
         _contextState.value = snap.toContextWindowState()
-        _sessionUsage.value = snap.toSessionUsageSummary()
+        _sessionUsage.value = snap.toSessionUsageSummary(
+            fallbackModelId = _selectedModelId.value.ifBlank { store.currentConversation.value?.modelId.orEmpty() },
+        )
         if (!sameApprovalScope) _pendingApprovals.value = emptyList()
         _pendingApprovals.value = snap.pendingApprovals
         _configOptions.value = snap.configOptions

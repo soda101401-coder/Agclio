@@ -62,7 +62,7 @@ internal fun LocalServerManager.initializeRustHostImpl(context: Context) {
     RustClaudeRuntime.initialize(context)
     if (!rustHostAvailable(context)) return
     val app = context.applicationContext
-    managerScope.launch {
+    scheduleLocalOperation {
         try {
             ensureRustHost(app)
         } catch (cancelled: CancellationException) {
@@ -76,9 +76,13 @@ internal fun LocalServerManager.initializeRustHostImpl(context: Context) {
 internal suspend fun LocalServerManager.ensureRustHostImpl(
     context: Context, userInitiated: Boolean = false,
 ): RustLocalBridge.Session = withContext(Dispatchers.IO) {
+    // Coalesce concurrent callers while a restart is in progress instead of failing with rustHostPaused.
+    rustHostRestartDeferred?.let { pending ->
+        runCatching { kotlinx.coroutines.withTimeout(10_000L) { pending.await() } }
+    }
     rustHostLock.withLock {
         if (userInitiated) rustHostPaused = false
-        check(!rustHostPaused) { "Rust host was stopped. Start it from the connection settings." }
+        check(!rustHostPaused || rustHostRestarting) { "Rust host was stopped. Start it from the connection settings." }
         startRustHostLocked(context)
     }
 }
@@ -89,16 +93,25 @@ internal fun LocalServerManager.startRustHostImpl(context: Context, restart: Boo
     scheduleLocalOperation {
         val previousHost = rustHost
         val recovering = previousHost != null && (restart || (!previousHost.isAlive && !rustHostPaused))
-        val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
-            shutdownSharedHost(captureRecoveryTargets = recovering)
-        } else RetiredLocalServices()
-        // The explicit public-host control is not an Agent startup command.
-        // On restart, recover only the native services that belonged to the retired host.
-        rustHostLock.withLock {
-            rustHostPaused = false
-            startRustHostLocked(app)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rustHostRestartDeferred = gate
+        rustHostRestarting = true
+        try {
+            val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
+                shutdownSharedHost(captureRecoveryTargets = recovering, forRestart = true)
+            } else RetiredLocalServices()
+            // The explicit public-host control is not an Agent startup command.
+            // On restart, recover only the native services that belonged to the retired host.
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(app)
+            }
+            restoreLocalServices(app, retired)
+        } finally {
+            rustHostRestarting = false
+            rustHostRestartDeferred = null
+            gate.complete(Unit)
         }
-        restoreLocalServices(app, retired)
     }
 }
 
@@ -119,10 +132,13 @@ private fun LocalServerManager.projectedRecoveryTargets(host: RustLocalBridge.Se
         DshLocalRuntime.recoveryRuntimeIds(host)
     )
 
-private suspend fun LocalServerManager.shutdownSharedHost(captureRecoveryTargets: Boolean = false): RetiredLocalServices = withContext(NonCancellable) {
-    // Block new launches before asking the native owners to stop.
+private suspend fun LocalServerManager.shutdownSharedHost(
+    captureRecoveryTargets: Boolean = false,
+    forRestart: Boolean = false,
+): RetiredLocalServices = withContext(NonCancellable) {
+    // Block new launches before asking the native owners to stop (unless restarting).
     val (stoppedHost, recovery) = rustHostLock.withLock {
-        rustHostPaused = true
+        if (!forRestart) rustHostPaused = true
         val session = rustHost
         val recovery = if (captureRecoveryTargets && session != null) {
             val inventory = if (session.isAlive) runCatching {
@@ -194,6 +210,11 @@ private fun LocalServerManager.stopRustHostLocked() {
 
 private fun LocalServerManager.startRustHostLocked(context: Context, skipRecoveryRuntimeId: String? = null): RustLocalBridge.Session {
     check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
+    // Clean up any zombie host handle that is no longer alive instead of wedging forever.
+    rustHost?.takeIf { !it.isAlive && !it.processExited }?.let { zombie ->
+        runCatching { zombie.close() }
+        if (zombie.processExited) rustHost = null
+    }
     check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
     rustHost?.takeIf { it.isAlive }?.let {
         publishRustHostStatus(_rustHostStatus.value as? LocalServerStatus.Running ?: LocalServerStatus.Running())
@@ -206,7 +227,13 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
     publishRustHostStatus(LocalServerStatus.Starting)
     try {
         retired?.close()
-        val session = RustLocalBridge.start(context.applicationContext)
+        val session = try {
+            RustLocalBridge.start(context.applicationContext)
+        } catch (firstFailure: Exception) {
+            Log.w(TAG, "Rust host initial start failed, retrying once", firstFailure)
+            Thread.sleep(350)
+            RustLocalBridge.start(context.applicationContext)
+        }
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
@@ -354,7 +381,7 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             }
         }
         if (!healthy || host.processExited) {
-            if (rustHost === host && !rustHostPaused && activeJob?.isActive != true) {
+            if (rustHost === host && !rustHostPaused && !rustHostRestarting && activeJob?.isActive != true) {
                 publishRustHostStatus(LocalServerStatus.Starting)
                 if (host.processExited) {
                     startServerImpl(app, automaticStart = true)

@@ -424,12 +424,8 @@ class AcpSessionFacade private constructor(
         if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub() &&
             LocalServerManager.currentAgyHubRpcBinding(runtimeId) == null
         ) {
-            withTimeoutOrNull(45_000L) {
-                LocalServerManager.ensureAgyHubStarted(app, runtimeId)?.join()
-                LocalServerManager.agyHubStatuses.first { statuses ->
-                    statuses[runtimeId]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
-                }
-            }
+            LocalServerManager.prepareLocalChatHost(app)
+            LocalServerManager.prepareAgyChat(app, runtimeId)
         }
 
         AgyBridgeService.instance.clearNativeLoginFeedback()

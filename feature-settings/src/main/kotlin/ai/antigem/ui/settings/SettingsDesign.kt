@@ -344,6 +344,7 @@ internal fun AgentSettingsStatusHeader(
     status: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     showAvatar: Boolean = false,
+    showVerifiedBadge: Boolean = false,
     avatarUrl: String? = null,
     avatarEmail: String = "",
     avatarName: String = "",
@@ -359,7 +360,7 @@ internal fun AgentSettingsStatusHeader(
                 email = avatarEmail,
                 displayName = avatarName.ifBlank { title },
                 size = 40.dp,
-                showVerifiedBadge = true,
+                showVerifiedBadge = showVerifiedBadge,
             )
         } else {
             ai.antigem.ui.components.AgentBrandLogo(

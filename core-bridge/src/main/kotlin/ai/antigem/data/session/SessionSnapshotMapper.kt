@@ -18,6 +18,7 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
+import ai.antigem.domain.model.ModelUsageRecord
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
@@ -579,12 +580,12 @@ fun SessionSnapshot.toContextWindowState(): ContextWindowState {
     return ContextWindowState(
         isCompacting = compacting,
         currentTokens = if (contextState.usedTokens > 0L) {
-            MetricValue.exact(contextState.usedTokens.toInt(), updatedAtMs)
+            MetricValue.exact(contextState.usedTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), updatedAtMs)
         } else {
             MetricValue.unknown()
         },
         maxContextTokens = if (contextState.maxTokens > 0L) {
-            MetricValue.exact(contextState.maxTokens.toInt(), updatedAtMs)
+            MetricValue.exact(contextState.maxTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), updatedAtMs)
         } else {
             MetricValue.unknown()
         },
@@ -595,8 +596,9 @@ fun SessionSnapshot.toContextWindowState(): ContextWindowState {
 private fun JsonObject.double(key: String): Double? =
     (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
 
-fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
-    val costObj = nativeExt.objOrNull()?.get("cost")?.objOrNull()
+fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): SessionUsageSummary {
+    val extObj = nativeExt.objOrNull()
+    val costObj = extObj?.get("cost")?.objOrNull()
     val costAmount = costObj?.double("amount")?.takeIf { it >= 0.0 }
     val costCurrency = costObj?.str("currency")
     if (
@@ -607,15 +609,35 @@ fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
     ) {
         return SessionUsageSummary.EMPTY
     }
+    val modelId = configOptions.firstOrNull {
+        it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true)
+    }?.value?.let { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }
+        ?: extObj?.let { it.str("modelId") ?: it.str("model") }?.takeIf { it.isNotBlank() }
+        ?: fallbackModelId.takeIf { it.isNotBlank() }
+    val requestCount = messages.count { it.role.equals("assistant", ignoreCase = true) }.coerceAtLeast(1)
+    val modelRecords = modelId?.let { mid ->
+        listOf(
+            ModelUsageRecord(
+                modelId = mid,
+                requestCount = requestCount,
+                inputTokens = usage.inputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                outputTokens = usage.outputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                cacheReadTokens = usage.cachedInputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                costUsd = costAmount,
+            )
+        )
+    } ?: emptyList()
     return SessionUsageSummary(
         conversationId = key.conversationId,
         totalInputTokens = usage.inputTokens,
         totalOutputTokens = usage.outputTokens,
         totalCacheReadTokens = usage.cachedInputTokens,
         reportedTotalTokens = usage.totalTokens.takeIf { it > 0L },
+        totalRequests = requestCount,
         totalCostUsd = costAmount,
         costCurrency = costCurrency,
         source = MetricSource.EXACT,
+        modelRecords = modelRecords,
         updatedAtMs = updatedAtMs,
     )
 }

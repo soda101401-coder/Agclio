@@ -113,7 +113,7 @@ internal object TeamDotModelRouter {
         agentKind: AgentKind,
         modelId: String,
     ): Flow<TeamDotReasoningOption?> {
-        val backend = viewModel.backendRegistry.backendOf(agentKind) as? AgentChatOptionsBackend
+        val backend = viewModel.nativeChatOptionsBackend(null, agentKind)
             ?: return flowOf(null)
         val effectiveModelId = modelId.ifBlank {
             whenever(agentKind, viewModel)

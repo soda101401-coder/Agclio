@@ -34,8 +34,13 @@ internal suspend fun CodexSessionFacade.refreshStatusImpl(showProgress: Boolean)
     val usesRust = client.usesRustRuntime()
     if (usesRust && RustCodexRuntime.existingBinding(application, origin) == null &&
         !ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(AgentKind.CODEX, origin)) {
-        markInactiveIfIdle()
-        return
+        val hasLocalAuth = ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(
+            application, ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX,
+        )
+        if (_login.value == null && !(hasLocalAuth && _state.value == CodexState.READY)) {
+            markInactiveIfIdle()
+            return
+        }
     }
     val result = BridgeStartup.readStatus(retry = !usesRust, onWaiting = {
         if (_state.value != CodexState.READY) _state.value = CodexState.CHECKING

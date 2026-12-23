@@ -72,14 +72,55 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
             leading = if (page == ClaudeSettingsPage.ACCOUNT) {
-                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
+                @Composable {
+                    val email = auth?.email?.takeIf { it.isNotBlank() }.orEmpty()
+                    if (auth?.loggedIn == true && email.isNotBlank()) {
+                        ai.antigem.ui.agents.AccountAvatar(
+                            email = email,
+                            displayName = email,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Settings,
+                            showVerifiedBadge = state == ClaudeStatus.READY,
+                        )
+                    } else {
+                        ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Settings)
+                    }
+                }
             } else null
         ) { onOpen(page) }
+    val claudeTone = when (state) {
+        ClaudeStatus.READY -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
+        ClaudeStatus.SIGNING_IN, ClaudeStatus.CHECKING -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        ClaudeStatus.NOT_INSTALLED, ClaudeStatus.BRIDGE_OUTDATED -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
+        else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
+    }
+    val claudeTitle = listOfNotNull(
+        "Claude Code",
+        auth?.email?.takeIf { it.isNotBlank() },
+        auth?.subscriptionType?.takeIf { it.isNotBlank() }?.let { ai.antigem.ui.agents.claudePlanLabel(it) },
+    ).joinToString(" · ")
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
-        header = header,
+        header = {
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                header?.invoke()
+                ai.antigem.ui.agents.ProviderAccountHeroCard(
+                    agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                    title = claudeTitle,
+                    statusBadge = accountBadge,
+                    statusTone = claudeTone,
+                    cardBg = cardBg,
+                    signedIn = auth?.loggedIn == true,
+                    showVerifiedBadge = state == ClaudeStatus.READY,
+                    avatarEmail = auth?.email.orEmpty(),
+                    avatarName = auth?.email.orEmpty().ifBlank { "Claude" },
+                    lifecycleDot = state == ClaudeStatus.READY,
+                )
+            }
+        },
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             "权限与扩展"

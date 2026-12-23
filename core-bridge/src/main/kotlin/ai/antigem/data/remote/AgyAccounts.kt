@@ -23,7 +23,15 @@ import org.json.JSONObject
  */
 object AgyAccounts {
 
-    data class Account(val name: String, val email: String, val authMethod: String, val savedAt: Long, val usedAt: Long, val active: Boolean)
+    data class Account(
+        val name: String,
+        val email: String,
+        val authMethod: String,
+        val savedAt: Long,
+        val usedAt: Long,
+        val active: Boolean,
+        val avatarUrl: String? = null,
+    )
     data class Current(val signedIn: Boolean, val email: String, val saved: Boolean, val error: String?)
     data class State(
         val supported: Boolean,
@@ -110,7 +118,8 @@ object AgyAccounts {
         val list = buildList {
             if (arr != null) for (i in 0 until arr.length()) {
                 val a = arr.optJSONObject(i) ?: continue
-                add(Account(a.optString("name"), a.optString("email"), a.optString("authMethod"), a.optLong("savedAt"), a.optLong("usedAt"), a.optBoolean("active")))
+                val avatar = a.optString("avatarUrl").ifBlank { a.optString("profilePictureUrl") }.takeIf { it.isNotBlank() }
+                add(Account(a.optString("name"), a.optString("email"), a.optString("authMethod"), a.optLong("savedAt"), a.optLong("usedAt"), a.optBoolean("active"), avatar))
             }
         }
         return State(
@@ -223,7 +232,7 @@ object AgyAccounts {
                             error = null,
                         ),
                         accounts = cold.accounts.map { a ->
-                            Account(a.name, a.email, a.authMethod, a.savedAt, a.usedAt, a.active)
+                            Account(a.name, a.email, a.authMethod, a.savedAt, a.usedAt, a.active, a.avatarUrl)
                         },
                     )
                     _error.value = null
@@ -389,6 +398,15 @@ object AgyAccounts {
         })
     }
 
-    fun delete(email: String, onDone: (Throwable?) -> Unit = {}) =
-        perform("delete", JSONObject().put("email", email), accountChanged = false, onDone)
+    fun delete(email: String, onDone: (Throwable?) -> Unit = {}) {
+        val normalized = email.trim().lowercase()
+        perform("delete", JSONObject().put("email", email), accountChanged = false, onDone = { err ->
+            if (err == null && normalized.isNotEmpty()) {
+                synchronized(autoSavedScopeEmails) {
+                    autoSavedScopeEmails.removeAll { it.endsWith(":$normalized") }
+                }
+            }
+            onDone(err)
+        })
+    }
 }

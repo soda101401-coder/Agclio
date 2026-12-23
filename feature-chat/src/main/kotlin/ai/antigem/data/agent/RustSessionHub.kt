@@ -88,7 +88,12 @@ class RustSessionHub(
                 AgclioSessionClient.CAPABILITY,
             )
         },
-    )
+    ).apply {
+        onWakeRequired = {
+            prepareChatHost?.invoke()
+            true
+        }
+    }
 
     private val backends = EnumMap<ProviderId, RustAgentChatBackend>(ProviderId::class.java)
 

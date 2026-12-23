@@ -50,7 +50,7 @@ object RustAcpRuntime {
             ticket.onExecutorSwitch { runCatching { release() } }
             ticket.arm()
             armed = true
-            val bound = host.call("/api/local/acp/bind", body, timeoutSeconds = 45)
+            val bound = host.call("/api/local/acp/bind", body, timeoutSeconds = 60)
             check(bound.optString("executionId") == ticket.executionId) { "ACP execution ownership changed" }
             Bound(
                 executionId = ticket.executionId,

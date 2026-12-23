@@ -158,19 +158,29 @@ private fun ProviderIconTile(providerId: String, providerName: String) {
 
 /** Settings → OpenCode → Providers: connected accounts, quick connect list, model visibility, and signing in. */
 @Composable
-fun OpenCodeProvidersPage(backend: OpenCodeSessionFacade, onCustomProviderSaved: () -> Unit = {}) {
+fun OpenCodeProvidersPage(
+    backend: OpenCodeSessionFacade,
+    onCustomProviderSaved: () -> Unit = {},
+    onConnectedCountChanged: (Int) -> Unit = {},
+) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    key(backend, runtime.id, remote, endpoint) { OpenCodeProvidersContent(backend, onCustomProviderSaved) }
+    key(backend, runtime.id, remote, endpoint) {
+        OpenCodeProvidersContent(backend, onCustomProviderSaved, onConnectedCountChanged)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OpenCodeProvidersContent(backend: OpenCodeSessionFacade, onCustomProviderSaved: () -> Unit) {
+private fun OpenCodeProvidersContent(
+    backend: OpenCodeSessionFacade,
+    onCustomProviderSaved: () -> Unit,
+    onConnectedCountChanged: (Int) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val loginStates by backend.providerSignIns.collectAsState()
@@ -260,6 +270,7 @@ private fun OpenCodeProvidersContent(backend: OpenCodeSessionFacade, onCustomPro
 
     val connected = integrations.filter { it.connected }
     val connectedIds = remember(connected) { connected.mapTo(HashSet()) { it.id } }
+    LaunchedEffect(connected.size) { onConnectedCountChanged(connected.size) }
 
     SettingsSection {
         DsSectionHeader(

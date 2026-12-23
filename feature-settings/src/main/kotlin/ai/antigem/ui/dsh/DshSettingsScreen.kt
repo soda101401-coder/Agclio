@@ -166,11 +166,22 @@ fun DshSettingsGroup(
         valueColor = valueColor,
         leading = if (page == DshSettingsPage.ACCOUNT) {
             @Composable {
-                AgentBrandLogo(
-                    agent = AgentKind.DSH,
-                    size = BrandLogoSizes.Settings,
-                    tone = BrandLogoTone.BrandColor
-                )
+                val contact = accountState.profile?.contact.orEmpty()
+                val name = accountState.profile?.displayName.orEmpty().ifBlank { contact }
+                if (accountState.signedIn && (contact.isNotBlank() || name.isNotBlank())) {
+                    ai.antigem.ui.agents.AccountAvatar(
+                        email = contact,
+                        displayName = name,
+                        size = BrandLogoSizes.Settings,
+                        showVerifiedBadge = runtimeStatus.phase == DshLocalRuntime.Phase.RUNNING,
+                    )
+                } else {
+                    AgentBrandLogo(
+                        agent = AgentKind.DSH,
+                        size = BrandLogoSizes.Settings,
+                        tone = BrandLogoTone.BrandColor
+                    )
+                }
             }
         } else null
     ) { onOpen(page) }
@@ -189,6 +200,9 @@ fun DshSettingsGroup(
                     phase = runtimeStatus.phase,
                     statusLabel = engineValue,
                     cardBg = cardBg,
+                    signedIn = accountState.signedIn,
+                    avatarEmail = accountState.profile?.contact.orEmpty(),
+                    avatarName = accountState.profile?.displayName.orEmpty(),
                     onTopUp = topUpUrl?.let { url -> { openAgentSignInBrowser(context, url) } }
                 )
             }
@@ -289,11 +303,6 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
 
     LaunchedEffect(backend, installed, remote) {
         if (installed || remote) backend.refreshAccountInfo()
-    }
-    LaunchedEffect(backend, installed, remote, runtimeStatus.installed, runtimeStatus.phase) {
-        if (installed && !remote && runtimeStatus.installed && runtimeStatus.phase == DshLocalRuntime.Phase.STOPPED) {
-            backend.start(autoInstallIfMissing = false)
-        }
     }
 
     OnAppResume {
@@ -705,11 +714,6 @@ private fun DshServerPage(backend: DshChatBackend) {
     LaunchedEffect(backend) {
         backend.probeLocalEngine()
     }
-    LaunchedEffect(backend, remoteBaseUrl, runtimeStatus.installed, runtimeStatus.phase) {
-        if (remoteBaseUrl.isBlank() && runtimeStatus.installed && runtimeStatus.phase == DshLocalRuntime.Phase.STOPPED) {
-            backend.start(autoInstallIfMissing = false)
-        }
-    }
 
     LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
         val current = webConsoleSession ?: return@LaunchedEffect
@@ -833,9 +837,11 @@ private fun DshServerPage(backend: DshChatBackend) {
         }
 
         val metaLines = buildList {
-            runtimeStatus.runtimeId?.let { add(stringResource(R.string.agclio_dsh_native_environment, it)) }
-            runtimeStatus.binaryPath?.let { add(stringResource(R.string.agclio_dsh_native_binary, it)) }
-            runtimeStatus.baseUrl?.let { add(stringResource(R.string.agclio_dsh_native_loopback, it)) }
+            if (ai.antigem.data.preferences.AppBuildConfig.isDebug) {
+                runtimeStatus.runtimeId?.let { add(stringResource(R.string.agclio_dsh_native_environment, it)) }
+                runtimeStatus.binaryPath?.let { add(stringResource(R.string.agclio_dsh_native_binary, it)) }
+                runtimeStatus.baseUrl?.let { add(stringResource(R.string.agclio_dsh_native_loopback, it)) }
+            }
             if (models.isNotEmpty()) add(pluralStringResource(R.plurals.agclio_dsh_native_available_models, models.size, models.size))
         }
         if (metaLines.isNotEmpty()) {

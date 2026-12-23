@@ -3,12 +3,10 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -17,37 +15,25 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
-import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /**
  * Settings → Terminal: self-contained vertical slice backed directly by [AuthPreferences].
- * Subscribes to terminal & SSH preferences only while this page is composed and persists
- * updates through the shared DataStore single source of truth.
+ * Keeps only practical session connection settings (Local vs SSH and SSH connection test).
  */
 @Composable
 internal fun TerminalSettingsScreen(
@@ -60,26 +46,10 @@ internal fun TerminalSettingsScreen(
 
     val sshSettings = authPrefs.sshSettings.collectAsState(initial = null).value
     val useSshTerminal = sshSettings?.useSshTerminal == true
-    val terminalDisplay = authPrefs.terminalDisplay
-    val appearance by terminalDisplay.current.collectAsState()
 
     var isTestingSsh by remember(sshSettings) { mutableStateOf(false) }
     var sshTestStatus by remember(sshSettings) { mutableStateOf<String?>(null) }
     var sshTestTone by remember(sshSettings) { mutableStateOf(DsStatusTone.NEUTRAL) }
-
-    var fontSizeState by remember { mutableIntStateOf(appearance.fontSize) }
-    var isDraggingFontSlider by remember { mutableStateOf(false) }
-    val cursorStyleState = appearance.cursorStyle
-    val bufferSizeState = appearance.bufferSize
-    var expandedAppearanceRow by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(appearance.fontSize) {
-        if (!isDraggingFontSlider) fontSizeState = appearance.fontSize
-    }
-
-    fun toggleAppearanceRow(id: String) {
-        expandedAppearanceRow = if (expandedAppearanceRow == id) null else id
-    }
 
     DsSettingsSubPage {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -160,100 +130,5 @@ internal fun TerminalSettingsScreen(
                 )
             }
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = stringResource(R.string.agclio_terminal_appearance_section))
-            DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.md))
-                        .background(ai.antigem.theme.AppColors.terminalBg)
-                ) {
-                    val cursor = when (cursorStyleState) {
-                        "BLOCK" -> "\u2588"
-                        "UNDERLINE" -> "_"
-                        else -> "\u258F"
-                    }
-                    Text(
-                        "\u276F pwd\n~/projects\n\u276F $cursor",
-                        modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                        color = ai.antigem.theme.AppColors.terminalFg,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = fontSizeState.sp,
-                        lineHeight = (fontSizeState + 6).sp
-                    )
-                }
-            }
-            val cursorOptions = listOf(
-                "BLOCK" to stringResource(R.string.settings_terminal_cursor_block),
-                "UNDERLINE" to stringResource(R.string.settings_terminal_cursor_underline),
-                "BAR" to stringResource(R.string.settings_terminal_cursor_bar)
-            )
-            val bufferOptions = listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "100k")
-            val clampedBuffer = bufferSizeState.coerceAtMost(100000)
-
-            DsSettingsGroup(3) { index ->
-                when (index) {
-                    0 -> {
-                        val expanded = expandedAppearanceRow == "fontSize"
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            val fontSizeLabel = stringResource(R.string.settings_dialog_font_size)
-                            DsSettingsRow(
-                                title = fontSizeLabel,
-                                trailingText = "${fontSizeState} sp",
-                                expanded = expanded,
-                                onClick = { toggleAppearanceRow("fontSize") }
-                            )
-                            DsExpandableContent(expanded = expanded) {
-                                DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = AgclioDesign.spacing.lg,
-                                            end = AgclioDesign.spacing.lg,
-                                            top = AgclioDesign.spacing.sm,
-                                            bottom = AgclioDesign.spacing.md
-                                        )
-                                ) {
-                                    DsSlider(
-                                        value = fontSizeState.toFloat().coerceIn(10f, 24f),
-                                        accessibilityLabel = fontSizeLabel,
-                                        onValueChange = {
-                                            isDraggingFontSlider = true
-                                            fontSizeState = kotlin.math.round(it).toInt()
-                                        },
-                                        onValueChangeFinished = {
-                                            terminalDisplay.setFontSize(fontSizeState)
-                                            isDraggingFontSlider = false
-                                        },
-                                        valueRange = 10f..24f,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    1 -> {
-                        DsOptionRow(
-                            title = stringResource(R.string.settings_dialog_cursor_style),
-                            options = cursorOptions.map { (v, l) -> DsSegmentOption(v, l) },
-                            selected = cursorStyleState,
-                            onSelect = terminalDisplay::setCursorStyle
-                        )
-                    }
-                    else -> {
-                        DsAnchoredChoiceRow(
-                            title = stringResource(R.string.settings_dialog_scrollback_buffer),
-                            options = bufferOptions.map { (value, label) -> DsSegmentOption(value, label) },
-                            selected = clampedBuffer,
-                            onSelect = terminalDisplay::setBufferSize
-                        )
-                    }
-                }
-            }
-        }
-
     }
 }

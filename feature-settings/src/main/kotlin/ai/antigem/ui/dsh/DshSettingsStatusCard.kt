@@ -38,6 +38,9 @@ internal fun DshSettingsStatusCard(
     phase: DshLocalRuntime.Phase,
     statusLabel: String?,
     cardBg: Color,
+    signedIn: Boolean = false,
+    avatarEmail: String = "",
+    avatarName: String = "",
     onTopUp: (() -> Unit)? = null,
 ) {
     val dshTone = when (phase) {
@@ -46,18 +49,30 @@ internal fun DshSettingsStatusCard(
         DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> DsStatusTone.WARNING
         DshLocalRuntime.Phase.STOPPED -> DsStatusTone.NEUTRAL
     }
+    val heroTitle = if (signedIn) {
+        listOfNotNull("DeepSeek DSH", avatarName.ifBlank { avatarEmail }.takeIf { it.isNotBlank() }).joinToString(" · ")
+    } else "DeepSeek DSH"
     DsStatusHeroCard(
-        title = "DeepSeek DSH",
+        title = heroTitle,
         subtitle = balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) },
         statusLabel = if (onTopUp != null) null else statusLabel,
         tone = dshTone,
         lifecycleDot = onTopUp == null && phase == DshLocalRuntime.Phase.RUNNING,
         leading = {
-            AgentBrandLogo(
-                agent = AgentKind.DSH,
-                size = BrandLogoSizes.Settings,
-                tone = BrandLogoTone.BrandColor
-            )
+            if (signedIn && (avatarEmail.isNotBlank() || avatarName.isNotBlank())) {
+                ai.antigem.ui.agents.AccountAvatar(
+                    email = avatarEmail,
+                    displayName = avatarName.ifBlank { avatarEmail },
+                    size = BrandLogoSizes.Settings,
+                    showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING,
+                )
+            } else {
+                AgentBrandLogo(
+                    agent = AgentKind.DSH,
+                    size = BrandLogoSizes.Settings,
+                    tone = BrandLogoTone.BrandColor
+                )
+            }
         },
         trailing = onTopUp?.let { click ->
             {

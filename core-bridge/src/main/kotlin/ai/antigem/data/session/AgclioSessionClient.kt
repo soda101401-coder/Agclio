@@ -517,10 +517,20 @@ class AgclioSessionClient(
                     ?: (errorObj?.get("message") as? JsonPrimitive)?.contentOrNull
                     ?: "SessionRuntime HTTP ${response.code}"
                 val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
+                val stringCode = (obj?.get("code") as? JsonPrimitive)?.contentOrNull
+                    ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull
+                    ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull
                 val errorCode = (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-                    ?: (obj?.get("code") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-                    ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-                throw SessionCommandFailure(msg, outcome, errorCode = errorCode)
+                    ?: stringCode?.toIntOrNull()
+                val wakeRequired = (obj?.get("wakeRequired") as? JsonPrimitive)?.booleanOrNull == true ||
+                    stringCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
+                throw SessionCommandFailure(
+                    message = msg,
+                    outcome = outcome,
+                    errorCode = errorCode,
+                    driverCode = stringCode,
+                    wakeRequired = wakeRequired,
+                )
             }
             return obj
         }
@@ -532,8 +542,12 @@ internal class SessionCommandFailure(
     val outcome: String?,
     cause: Throwable? = null,
     val errorCode: Int? = null,
+    val driverCode: String? = null,
+    val wakeRequired: Boolean = false,
 ) : IOException(message, cause) {
     val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
+    val isRuntimeSleeping = wakeRequired || driverCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
+    val isAuthRequired = driverCode.equals("AUTH_REQUIRED", ignoreCase = true)
     val isQuotaExhausted = errorCode == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
     val isMcpHeaderMismatch = errorCode == AgclioSessionClient.ERR_MCP_HEADER_MISMATCH
     val isUnsupportedProtocolVersion = errorCode == AgclioSessionClient.ERR_UNSUPPORTED_PROTOCOL_VERSION

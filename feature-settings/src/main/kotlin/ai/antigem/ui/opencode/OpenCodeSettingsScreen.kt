@@ -101,11 +101,45 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
                 @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
             } else null
         ) { onOpen(page) }
+    val openCodeTone = when {
+        status?.running == true || state == OpenCodeState.READY -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
+        status?.starting == true -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        state == OpenCodeState.NOT_INSTALLED || !status?.error.isNullOrBlank() -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
+        else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
+    }
+    val openCodeBadge = if (state == OpenCodeState.READY) {
+        status?.version ?: stringResource(openCodeStatusLabelRes(state))
+    } else stringResource(openCodeStatusLabelRes(state))
+    val openCodeConnectedCount = connected.size + (endpoints ?: 0)
+    val openCodeSubtitle = connected.size.takeIf { it > 0 }?.let {
+        stringResource(R.string.agclio_opencode_setup_connected_count, it)
+    } ?: endpoints?.takeIf { it > 0 }?.let {
+        pluralStringResource(R.plurals.agclio_opencode_setup_custom_count, it, it)
+    }
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
-        header = header,
+        header = {
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                header?.invoke()
+                ai.antigem.ui.agents.ProviderAccountHeroCard(
+                    agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                    title = "OpenCode",
+                    subtitle = openCodeSubtitle,
+                    statusBadge = openCodeBadge,
+                    statusTone = openCodeTone,
+                    cardBg = cardBg,
+                    signedIn = openCodeConnectedCount > 0,
+                    showVerifiedBadge = state == OpenCodeState.READY && openCodeConnectedCount > 0,
+                    avatarName = "OpenCode",
+                    lifecycleDot = status?.running == true,
+                    errorSummary = status?.error?.takeIf { it.isNotBlank() && state != OpenCodeState.READY },
+                )
+            }
+        },
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             stringResource(R.string.agclio_opencode_setup_permissions_extensions)
@@ -161,7 +195,10 @@ fun OpenCodeSettingsScreen(
         if (settingsRemote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(settingsContext, settingsRuntime, it)
     }
     val models by backend.availableModels.collectAsState()
+    val connectedProviders by backend.connectedProviders.collectAsState()
     var customs by remember { mutableStateOf<List<OpenCodeCustomProvider>>(emptyList()) }
+    var connectedProviderCount by remember(settingsRuntime.id, settingsRemote, settingsEndpoint) { mutableStateOf(0) }
+    val hasConnectedAccount = connectedProviders.isNotEmpty() || connectedProviderCount > 0 || customs.isNotEmpty()
     var loading by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
     var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -210,7 +247,10 @@ fun OpenCodeSettingsScreen(
                         if (status?.running == true) stringResource(R.string.agent_secondary_running) else stringResource(openCodeStatusLabelRes(state)),
                         status?.version
                     ).joinToString(" · "),
-                    statusColor = agentStatusColor(state)
+                    statusColor = agentStatusColor(state),
+                    showAvatar = hasConnectedAccount,
+                    showVerifiedBadge = state == OpenCodeState.READY && hasConnectedAccount,
+                    avatarName = "OpenCode",
                 )
             }
             SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
@@ -328,12 +368,16 @@ fun OpenCodeSettingsScreen(
 
         // ---- built-in providers: accounts and signing in
         if (page == OpenCodeSettingsPage.PROVIDERS) {
-            OpenCodeProvidersPage(backend, onCustomProviderSaved = { scope.launch { reload() } })
+            OpenCodeProvidersPage(
+                backend = backend,
+                onCustomProviderSaved = { scope.launch { reload() } },
+                onConnectedCountChanged = { connectedProviderCount = it },
+            )
             if (!settingsRemote) {
                 ai.antigem.ui.agents.SavedAccountsVaultCard(
                     provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.OPENCODE,
-                    isSignedIn = state == OpenCodeState.READY,
-                    currentLabel = "OpenCode 凭证快照",
+                    isSignedIn = hasConnectedAccount,
+                    currentLabel = connectedProviders.take(2).joinToString(" · ").ifBlank { "OpenCode ($connectedProviderCount)" },
                     currentEmail = "",
                     currentPlan = "",
                     refreshKey = settingsRuntime.id,

@@ -75,6 +75,16 @@ object RustCodexRuntime {
         return instances[id]?.binding?.takeIf { isActiveBinding(context, it) }
     }
 
+    /** Marks a cached binding as dead after a 409 / `codex_unavailable` response so the next call rebinds cleanly. */
+    fun invalidateBinding(binding: Binding) {
+        binding.terminal.set(true)
+        val slot = instances[binding.runtime.identity.id]
+        if (slot != null && slot.binding === binding) {
+            slot.binding = null
+            instances.changed()
+        }
+    }
+
     fun activeBindings(context: Context): List<Binding> =
         instances.values.mapNotNull { it.binding?.takeIf { binding -> isActiveBinding(context, binding) } }
 

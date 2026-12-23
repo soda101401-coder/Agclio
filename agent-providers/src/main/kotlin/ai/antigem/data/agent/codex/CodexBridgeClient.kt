@@ -244,7 +244,8 @@ class CodexBridgeClient(
 
     private suspend fun execute(request: Request, http: OkHttpClient = client,
         localHttp: OkHttpClient = directClient, binding: RustCodexRuntime.Binding? = null,
-        allowLocalStart: Boolean = true, expectedRemote: String? = null): String = withContext(Dispatchers.IO) {
+        allowLocalStart: Boolean = true, expectedRemote: String? = null,
+        allowRebindRetry: Boolean = true): String = withContext(Dispatchers.IO) {
         if (expectedRemote != null) check(AuthPreferences.isRemoteEndpoint() &&
             AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == expectedRemote.trimEnd('/')) {
             "Codex 所属连接已切换，请刷新。"
@@ -267,6 +268,20 @@ class CodexBridgeClient(
             if (resp.code == 404 && !isJson) throw CodexUnavailableException("这个服务器还不支持 Codex，请更新并重启服务器。", outdated = true)
             if (resp.code == 503 && text.contains("\"disabled\":true")) {
                 throw CodexUnavailableException("服务器启动时关掉了 Codex，请重启服务器后再用。", disabled = true)
+            }
+            if (resp.code == 409 && local != null && (text.contains("codex_unavailable") || text.contains("stale"))) {
+                RustCodexRuntime.invalidateBinding(local)
+                if (allowLocalStart && allowRebindRetry) {
+                    return@withContext execute(
+                        request = request,
+                        http = http,
+                        localHttp = localHttp,
+                        binding = null,
+                        allowLocalStart = true,
+                        expectedRemote = expectedRemote,
+                        allowRebindRetry = false,
+                    )
+                }
             }
             if (!resp.isSuccessful && !isJson) error(text.trim().take(200).ifBlank { "HTTP ${resp.code}" })
             text

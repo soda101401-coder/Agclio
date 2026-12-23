@@ -242,8 +242,14 @@ fun CodexSettingsScreen(
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
-    val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
+    // Local independent Linux shares loopback 127.0.0.1 with Android; default to browser OAuth (keep Device Code as alternate).
     var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
+    var loginFeedback by remember(runtime.identity, remote) { mutableStateOf<String?>(null) }
+    LaunchedEffect(backend) {
+        backend.toasts.collect { msg ->
+            if (msg.isNotBlank()) loginFeedback = msg
+        }
+    }
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
     val hostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
@@ -327,23 +333,30 @@ fun CodexSettingsScreen(
                     Text(l.url, style = AgclioDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                state == CodexState.SIGNED_OUT || state == CodexState.INACTIVE -> {
-                    LaunchedEffect(managedLocal, hostStatus) {
-                        if (managedLocal && (hostStatus is LocalServerStatus.Stopped || hostStatus is LocalServerStatus.Idle)) {
-                            waitingForHost = true
-                            LocalServerManager.startRustHost(context)
-                        }
-                    }
+                state == CodexState.CHECKING -> {
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.agclio_acp_dialog_checking),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state == CodexState.SIGNED_OUT || state == CodexState.INACTIVE -> {
+                    Spacer(Modifier.height(8.dp))
+                    loginFeedback?.let { msg ->
+                        ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.claude_settings_screen_sign_in), msg)
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Text(
                         stringResource(R.string.codex_settings_screen_sign_in_with_the_chatgpt_account_whose),
                         style = AgclioDesign.typography.rowSubtitle
                     )
                     Spacer(Modifier.height(10.dp))
-                    val useDeviceCode = remote || (headless != alternateLogin)
+                    val useDeviceCode = remote || alternateLogin
                     DsButton(
                         text = stringResource(R.string.claude_settings_screen_sign_in),
                         onClick = {
+                            loginFeedback = null
                             backend.startLogin(deviceCode = useDeviceCode)
                         },
                         enabled = !startingLogin,
@@ -378,17 +391,12 @@ fun CodexSettingsScreen(
                         onClick = { backend.startCliJob("install") }
                     )
                 }
-                state != CodexState.READY && state != CodexState.CHECKING -> {
+                state != CodexState.READY -> {
                     Spacer(Modifier.height(8.dp))
                     val failure = (hostStatus as? LocalServerStatus.Error)?.message.takeIf { managedLocal }
                         ?: status?.error
+                        ?: loginFeedback
                     failure?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it) }
-                    LaunchedEffect(managedLocal, hostStatus) {
-                        if (managedLocal && (hostStatus is LocalServerStatus.Stopped || hostStatus is LocalServerStatus.Idle)) {
-                            waitingForHost = true
-                            LocalServerManager.startRustHost(context)
-                        }
-                    }
                     if (managedLocal && hostStatus is LocalServerStatus.Error) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_start),
@@ -398,6 +406,14 @@ fun CodexSettingsScreen(
                                 waitingForHost = true
                                 LocalServerManager.startRustHost(context)
                             }
+                        )
+                    } else {
+                        DsButton(
+                            text = stringResource(R.string.agclio_acp_dialog_refresh),
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !loading,
+                            loading = loading,
+                            onClick = { scope.launch { reload() } }
                         )
                     }
                 }

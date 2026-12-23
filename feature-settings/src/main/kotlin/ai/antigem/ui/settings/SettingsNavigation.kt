@@ -23,3 +23,12 @@ internal fun settingsNavigationPath(
         }
     }.toList().asReversed()
 }
+
+fun providerLoginRouteFor(agent: ai.antigem.domain.model.AgentKind): SettingsSection = when (agent) {
+    ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.AGY_CLI
+    ai.antigem.domain.model.AgentKind.CLAUDE -> SettingsSection.CLAUDE
+    ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX
+    ai.antigem.domain.model.AgentKind.OPENCODE -> SettingsSection.OPENCODE
+    ai.antigem.domain.model.AgentKind.DSH -> SettingsSection.DSH
+    else -> SettingsSection.AGENTS
+}

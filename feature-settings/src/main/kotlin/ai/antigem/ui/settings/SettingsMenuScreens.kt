@@ -239,11 +239,28 @@ private fun MainSettingsMenu(
     ) { onNavigate(section) }
 
     val agentRowTint = MaterialTheme.colorScheme.primary
+    val vaultReady = remember(context) {
+        mapOf(
+            ai.antigem.domain.model.AgentKind.CODEX to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX),
+            ai.antigem.domain.model.AgentKind.CLAUDE to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE),
+            ai.antigem.domain.model.AgentKind.DSH to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH),
+            ai.antigem.domain.model.AgentKind.OPENCODE to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.OPENCODE),
+        )
+    }
+    val agyAccountState by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
+    val agySignedIn = agyAccountState?.accounts?.any { it.active } == true
+    val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
     fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
+        val isSignedIn = when (kind) {
+            ai.antigem.domain.model.AgentKind.AGY -> agySignedIn
+            else -> vaultReady[kind] == true
+        }
         return SettingsRowItem(
             icon = DsIconKind.Agent.vector,
             tint = agentRowTint,
             title = resources.getString(section.titleRes),
+            value = if (isSignedIn) signedInLabel else null,
+            valueColor = if (isSignedIn) QuotaGreen else null,
             glyphTone = SettingsGlyphTone.CONNECTION,
             leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
         ) { onNavigate(section) }
@@ -551,12 +568,36 @@ internal fun AntigravitySettingsMenu(
         cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
         else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
     }
+    val agyAccountState by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
+    val activeAgy = agyAccountState?.accounts?.firstOrNull { it.active }
+    val agyHeroHeader: (@Composable () -> Unit) = {
+        header?.invoke()
+        ai.antigem.ui.agents.ProviderAccountHeroCard(
+            agent = ai.antigem.domain.model.AgentKind.AGY,
+            title = activeAgy?.name?.takeIf { it.isNotBlank() }
+                ?: activeAgy?.email?.takeIf { it.isNotBlank() }
+                ?: "Antigravity",
+            subtitle = activeAgy?.email?.takeIf { it.isNotBlank() }
+                ?: cliValue
+                ?: stringResource(R.string.agclio_settings_not_connected),
+            statusBadge = if (activeAgy != null) stringResource(R.string.claude_settings_screen_signed_in) else stringResource(R.string.agclio_settings_not_connected),
+            statusTone = if (activeAgy != null) ai.antigem.ui.designsystem.DsStatusTone.SUCCESS else ai.antigem.ui.designsystem.DsStatusTone.WARNING,
+            cardBg = cardBg,
+            signedIn = activeAgy != null,
+            showVerifiedBadge = activeAgy != null,
+            avatarUrl = activeAgy?.avatarUrl,
+            avatarEmail = activeAgy?.email.orEmpty(),
+            avatarName = activeAgy?.name.orEmpty(),
+            actionLabel = if (activeAgy == null) stringResource(SettingsSection.AGY_CLI.titleRes) else null,
+            onAction = if (activeAgy == null) ({ onNavigate(SettingsSection.AGY_CLI) }) else null,
+        )
+    }
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         verticalPadding = AgclioDesign.spacing.md,
         groupSpacing = SettingsDesign.GroupSpacing,
-        header = header,
+        header = agyHeroHeader,
         groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions)),
         groups = listOf(
             listOf(

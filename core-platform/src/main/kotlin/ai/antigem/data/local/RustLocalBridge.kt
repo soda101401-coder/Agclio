@@ -348,15 +348,28 @@ object RustLocalBridge {
             }
             val spawnMs = SystemClock.elapsedRealtime() - spawnStartMs
             val process = handle.process
+            val stderrTail = StringBuilder()
             Thread({
                 runCatching { process.errorStream.use { input ->
                     val buffer = ByteArray(4096)
-                    while (input.read(buffer) >= 0) Unit
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (n > 0) {
+                            val chunk = String(buffer, 0, n, Charsets.UTF_8)
+                            synchronized(stderrTail) {
+                                stderrTail.append(chunk)
+                                if (stderrTail.length > 4096) {
+                                    stderrTail.delete(0, stderrTail.length - 4096)
+                                }
+                            }
+                        }
+                    }
                 } }
             }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
                 val readyStartMs = SystemClock.elapsedRealtime()
-                val ready = readReady(handle.process, nonce, 15_000)
+                val ready = readReady(handle.process, nonce, 25_000)
                 val readyMs = SystemClock.elapsedRealtime() - readyStartMs
                 val totalMs = SystemClock.elapsedRealtime() - startMs
                 Log.i(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")
@@ -373,6 +386,10 @@ object RustLocalBridge {
                     generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
+                val tail = synchronized(stderrTail) { stderrTail.toString().trim() }
+                if (tail.isNotEmpty() && failure.message?.contains(tail.take(40)) != true) {
+                    throw IllegalStateException("${failure.message ?: "Rust local bridge start failed"} | stderr: ${tail.takeLast(600)}", failure)
+                }
                 throw failure
             }
         } finally {

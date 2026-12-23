@@ -54,6 +54,8 @@ object LocalServerManager {
     @Volatile internal var rustHost: RustLocalBridge.Session? = null
     internal val teamHost = MutableStateFlow<RustLocalBridge.Session?>(null)
     @Volatile internal var rustHostPaused = false
+    @Volatile internal var rustHostRestarting = false
+    @Volatile internal var rustHostRestartDeferred: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     // The UI projects one foreground Hub; native execution belongs to its runtime.
     internal class PendingHubBind(val session: RustLocalBridge.Session, val plan: RustAgyHubRuntime.Plan)
@@ -285,7 +287,9 @@ object LocalServerManager {
                 agyHubStatuses.first { it[runtimeId]?.phase != AgyHubPreviewPhase.STARTING }
             }
         }
-        check(currentAgyHubRpcBinding(runtimeId) != null) { "AGY Hub 未就绪。" }
+        check(currentAgyHubRpcBinding(runtimeId) != null) {
+            agyHubStatuses.value[runtimeId]?.error?.takeIf { it.isNotBlank() } ?: "AGY Hub 未就绪。"
+        }
         return runtimeId
     }
 

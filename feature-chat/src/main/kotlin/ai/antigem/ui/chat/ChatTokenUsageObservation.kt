@@ -4,6 +4,8 @@ import android.content.Context
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
@@ -15,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -77,15 +80,31 @@ private fun boundTokenObservations(
     }
 
     return when (registry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.PASEO -> emptyFlow() // No cumulative usage source is exposed here.
-        AgentBackendRegistry.Owner.ACP -> registry.acp.sessions.mapNotNull { sessions ->
-            val session = sessions[conversation.id] ?: return@mapNotNull null
-            val transcript = session.transcript
-            if (transcript.conversation.id != conversation.id ||
-                transcript.conversation.sessionId != conversation.sessionId ||
-                transcript.provider.id != conversation.acpProvider
-            ) return@mapNotNull null
-            sample("acp:${transcript.provider.id}", transcript.runtimeId, transcript.accountIdentity, session.sessionUsageSnapshot())
+        AgentBackendRegistry.Owner.PASEO -> (registry.rustHub?.backend(ProviderId.PASEO)?.sessionUsage ?: emptyFlow()).mapNotNull { summary ->
+            if (!summary.hasAnyData || summary.conversationId != conversation.id) return@mapNotNull null
+            sample("paseo", RuntimeEnvironments.current(context).id, null, summary)
+        }
+        AgentBackendRegistry.Owner.ACP -> {
+            val rustAcpUsage = registry.rustHub?.backend(ProviderId.ACP)?.sessionUsage
+                ?: kotlinx.coroutines.flow.flowOf(ai.antigem.domain.model.SessionUsageSummary.EMPTY)
+            combine(rustAcpUsage, registry.acp.sessions) { rustUsage, sessions ->
+                val session = sessions[conversation.id]
+                val providerId = conversation.acpProvider?.takeIf { it.isNotBlank() }
+                    ?: session?.transcript?.provider?.id
+                    ?: "acp"
+                if (rustUsage.hasAnyData && rustUsage.conversationId == conversation.id) {
+                    val runtimeId = session?.transcript?.runtimeId?.takeIf { it.isNotBlank() }
+                        ?: RuntimeEnvironments.current(context).id
+                    sample("acp:$providerId", runtimeId, session?.transcript?.accountIdentity, rustUsage)
+                } else if (session != null) {
+                    val transcript = session.transcript
+                    if (transcript.conversation.id != conversation.id ||
+                        transcript.conversation.sessionId != conversation.sessionId ||
+                        transcript.provider.id != conversation.acpProvider
+                    ) null
+                    else sample("acp:${transcript.provider.id}", transcript.runtimeId, transcript.accountIdentity, session.sessionUsageSnapshot())
+                } else null
+            }.filterNotNull()
         }
         AgentBackendRegistry.Owner.NATIVE -> {
             val backend = registry.backendOf(conversation.agent)
@@ -100,7 +119,15 @@ private fun boundTokenObservations(
 }
 
 private fun AgentChatBackend.boundUsageRuntime(context: Context, id: String): String? = when (this) {
-    is RustAgentChatBackend -> if (provider == ProviderId.AGY) LocalServerManager.agyHubCascadeRuntimeId(context, id) else null
+    is RustAgentChatBackend -> when (provider) {
+        ProviderId.AGY -> LocalServerManager.agyHubCascadeRuntimeId(context, id)
+            ?: RuntimeEnvironments.current(context).id
+        ProviderId.CLAUDE -> RustClaudeRuntime.runtimeIdForSession(context, id)
+            ?: RuntimeEnvironments.current(context).id
+        ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH, ProviderId.ACP ->
+            RuntimeEnvironments.current(context).id
+        else -> null
+    }
     is DshChatBackend -> nativeRuntimeId(id)
     else -> null
 }

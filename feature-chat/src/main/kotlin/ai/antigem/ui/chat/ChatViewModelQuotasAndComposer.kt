@@ -40,7 +40,7 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
                 ) put(snapshot.conversationId, snapshot)
             }
             dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
-            putAll(acp)
+            acp.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
             putAll(paseo)
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())

@@ -13,6 +13,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import ai.antigem.data.agent.opencode.str
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -106,6 +108,55 @@ internal fun CodexSessionFacade.startImpl() {
             RustCodexRuntime.bindingRevision.collect {
                 localTeam.onBindingsChanged()
                 publishLogin()
+            }
+        }
+        // Lightweight /api/codex/ws listener solely for account/login completion & account updates.
+        launch {
+            combine(
+                RustCodexRuntime.bindingRevision,
+                _login,
+                LocalAgentLifecycleSignal.window,
+            ) { _, activeLogin, window ->
+                val activeBinding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application) else null
+                val shouldListen = window.foreground && (activeLogin != null || !client.usesRustRuntime() || activeBinding != null)
+                if (shouldListen) activeBinding to (activeLogin?.loginId ?: "") else null
+            }.distinctUntilChanged().collectLatest { target ->
+                if (target == null) return@collectLatest
+                val binding = target.first
+                while (isActive) {
+                    runCatching {
+                        client.eventsOnBinding(0L, binding).collect { ev ->
+                            if (ev is CodexSocketEvent.Frame) {
+                                val frame = ev.frame
+                                val frameType = frame.str("type")
+                                if (frameType == "bridge_state") {
+                                    val completion = frame["loginCompletion"] as? JsonObject
+                                    val cid = completion?.str("loginId") ?: completion?.str("id")
+                                    if (!cid.isNullOrBlank() && completion != null) completeLogin(cid, completion, binding)
+                                } else if (frameType == "bridge_line") {
+                                    val line = frame["line"] as? JsonObject ?: frame
+                                    val method = line.str("method")
+                                    val params = line["params"] as? JsonObject
+                                    when (method) {
+                                        "account/login/completed" -> {
+                                            val cid = params?.str("loginId") ?: params?.str("id")
+                                            if (!cid.isNullOrBlank() && params != null) completeLogin(cid, params, binding)
+                                        }
+                                        "account/updated",
+                                        "mcpServer/oauthLogin/completed" -> {
+                                            val origin = defaultAccountScope()
+                                            if (controlsDefault(binding)) {
+                                                refreshAccountOn(binding, origin)
+                                                refreshModels()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    delay(2_000)
+                }
             }
         }
         if (!client.usesRustRuntime()) {

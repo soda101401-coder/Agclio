@@ -99,11 +99,12 @@ internal class TokenUsageLedgerState(private val checkpointSalt: String) {
         val normalizedEngine = engineId.trim().ifBlank { "unknown" }
         val sessionKey = checkpointKey(normalizedEngine, accountScope, summary.conversationId)
         val sessionCheckpoints = checkpoints.getOrPut(sessionKey) { LinkedHashMap() }
-        val validTime = summary.updatedAtMs in enabledSinceMs..nowMs
+        val effectiveUpdatedAtMs = if (summary.updatedAtMs > 0L) summary.updatedAtMs else nowMs
+        val validTime = effectiveUpdatedAtMs in enabledSinceMs..(nowMs + 60_000L)
         val isLive = summary.source == MetricSource.EXACT || summary.source == MetricSource.ESTIMATED
-        val canCountFirst = sessionCreatedAtMs in enabledSinceMs..nowMs &&
-            summary.totalRequests == 1 && summary.updatedAtMs >= sessionCreatedAtMs
-        val zoned = Instant.ofEpochMilli(if (validTime) summary.updatedAtMs else nowMs).atZone(zoneId)
+        val canCountFirst = sessionCreatedAtMs in enabledSinceMs..(nowMs + 60_000L) &&
+            summary.totalRequests == 1 && effectiveUpdatedAtMs >= sessionCreatedAtMs
+        val zoned = Instant.ofEpochMilli(if (validTime) effectiveUpdatedAtMs.coerceAtMost(nowMs) else nowMs).atZone(zoneId)
         val dayKey = zoned.toLocalDate().toString()
         val hour = zoned.hour.coerceIn(0, 23)
 

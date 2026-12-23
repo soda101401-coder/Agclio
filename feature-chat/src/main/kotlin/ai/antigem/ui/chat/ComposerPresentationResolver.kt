@@ -83,13 +83,14 @@ internal fun resolveComposerAvailability(
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && when {
-        hasBackendControls -> activeControls?.connection == AgentConnection.READY
+        hasBackendControls -> activeControls != null &&
+            (activeControls.connection == AgentConnection.READY || (canWake && activeControls.options.isNotEmpty()))
         state.isPaseoChat -> state.paseoConnected
-        state.isClaudeChat -> claudeChatState == ClaudeStatus.READY
-        state.isCodexChat -> codexState.isComposerOnline && codexState != CodexState.SIGNED_OUT
-        state.isOpenCodeChat -> !openCodeState.isBlocking
-        state.isDshChat -> state.dshConnected
-        else -> !state.agyNotInstalled && systemState.canSend
+        state.isClaudeChat -> claudeChatState == ClaudeStatus.READY || (canWake && isAuth)
+        state.isCodexChat -> (codexState.isComposerOnline || canWake) && codexState != CodexState.SIGNED_OUT
+        state.isOpenCodeChat -> !openCodeState.isBlocking || canWake
+        state.isDshChat -> state.dshConnected || (canWake && isAuth)
+        else -> !state.agyNotInstalled && (systemState.canSend || (canWake && isAuth))
     }
     val offlineOverride = when {
         state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label

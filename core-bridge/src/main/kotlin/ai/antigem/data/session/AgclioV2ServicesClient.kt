@@ -7,9 +7,13 @@ import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -394,15 +398,39 @@ class AgclioV2ServicesClient(
 
     // ---- Shared HTTP Execution ----
 
+    var onWakeRequired: (suspend (BridgeApiException) -> Boolean)? = null
+
+    private fun parseBridgeFailure(obj: JsonObject?, fallbackMessage: String, httpStatus: Int? = null): BridgeApiException {
+        val errorEl = obj?.get("error")
+        val errorObj = errorEl as? JsonObject
+        val msg = (errorEl as? JsonPrimitive)?.contentOrNull
+            ?: (errorObj?.get("message") as? JsonPrimitive)?.contentOrNull
+            ?: obj?.get("message")?.jsonPrimitive?.contentOrNull
+            ?: fallbackMessage
+        val rawCode = (obj?.get("code") as? JsonPrimitive)?.contentOrNull
+            ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull
+            ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull
+        val numericCode = rawCode?.toIntOrNull()
+            ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        val wakeRequired = (obj?.get("wakeRequired") as? JsonPrimitive)?.booleanOrNull == true ||
+            rawCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
+        val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
+        return BridgeApiException(
+            message = msg,
+            code = rawCode,
+            numericCode = numericCode,
+            wakeRequired = wakeRequired,
+            httpStatus = httpStatus,
+            outcome = outcome,
+        )
+    }
+
     private suspend fun executeCheckedEnvelope(request: Request): String {
         val raw = executeRawSuccess(request)
         val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             ?: throw IOException("Invalid JSON response from bridge")
         if (obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
-            val err = obj["error"]?.jsonPrimitive?.contentOrNull
-                ?: obj["message"]?.jsonPrimitive?.contentOrNull
-                ?: "Bridge request failed"
-            throw IOException(err)
+            throw parseBridgeFailure(obj, "Bridge request failed")
         }
         return raw
     }
@@ -943,9 +971,12 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun getRuntimeLifecycle(
+    private val _runtimeSlots = MutableStateFlow<Map<String, RuntimeSlotState>>(emptyMap())
+    val runtimeSlots: StateFlow<Map<String, RuntimeSlotState>> = _runtimeSlots.asStateFlow()
+
+    suspend fun getRuntimeLifecycleWithStatus(
         extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<RuntimeLifecyclePolicy> = withContext(Dispatchers.IO) {
+    ): Result<RuntimeLifecycleResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url("${baseUrl()}/api/v2/runtime/lifecycle")
@@ -953,9 +984,15 @@ class AgclioV2ServicesClient(
                 .get()
                 .build()
             val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw).lifecycle
+            val decoded = SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw)
+            if (decoded.runtimes.isNotEmpty()) _runtimeSlots.value = decoded.runtimes
+            decoded
         }
     }
+
+    suspend fun getRuntimeLifecycle(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<RuntimeLifecyclePolicy> = getRuntimeLifecycleWithStatus(extraHeaders).map { it.lifecycle }
 
     suspend fun setRuntimeLifecycle(
         request: RuntimeLifecycleUpdateRequest,
@@ -976,22 +1013,26 @@ class AgclioV2ServicesClient(
     private suspend fun executeRawSuccess(
         request: Request,
         authorizer: (suspend (Request) -> Request)? = requestAuthorizer,
+        allowWakeRetry: Boolean = true,
     ): String {
         val authorized = try {
             authorizer?.invoke(request) ?: request
         } catch (cancelled: CancellationException) {
             throw cancelled
         }
-        client.newCall(authorized).execute().use { response ->
+        val failure: BridgeApiException? = client.newCall(authorized).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
-                val err = obj?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: obj?.get("message")?.jsonPrimitive?.contentOrNull
-                    ?: "HTTP ${response.code}"
-                throw IOException(err)
-            }
-            return raw
+            if (response.isSuccessful) return raw
+            val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+            parseBridgeFailure(obj, "HTTP ${response.code}", httpStatus = response.code)
         }
+        if (failure != null) {
+            if (allowWakeRetry && failure.isRuntimeSleeping) {
+                val woken = runCatching { onWakeRequired?.invoke(failure) == true }.getOrDefault(false)
+                if (woken) return executeRawSuccess(request, authorizer, allowWakeRetry = false)
+            }
+            throw failure
+        }
+        throw IOException("Unexpected empty bridge response")
     }
 }

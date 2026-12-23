@@ -130,9 +130,16 @@ internal fun LocalServerManager.launchAgyHubStart(
                 val current = instance.binding
                 if (!restart && current?.session?.isAlive == true) {
                     if (instance.observer?.isActive == true && instance.status.phase in setOf(
-                            AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING, AgyHubPreviewPhase.UNREACHABLE
+                            AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING
                         )) {
                         warmupHost?.invoke()
+                        return@withLock
+                    }
+                    // UNREACHABLE with no live RPC binding must recover instead of silently deadlocking.
+                    if (instance.status.phase == AgyHubPreviewPhase.UNREACHABLE && instance.rpc == null) {
+                        if (supportsAgyHub(app, runtime)) {
+                            restartStandaloneHubLocked(app, runtime, restart = true, warmupHost = warmupHost)
+                        }
                         return@withLock
                     }
                     // An ended observer does not imply that the CLI exited.

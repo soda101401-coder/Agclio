@@ -700,10 +700,42 @@ data class RuntimeLifecycleUpdateRequest(
 )
 
 @Serializable
+data class RuntimeSlotState(
+    val activeCount: Int = 0,
+    val state: String = "sleeping",
+) {
+    val isWarm: Boolean get() = state.equals("warm", ignoreCase = true) || activeCount > 0
+}
+
+@Serializable
 data class RuntimeLifecycleResponse(
     val success: Boolean = false,
     val lifecycle: RuntimeLifecyclePolicy = RuntimeLifecyclePolicy(),
+    val runtimes: Map<String, RuntimeSlotState> = emptyMap(),
 )
+
+/**
+ * Structured error from the Rust local bridge preserving string/numeric `DriverError` codes
+ * and the `wakeRequired` / `RUNTIME_SLEEPING` signal while remaining an [java.io.IOException].
+ */
+class BridgeApiException(
+    message: String,
+    val code: String? = null,
+    val numericCode: Int? = null,
+    val wakeRequired: Boolean = false,
+    val httpStatus: Int? = null,
+    val outcome: String? = null,
+    cause: Throwable? = null,
+) : java.io.IOException(message, cause) {
+    val isRuntimeSleeping: Boolean
+        get() = wakeRequired || code.equals("RUNTIME_SLEEPING", ignoreCase = true)
+    val isAuthRequired: Boolean
+        get() = code.equals("AUTH_REQUIRED", ignoreCase = true) || httpStatus == 401
+    val isCliNotFound: Boolean
+        get() = code.equals("CLI_NOT_FOUND", ignoreCase = true)
+    val isStartupTimeout: Boolean
+        get() = code.equals("STARTUP_TIMEOUT", ignoreCase = true)
+}
 
 @Serializable
 data class PreflightToolStatus(

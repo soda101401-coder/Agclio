@@ -361,7 +361,9 @@ internal fun RustHostControls() {
             (status as? LocalServerStatus.Error)?.let {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
             }
-            connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (AppBuildConfig.isDebug) {
+                connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             version?.let { Text(stringResource(R.string.rust_host_version_label, it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (status is LocalServerStatus.Error) {
@@ -403,14 +405,16 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             errorMessage?.takeIf { it.isNotBlank() }?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
-            if (detail.isNotBlank() && detail != errorMessage) {
-                Text(detail, style = AgclioDesign.typography.rowSubtitle, color = subtle)
-            }
-            Text("SSH: " + ssh.message, style = AgclioDesign.typography.rowSubtitle,
-                color = if (ssh.connected) dsStatusContentColor(DsStatusTone.SUCCESS) else subtle)
-            if (tunnels.isNotEmpty()) {
-                Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AgclioDesign.typography.rowSubtitle, color = subtle)
-                tunnels.forEach { Text("• $it", style = AgclioDesign.typography.codeInline, color = subtle) }
+            if (AppBuildConfig.isDebug || status is LocalServerStatus.Error) {
+                if (detail.isNotBlank() && detail != errorMessage) {
+                    Text(detail, style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                }
+                Text("SSH: " + ssh.message, style = AgclioDesign.typography.rowSubtitle,
+                    color = if (ssh.connected) dsStatusContentColor(DsStatusTone.SUCCESS) else subtle)
+                if (tunnels.isNotEmpty()) {
+                    Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                    tunnels.forEach { Text("• $it", style = AgclioDesign.typography.codeInline, color = subtle) }
+                }
             }
         }
         val running = status is LocalServerStatus.Running

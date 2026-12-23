@@ -249,7 +249,7 @@ fun AgyAccountsCard(
                             st.accounts.forEach { acc ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AccountAvatar(
-                                        avatarUrl = if (acc.active) auth.profilePictureUrl else null,
+                                        avatarUrl = (if (acc.active) auth.profilePictureUrl else null) ?: acc.avatarUrl,
                                         email = acc.email,
                                         displayName = acc.name,
                                         size = 32.dp,

@@ -44,6 +44,7 @@ private data class AgyAccountRowItem(
     val title: String,
     val subtitle: String? = null,
     val icon: ImageVector? = null,
+    val leading: (@Composable () -> Unit)? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val showChevron: Boolean = false,
@@ -167,11 +168,22 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         // 1. Account & Login at the very top
         DsSectionHeader(stringResource(R.string.accounts_ui_accounts))
         val accountRows = buildList {
+            val accountEmail = account?.email?.takeIf { it.isNotBlank() }
             add(
                 AgyAccountRowItem(
-                    title = account?.email ?: stringResource(R.string.agclio_agy_account_status),
+                    title = accountEmail ?: stringResource(R.string.agclio_agy_account_status),
                     subtitle = statusText,
-                    icon = DsRoundedIcons.Account,
+                    icon = if (signedIn || accountEmail != null) null else DsRoundedIcons.Account,
+                    leading = if (signedIn || accountEmail != null) {
+                        {
+                            AccountAvatar(
+                                email = accountEmail.orEmpty(),
+                                displayName = accountEmail.orEmpty().ifBlank { "AGY" },
+                                size = 32.dp,
+                                showVerifiedBadge = signedIn,
+                            )
+                        }
+                    } else null,
                 )
             )
             if (showLoginActions) {
@@ -268,6 +280,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 title = row.title,
                 subtitle = row.subtitle,
                 icon = row.icon,
+                leading = row.leading,
                 enabled = row.enabled,
                 destructive = row.destructive,
                 showChevron = row.showChevron,

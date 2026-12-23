@@ -15,7 +15,10 @@ import ai.antigem.data.remote.SlashCommandsCache
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.toAgentControl
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.domain.model.AgentKind
@@ -35,6 +38,7 @@ import ai.antigem.domain.model.ToolCall
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -75,7 +79,7 @@ class AgySessionFacade(
     private val v2Services: AgclioV2ServicesClient,
     val agyHubClient: AgyHubClient = AgyHubClient(),
     val agyBridgeService: AgyBridgeService = AgyBridgeService.instance,
-) {
+) : AgentChatOptionsBackend {
     data class NativeVoiceStart(
         val conversationId: String,
         val localBinding: LocalServerManager.AgyHubRpcBinding?,
@@ -99,6 +103,25 @@ class AgySessionFacade(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val messages: StateFlow<List<ChatMessage>> = rustBackend.messages
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
+
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
+        rustBackend.configOptions.map { options ->
+            options
+                .filterNot { it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true) }
+                .map { it.toAgentControl() }
+        }.distinctUntilChanged()
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val current = rustBackend.currentConversation.value
+        if (current?.id != conversationId || (current == null && conversationId != null)) return
+        val option = rustBackend.configOptions.value.firstOrNull { it.id == optionId } ?: return
+        val value: JsonElement = if (option.controlType.equals("boolean", ignoreCase = true)) {
+            JsonPrimitive(choiceId.equals("true", ignoreCase = true))
+        } else {
+            JsonPrimitive(choiceId)
+        }
+        rustBackend.updateConfig(buildJsonObject { put(optionId, value) })
+    }
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = rustBackend.isStreaming
 
     val isServerOnline: StateFlow<Boolean?> = hubStatus
@@ -130,9 +153,27 @@ class AgySessionFacade(
     ) { approvals, rows, conversation ->
         val id = conversation?.id ?: return@combine emptyList()
         val active = approvals.mapTo(HashSet()) { it.requestId }
-        rows.asSequence().filter { it.conversationId == id }.flatMap { message ->
+        val matched = rows.asSequence().filter { it.conversationId == id }.flatMap { message ->
             message.toolCalls.asSequence().filter { it.id in active }.map { PendingToolApproval(it, message.id) }
-        }.distinctBy { it.toolCall.id }.toList()
+        }.distinctBy { it.toolCall.id }.toMutableList()
+        val matchedIds = matched.mapTo(HashSet()) { it.toolCall.id }
+        val fallbackMsgId = rows.lastOrNull { it.conversationId == id }?.id ?: id
+        approvals.filter { it.requestId !in matchedIds }.forEach { item ->
+            matched.add(
+                PendingToolApproval(
+                    toolCall = ai.antigem.domain.model.ToolCall(
+                        id = item.requestId,
+                        name = item.kind.ifBlank { "tool" },
+                        command = item.preview?.takeIf { it.isNotBlank() } ?: item.title,
+                        status = "PENDING_APPROVAL",
+                        interactionType = item.kind.takeIf { it.isNotBlank() },
+                        actionTitle = item.title.takeIf { it.isNotBlank() },
+                    ),
+                    messageId = fallbackMsgId,
+                )
+            )
+        }
+        matched
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
@@ -222,7 +263,7 @@ class AgySessionFacade(
         val active = rustBackend.currentConversation.value?.takeIf {
             it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !it.isCloud && !rustBackend.isDraft(it.id)
         }
-        if (active == null) RuntimeEnvironments.current(application).id else nativeRuntimeId(active.id)
+        if (active == null) RuntimeEnvironments.current(application).id else nativeRuntimeId(active.id) ?: RuntimeEnvironments.current(application).id
     } else null
 
     private fun captureAccountTarget(runtimeId: String?, strictAccount: Boolean = true): AgyHubPinnedOperation {
@@ -352,12 +393,8 @@ class AgySessionFacade(
                 if (LocalServerManager.ownsAgyHub() && targetRuntimeId != null &&
                     LocalServerManager.currentAgyHubRpcBinding(targetRuntimeId) == null
                 ) {
-                    withTimeoutOrNull(45_000L) {
-                        LocalServerManager.ensureAgyHubStarted(application, targetRuntimeId)?.join()
-                        LocalServerManager.agyHubStatuses.first { statuses ->
-                            statuses[targetRuntimeId]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
-                        }
-                    }
+                    LocalServerManager.prepareLocalChatHost(application)
+                    LocalServerManager.prepareAgyChat(application, targetRuntimeId)
                 }
                 val pinned = runCatching { captureAccountTarget(targetRuntimeId, strictAccount = false) }
                     .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
@@ -429,15 +466,11 @@ class AgySessionFacade(
         val local = manager.ownsAgyHub()
         val target = if (local) {
             if (rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
-            else checkNotNull(nativeRuntimeId(cid)) { "AGY Hub 实例尚未确认。" }
+            else nativeRuntimeId(cid) ?: RuntimeEnvironments.current(application).id
         } else null
         if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
-            withTimeoutOrNull(45_000L) {
-                manager.ensureAgyHubStarted(application, target)?.join()
-                manager.agyHubStatuses.first { statuses ->
-                    statuses[target]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
-                }
-            }
+            manager.prepareLocalChatHost(application)
+            manager.prepareAgyChat(application, target)
         }
         val pinned = AgyHubPinnedOperation.capture(target)
         val localBinding = if (local) {
@@ -459,15 +492,11 @@ class AgySessionFacade(
         val local = manager.ownsAgyHub()
         val target = if (local) {
             if (cid.isBlank() || rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
-            else checkNotNull(nativeRuntimeId(cid)) { "AGY Hub 实例尚未确认。" }
+            else nativeRuntimeId(cid) ?: RuntimeEnvironments.current(application).id
         } else null
         if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
-            withTimeoutOrNull(15_000L) {
-                manager.ensureAgyHubStarted(application, target)?.join()
-                manager.agyHubStatuses.first { statuses ->
-                    statuses[target]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
-                }
-            }
+            manager.prepareLocalChatHost(application)
+            withTimeoutOrNull(20_000L) { manager.prepareAgyChat(application, target) }
         }
         val pinned = AgyHubPinnedOperation.capture(target)
         val localBinding = if (local) {
