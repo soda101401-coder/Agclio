@@ -26,6 +26,7 @@ pub(super) struct Owner {
     provider_id: String,
     cwd: String,
     ready: AtomicBool,
+    steering_supported: AtomicBool,
     stop: watch::Sender<bool>,
 }
 
@@ -149,6 +150,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
             provider_id,
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
+            steering_supported: AtomicBool::new(false),
             stop: stop_tx,
         });
         let channel = Arc::new(channel);
@@ -163,20 +165,25 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
     let channel = ready_rx.await.map_err(io::Error::other)??;
     let (_, initialized) = host.rpc_request(
         &profile, None, Some(&execution_id), "initialize",
-        json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}}),
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "session": { "configOptions": { "boolean": {} } }
+            },
+            "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
+        }),
         Duration::from_secs(20),
     ).await?;
+    // This transport implements ACP v1 session frames; v2 metadata can be read separately.
     if initialized["protocolVersion"].as_u64() != Some(1) {
-        return Err(io::Error::other(
-            "ACP agent did not negotiate protocol version 1",
-        ));
+        return Err(io::Error::other("ACP agent did not negotiate protocol version 1"));
     }
-    channel
-        .native
-        .as_ref()
-        .expect("native channel")
-        .ready
-        .store(true, Ordering::Release);
+    let caps = crate::protocols::acp::AcpCapabilities {
+        initialization: initialized.as_object().cloned().unwrap_or_default(),
+    };
+    let owner = channel.native.as_ref().expect("native channel");
+    owner.steering_supported.store(caps.supports_steering_extension(), Ordering::Relaxed);
+    owner.ready.store(true, Ordering::Release);
     cleanup.0 = None;
     Ok(execution_id)
 }
@@ -199,6 +206,13 @@ pub(super) async fn release(State(host): State<Host>, Json(req): Json<Release>) 
 }
 
 impl Host {
+    pub(crate) fn native_steering(&self, profile: &str, execution_id: &str) -> Option<bool> {
+        let channel = self.resolve_channel(profile, None, Some(execution_id)).ok()?;
+        let owner = channel.native.as_ref()?;
+        owner.ready.load(Ordering::Acquire)
+            .then(|| owner.steering_supported.load(Ordering::Relaxed))
+    }
+
     pub(crate) fn verify_native_owner(
         &self,
         profile: &str,
@@ -305,7 +319,7 @@ impl Host {
         let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
-            cwd: cwd.to_owned(), ready: AtomicBool::new(true), stop,
+            cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
         rx
@@ -328,6 +342,7 @@ mod tests {
             provider_id: "provider-a".into(),
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
+            steering_supported: AtomicBool::new(false),
             stop,
         });
         let ch = Arc::new(ch);
@@ -336,7 +351,14 @@ mod tests {
             host.verify_native_owner(profile, runtime, provider, cwd, id).is_ok()
         };
         assert!(!owns("profile-a", "app:linux:debian", "provider-a", "/project", "execution-1"));
-        ch.native.as_ref().unwrap().ready.store(true, Ordering::Release);
+        assert_eq!(host.native_steering("profile-a", "execution-1"), None);
+        let native = ch.native.as_ref().unwrap();
+        native.ready.store(true, Ordering::Release);
+        assert_eq!(host.native_steering("profile-a", "execution-1"), Some(false));
+        native.steering_supported.store(true, Ordering::Relaxed);
+        assert_eq!(host.native_steering("profile-a", "execution-1"), Some(true));
+        assert_eq!(host.native_steering("profile-b", "execution-1"), None);
+        assert_eq!(host.native_steering("profile-a", "unknown-execution"), None);
         assert!(owns("profile-a", "app:linux:debian", "provider-a", "/project", "execution-1"));
         assert!(!owns("profile-b", "app:linux:debian", "provider-a", "/project", "execution-1"));
         assert!(!owns("profile-a", "app:linux:ubuntu", "provider-a", "/project", "execution-1"));

@@ -2,7 +2,7 @@
 
 use super::types::{ProviderCapabilities, ProviderId};
 
-pub(super) fn acp() -> ProviderCapabilities {
+pub(crate) fn acp() -> ProviderCapabilities {
     ProviderCapabilities {
         provider: ProviderId::Acp,
         protocol: "acp".to_owned(),

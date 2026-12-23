@@ -82,11 +82,15 @@ async fn acp_capabilities(Json(req): Json<AcpCapabilitiesReq>) -> (StatusCode, J
         Json(json!({
             "success": true,
             "capabilities": {
+                "protocolVersion": caps.protocol_version(),
+                "supportsStdioMcp": caps.supports_stdio_mcp(),
                 "supportsHttpMcp": caps.supports_http_mcp(),
                 "supportsSseMcp": caps.supports_sse_mcp(),
                 "canCloseSession": caps.can_close_session(),
                 "canForkSession": caps.can_fork_session(),
                 "canDeleteSession": caps.can_delete_session(),
+                "canSetSessionTitle": caps.can_set_session_title(),
+                "canArchiveSession": caps.can_archive_session(),
                 "canGetSessionOptions": caps.can_get_session_options(),
                 "canListSessions": caps.can_list_sessions(),
                 "canLoadSession": caps.can_load_session(),
@@ -99,6 +103,7 @@ async fn acp_capabilities(Json(req): Json<AcpCapabilitiesReq>) -> (StatusCode, J
                 "supportsAgyEmbeddedBlobs": acp::supports_native_agy_embedded_blobs(version),
                 "supportsAgyPerTurnFork": acp::supports_native_agy_per_turn_fork(version),
                 "canAuthenticateMethod": can_auth,
+                "providerCapabilities": caps.to_provider_capabilities(),
             }
         })),
     )

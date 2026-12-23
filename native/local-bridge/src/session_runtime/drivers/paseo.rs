@@ -170,7 +170,7 @@ impl ProviderDriver for PaseoDriver {
             supports_fork: false,
             supports_compact: false,
             supports_revert: false,
-            supports_steer: false,
+            supports_steer: true,
             supports_queue: true,
             supports_slash_commands: false,
             supports_mcp: false,

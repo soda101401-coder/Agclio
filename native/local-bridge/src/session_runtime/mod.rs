@@ -4,7 +4,7 @@
 pub mod auth_catalog;
 pub mod driver;
 pub mod drivers;
-mod provider_capabilities;
+pub(crate) mod provider_capabilities;
 pub mod store;
 pub mod stream;
 pub mod sync;

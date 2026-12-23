@@ -666,7 +666,7 @@ class RustAgentChatBackend(
             _isLoadingConversation.value -> AgentConnection.CONNECTING
             else -> AgentConnection.DISCONNECTED
         }
-        return snap.projectChatControls(connection, _availableModels.value, _selectedModelId.value)
+        return snap.projectChatControls(connection, _availableModels.value, _selectedModelId.value, currentCapabilities())
     }
 
     override fun connect(conversationId: String) {

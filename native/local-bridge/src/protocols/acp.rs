@@ -205,15 +205,64 @@ pub struct AcpCapabilities {
 }
 
 impl AcpCapabilities {
+    pub fn protocol_version(&self) -> u64 {
+        self.initialization
+            .get("protocolVersion")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+    }
+
     fn agent_caps(&self) -> Option<&Map<String, Value>> {
-        self.initialization.get("agentCapabilities")?.as_object()
+        let (primary, fallback) = if self.protocol_version() == 2 {
+            ("capabilities", "agentCapabilities")
+        } else {
+            ("agentCapabilities", "capabilities")
+        };
+        self.initialization.get(primary).and_then(Value::as_object)
+            .or_else(|| self.initialization.get(fallback).and_then(Value::as_object))
+    }
+
+    fn v2_session_caps(&self) -> Option<&Map<String, Value>> {
+        if self.protocol_version() != 2 { return None; }
+        self.agent_caps()?.get("session")?.as_object()
+    }
+
+    fn is_v2_session_baseline(&self) -> bool {
+        self.v2_session_caps().is_some()
     }
 
     fn session_caps(&self) -> Option<&Map<String, Value>> {
-        self.agent_caps()?.get("sessionCapabilities")?.as_object()
+        self.v2_session_caps().or_else(|| {
+            self.agent_caps()?
+                .get("sessionCapabilities")
+                .and_then(Value::as_object)
+        })
+    }
+
+    fn mcp_transport_enabled(obj: &Map<String, Value>, key: &str) -> bool {
+        match obj.get(key) {
+            Some(Value::Object(_)) => true,
+            Some(Value::Bool(b)) => *b,
+            _ => false,
+        }
+    }
+
+    pub fn supports_stdio_mcp(&self) -> bool {
+        if self.protocol_version() == 1 { return true; }
+        self.v2_session_caps()
+            .and_then(|s| s.get("mcp"))
+            .and_then(Value::as_object)
+            .is_some_and(|m| Self::mcp_transport_enabled(m, "stdio"))
     }
 
     pub fn supports_http_mcp(&self) -> bool {
+        if let Some(mcp) = self
+            .v2_session_caps()
+            .and_then(|s| s.get("mcp"))
+            .and_then(Value::as_object)
+        {
+            return Self::mcp_transport_enabled(mcp, "http");
+        }
         self.agent_caps()
             .and_then(|c| c.get("mcpCapabilities"))
             .and_then(Value::as_object)
@@ -222,6 +271,7 @@ impl AcpCapabilities {
     }
 
     pub fn supports_sse_mcp(&self) -> bool {
+        if self.protocol_version() == 2 { return false; }
         self.agent_caps()
             .and_then(|c| c.get("mcpCapabilities"))
             .and_then(Value::as_object)
@@ -230,23 +280,47 @@ impl AcpCapabilities {
     }
 
     pub fn can_close_session(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("close")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("close"))
+            .is_some_and(Value::is_object)
+            || self.is_v2_session_baseline()
     }
 
     pub fn can_fork_session(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("fork")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("fork"))
+            .is_some_and(Value::is_object)
     }
 
     pub fn can_delete_session(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("delete")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("delete"))
+            .is_some_and(Value::is_object)
+    }
+
+    pub fn can_set_session_title(&self) -> bool {
+        self.session_caps()
+            .and_then(|s| s.get("title"))
+            .is_some_and(Value::is_object)
+    }
+
+    pub fn can_archive_session(&self) -> bool {
+        self.session_caps()
+            .and_then(|s| s.get("archive"))
+            .is_some_and(Value::is_object)
     }
 
     pub fn can_get_session_options(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("options")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("options"))
+            .is_some_and(Value::is_object)
     }
 
     pub fn can_list_sessions(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("list")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("list"))
+            .is_some_and(Value::is_object)
+            || self.is_v2_session_baseline()
     }
 
     pub fn can_load_session(&self) -> bool {
@@ -256,8 +330,11 @@ impl AcpCapabilities {
     }
 
     pub fn can_restore_session(&self) -> bool {
-        self.session_caps().and_then(|s| s.get("resume")).is_some_and(Value::is_object)
+        self.session_caps()
+            .and_then(|s| s.get("resume"))
+            .is_some_and(Value::is_object)
             || self.can_load_session()
+            || self.is_v2_session_baseline()
     }
 
     pub fn can_logout(&self) -> bool {
@@ -288,9 +365,34 @@ impl AcpCapabilities {
 
     pub fn agent_version(&self) -> Option<&str> {
         self.initialization
-            .get("agentInfo")
+            .get("info")
             .and_then(Value::as_object)
             .and_then(|i| obj_str(i, "version"))
+            .or_else(|| {
+                self.initialization
+                    .get("agentInfo")
+                    .and_then(Value::as_object)
+                    .and_then(|i| obj_str(i, "version"))
+            })
+    }
+
+    pub fn to_provider_capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        let mut caps = crate::session_runtime::provider_capabilities::acp();
+        caps.supports_delete = self.can_delete_session();
+        caps.supports_rename = self.can_set_session_title();
+        caps.supports_archive = self.can_archive_session();
+        caps.supports_fork = self.can_fork_session();
+        caps.supports_steer = self.supports_steering_extension();
+        caps.supports_mcp =
+            self.supports_stdio_mcp() || self.supports_http_mcp() || self.supports_sse_mcp();
+        caps.native_actions.retain(|action| match action.as_str() {
+            "session_options" => self.can_get_session_options(),
+            "close_session" => self.can_close_session(),
+            "auth_status" => self.can_auth_status(),
+            "logout" => self.can_logout(),
+            _ => true,
+        });
+        caps
     }
 
     pub fn can_authenticate_method(&self, method_id: &str) -> bool {
@@ -646,5 +748,98 @@ mod tests {
         .to_json()
         .unwrap();
         assert!(s.get("type").is_none());
+    }
+
+    #[test]
+    fn checks_v1_stdio_and_steering_without_v2_metadata_shadowing() {
+        let initialization = |supported| serde_json::from_value(json!({
+            "protocolVersion": 1,
+            "agentCapabilities": { "mcpCapabilities": { "sse": true } },
+            "capabilities": { "session": { "mcp": { "http": {} } } },
+            "_meta": { "steering": { "supported": supported } }
+        })).unwrap();
+        let negotiated = AcpCapabilities { initialization: initialization(true) };
+        assert!(negotiated.supports_stdio_mcp());
+        assert!(negotiated.supports_sse_mcp());
+        assert!(!negotiated.supports_http_mcp());
+        assert!(!negotiated.can_close_session());
+        assert!(negotiated.to_provider_capabilities().supports_steer);
+        assert!(!negotiated.to_provider_capabilities().native_actions_complete);
+        assert!(!AcpCapabilities { initialization: initialization(false) }.supports_steering_extension());
+        assert!(!AcpCapabilities { initialization: Map::new() }.supports_steering_extension());
+    }
+
+    #[test]
+    fn checks_acp_v2_capabilities_baseline_and_provider_projection() {
+        let baseline_init: Map<String, Value> = serde_json::from_value(json!({
+            "protocolVersion": 2,
+            "info": { "name": "zed-acp", "version": "2.1.0" },
+            "capabilities": {
+                "session": {}
+            }
+        }))
+        .unwrap();
+        let baseline = AcpCapabilities {
+            initialization: baseline_init,
+        };
+        assert_eq!(baseline.protocol_version(), 2);
+        assert_eq!(baseline.agent_version(), Some("2.1.0"));
+        assert!(baseline.can_list_sessions());
+        assert!(baseline.can_restore_session());
+        assert!(baseline.can_close_session());
+        assert!(!baseline.can_delete_session());
+        assert!(!baseline.can_set_session_title());
+        assert!(!baseline.can_archive_session());
+        assert!(!baseline.can_fork_session());
+        assert!(!baseline.supports_http_mcp());
+        assert!(!baseline.supports_stdio_mcp());
+
+        let baseline_proj = baseline.to_provider_capabilities();
+        assert!(!baseline_proj.supports_delete);
+        assert!(!baseline_proj.supports_rename);
+        assert!(!baseline_proj.supports_fork);
+        assert!(!baseline_proj.supports_steer);
+        assert!(baseline_proj.native_actions.contains(&"close_session".to_owned()));
+        assert!(!baseline_proj.native_actions.contains(&"session_options".to_owned()));
+
+        let full_init: Map<String, Value> = serde_json::from_value(json!({
+            "protocolVersion": 2,
+            "info": { "name": "kiro-acp", "version": "3.10.3" },
+            "capabilities": {
+                "session": {
+                    "delete": {},
+                    "title": {},
+                    "options": {},
+                    "fork": {},
+                    "archive": {},
+                    "mcp": { "http": {}, "stdio": {} }
+                },
+                "auth": { "status": {}, "logout": {} }
+            },
+            "_meta": { "steering": { "supported": true } }
+        }))
+        .unwrap();
+        let full = AcpCapabilities {
+            initialization: full_init,
+        };
+        assert!(full.can_delete_session());
+        assert!(full.can_set_session_title());
+        assert!(full.can_archive_session());
+        assert!(full.can_fork_session());
+        assert!(full.can_get_session_options());
+        assert!(full.supports_http_mcp());
+        assert!(full.supports_stdio_mcp());
+        assert!(full.supports_steering_extension());
+
+        let full_proj = full.to_provider_capabilities();
+        assert!(full_proj.supports_delete);
+        assert!(full_proj.supports_rename);
+        assert!(full_proj.supports_archive);
+        assert!(full_proj.supports_fork);
+        assert!(full_proj.supports_steer);
+        assert!(full_proj.supports_mcp);
+        assert!(full_proj.native_actions.contains(&"session_options".to_owned()));
+        assert!(full_proj.native_actions.contains(&"auth_status".to_owned()));
+        assert!(full_proj.native_actions.contains(&"logout".to_owned()));
     }
 }

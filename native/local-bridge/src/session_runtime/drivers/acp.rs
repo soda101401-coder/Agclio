@@ -345,7 +345,7 @@ impl ProviderDriver for AcpDriver {
             self.store.replace_snapshot(SessionSnapshot::empty(key.clone()));
             self.store.apply_delta(
                 &key,
-                SessionDelta::NativeExtPatched { patch: json!({ "cwd": cwd, "executionId": exec_id, "acpProvider": provider_id, "runtimeId": runtime_id }) },
+                SessionDelta::NativeExtPatched { patch: json!({ "cwd": cwd, "executionId": exec_id, "acpProvider": provider_id, "runtimeId": runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) },
             );
             self.apply_session_setup_response(&key, &result);
             Ok(self.store.snapshot_or_empty(&key))
@@ -417,7 +417,7 @@ impl ProviderDriver for AcpDriver {
                             return Err(DriverError::conflict("ACP session is bound to another execution"));
                         }
                         self.store.apply_delta(key, SessionDelta::NativeExtPatched {
-                            patch: json!({ "executionId": exec_id }),
+                            patch: json!({ "executionId": exec_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }),
                         });
                         self.apply_session_setup_response(key, &result);
                         resumed_live = true;
@@ -722,6 +722,7 @@ impl ProviderDriver for AcpDriver {
             let new_key = SessionKey::validated(&ctx.profile, ProviderId::Acp, new_id)
                 .map_err(DriverError::bad_request)?;
             self.store.replace_snapshot(SessionSnapshot::empty(new_key.clone()));
+            self.store.apply_delta(&new_key, SessionDelta::NativeExtPatched { patch: json!({ "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) });
             self.apply_session_setup_response(&new_key, &res);
             Ok(self.store.snapshot_or_empty(&new_key))
         })

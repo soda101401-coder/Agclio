@@ -9,10 +9,29 @@ import ai.antigem.domain.model.AiModel
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
+internal fun SessionSnapshot.canSteerNow(
+    capabilities: ProviderCapabilities? = null,
+): Boolean {
+    if (runState.phase != RunPhase.RUNNING) return false
+    val current = capabilities?.takeIf { it.provider == key.provider }
+    if (key.provider == ProviderId.ACP) {
+        val ext = nativeExt as? JsonObject
+        val explicit = (ext?.get("canSteer") as? JsonPrimitive)?.booleanOrNull
+            ?: (ext?.get("supportsSteering") as? JsonPrimitive)?.booleanOrNull
+            ?: (ext?.get("supportsSteeringExtension") as? JsonPrimitive)?.booleanOrNull
+        return explicit ?: (current?.supportsSteer == true)
+    }
+    return current?.supportsSteer ?: true
+}
+
 internal fun SessionSnapshot.projectChatControls(
-    connection: AgentConnection, models: List<AiModel>, selectedModelId: String,
+    connection: AgentConnection,
+    models: List<AiModel>,
+    selectedModelId: String,
+    capabilities: ProviderCapabilities? = null,
 ): AgentChatControls {
     val provider = key.provider
     val commands = if (slashCommands.isNotEmpty()) {
@@ -63,7 +82,7 @@ internal fun SessionSnapshot.projectChatControls(
         commands = commands,
         approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }
             else pendingApprovals.firstOrNull()?.toAgentApproval(),
-        canSteer = runState.phase == RunPhase.RUNNING,
+        canSteer = canSteerNow(capabilities),
         canSend = runState.phase != RunPhase.CANCELLING,
     )
 }
