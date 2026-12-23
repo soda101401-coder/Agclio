@@ -32,9 +32,10 @@ enum class CodexState(val label: String) {
     OUTDATED("Codex CLI 版本过旧"),
     OFFLINE("Codex 服务未运行"),
     SIGNED_OUT("未登录 ChatGPT / OpenAI 账号"),
-    READY("已就绪");
+    READY("已就绪"),
+    ERROR("Codex 错误");
 
-    val isBlocking get() = this == NOT_INSTALLED || this == DISABLED || this == OUTDATED || this == OFFLINE || this == SIGNED_OUT
+    val isBlocking get() = this == NOT_INSTALLED || this == DISABLED || this == OUTDATED || this == OFFLINE || this == SIGNED_OUT || this == ERROR
 }
 
 data class CodexAccount(val type: String, val email: String?, val plan: String?)

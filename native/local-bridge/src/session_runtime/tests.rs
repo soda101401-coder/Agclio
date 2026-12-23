@@ -1042,7 +1042,7 @@ fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
         SessionDelta::ToolRecordUpsert {
             message_id: "m1".to_owned(),
             turn_id: Some("t1".to_owned()),
-            tool: ToolRecord {
+            tool: super::types::ToolRecord {
                 id: "tool-1".to_owned(),
                 kind: "bash".to_owned(),
                 name: "shell".to_owned(),
@@ -1068,7 +1068,7 @@ fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
         SessionDelta::ToolRecordUpsert {
             message_id: "m1".to_owned(),
             turn_id: Some("t1".to_owned()),
-            tool: ToolRecord {
+            tool: super::types::ToolRecord {
                 id: "tool-2".to_owned(),
                 kind: "edit".to_owned(),
                 name: "apply_patch".to_owned(),
