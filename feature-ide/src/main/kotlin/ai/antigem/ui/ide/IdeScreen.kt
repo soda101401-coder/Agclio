@@ -11,6 +11,7 @@ import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.DsExpandableContent
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
@@ -325,6 +326,10 @@ fun IdeScreen(
     }
 
     ai.antigem.theme.DarkWorkspaceTheme {
+    ai.antigem.ui.designsystem.DsMaterialHost(
+        enabled = isVisible,
+        sourceFill = AppColors.current.editorBg,
+    ) {
     if (isVisible) commitReference?.let { reference ->
         CommitReferenceDialog(reference) { IdeDaemonManager.dismissCommitReference(reference) }
     }
@@ -386,6 +391,7 @@ fun IdeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .dsMaterialSource(visible = isVisible)
                         .background(ai.antigem.theme.AppColors.current.editorBg)
                 ) {
                     // Open File Tabs Bar
@@ -512,6 +518,7 @@ fun IdeScreen(
                 }
             }
         }
+    }
     }
     }
 }

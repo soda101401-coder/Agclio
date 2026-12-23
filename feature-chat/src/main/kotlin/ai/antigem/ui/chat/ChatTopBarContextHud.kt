@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsReadableFloatingBackground
 
 internal class TopBarContextHudState {
     val pull = HudPull()
@@ -159,6 +160,11 @@ internal fun TopBarMorphingContextHudOverlay(
             val panelShape = RoundedCornerShape(corner)
             val scroll = rememberScrollState()
             val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
+            val hudBase = if (ai.antigem.ui.designsystem.dsMaterialHasBackdrop()) {
+                ai.antigem.ui.designsystem.dsGroupedCardColor()
+            } else {
+                surfaceColor
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,9 +172,9 @@ internal fun TopBarMorphingContextHudOverlay(
                     .graphicsLayer {
                         pull.applyFluidContainerMorph(this, corner.toPx(), reduced)
                     }
-                    .dsSurfaceInnerRim(shape = panelShape, tier = DsSurfaceRimTier.FLOATING),
+                    .dsReadableFloatingBackground(shape = panelShape, base = hudBase, isDark = dark || fixedDark),
                 shape = panelShape,
-                color = surfaceColor,
+                color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 0.dp,
             ) {

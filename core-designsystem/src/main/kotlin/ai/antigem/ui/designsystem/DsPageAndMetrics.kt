@@ -124,10 +124,14 @@ fun DsPageFrame(
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-                header?.invoke()
-                Box(Modifier.weight(1f).fillMaxWidth(), content = content)
-                footer?.invoke()
+            DsMaterialHost(sourceFill = containerColor) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(insets).dsMaterialSource(visible = true)) {
+                    DsClearMaterialBackdrop {
+                        header?.invoke()
+                        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
+                        footer?.invoke()
+                    }
+                }
             }
         }
     }

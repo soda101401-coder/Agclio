@@ -154,8 +154,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        containerColor = dsGroupedCardColor()
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier

@@ -467,7 +467,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         ai.antigem.ui.designsystem.DsBottomSheet(
             onDismiss = dismissArtifactsDrawer,
             skipPartiallyExpanded = false,
-            containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
         ) {
             ArtifactsDrawerContent(
                 artifacts = artifacts,

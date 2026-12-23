@@ -97,6 +97,7 @@ private fun rememberSystemBackdropBlurEnabled(): Boolean {
 fun DsMaterialHost(
     enabled: Boolean = true,
     sourceFill: Color = MaterialTheme.colorScheme.background,
+    provideWindowBackdrop: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val pageActive = enabled && LocalMaterialPageActive.current != false
@@ -125,14 +126,21 @@ fun DsMaterialHost(
     }
 
     val view = LocalView.current
-    val windowBackdrop = remember(cachedLiquidBackdrop, view) {
-        cachedLiquidBackdrop?.let { DsWindowBackdrop(view, it.inScreenSpace()) }
+    val windowBackdrop = remember(cachedLiquidBackdrop, view, provideWindowBackdrop) {
+        if (provideWindowBackdrop) cachedLiquidBackdrop?.let { DsWindowBackdrop(view, it.inScreenSpace()) } else null
     }
-    CompositionLocalProvider(
-        LocalDsWindowBackdrop provides windowBackdrop,
-        LocalLiquidBackdrop provides cachedLiquidBackdrop,
-        content = content
-    )
+    if (provideWindowBackdrop) {
+        CompositionLocalProvider(
+            LocalDsWindowBackdrop provides windowBackdrop,
+            LocalLiquidBackdrop provides cachedLiquidBackdrop,
+            content = content
+        )
+    } else {
+        CompositionLocalProvider(
+            LocalLiquidBackdrop provides cachedLiquidBackdrop,
+            content = content
+        )
+    }
 }
 
 /**

@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsExpandedSurfaceColor
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
+import ai.antigem.ui.designsystem.dsReadableFloatingBackground
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.heightIn
@@ -560,6 +561,11 @@ internal fun TeamDotPullDownHudOverlay(
             val panelShape = RoundedCornerShape(corner)
             val scroll = rememberScrollState()
             val input = if (inputEnabled) Modifier else Modifier.clearAndSetSemantics {}
+            val hudBase = if (ai.antigem.ui.designsystem.dsMaterialHasBackdrop()) {
+                ai.antigem.ui.designsystem.dsGroupedCardColor()
+            } else {
+                surfaceColor
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -567,9 +573,9 @@ internal fun TeamDotPullDownHudOverlay(
                     .graphicsLayer {
                         pull.applyFluidContainerMorph(this, corner.toPx(), reduced)
                     }
-                    .dsSurfaceInnerRim(shape = panelShape, tier = DsSurfaceRimTier.FLOATING),
+                    .dsReadableFloatingBackground(shape = panelShape, base = hudBase, isDark = dark || fixedDark),
                 shape = panelShape,
-                color = surfaceColor,
+                color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 0.dp,
             ) {

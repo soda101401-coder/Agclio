@@ -19,7 +19,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.dsHeldImePadding
-import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -194,10 +193,8 @@ internal fun ChatScreenScaffold(
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
         label = "chat_viewport_capsule_parallax"
     )
-    val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
     val materialVisible = LocalMaterialPageActive.current ?: isVisible
-    DsMaterialHost(enabled = materialVisible && dialogs.settingsRequest == null && !drawerFullyOpen) {
-        Box(
+    Box(
             modifier = Modifier
                 .fillMaxSize()
                 .dsScreenCanvasBackground(MaterialTheme.colorScheme.background)
@@ -531,6 +528,5 @@ internal fun ChatScreenScaffold(
                 state = contextHudState,
                 modifier = Modifier.zIndex(10f),
             )
-        }
     }
 }

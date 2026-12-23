@@ -74,7 +74,6 @@ fun ProjectPickerDialog(
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
-        containerColor = dsGroupedCanvasColor(),
         imePadding = true
     ) {
         ProjectPickerSheetBody(
@@ -99,7 +98,6 @@ fun ProjectPickerDialog(
         DsBottomSheet(
             onDismiss = { showAddSubmenu = false },
             skipPartiallyExpanded = true,
-            containerColor = dsGroupedCanvasColor(),
             imePadding = true
         ) {
             Column(

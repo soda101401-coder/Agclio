@@ -216,7 +216,7 @@ internal fun DsFluidPopupWindowBody(
     val lastDrawn = remember { arrayOfNulls<PopupFluidSample>(1) }
     val capturedBodySize = remember { arrayOfNulls<IntSize>(1) }
     val shadowSpec = dsSoftPopoverShadowSpec(isDark)
-    val frostedSpec = dsFrostedOpticalSpec(isDark)
+    val rimSpec = dsActivePanelOpticalRimSpec(isDark)
     val shadowElevationStrength = (DsMaterialPreset.popoverShadowElevation.resolve(isDark) / 16.dp).coerceIn(0.35f, 1f)
     var popupScreen by remember { mutableStateOf<Offset?>(null) }
     var popupHeight by remember { mutableStateOf(0) }
@@ -340,22 +340,22 @@ internal fun DsFluidPopupWindowBody(
             shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
             shader.setFloatUniform(
                 "frostedSpecRim",
-                frostedSpec.specularPrimaryAlpha,
-                frostedSpec.specularShoulderAlpha,
-                frostedSpec.specularMidAlpha,
-                frostedSpec.specularSecondaryAlpha,
+                rimSpec.specularPrimaryAlpha,
+                rimSpec.specularShoulderAlpha,
+                rimSpec.specularMidAlpha,
+                rimSpec.specularSecondaryAlpha,
             )
             shader.setFloatUniform(
                 "frostedChromRim",
-                frostedSpec.chromaticPrimaryAlpha,
-                frostedSpec.chromaticMidAlpha,
-                frostedSpec.chromaticSecondaryAlpha,
+                rimSpec.chromaticPrimaryAlpha,
+                rimSpec.chromaticMidAlpha,
+                rimSpec.chromaticSecondaryAlpha,
                 if (frostedLayer != null) 1f else 0f,
             )
             shader.setFloatUniform(
                 "frostedRimWidth",
-                frostedSpec.chromaticRimWidth.toPx(),
-                frostedSpec.specularRimWidth.toPx(),
+                rimSpec.chromaticRimWidth.toPx(),
+                rimSpec.specularRimWidth.toPx(),
             )
             val fluidAlpha = if (opening) fluidSmoothStep(0f, .035f, seconds) else 1f
             val shadowStrength = (pose.platter.width / p.body.width).coerceIn(0f, 1f)

@@ -550,6 +550,11 @@ fun ChatScreen(
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
 
+    val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
+    val chatMaterialVisible = ai.antigem.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
+    val hasChatHostOverlay = nativeReviewOpen || nativeTerminalsOpen ||
+        dialogs.projectContextWorkspace != null || dialogs.showProjectPickerDialog ||
+        dialogs.showAccountsDialog || dialogs.showAttachmentSelector
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
         LocalChatDisplayMode provides chatDisplayPolicy.mode,
@@ -557,6 +562,9 @@ fun ChatScreen(
         LocalFileLinkHandler provides linkHandlers.fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides linkHandlers.safeUriHandler
     ) {
+        ai.antigem.ui.designsystem.DsMaterialHost(
+            enabled = chatMaterialVisible && dialogs.settingsRequest == null && (!drawerFullyOpen || hasChatHostOverlay)
+        ) {
         if (nativeReviewOpen && reviewConversationId != null) {
             AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
         }
@@ -822,6 +830,7 @@ fun ChatScreen(
                         .zIndex(29f)
                 )
             }
+        }
         }
     }
 } // End of fun ChatScreen

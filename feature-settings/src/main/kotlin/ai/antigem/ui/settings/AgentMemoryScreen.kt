@@ -348,8 +348,7 @@ private fun AgentMemoryScopedScreen(
         val error = previewError
         DsBottomSheet(
             onDismiss = { showPreview = false },
-            skipPartiallyExpanded = true,
-            containerColor = dsGroupedCanvasColor()
+            skipPartiallyExpanded = true
         ) {
             DsSheetHeader(title = stringResource(R.string.agent_memory_screen_preview_title))
             DsSheetScrollColumn {

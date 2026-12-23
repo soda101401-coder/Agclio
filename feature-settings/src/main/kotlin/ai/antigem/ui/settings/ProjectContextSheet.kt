@@ -120,7 +120,6 @@ fun ProjectContextSheet(
     val notCreatedLabel = stringResource(R.string.project_context_not_created)
     val copiedLabel = stringResource(R.string.project_context_path_copied)
     val copyPathDesc = stringResource(R.string.project_context_copy_path)
-    val insetSurfaceColor = dsGroupedCanvasColor()
 
     if (editing == null) DsBottomSheet(
         onDismiss = onDismiss,
@@ -174,7 +173,7 @@ fun ProjectContextSheet(
             title = "工作区共享指令",
             subtitle = "各引擎自己的指令文件请在对应引擎的设置中编辑"
         )
-        DsSettingsGroup(sharedFiles.size, containerColor = insetSurfaceColor) { index ->
+        DsSettingsGroup(sharedFiles.size) { index ->
             val item = sharedFiles[index]
             val status = statuses[item.kind]
             DsSettingsRow(
