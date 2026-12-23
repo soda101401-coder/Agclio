@@ -197,6 +197,36 @@ fun RustPublicServices.localTeamControlEvents(host: RustLocalBridge.Session) = c
 private fun encodeQueryParam(value: String): String =
     java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
+suspend fun RustPublicServices.teamRoles(
+    context: Context, body: JSONObject, expectedHost: RustLocalBridge.Session?,
+): JSONObject? {
+    val host = expectedHost ?: LocalServerManager.activeRustHost()?.takeIf { "team-control-v1" in it.capabilities }
+    // Never retry a dispatched edit over a second transport if its receipt is lost.
+    if (host != null) return teamControlPostImpl(context, "/api/local/team/control/roles", body, host)
+    return kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        try {
+            val request = RuntimeLaunchRequest(
+                listOf(RustLocalBridge.componentExecutable(app).absolutePath, "team-roles-tool"),
+                redirectErrorStream = true,
+            )
+            val runtime = RuntimeEnvironments.native(app)
+            val execution = runtime.startOwned(app, request, launchPlan = AndroidHostRuntime.plan(app, request),
+                executor = "android", executionId = null)
+            val result = collectRuntimeCommand(
+                execution, System.nanoTime(), timeoutSeconds = 15, trimOutput = false,
+                stdin = body.toString().toByteArray(Charsets.UTF_8), maxOutputBytes = 32 * 1024 * 1024,
+                onLine = {},
+            )
+            if (result.exitCode != 0) null else JSONObject(result.output)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
 internal suspend fun RustPublicServices.teamControlGetImpl(
     context: Context,
     path: String,

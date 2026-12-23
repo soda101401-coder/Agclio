@@ -30,6 +30,11 @@ impl ControlStore {
         }
     }
 
+    pub(super) fn with_home_lock<T>(&self, operation: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        let _guard = self.acquire_lock()?;
+        operation(self.dir.ancestors().nth(2).expect("Team Store under HOME"))
+    }
+
     pub fn state_path(&self) -> PathBuf {
         self.dir.join(STATE_FILENAME)
     }

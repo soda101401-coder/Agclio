@@ -126,7 +126,7 @@ internal fun AgentTeamManagementScreen(
             .onFailure { feedback = TeamFeedbackBanner(resources.getString(R.string.agent_team_feedback_error), DsStatusTone.DANGER) }
     }
 
-    fun changeRole(block: () -> Unit) {
+    fun changeRole(block: suspend () -> Unit) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
@@ -355,7 +355,7 @@ internal fun AgentTeamManagementScreen(
                             DsSwitch(
                                 checked = record.config.enabled,
                                 onCheckedChange = { enabled ->
-                                    changeRole { checkNotNull(repository.setRoleEnabled(record.id, enabled)) }
+                                    changeRole { checkNotNull(repository.setRoleEnabled(record, enabled)) }
                                 },
                             )
                         },
@@ -375,6 +375,7 @@ internal fun AgentTeamManagementScreen(
             AgentTeamRoleEditorScreen(
                 existingRole = null,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
+                markdownTemplate = repository::draftFor,
                 teamModelCatalog = teamModelCatalog,
                 operationFailed = editorOperationFailed,
                 onDismiss = { editorTarget = null },
@@ -419,6 +420,7 @@ internal fun AgentTeamManagementScreen(
             AgentTeamRoleEditorScreen(
                 existingRole = currentRecord,
                 rolesDirectoryPath = repository.rolesDirectoryPath,
+                markdownTemplate = repository::draftFor,
                 teamModelCatalog = teamModelCatalog,
                 operationFailed = editorOperationFailed,
                 onDismiss = { editorTarget = null },
@@ -429,6 +431,7 @@ internal fun AgentTeamManagementScreen(
                             runCatching {
                                 repository.updateRole(
                                     id = currentRecord.id,
+                                    expectedMarkdown = target.record.markdownContent,
                                     displayName = name,
                                     summary = summary,
                                     agentKind = agentKind,
@@ -459,7 +462,7 @@ internal fun AgentTeamManagementScreen(
                         editorOperationFailed = false
                         scope.launch {
                             val deleted = withContext(Dispatchers.IO) {
-                                runCatching { repository.deleteCustomRole(currentRecord.id) }.getOrDefault(false)
+                                runCatching { repository.deleteCustomRole(target.record) }.getOrDefault(false)
                             }
                             if (!deleted) editorOperationFailed = true
                             if (deleted) {
@@ -480,7 +483,7 @@ internal fun AgentTeamManagementScreen(
                         editorOperationFailed = false
                         scope.launch {
                             val restored = withContext(Dispatchers.IO) {
-                                runCatching { repository.resetBuiltInRole(currentRecord.id) }.getOrNull()
+                                runCatching { repository.resetBuiltInRole(target.record) }.getOrNull()
                             }
                             if (restored == null) editorOperationFailed = true
                             if (restored != null) {

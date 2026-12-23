@@ -137,6 +137,10 @@ struct Ready {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.as_slice() == ["team-roles-tool"] {
+        services::team_control::run_roles_tool()?;
+        return Ok(());
+    }
     // The CLI invokes feedback hooks as one-shot commands, not a new host.
     // Dispatch before creating the asynchronous server runtime.
     if args.first().is_some_and(|mode| mode == "native-feedback-v1") {

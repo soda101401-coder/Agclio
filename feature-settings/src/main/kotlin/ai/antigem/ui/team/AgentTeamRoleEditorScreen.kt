@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 internal fun AgentTeamRoleEditorScreen(
     existingRole: TeamRoleRecord?,
     rolesDirectoryPath: String,
+    markdownTemplate: (String, String) -> String?,
     teamModelCatalog: (AgentKind, String?) -> List<AiModel> = { _, _ -> emptyList() },
     operationFailed: Boolean,
     onDismiss: () -> Unit,
@@ -349,10 +350,7 @@ internal fun AgentTeamRoleEditorScreen(
                         DsButton(
                             text = stringResource(R.string.agent_team_editor_insert_template),
                             onClick = {
-                                markdownContent = AgentTeamRepository.buildRoleMarkdownTemplate(
-                                    displayName = displayName,
-                                    summary = summary,
-                                )
+                                markdownTemplate(displayName, summary)?.let { markdownContent = it }
                             },
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,

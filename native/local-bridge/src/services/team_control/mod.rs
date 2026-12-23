@@ -6,6 +6,9 @@
 //! shadow-git checkpoint refs, and monotonic `{epoch, seq}` cursor replay.
 
 pub mod events;
+mod roles;
+mod role_templates;
+pub(crate) use roles::run_roles_tool;
 pub mod graph;
 pub mod mailbox;
 pub mod model;
@@ -335,6 +338,7 @@ impl TeamControlPlane {
             .route("/api/local/team/control/events", get(handle_events))
             .route("/api/local/team/control/nodes", post(nodes::handle_nodes))
             .route("/api/local/team/control/dispatch", post(dispatch::handle_dispatch))
+            .route("/api/local/team/control/roles", post(roles::handle))
             .route("/api/local/team/control/mailbox", post(handle_mailbox))
             .route(
                 "/api/local/team/control/subscriptions",

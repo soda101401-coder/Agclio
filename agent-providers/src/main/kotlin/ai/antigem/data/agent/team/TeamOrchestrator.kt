@@ -176,7 +176,7 @@ internal class TeamOrchestrator(
     private val guardrails: TeamGuardrails = TeamGuardrails(),
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val journal: TeamAttemptJournal? = null,
-    private val maxDepthProvider: () -> Int = { guardrails.maxDepth },
+    private val maxDepthProvider: suspend (String) -> Int? = { guardrails.maxDepth },
     private val controlPlane: TeamControlBridge? = null,
 ) {
     private val isControlPlaneActive: Boolean
@@ -203,9 +203,6 @@ internal class TeamOrchestrator(
     )
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
     val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
-
-    fun currentMaxDepth(): Int =
-        maxDepthProvider().coerceIn(TeamSettingsConfig.MIN_MAX_DEPTH, TeamSettingsConfig.MAX_MAX_DEPTH)
 
     suspend fun hasActiveDescendants(sessionId: String): Boolean = registryMutex.withLock {
         hasActiveDescendantsLocked(sessionId)
@@ -597,12 +594,14 @@ internal class TeamOrchestrator(
             append(rawPrompt)
             if (readOnly) append(READ_ONLY_PROMPT_SUFFIX)
         }
+        val effectiveMaxDepth = maxDepthProvider(callerSnapshot.sessionId)
+            ?.coerceIn(TeamSettingsConfig.MIN_MAX_DEPTH, TeamSettingsConfig.MAX_MAX_DEPTH)
+            ?: return TeamToolResult(false, "Team settings unavailable")
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
         registryMutex.withLock {
             priorDispatchLocked(callerSnapshot, key, requestKey)?.let { return it }
             val caller = nodes[callerSnapshot.sessionId] ?: return TeamToolResult(false, "Unknown team caller")
-            val effectiveMaxDepth = currentMaxDepth()
             if (caller.depth >= effectiveMaxDepth) {
                 return TeamToolResult(false, "Max delegation depth ($effectiveMaxDepth) reached")
             }

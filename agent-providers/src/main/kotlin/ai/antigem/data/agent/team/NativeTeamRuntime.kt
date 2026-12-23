@@ -209,10 +209,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         directory = this,
         driver = this,
         journal = attemptJournal,
-        maxDepthProvider = {
-            AgentTeamRepository.forProfile(AgentPersistentStorage.activeProfile(app), app)
-                .teamSettings.value.maxDepth
-        },
+        maxDepthProvider = ::nativeRoleDepth,
         controlPlane = controlBridge,
     )
     fun receiptScope(conversation: Conversation): String? {
@@ -516,10 +513,23 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private fun TeamRuntimeBinding.live(): Boolean = isLive() && !AuthPreferences.isRemoteEndpoint() &&
         AgentPersistentStorage.activeProfile(app) == profile
 
+    private suspend fun nativeRoleDepth(sessionId: String): Int? {
+        val root = rootFor(sessionId)?.takeIf { it.binding.live() } ?: return null
+        val depth = try {
+            AgentTeamRepository.forProfile(root.binding.profile, app).nativeMaxDepth(root.enrollment.host)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        return depth.takeIf { rootFor(sessionId) === root && root.binding.live() }
+    }
+
     // An App/runtime-bound caller is required to enumerate anything.
     override suspend fun listProfiles(providerFilter: AgentKind?): List<TeamMemberProfile> = emptyList()
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {
-        val binding = rootFor(sessionId)?.binding?.takeIf { it.live() } ?: return emptyList()
+        val root = rootFor(sessionId)?.takeIf { it.binding.live() } ?: return emptyList()
+        val binding = root.binding
         val live = providers
             .filter { provider == null || provider in it.kinds }
             .flatMap { nativeProvider ->
@@ -529,7 +539,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             }
         if (live.isEmpty() || !binding.live()) return emptyList()
         val managed = try {
-            AgentTeamRepository.forProfile(binding.profile, app).listProfiles(provider)
+            AgentTeamRepository.forProfile(binding.profile, app).nativeProfiles(provider, root.enrollment.host)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -580,10 +590,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 roots[request.rootSessionId] === root && pinned.live()
             }
         }
+        val maxDepth = nativeRoleDepth(request.parentSessionId) ?: error("Team settings unavailable")
+        check(binding.isLive() && request.depth <= maxDepth) { "Team delegation depth changed" }
         val childEnrollment = enroll(
             host = root.enrollment.host,
             depth = request.depth,
-            allowSpawn = request.depth < orchestrator.currentMaxDepth(),
+            allowSpawn = request.depth < maxDepth,
         )
         val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint)
         val native = try {
