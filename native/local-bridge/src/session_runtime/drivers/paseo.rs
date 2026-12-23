@@ -1,10 +1,10 @@
 //! Paseo agent operations on the owned daemon's native WebSocket.
 #[path = "paseo_connection.rs"]
-mod connection;
+pub(crate) mod connection;
 
 use crate::{
-    paseo_host,
     protocols::paseo::{self, PaseoAgentSettings, PaseoRequestSpec},
+    services::paseo_connection::PaseoConnectionManager,
     session_runtime::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
@@ -26,25 +26,29 @@ use tokio::sync::Mutex;
 type Connections = HashMap<(String, String, Option<SessionKey>), Arc<Connection>>;
 
 pub struct PaseoDriver {
-    host: Option<paseo_host::Host>,
+    manager: PaseoConnectionManager,
     store: SessionStore,
-    connections: Mutex<Connections>,
+    connections: Arc<Mutex<Connections>>,
 }
 
 impl PaseoDriver {
-    pub(crate) fn new(store: SessionStore) -> Self {
+    pub(crate) fn with_manager(manager: PaseoConnectionManager, store: SessionStore) -> Self {
+        let connections: Arc<Mutex<Connections>> = Arc::default();
+        let evict_target = connections.clone();
+        manager.register_evict_hook(Arc::new(move || {
+            if let Ok(mut guard) = evict_target.try_lock() {
+                guard.clear();
+            } else {
+                let target = evict_target.clone();
+                tokio::spawn(async move {
+                    target.lock().await.clear();
+                });
+            }
+        }));
         Self {
-            host: None,
+            manager,
             store,
-            connections: Mutex::default(),
-        }
-    }
-
-    pub(crate) fn with_host(host: paseo_host::Host, store: SessionStore) -> Self {
-        Self {
-            host: Some(host),
-            store,
-            connections: Mutex::default(),
+            connections,
         }
     }
 
@@ -53,11 +57,9 @@ impl PaseoDriver {
         ctx: &DriverContext,
         key: Option<&SessionKey>,
     ) -> Result<Arc<Connection>, DriverError> {
-        let host = self.host.as_ref().ok_or_else(|| {
-            DriverError::unavailable("Paseo host is unavailable in this bridge mode")
-        })?;
-        let endpoint = host
-            .endpoint(ctx.instance_id.as_deref())
+        let endpoint = self
+            .manager
+            .resolve_endpoint(ctx.instance_id.as_deref())
             .await
             .map_err(|err| DriverError::unavailable(err.to_string()))?;
         let slot = (
@@ -73,7 +75,9 @@ impl PaseoDriver {
         {
             return Ok(conn.clone());
         }
-        let conn = Arc::new(Connection::open(endpoint, self.store.clone(), key.cloned()).await?);
+        let conn = Arc::new(
+            Connection::open(endpoint, Some(self.store.clone()), key.cloned()).await?,
+        );
         connections.insert(slot, conn.clone());
         Ok(conn)
     }

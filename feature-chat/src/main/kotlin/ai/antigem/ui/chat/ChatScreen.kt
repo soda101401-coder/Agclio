@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.VoiceSessionPhase
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
@@ -272,7 +274,7 @@ fun ChatScreen(
         dialogs = dialogs,
     )
 
-    val paseoDraft = currentConv?.id?.startsWith("paseo-draft:") == true
+    val paseoDraft = isPaseoDraftId(currentConv?.id)
     val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
     val conversationDirectory = currentConv?.workspaceUri.orEmpty().removePrefix("file://")
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO

@@ -378,6 +378,154 @@ class AgclioV2ServicesClient(
         return raw
     }
 
+    // ── Paseo Connection & Control (/api/v2/paseo/*) ─────────────────────────
+
+    suspend fun paseoGetConfig(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2Config> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/config")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2ConfigResponse.serializer(), raw).config
+        }
+    }
+
+    suspend fun paseoUpdateConfig(
+        request: PaseoV2ConfigUpdateRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2Config> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(PaseoV2ConfigUpdateRequest.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/config")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2ConfigResponse.serializer(), raw).config
+        }
+    }
+
+    suspend fun paseoStatus(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2Status> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/status")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2StatusResponse.serializer(), raw).status
+        }
+    }
+
+    suspend fun paseoConnect(
+        probeOnly: Boolean = false,
+        refreshProviders: Boolean = false,
+        runtimeId: String? = null,
+        cwd: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2ConnectResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("probeOnly", probeOnly)
+                put("refreshProviders", refreshProviders)
+                runtimeId?.takeIf { it.isNotBlank() }?.let { put("runtimeId", it) }
+                cwd?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
+            }.toString()
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/connect")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2ConnectResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun paseoDisconnect(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2Status> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/disconnect")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2StatusResponse.serializer(), raw).status
+        }
+    }
+
+    suspend fun paseoProviders(
+        cwd: String? = null,
+        refresh: Boolean = false,
+        runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<JsonObject>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/paseo/providers".toHttpUrl().newBuilder().apply {
+                cwd?.takeIf { it.isNotBlank() }?.let { addQueryParameter("cwd", it) }
+                if (refresh) addQueryParameter("refresh", "true")
+                runtimeId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("runtimeId", it) }
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2ProvidersResponse.serializer(), raw).providers
+        }
+    }
+
+    suspend fun paseoPrepareTeam(
+        providerId: String,
+        runtimeId: String? = null,
+        cwd: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PaseoV2PrepareTeamResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("providerId", providerId)
+                runtimeId?.takeIf { it.isNotBlank() }?.let { put("runtimeId", it) }
+                cwd?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
+            }.toString()
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/prepare-team")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2PrepareTeamResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun paseoSetOrchestration(
+        enabled: Boolean,
+        runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("enabled", enabled)
+                runtimeId?.takeIf { it.isNotBlank() }?.let { put("runtimeId", it) }
+            }.toString()
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/paseo/orchestration")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PaseoV2OrchestrationResponse.serializer(), raw).toolsInjected
+        }
+    }
+
     private suspend fun executeRawSuccess(request: Request): String {
         val authorized = try {
             requestAuthorizer?.invoke(request) ?: request

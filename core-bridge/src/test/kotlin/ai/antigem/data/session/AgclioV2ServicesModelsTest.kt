@@ -143,4 +143,43 @@ class AgclioV2ServicesModelsTest {
         assertNull(slashParsed.commands.single().providerScope)
         assertTrue(slashParsed.commands.single().builtin)
     }
+
+    @Test
+    fun `decodes paseo v2 config status and prepare team responses`() {
+        val cfgRaw = """
+            {
+              "success": true,
+              "config": {
+                "enabled": true,
+                "mode": "MANUAL",
+                "endpoint": "ws://10.0.0.5:6767/ws",
+                "authMode": "PASSWORD",
+                "dataDirectory": "",
+                "hasPassword": true,
+                "hasLocalCredential": false,
+                "consoleUrl": "http://10.0.0.5:6767/",
+                "localHostAvailable": false
+              }
+            }
+        """.trimIndent()
+        val cfg = SessionRuntimeJson.decodeFromString(PaseoV2ConfigResponse.serializer(), cfgRaw).config
+        assertEquals("MANUAL", cfg.mode)
+        assertTrue(cfg.hasPassword)
+        assertEquals("http://10.0.0.5:6767/", cfg.consoleUrl)
+
+        val prepRaw = """
+            {
+              "success": true,
+              "providerId": "codex",
+              "providerAvailable": true,
+              "toolsInjected": true,
+              "ready": true,
+              "models": [{"id": "gpt-5.4"}]
+            }
+        """.trimIndent()
+        val prep = SessionRuntimeJson.decodeFromString(PaseoV2PrepareTeamResponse.serializer(), prepRaw)
+        assertTrue(prep.ready)
+        assertEquals("codex", prep.providerId)
+        assertEquals(1, prep.models.size)
+    }
 }

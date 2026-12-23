@@ -43,7 +43,7 @@ class AgentBackendRegistry(
         else -> ProviderId.AGY
     }
 
-    private fun rustBackend(provider: ProviderId): RustAgentChatBackend? =
+    fun rustBackend(provider: ProviderId): RustAgentChatBackend? =
         rustHub?.takeIf { provider in rustProviders }?.backend(provider)
 
     fun rustBackendFor(conversation: Conversation?): RustAgentChatBackend? =
@@ -167,6 +167,15 @@ class AgentBackendRegistry(
         rustHub?.detachAllExcept(keep?.let(::providerOf))
     }
 
+    /** Detaches UI display focus from every backend except [keepProvider] (used for Rust ACP/Paseo cutover). */
+    fun detachAllExceptProvider(keepProvider: ProviderId?) {
+        for (backend in legacyBackends) {
+            if (providerOf(backend.kind) != keepProvider) backend.detach()
+        }
+        if (keepProvider != ProviderId.PASEO) paseo.detach()
+        rustHub?.detachAllExcept(keepProvider)
+    }
+
     fun renameConversation(conversation: Conversation, title: String) {
         val id = conversation.id
         rustBackend(conversation.toProviderId())?.let {
@@ -207,3 +216,9 @@ class AgentBackendRegistry(
         }
     }
 }
+
+fun isPaseoDraftId(id: String?): Boolean =
+    id != null && (id.startsWith("paseo-draft:") || id.startsWith("paseo-new-"))
+
+fun isAcpDraftId(id: String?): Boolean =
+    id != null && id.startsWith("acp-new-")

@@ -562,12 +562,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if host_core.is_none() {
             let acp_driver = session_runtime::drivers::acp::AcpDriver::new(session_builder.store());
             let dsh_driver = session_runtime::drivers::dsh::DshDriver::new(session_builder.store());
-            let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::new(session_builder.store());
             session_builder = session_builder
                 .register_driver(Arc::new(acp_driver))
-                .register_driver(Arc::new(dsh_driver))
-                .register_driver(Arc::new(paseo_driver));
+                .register_driver(Arc::new(dsh_driver));
         }
+        let mut paseo_local_host: Option<paseo_host::Host> = None;
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -603,10 +602,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
             let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
-            let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::with_host(
-                paseo.clone(), session_builder.store(),
-            );
-            session_builder = session_builder.register_driver(Arc::new(paseo_driver));
+            paseo_local_host = Some(paseo.clone());
             protected = protected.merge(paseo.clone().routes());
             paseo_cleanup = Some(paseo.clone());
             let dsh = dsh_host::Host::new(core.clone(), shutdown_requested.subscribe());
@@ -670,6 +666,16 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     .with_state(services_inventory),
             );
         }
+        let paseo_manager = services::paseo_connection::PaseoConnectionManager::new(
+            home_dir.clone(),
+            paseo_local_host,
+        );
+        let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::with_manager(
+            paseo_manager.clone(),
+            session_builder.store(),
+        );
+        session_builder = session_builder.register_driver(Arc::new(paseo_driver));
+        protected = protected.merge(paseo_manager.routes());
         let session_rt = session_builder.build();
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());

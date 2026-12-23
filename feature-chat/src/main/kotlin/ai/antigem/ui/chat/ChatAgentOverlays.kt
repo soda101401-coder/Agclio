@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpDraftModels
@@ -323,11 +325,11 @@ internal fun ChatModelSheetsHost(
         val providerId = currentConv?.paseoProvider
         PaseoModelSelectorSheet(
             providers = paseoProviders.filter { it.id == providerId },
-            profiles = paseoProfiles.filter { currentConv?.id?.startsWith("paseo-draft:") == true && it.provider == providerId },
+            profiles = paseoProfiles.filter { isPaseoDraftId(currentConv?.id) && it.provider == providerId },
             selection = paseoSelection,
             activeProviderId = providerId,
-            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { currentConv?.id?.startsWith("paseo-draft:") == true },
-            draft = currentConv?.id?.startsWith("paseo-draft:") == true,
+            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { isPaseoDraftId(currentConv?.id) },
+            draft = isPaseoDraftId(currentConv?.id),
             onSelectProviderModel = { providerId, modelId ->
                 paseoBackend.selectPaseoProvider(providerId, modelId)
             },

@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 // 1. Auth Catalog (/api/v2/auth) — camelCase wire schema
 
@@ -205,4 +206,103 @@ data class GlobalContextsResponse(
     val success: Boolean = false,
     val profile: String = "default",
     val entries: List<GlobalContextEntryDto> = emptyList(),
+)
+
+// ── Paseo Connection & Control (/api/v2/paseo/*) ─────────────────────────────
+
+@Serializable
+data class PaseoV2Config(
+    val enabled: Boolean = true,
+    val mode: String = "AUTO",
+    val endpoint: String = "ws://127.0.0.1:6767/ws",
+    val authMode: String = "LOCAL_CREDENTIAL",
+    val dataDirectory: String = "",
+    val hasPassword: Boolean = false,
+    val hasLocalCredential: Boolean = false,
+    val consoleUrl: String? = null,
+    val localHostAvailable: Boolean = false,
+)
+
+@Serializable
+data class PaseoV2ConfigUpdateRequest(
+    val enabled: Boolean? = null,
+    val mode: String? = null,
+    val endpoint: String? = null,
+    val authMode: String? = null,
+    val dataDirectory: String? = null,
+    val password: String? = null,
+    val clearPassword: Boolean? = null,
+    val localCredential: String? = null,
+    val clearLocalCredential: Boolean? = null,
+)
+
+@Serializable
+data class PaseoV2ConfigResponse(
+    val success: Boolean = false,
+    val config: PaseoV2Config = PaseoV2Config(),
+)
+
+@Serializable
+data class PaseoV2ServerInfo(
+    val serverId: String? = null,
+    val version: String? = null,
+    val protocolVersion: Long? = null,
+    val features: List<String> = emptyList(),
+    val capabilities: JsonElement = JsonNull,
+    val binaryChunkingV1: Boolean = false,
+)
+
+@Serializable
+data class PaseoV2Status(
+    val mode: String = "AUTO",
+    val endpoint: String = "ws://127.0.0.1:6767/ws",
+    val enabled: Boolean = true,
+    val localHostAvailable: Boolean = false,
+    val daemonOnline: Boolean = false,
+    val handshakeSuccessful: Boolean = false,
+    val authenticationSuccessful: Boolean = false,
+    val serverVersion: String? = null,
+    val protocolVersion: Long? = null,
+    val serverFeatures: List<String> = emptyList(),
+    val serverCapabilities: JsonElement = JsonNull,
+    val toolsInjected: Boolean? = null,
+    val providerCount: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
+data class PaseoV2StatusResponse(
+    val success: Boolean = false,
+    val status: PaseoV2Status = PaseoV2Status(),
+)
+
+@Serializable
+data class PaseoV2ConnectResponse(
+    val success: Boolean = false,
+    val probeOnly: Boolean = false,
+    val status: PaseoV2Status = PaseoV2Status(),
+    val serverInfo: PaseoV2ServerInfo? = null,
+    val providers: List<JsonObject>? = null,
+)
+
+@Serializable
+data class PaseoV2ProvidersResponse(
+    val success: Boolean = false,
+    val providers: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+data class PaseoV2PrepareTeamResponse(
+    val success: Boolean = false,
+    val providerId: String = "",
+    val providerAvailable: Boolean = false,
+    val toolsInjected: Boolean = false,
+    val ready: Boolean = false,
+    val models: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+data class PaseoV2OrchestrationResponse(
+    val success: Boolean = false,
+    val toolsInjected: Boolean = false,
 )

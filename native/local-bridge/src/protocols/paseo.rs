@@ -302,6 +302,65 @@ pub fn withdraw_queue_item(agent_id: &str, message_id: &str) -> PaseoRequestSpec
     )
 }
 
+pub fn get_providers_snapshot(cwd: Option<&str>) -> PaseoRequestSpec {
+    let mut fields = Map::new();
+    insert_non_blank(&mut fields, "cwd", cwd);
+    PaseoRequestSpec::new(
+        "get_providers_snapshot_request",
+        "get_providers_snapshot_response",
+        fields,
+    )
+}
+
+pub fn refresh_providers_snapshot(cwd: Option<&str>) -> PaseoRequestSpec {
+    let mut fields = Map::new();
+    insert_non_blank(&mut fields, "cwd", cwd);
+    PaseoRequestSpec::new(
+        "refresh_providers_snapshot_request",
+        "refresh_providers_snapshot_response",
+        fields,
+    )
+}
+
+pub fn list_available_providers() -> PaseoRequestSpec {
+    PaseoRequestSpec::new(
+        "list_available_providers_request",
+        "list_available_providers_response",
+        Map::new(),
+    )
+}
+
+pub fn list_provider_models(provider: &str) -> PaseoRequestSpec {
+    let mut fields = Map::new();
+    fields.insert("provider".into(), Value::String(provider.to_owned()));
+    PaseoRequestSpec::new(
+        "list_provider_models_request",
+        "list_provider_models_response",
+        fields,
+    )
+}
+
+pub fn get_daemon_config() -> PaseoRequestSpec {
+    PaseoRequestSpec::new(
+        "get_daemon_config_request",
+        "get_daemon_config_response",
+        Map::new(),
+    )
+}
+
+pub fn set_daemon_config_inject_into_agents(enabled: bool) -> PaseoRequestSpec {
+    let mut fields = Map::new();
+    fields.insert(
+        "config".into(),
+        json!({ "mcp": { "injectIntoAgents": enabled } }),
+    );
+    PaseoRequestSpec::new(
+        "set_daemon_config_request",
+        "set_daemon_config_response",
+        fields,
+    )
+}
+
 /// Binary Paseo file frame encoder matching `paseoFileFrame`:
 /// - `0x10` (header): `[0x10, id_len, id..., len_hi, len_lo, payload...]` (`payload.len() <= 65535`)
 /// - `0x11` (chunk):  `[0x11, id_len, id..., payload...]`

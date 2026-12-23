@@ -14,6 +14,7 @@ pub(crate) use fs_actions::rename_entry;
 pub(crate) mod fs_archive;
 pub(crate) mod project_backup;
 pub(crate) mod paseo_config;
+pub(crate) mod paseo_connection;
 mod fs_guest;
 pub mod git;
 mod git_runtime;

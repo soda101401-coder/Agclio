@@ -1,5 +1,9 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.ProviderId
+
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.local.RuntimeEnvironments
@@ -20,6 +24,12 @@ internal fun ChatViewModel.terminateInstanceImpl(conversationId: String) {
         if (agyBackend.activeInstances.value.any { it.conversationId == conversationId })
             agyBackend.terminateInstance(conversationId)
         return
+    }
+    backendRegistry.rustBackendFor(conversation)?.let { rust ->
+        if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) {
+            rust.stopStreaming()
+            return
+        }
     }
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> acpBackend.cancel(conversationId)
@@ -106,7 +116,7 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
     }
     return when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
-        AgentBackendRegistry.Owner.PASEO -> conversation.id.startsWith("paseo-draft:")
+        AgentBackendRegistry.Owner.PASEO -> isPaseoDraftId(conversation.id)
         AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
             AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
             AgentKind.CODEX -> codexBackend.canChangeWorkspace(conversation.id)
@@ -122,7 +132,7 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
 internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
-    if (conversation?.acpProvider != null && project == null && !acpBackend.canUpdateWorkspace(conversation.id)) {
+    if (conversation?.acpProvider != null && project == null && backendRegistry.rustBackendFor(conversation)?.isDraft(conversation.id) != true && !acpBackend.canUpdateWorkspace(conversation.id)) {
         agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
         return false
     }
@@ -168,16 +178,24 @@ internal fun ChatViewModel.startNewChatInternal(
     nativeOnly: Boolean,
     provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
 ) {
-    if (provider != null) acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
+    val rustAcp = if (provider != null) backendRegistry.rustBackend(ProviderId.ACP) else null
+    if (provider != null && rustAcp == null) {
+        acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
+    }
     saveCurrentAttachments()
     if (provider != null) {
         val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
             ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
-        backendRegistry.detachAllExcept()
-        paseoBackend.detach()
         clearPendingThreadContexts()
         restoreAttachmentsFor(null)
-        store.currentConversation.value = acpBackend.create(agent, provider, workspace)
+        if (rustAcp != null) {
+            backendRegistry.detachAllExceptProvider(ProviderId.ACP)
+            rustAcp.startNewDraft(workspace = workspace, acpProvider = provider.id)
+        } else {
+            backendRegistry.detachAllExcept()
+            paseoBackend.detach()
+            store.currentConversation.value = acpBackend.create(agent, provider, workspace)
+        }
         return
     }
     backendRegistry.detachAllExcept(keep = agent)
@@ -272,9 +290,17 @@ internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
     val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
         origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
     saveCurrentAttachments()
-    backendRegistry.detachAllExcept(keep = null)
-    restoreAttachmentsFor(null)
-    paseoBackend.startNewChat(workspace, providerId, matchingModel)
+    val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO)
+    if (rustPaseo != null) {
+        backendRegistry.detachAllExceptProvider(ProviderId.PASEO)
+        paseoBackend.detach()
+        restoreAttachmentsFor(null)
+        rustPaseo.startNewDraft(workspace = workspace, paseoProvider = providerId, modelId = matchingModel)
+    } else {
+        backendRegistry.detachAllExcept(keep = null)
+        restoreAttachmentsFor(null)
+        paseoBackend.startNewChat(workspace, providerId, matchingModel)
+    }
     preferredNewChatAgent?.let { claudePrefs.setNewChatAgent(it) }
     return true
 }
@@ -284,7 +310,7 @@ internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
 internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean? = null): Boolean {
     val current = store.currentConversation.value
     if (current == null || current.id != expectedId || !current.paseo ||
-        !current.id.startsWith("paseo-draft:") || messages.value.isNotEmpty() ||
+        !isPaseoDraftId(current.id) || messages.value.isNotEmpty() ||
         isCurrentChatActivelyRunning.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
         agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
         return false
@@ -416,21 +442,36 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
     if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.ownerOf(target)
-    val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP) {
+    val rustTarget = backendRegistry.rustBackendFor(target)
+    val useRustAcp = owner == AgentBackendRegistry.Owner.ACP && rustTarget != null && !backendRegistry.ownsAcp(id)
+    val useRustPaseo = owner == AgentBackendRegistry.Owner.PASEO && rustTarget != null &&
+        (id.startsWith("paseo-new-") || rustTarget.conversations.value.any { it.id == id })
+    val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP && !useRustAcp) {
         acpBackend.sessions.value[id]?.transcript?.conversation ?: return
     } else null
     val switching = store.currentConversation.value?.id != id
     if (switching) saveCurrentAttachments()
     when (owner) {
         AgentBackendRegistry.Owner.ACP -> {
-            backendRegistry.detachAllExcept()
-            paseoBackend.detach()
-            store.currentConversation.value = acpConversation
-            if (!switching) acpBackend.ensureConnected(id)
+            if (useRustAcp) {
+                backendRegistry.detachAllExceptProvider(ProviderId.ACP)
+                rustTarget?.selectConversation(id)
+            } else {
+                backendRegistry.detachAllExcept()
+                paseoBackend.detach()
+                store.currentConversation.value = acpConversation
+                if (!switching) acpBackend.ensureConnected(id)
+            }
         }
         AgentBackendRegistry.Owner.PASEO -> {
-            backendRegistry.detachAllExcept(keep = null)
-            paseoBackend.selectConversation(id)
+            if (useRustPaseo) {
+                backendRegistry.detachAllExceptProvider(ProviderId.PASEO)
+                paseoBackend.detach()
+                rustTarget?.selectConversation(id)
+            } else {
+                backendRegistry.detachAllExcept(keep = null)
+                paseoBackend.selectConversation(id)
+            }
         }
         AgentBackendRegistry.Owner.NATIVE -> {
             backendRegistry.detachAllExcept(keep = target.agent)
@@ -459,8 +500,14 @@ internal fun ChatViewModel.deleteConversationImpl(id: String) {
         return
     }
     if (owner == AgentBackendRegistry.Owner.ACP) {
-        acpBackend.delete(id) {
+        val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
+        if (rustAcp != null && !backendRegistry.ownsAcp(id)) {
+            rustAcp.deleteConversation(id)
             if (discardConversationDraft(id) && isAcpActive) startNewChat()
+        } else {
+            acpBackend.delete(id) {
+                if (discardConversationDraft(id) && isAcpActive) startNewChat()
+            }
         }
         return
     }

@@ -6,6 +6,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
@@ -226,7 +228,7 @@ internal fun ChatComposerModelControls(
     val isNativeDraft = isUnsent && !isPaseoChat && currentConv?.isCloud != true &&
         (currentConv == null || currentConv.title == "New Chat")
     val canChooseRuntime = if (isPaseoChat) {
-        isUnsent && primaryEnabled && currentConv?.id?.startsWith("paseo-draft:") == true
+        isUnsent && primaryEnabled && isPaseoDraftId(currentConv?.id)
     } else {
         isNativeDraft && paseoTarget != null
     }

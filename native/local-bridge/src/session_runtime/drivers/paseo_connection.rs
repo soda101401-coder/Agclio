@@ -1,6 +1,6 @@
 use crate::{
     dsh_host::ws_client::{self, WsMessage, WsReader, WsWriter},
-    paseo_host::DaemonEndpoint,
+    paseo_host::{DaemonEndpoint, PaseoAuth},
     protocols::paseo::{self, PaseoRequestSpec},
     session_runtime::{
         driver::DriverError,
@@ -9,6 +9,7 @@ use crate::{
     },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -22,17 +23,29 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
-pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 type PendingRequests =
     Arc<Mutex<HashMap<String, (String, Option<oneshot::Sender<Result<Value, DriverError>>>)>>>;
 
-pub(super) struct Connection {
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PaseoServerInfo {
+    pub server_id: Option<String>,
+    pub version: Option<String>,
+    pub protocol_version: Option<u64>,
+    pub features: Vec<String>,
+    pub capabilities: Value,
+    pub binary_chunking_v1: bool,
+}
+
+pub(crate) struct Connection {
     writer: Arc<AsyncMutex<WsWriter>>,
     pending: PendingRequests,
     reader_task: tokio::task::JoinHandle<()>,
     pub(super) execution_id: String,
     pub(super) binary_upload: bool,
+    pub(crate) server_info: PaseoServerInfo,
 }
 
 fn operation_id() -> String {
@@ -72,33 +85,65 @@ async fn read_json(
 }
 
 impl Connection {
-    pub(super) async fn open(
+    pub(crate) async fn open(
         endpoint: DaemonEndpoint,
-        store: SessionStore,
+        store: Option<SessionStore>,
         key: Option<SessionKey>,
     ) -> Result<Self, DriverError> {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, async move {
             let (writer, mut reader) = ws_client::connect(&endpoint.url, &[]).await
-                .map_err(|_| DriverError::unavailable("Could not connect to the owned Paseo daemon"))?;
+                .map_err(|err| DriverError::unavailable(format!("Could not connect to Paseo daemon: {err}")))?;
             let writer = Arc::new(AsyncMutex::new(writer));
-            let hello = json!({
+            let mut hello = json!({
                 "type": "hello", "clientId": operation_id(), "clientType": "mobile", "protocolVersion": 1,
                 "capabilities": {"hello_rejection": true, "explicit_event_subscriptions": true, "selective_agent_timeline": true, "all_providers": true},
-                "auth": {"kind": "localCredential", "token": endpoint.credential},
             });
+            if let Some(obj) = hello.as_object_mut() {
+                match endpoint.auth {
+                    PaseoAuth::LocalCredential(token) => {
+                        obj.insert("auth".into(), json!({"kind": "localCredential", "token": token}));
+                    }
+                    PaseoAuth::Password(password) => {
+                        obj.insert("auth".into(), json!({"kind": "password", "password": password}));
+                    }
+                    PaseoAuth::None => {}
+                }
+            }
             writer.lock().await.send_text(&hello.to_string()).await
                 .map_err(|_| DriverError::unavailable("Paseo handshake could not be sent"))?;
-            let binary_upload = loop {
+            let server_info = loop {
                 let packet = read_json(&mut reader, &writer).await.ok().flatten()
                     .ok_or_else(|| DriverError::unavailable("Paseo closed before completing the handshake"))?;
                 if packet["type"] == "hello.rejected" {
-                    return Err(DriverError::unavailable("Paseo rejected the local handshake"));
+                    let reason = packet["reason"]
+                        .as_str()
+                        .or_else(|| packet["message"].as_str())
+                        .unwrap_or("Paseo rejected the handshake");
+                    return Err(DriverError::unavailable(reason.to_owned()));
                 }
                 let msg = &packet["message"];
                 if packet["type"] == "session" && msg["type"] == "status" && msg["payload"]["status"] == "server_info" {
-                    break msg["payload"]["features"]["binaryChunkingV1"] == true;
+                    let payload = &msg["payload"];
+                    let features = payload["features"]
+                        .as_object()
+                        .map(|map| {
+                            map.iter()
+                                .filter_map(|(k, v)| v.as_bool().filter(|enabled| *enabled).map(|_| k.clone()))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let binary_chunking_v1 = payload["features"]["binaryChunkingV1"] == true;
+                    break PaseoServerInfo {
+                        server_id: payload["serverId"].as_str().map(str::to_owned),
+                        version: payload["version"].as_str().map(str::to_owned),
+                        protocol_version: payload["protocolVersion"].as_u64(),
+                        features,
+                        capabilities: payload["capabilities"].clone(),
+                        binary_chunking_v1,
+                    };
                 }
             };
+            let binary_upload = server_info.binary_chunking_v1;
             let pending: PendingRequests = Arc::default();
             let reader_pending = pending.clone();
             let reader_writer = writer.clone();
@@ -106,22 +151,22 @@ impl Connection {
                 while let Ok(Some(packet)) = read_json(&mut reader, &reader_writer).await {
                     if packet["type"] != "session" { continue; }
                     let msg = &packet["message"];
-                    if let Some(key) = &key {
-                        super::project_daemon_message(&store, key, msg);
+                    if let (Some(store), Some(key)) = (&store, &key) {
+                        super::project_daemon_message(store, key, msg);
                     }
                     complete_request(&reader_pending, msg);
                 }
                 reader_pending.lock().unwrap().clear();
             });
-            Ok(Self { writer, pending, reader_task, execution_id: endpoint.execution_id, binary_upload })
+            Ok(Self { writer, pending, reader_task, execution_id: endpoint.execution_id, binary_upload, server_info })
         }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))
     }
 
-    pub(super) fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         !self.reader_task.is_finished()
     }
 
-    pub(super) async fn call(
+    pub(crate) async fn call(
         &self,
         spec: PaseoRequestSpec,
         timeout: Duration,

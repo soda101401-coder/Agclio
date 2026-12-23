@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentBackendRegistry.Owner
 import ai.antigem.core.resources.R
@@ -79,7 +81,7 @@ internal fun chatDisplayModel(
         mode.isPaseo -> {
             val provider = conversation?.paseoProvider ?: paseoSelection.provider
             val id = selectedModelId.ifBlank {
-                paseoSelection.model.orEmpty().takeIf { conversation?.id?.startsWith("paseo-draft:") == true }.orEmpty()
+                paseoSelection.model.orEmpty().takeIf { isPaseoDraftId(conversation?.id) }.orEmpty()
             }
             AiModel(
                 id = id.ifBlank { provider.orEmpty() },
@@ -379,7 +381,7 @@ internal fun retainDraftSendAcrossPromotion(
     items: List<ChatFeedItem>,
     latestMessages: List<ChatMessage>,
 ): List<ChatFeedItem> {
-    fun isDraft(key: String) = key == "new" || key == "empty" || key.startsWith("paseo-draft:")
+    fun isDraft(key: String) = key == "new" || key == "empty" || isPaseoDraftId(key)
     if (!isDraft(owner) || isDraft(selected) || items.any { it !is ChatFeedItem.User && it !is ChatFeedItem.Divider }) {
         return emptyList()
     }

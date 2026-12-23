@@ -1,5 +1,11 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.ProviderId
+
+import ai.antigem.data.agent.isPaseoDraftId
+
+import ai.antigem.data.agent.isAcpDraftId
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentConnection
@@ -178,7 +184,9 @@ private fun ChatViewModel.submitPreparedMessage(
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
-    if (acpId != null && allowAcpConnectionWait) {
+    val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) ||
+        (backendRegistry.rustBackend(ProviderId.ACP) != null && !backendRegistry.ownsAcp(acpId)))
+    if (acpId != null && allowAcpConnectionWait && !isRustAcpSession) {
         if (opening != null) {
             val result = checkSendOrigin(origin) ?: deferFirstAcpSend(opening, content, origin, onUndelivered, onOutcome)
             if (result != SendMessageResult.QUEUED_FOR_CONNECTION) onOutcome?.invoke(result)
@@ -325,6 +333,30 @@ internal fun ChatViewModel.sendNow(
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
+        val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
+            ?.takeIf { isAcpDraftId(id) || !backendRegistry.ownsAcp(id) }
+        if (rustAcp != null) {
+            if (store.currentConversation.value?.acpProvider != origin.acpProvider) {
+                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
+                return SendMessageResult.REJECTED
+            }
+            val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
+            val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
+            consumeStagedThreadContexts()
+            val ok = runCatching {
+                rustAcp.sendMessageWithAttachments(
+                    content = prompt,
+                    attachments = batchAttachments,
+                    onNotSent = recoverUnsent,
+                    onAccepted = { acceptedId ->
+                        armMemory(acceptedId)
+                        rememberCopies(acceptedId, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
+                    },
+                )
+            }.getOrDefault(false)
+            if (!ok) return SendMessageResult.REJECTED
+            return finishDirectSubmission(origin.attachmentIds)
+        }
         val record = acpBackend.sessions.value[id]
         if (record?.transcript?.provider?.id != origin.acpProvider ||
             store.currentConversation.value?.acpProvider != origin.acpProvider) {
@@ -371,9 +403,26 @@ internal fun ChatViewModel.sendNow(
     }
     if (origin.paseo) {
         val conv = store.currentConversation.value
-        if (conv?.id?.startsWith("paseo-draft:") == true && conv.modelId.isBlank()) {
+        if (isPaseoDraftId(conv?.id) && conv?.modelId.isNullOrBlank()) {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
             return SendMessageResult.REJECTED
+        }
+        val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO)?.takeIf { rust ->
+            conv?.id?.startsWith("paseo-new-") == true || rust.conversations.value.any { it.id == conv?.id }
+        }
+        if (rustPaseo != null) {
+            val prompt = withTurnContext(content, nativeCommand = content.trimStart().startsWith("/"))
+            consumeStagedThreadContexts()
+            val dispatched = runCatching {
+                rustPaseo.sendMessageWithAttachments(
+                    content = prompt,
+                    attachments = batchAttachments,
+                    onNotSent = recoverUnsent,
+                    onAccepted = { acceptedId -> armMemory(acceptedId) },
+                )
+            }.getOrDefault(false)
+            if (!dispatched) return SendMessageResult.REJECTED
+            return finishDirectSubmission(origin.attachmentIds)
         }
         val hasEarlier = messages.value.any { it.role == MessageRole.USER }
         val dispatched = runCatching {

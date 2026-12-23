@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoSubmission
@@ -39,7 +41,7 @@ internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> 
     paseoBackend.sessionControls,
 ) { conv, providerSelectedModelId, paseoControls ->
     if (AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO) {
-        if (conv?.id?.startsWith("paseo-draft:") == true) conv.modelId.orEmpty()
+        if (isPaseoDraftId(conv?.id)) conv?.modelId.orEmpty()
         else paseoControls[conv?.id]?.model.orEmpty()
     } else {
         providerSelectedModelId
@@ -127,7 +129,7 @@ internal fun ChatViewModel.buildFocusedPaseoQuotaFlow(): StateFlow<ModelQuota?> 
         store.currentConversation.map { conv ->
             conv?.id?.takeIf {
                 AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO &&
-                    !it.startsWith("paseo-draft:")
+                    !isPaseoDraftId(it)
             }
         }.distinctUntilChanged(),
         paseoBackend.connected,

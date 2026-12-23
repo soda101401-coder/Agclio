@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 /**
  * Tracks which [ChatFeedItem.User] rows and live [ChatFeedItem.AssistantThinking] blocks in the
  * active conversation belong to a live send so enter animations play once purely visually—never
@@ -233,7 +235,7 @@ internal class ChatUserEnterTracker {
         )
 
     private fun isDraftConversationKey(key: String): Boolean =
-        key == "new" || key.startsWith("paseo-draft:")
+        key == "new" || isPaseoDraftId(key)
 
     private companion object {
         const val MAX_LIVE_SEND_BATCH = 2

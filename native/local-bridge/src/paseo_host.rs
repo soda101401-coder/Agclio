@@ -131,7 +131,7 @@ impl Host {
             if before != read_owned_lock(owner, &home)? {
                 return Err(io::Error::other("Paseo daemon changed during credential lookup"));
             }
-            Ok(DaemonEndpoint { runtime_id, execution_id, url: format!("ws://127.0.0.1:{port}/ws"), credential: credential.to_owned() })
+            Ok(DaemonEndpoint { runtime_id, execution_id, url: format!("ws://127.0.0.1:{port}/ws"), auth: PaseoAuth::LocalCredential(credential.to_owned()) })
         }).await.map_err(io::Error::other)?
     }
 
@@ -269,11 +269,18 @@ fn cleanup_confirmed(status: std::process::ExitStatus) -> bool {
     status.code().is_some_and(|code| code != 125)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PaseoAuth {
+    LocalCredential(String),
+    Password(String),
+    None,
+}
+
 pub(crate) struct DaemonEndpoint {
     pub runtime_id: String,
     pub execution_id: String,
     pub url: String,
-    pub credential: String,
+    pub auth: PaseoAuth,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -282,7 +289,7 @@ struct DaemonLock {
     listen: Option<String>,
 }
 
-fn open_private(path: &Path) -> io::Result<fs::File> {
+pub(crate) fn open_private(path: &Path) -> io::Result<fs::File> {
     let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
     let stat = file.metadata()?;
     if !stat.is_file() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {

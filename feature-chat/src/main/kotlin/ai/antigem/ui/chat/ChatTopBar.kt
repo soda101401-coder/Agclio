@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.ChatMessage
@@ -129,7 +131,7 @@ internal fun ChatTopBar(
     val scope = rememberCoroutineScope()
     var recentVisited by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(currentConv?.id) {
-        currentConv?.id?.takeIf { it.isNotBlank() && !it.startsWith("paseo-draft:") }?.let { id ->
+        currentConv?.id?.takeIf { it.isNotBlank() && !isPaseoDraftId(it) }?.let { id ->
             recentVisited = ArrayList((listOf(id) + recentVisited.filterNot { it == id }).take(20))
         }
     }

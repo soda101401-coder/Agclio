@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.core.voice.VoiceCallThinkingTier
 import ai.antigem.core.voice.VoiceModeSessionController
 import ai.antigem.core.voice.VoiceSettings
@@ -67,7 +69,7 @@ internal fun PhoneCallReasoningEffect(
     val effectiveModelId = when {
         origin?.paseo == true -> {
             val convId = origin.conversationId
-            val isDraft = convId?.startsWith("paseo-draft:") == true
+            val isDraft = isPaseoDraftId(convId)
             if (isDraft) {
                 currentConv?.modelId?.takeIf { it.isNotBlank() }.orEmpty()
             } else {

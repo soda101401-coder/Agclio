@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
@@ -510,7 +512,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
             { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins) }
         } else null,
         onDelegatePaseoTask = currentConv?.id?.takeIf {
-            mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")
+            mode.isPaseo && paseoConnected && !isPaseoDraftId(it)
         }?.let { delegateId ->
             { dialogs.paseoDelegateParent = delegateId }
         },

@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.data.agent.isPaseoDraftId
+
 import ai.antigem.domain.model.Conversation
 
 internal data class PaseoTeamMember(val conversation: Conversation, val depth: Int)
@@ -7,7 +9,7 @@ internal data class PaseoTeam(val root: Conversation, val members: List<PaseoTea
 
 /** Projects daemon-owned persisted relationships, never provider flags alone. */
 internal fun buildPaseoTeams(agents: List<Conversation>): List<PaseoTeam> {
-    val byId = agents.filter { it.paseo && it.id.isNotBlank() && !it.id.startsWith("paseo-draft:") }
+    val byId = agents.filter { it.paseo && it.id.isNotBlank() && !isPaseoDraftId(it.id) }
         .associateBy { it.id }
     val children = byId.values.filter {
         val parent = it.paseoParentAgentId
