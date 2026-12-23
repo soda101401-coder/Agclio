@@ -5,6 +5,41 @@ impl ProviderDriver for DshDriver {
         ProviderId::Dsh
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        crate::session_runtime::types::ProviderCapabilities {
+            provider: ProviderId::Dsh,
+            protocol: "dsh-rpc".to_owned(),
+            permission_model: "dsh_host_events".to_owned(),
+            supports_delete: true,
+            supports_rename: true,
+            supports_archive: true,
+            supports_fork: true,
+            supports_compact: false,
+            supports_revert: false,
+            supports_steer: false,
+            supports_queue: true,
+            supports_slash_commands: false,
+            supports_mcp: false,
+            native_actions: vec![
+                "list_models".to_owned(),
+                "initialize_default_model".to_owned(),
+                "update_queue".to_owned(),
+                "action_card".to_owned(),
+                "describe_credentials".to_owned(),
+                "set_api_key".to_owned(),
+                "clear_api_key".to_owned(),
+                "account_state".to_owned(),
+                "account_profile".to_owned(),
+                "account_balance".to_owned(),
+                "account_notifications".to_owned(),
+                "account_start_sign_in".to_owned(),
+                "account_cancel_sign_in".to_owned(),
+                "account_sign_out".to_owned(),
+                "login_launch_token".to_owned(),
+            ],
+        }
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

@@ -5,6 +5,43 @@ impl ProviderDriver for ClaudeDriver {
         ProviderId::Claude
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        crate::session_runtime::types::ProviderCapabilities {
+            provider: ProviderId::Claude,
+            protocol: "stream-json".to_owned(),
+            permission_model: "claude_permission_modes".to_owned(),
+            supports_delete: true,
+            supports_rename: true,
+            supports_archive: true,
+            supports_fork: true,
+            supports_compact: true,
+            supports_revert: true,
+            supports_steer: true,
+            supports_queue: true,
+            supports_slash_commands: true,
+            supports_mcp: true,
+            native_actions: vec![
+                "steer".to_owned(),
+                "queue_message".to_owned(),
+                "cancel_queued".to_owned(),
+                "rewind_files".to_owned(),
+                "context_usage".to_owned(),
+                "export".to_owned(),
+                "auto_title".to_owned(),
+                "mcp".to_owned(),
+                "prepare".to_owned(),
+                "info".to_owned(),
+                "status".to_owned(),
+                "usage".to_owned(),
+                "login".to_owned(),
+                "login_status".to_owned(),
+                "login_code".to_owned(),
+                "login_cancel".to_owned(),
+                "logout".to_owned(),
+            ],
+        }
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

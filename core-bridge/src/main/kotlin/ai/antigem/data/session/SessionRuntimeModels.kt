@@ -470,3 +470,23 @@ private fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {
         }
     }
 }
+
+@Serializable
+data class ProviderCapabilities(
+    val provider: ProviderId,
+    val protocol: String,
+    val permissionModel: String,
+    val supportsDelete: Boolean = false,
+    val supportsRename: Boolean = false,
+    val supportsArchive: Boolean = false,
+    val supportsFork: Boolean = false,
+    val supportsCompact: Boolean = false,
+    val supportsRevert: Boolean = false,
+    val supportsSteer: Boolean = false,
+    val supportsQueue: Boolean = false,
+    val supportsSlashCommands: Boolean = false,
+    val supportsMcp: Boolean = false,
+    val nativeActions: List<String> = emptyList(),
+) {
+    fun supportsNativeAction(action: String): Boolean = nativeActions.contains(action)
+}

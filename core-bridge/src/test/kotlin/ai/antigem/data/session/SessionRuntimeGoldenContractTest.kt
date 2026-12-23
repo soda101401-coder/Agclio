@@ -112,4 +112,21 @@ class SessionRuntimeGoldenContractTest {
         assertEquals("/repo", summary.cwd)
         assertEquals(RunPhase.IDLE, summary.phase)
     }
+
+    @Test
+    fun decodesGoldenProviderCapabilitiesStrictly() {
+        val capabilities = strictJson.decodeFromString(
+            ListSerializer(ProviderCapabilities.serializer()),
+            fixtureFile("provider_capabilities.json").readText(),
+        )
+        assertEquals(3, capabilities.size)
+        val codex = capabilities.first { it.provider == ProviderId.CODEX }
+        assertEquals("app-server", codex.protocol)
+        assertEquals("codex_sandbox_and_policy", codex.permissionModel)
+        assertTrue(codex.supportsSteer)
+        assertTrue(codex.supportsNativeAction("turn/steer"))
+        val acp = capabilities.first { it.provider == ProviderId.ACP }
+        assertEquals("acp_permission_options", acp.permissionModel)
+        assertTrue(!acp.supportsCompact)
+    }
 }

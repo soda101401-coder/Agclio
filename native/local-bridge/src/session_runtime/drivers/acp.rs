@@ -218,6 +218,7 @@ impl ProviderDriver for AcpDriver {
         ProviderId::Acp
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::acp() }
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

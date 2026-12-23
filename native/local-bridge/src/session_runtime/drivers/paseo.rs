@@ -159,6 +159,31 @@ impl ProviderDriver for PaseoDriver {
         ProviderId::Paseo
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        crate::session_runtime::types::ProviderCapabilities {
+            provider: ProviderId::Paseo,
+            protocol: "paseo-ws".to_owned(),
+            permission_model: "paseo_permissions".to_owned(),
+            supports_delete: true,
+            supports_rename: true,
+            supports_archive: true,
+            supports_fork: false,
+            supports_compact: false,
+            supports_revert: false,
+            supports_steer: false,
+            supports_queue: true,
+            supports_slash_commands: false,
+            supports_mcp: false,
+            native_actions: vec![
+                "listHosts".to_owned(),
+                "listWorkspaces".to_owned(),
+                "renameWorkspace".to_owned(),
+                "promoteQueueItem".to_owned(),
+                "withdrawQueueItem".to_owned(),
+            ],
+        }
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

@@ -5,6 +5,7 @@ impl ProviderDriver for OpenCodeDriver {
         ProviderId::Opencode
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::opencode() }
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

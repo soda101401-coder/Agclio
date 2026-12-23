@@ -896,3 +896,25 @@ fn golden_wire_contract_fixtures_round_trip() {
         serde_json::to_value(&parsed_summary).expect("failed to re-serialize session_summary.json");
     assert_eq!(actual_summary, expected_summary, "golden wire drift in session_summary.json");
 }
+
+#[test]
+fn golden_provider_capabilities_fixture_round_trips() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join("session_runtime_v2")
+        .join("provider_capabilities.json");
+    let raw = std::fs::read_to_string(&path).expect("failed to read provider_capabilities.json");
+    let expected: serde_json::Value =
+        serde_json::from_str(&raw).expect("invalid JSON in provider_capabilities.json");
+    let parsed: Vec<super::types::ProviderCapabilities> =
+        serde_json::from_value(expected.clone())
+            .expect("failed to deserialize ProviderCapabilities");
+    assert_eq!(parsed.len(), 3);
+    assert_eq!(parsed[0].provider, ProviderId::Codex);
+    assert_eq!(parsed[0].permission_model, "codex_sandbox_and_policy");
+    assert!(parsed[0].supports_steer);
+    assert_eq!(parsed[2].provider, ProviderId::Acp);
+    assert!(!parsed[2].supports_compact);
+    let actual = serde_json::to_value(&parsed).expect("failed to re-serialize ProviderCapabilities");
+    assert_eq!(actual, expected, "golden wire drift in provider_capabilities.json");
+}

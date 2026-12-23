@@ -7,6 +7,43 @@ impl ProviderDriver for AgyDriver {
         ProviderId::Agy
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        crate::session_runtime::types::ProviderCapabilities {
+            provider: ProviderId::Agy,
+            protocol: "connect-rpc".to_owned(),
+            permission_model: "agy_cascade_steps".to_owned(),
+            supports_delete: true,
+            supports_rename: true,
+            supports_archive: true,
+            supports_fork: true,
+            supports_compact: true,
+            supports_revert: true,
+            supports_steer: false,
+            supports_queue: true,
+            supports_slash_commands: true,
+            supports_mcp: true,
+            native_actions: vec![
+                "CancelCascadeSteps".to_owned(),
+                "ResolveOutstandingSteps".to_owned(),
+                "DeleteAgentMessage".to_owned(),
+                "SendAllQueuedMessages".to_owned(),
+                "GetAvailableModels".to_owned(),
+                "GetCascadeModelConfigs".to_owned(),
+                "GetSlashCommands".to_owned(),
+                "GetTrajectoryFileDiffs".to_owned(),
+                "GetMcpServerStates".to_owned(),
+                "ToggleMcpServer".to_owned(),
+                "RefreshMcpServers".to_owned(),
+                "CompleteMcpOAuth".to_owned(),
+                "ListTerminals".to_owned(),
+                "CloseTerminal".to_owned(),
+                "GetUserStatus".to_owned(),
+                "RetrieveUserQuotaSummary".to_owned(),
+                "UpdateConversationAnnotations".to_owned(),
+            ],
+        }
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

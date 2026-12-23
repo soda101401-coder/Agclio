@@ -1,0 +1,61 @@
+[
+  {
+    "provider": "codex",
+    "protocol": "app-server",
+    "permissionModel": "codex_sandbox_and_policy",
+    "supportsDelete": true,
+    "supportsRename": true,
+    "supportsArchive": true,
+    "supportsFork": true,
+    "supportsCompact": true,
+    "supportsRevert": true,
+    "supportsSteer": true,
+    "supportsQueue": true,
+    "supportsSlashCommands": true,
+    "supportsMcp": true,
+    "nativeActions": [
+      "turn/steer",
+      "review/start",
+      "mcpServerStatus/list"
+    ]
+  },
+  {
+    "provider": "claude",
+    "protocol": "stream-json",
+    "permissionModel": "claude_permission_modes",
+    "supportsDelete": true,
+    "supportsRename": true,
+    "supportsArchive": true,
+    "supportsFork": true,
+    "supportsCompact": true,
+    "supportsRevert": true,
+    "supportsSteer": true,
+    "supportsQueue": true,
+    "supportsSlashCommands": true,
+    "supportsMcp": true,
+    "nativeActions": [
+      "steer",
+      "rewind_files",
+      "context_usage"
+    ]
+  },
+  {
+    "provider": "acp",
+    "protocol": "acp",
+    "permissionModel": "acp_permission_options",
+    "supportsDelete": true,
+    "supportsRename": true,
+    "supportsArchive": true,
+    "supportsFork": true,
+    "supportsCompact": false,
+    "supportsRevert": false,
+    "supportsSteer": false,
+    "supportsQueue": false,
+    "supportsSlashCommands": true,
+    "supportsMcp": true,
+    "nativeActions": [
+      "session_options",
+      "authenticate"
+    ]
+  }
+]

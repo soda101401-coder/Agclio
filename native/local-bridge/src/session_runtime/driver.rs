@@ -68,6 +68,10 @@ pub struct DriverContext {
 pub trait ProviderDriver: Send + Sync {
     fn id(&self) -> ProviderId;
 
+    fn capabilities(&self) -> super::types::ProviderCapabilities {
+        super::types::ProviderCapabilities::minimal(self.id())
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,

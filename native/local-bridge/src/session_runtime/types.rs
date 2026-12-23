@@ -519,6 +519,51 @@ pub enum WsClientFrame {
     Ping,
 }
 
+/// Strongly-typed runtime capability descriptor advertised by each registered `ProviderDriver`.
+/// Follows the Zed/ACP v2 + HAPI capability-matrix pattern: the common core exposes
+/// lifecycle and interaction capabilities uniformly while each native provider advertises
+/// its exact permission/sandbox model and supported `native_action` names without flattening.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCapabilities {
+    pub provider: ProviderId,
+    pub protocol: String,
+    pub permission_model: String,
+    pub supports_delete: bool,
+    pub supports_rename: bool,
+    pub supports_archive: bool,
+    pub supports_fork: bool,
+    pub supports_compact: bool,
+    pub supports_revert: bool,
+    pub supports_steer: bool,
+    pub supports_queue: bool,
+    pub supports_slash_commands: bool,
+    pub supports_mcp: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_actions: Vec<String>,
+}
+
+impl ProviderCapabilities {
+    pub fn minimal(provider: ProviderId) -> Self {
+        Self {
+            provider,
+            protocol: "unknown".to_owned(),
+            permission_model: "default".to_owned(),
+            supports_delete: false,
+            supports_rename: false,
+            supports_archive: false,
+            supports_fork: false,
+            supports_compact: false,
+            supports_revert: false,
+            supports_steer: false,
+            supports_queue: false,
+            supports_slash_commands: false,
+            supports_mcp: false,
+            native_actions: Vec::new(),
+        }
+    }
+}
+
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }

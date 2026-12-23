@@ -4,6 +4,7 @@
 pub mod auth_catalog;
 pub mod driver;
 pub mod drivers;
+mod provider_capabilities;
 pub mod store;
 pub mod stream;
 pub mod sync;
@@ -64,6 +65,22 @@ impl SessionRuntime {
         })
     }
 
+    pub fn provider_capabilities(
+        &self,
+        filter: Option<ProviderId>,
+    ) -> Vec<types::ProviderCapabilities> {
+        let mut out: Vec<types::ProviderCapabilities> = match filter {
+            Some(provider) => self
+                .drivers
+                .get(&provider)
+                .map(|d| vec![d.capabilities()])
+                .unwrap_or_default(),
+            None => self.drivers.values().map(|d| d.capabilities()).collect(),
+        };
+        out.sort_by(|a, b| a.provider.as_str().cmp(b.provider.as_str()));
+        out
+    }
+
     pub fn ingest_native_event(&self, key: &SessionKey, event: &serde_json::Value) {
         match key.provider {
             ProviderId::Codex => drivers::codex_projection::project_codex_bridge_frame(&self.store, &key.profile, event),
@@ -81,6 +98,7 @@ impl SessionRuntime {
         let store = self.store.clone();
         let auth = self.auth.clone();
         Router::new()
+            .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
             .route(
@@ -164,6 +182,25 @@ fn err_response(err: DriverError) -> Response {
 struct ListQuery {
     profile: Option<String>,
     provider: Option<String>,
+}
+
+async fn list_provider_capabilities(
+    State(runtime): State<SessionRuntime>,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    let filter = match query.provider {
+        Some(raw) => match ProviderId::parse(&raw) {
+            Some(p) => Some(p),
+            None => return err_response(DriverError::bad_request("Unsupported provider")),
+        },
+        None => None,
+    };
+    let providers = runtime.provider_capabilities(filter);
+    Json(json!({
+        "success": true,
+        "providers": providers,
+    }))
+    .into_response()
 }
 
 async fn list_sessions(

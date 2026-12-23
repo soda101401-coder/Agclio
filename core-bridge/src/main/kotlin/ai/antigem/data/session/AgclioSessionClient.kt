@@ -74,6 +74,26 @@ class AgclioSessionClient(
         return this
     }
 
+    suspend fun providerCapabilities(
+        profile: String = "default",
+        provider: ProviderId? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<ProviderCapabilities>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = (baseUrl() + "/api/v2/providers").toHttpUrl().newBuilder()
+                .addQueryParameter("profile", profile)
+                .apply { provider?.let { addQueryParameter("provider", it.wire) } }
+                .build()
+            val req = Request.Builder().url(url).get()
+                .applyHeaders(profile, extraHeaders)
+                .build()
+            val obj = executeJson(req)
+            SessionRuntimeJson.decodeFromJsonElement<List<ProviderCapabilities>>(
+                obj["providers"] ?: error("Missing providers array")
+            )
+        }
+    }
+
     suspend fun listSessions(
         profile: String = "default",
         provider: ProviderId? = null,

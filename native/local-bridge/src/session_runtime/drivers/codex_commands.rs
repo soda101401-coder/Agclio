@@ -5,6 +5,48 @@ impl ProviderDriver for CodexDriver {
         ProviderId::Codex
     }
 
+    fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
+        crate::session_runtime::types::ProviderCapabilities {
+            provider: ProviderId::Codex,
+            protocol: "app-server".to_owned(),
+            permission_model: "codex_sandbox_and_policy".to_owned(),
+            supports_delete: true,
+            supports_rename: true,
+            supports_archive: true,
+            supports_fork: true,
+            supports_compact: true,
+            supports_revert: true,
+            supports_steer: true,
+            supports_queue: true,
+            supports_slash_commands: true,
+            supports_mcp: true,
+            native_actions: vec![
+                "turn/steer".to_owned(),
+                "review/start".to_owned(),
+                "model/list".to_owned(),
+                "collaborationMode/list".to_owned(),
+                "skills/list".to_owned(),
+                "hooks/list".to_owned(),
+                "mcpServerStatus/list".to_owned(),
+                "mcpServer/oauth/login".to_owned(),
+                "thread/read".to_owned(),
+                "thread/memory/read".to_owned(),
+                "thread/goal/get".to_owned(),
+                "thread/goal/set".to_owned(),
+                "thread/goal/clear".to_owned(),
+                "thread/queue/list".to_owned(),
+                "thread/queue/add".to_owned(),
+                "thread/queue/delete".to_owned(),
+                "thread/queue/start".to_owned(),
+                "account/read".to_owned(),
+                "account/rateLimits/read".to_owned(),
+                "account/login/start".to_owned(),
+                "account/login/cancel".to_owned(),
+                "account/logout".to_owned(),
+            ],
+        }
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
