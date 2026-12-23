@@ -1,7 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.ui.designsystem.DsActionPair
@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OpenCodeCustomProviderExpandCard(
     expanded: Boolean,
-    backend: OpenCodeChatBackend,
+    backend: OpenCodeSessionFacade,
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {

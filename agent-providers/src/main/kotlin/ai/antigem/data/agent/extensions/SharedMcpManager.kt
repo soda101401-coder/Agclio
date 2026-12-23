@@ -15,7 +15,7 @@ import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -80,7 +80,7 @@ class SharedMcpManager(
     private val agy: AgyMcpManager,
     private val claude: ClaudeConfigManager?,
     private val codex: CodexChatBackend?,
-    private val openCode: OpenCodeChatBackend?,
+    private val openCode: OpenCodeSessionFacade?,
     private val enabledAgents: Set<AgentKind>,
     private val dsh: DshChatBackend? = null
 ) {

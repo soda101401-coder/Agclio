@@ -173,7 +173,7 @@ fun SettingsDialog(
     pluginsManager: AgyPluginsManager,
     securityManager: AgySecuritySettingsManager,
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
-    openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
+    openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade? = null,
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,

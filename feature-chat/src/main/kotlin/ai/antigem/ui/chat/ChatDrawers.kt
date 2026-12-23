@@ -69,7 +69,7 @@ internal fun ChatHistoryDrawerHost(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
     var nativeMoveReview by remember(openCodeBackend) {
-        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeChatBackend.NativeMoveReview?>(null)
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeMoveReview?>(null)
     }
     var nativeMoveBusy by remember(openCodeBackend) { mutableStateOf(false) }
     nativeMoveReview?.let { review ->

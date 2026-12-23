@@ -351,7 +351,7 @@ internal fun ExtensionsMenuScreen(
     cardBg: Color,
     claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
     codex: ai.antigem.data.agent.codex.CodexChatBackend?,
-    openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
+    openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade?,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,

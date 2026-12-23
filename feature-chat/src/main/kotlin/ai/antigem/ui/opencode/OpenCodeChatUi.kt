@@ -6,7 +6,7 @@ import ai.antigem.core.resources.R
 import android.content.res.Resources
 import androidx.compose.ui.res.stringResource
 
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -59,7 +59,7 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
  * OpenCode's permission requests as approval-panel items: allow once, always allow (OpenCode remembers the pattern
  * it suggests, e.g. `git *`), or deny with an optional note for the agent.
  */
-fun openCodeApprovalItems(res: Resources, pending: List<OpenCodeTranscript.Permission>, backend: OpenCodeChatBackend): List<ApprovalItem> =
+fun openCodeApprovalItems(res: Resources, pending: List<OpenCodeTranscript.Permission>, backend: OpenCodeSessionFacade): List<ApprovalItem> =
     pending.map { p ->
         val (icon, title) = permissionTitle(res, p.action)
         val resourceTargets = p.resources.joinToString("\n")
@@ -99,7 +99,7 @@ private fun permissionTitle(res: Resources, action: String): Pair<ImageVector, S
 /** A reversible boundary is already staged in OpenCode, possibly by another client.
  * This is a review of the actual staged changes, never an instruction to stage files. */
 @Composable
-fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, running: Boolean) {
+fun OpenCodeNativeRevertPanel(backend: OpenCodeSessionFacade, sessionId: String?, running: Boolean) {
     val observed by backend.nativeRevert.collectAsState()
     val state = observed?.takeIf { it.sessionId == sessionId } ?: return
     var review by remember(state.sessionId, state.reviewId) { mutableStateOf(false) }
@@ -233,9 +233,9 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
 /** Additional native controls inside the shared context/usage surface. */
 @Composable
 fun OpenCodeNativeContextActions(
-    backend: OpenCodeChatBackend, sessionId: String, blocked: Boolean = false, compacting: Boolean = false,
+    backend: OpenCodeSessionFacade, sessionId: String, blocked: Boolean = false, compacting: Boolean = false,
 ) {
-    var snapshot by remember(sessionId) { mutableStateOf<OpenCodeChatBackend.NativeContextSnapshot?>(null) }
+    var snapshot by remember(sessionId) { mutableStateOf<OpenCodeSessionFacade.NativeContextSnapshot?>(null) }
     var failed by remember(sessionId) { mutableStateOf(false) }
     var loading by remember(sessionId) { mutableStateOf(false) }
     var expanded by remember(sessionId) { mutableStateOf(false) }

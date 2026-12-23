@@ -3,7 +3,7 @@ package ai.antigem.ui.settings.marketplace
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudePluginAction
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.skills.AgentSkillsClient
 import android.content.Context
@@ -40,7 +40,7 @@ internal suspend fun addClaudePlazaSource(
 
 @Composable
 internal fun ConfirmPlazaNpm(
-    backend: OpenCodeChatBackend, target: AgentSkillsClient.Target, spec: String,
+    backend: OpenCodeSessionFacade, target: AgentSkillsClient.Target, spec: String,
     onDismiss: () -> Unit, onConfigured: () -> Unit
 ) {
     val context = LocalContext.current

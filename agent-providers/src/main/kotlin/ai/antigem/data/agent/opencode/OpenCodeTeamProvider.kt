@@ -2,7 +2,13 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.extensions.reconcileLocalTeamMcp
 import ai.antigem.data.agent.extensions.scopedTeamMcpName
+import ai.antigem.data.local.RustPublicServices
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ai.antigem.data.agent.team.NativeTeamChild
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
@@ -56,7 +62,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         if (!binding.isLive() || !enabled() || AuthPreferences.isRemoteEndpoint()) return emptyList()
         if (AcpPreferences.get(app).selection(AgentKind.OPENCODE) == "acp") return emptyList()
 
-        val backend = OpenCodeChatBackend.activeInstance
+        val backend = OpenCodeSessionFacade.activeInstance
         if (backend != null && backend.state.value == OpenCodeState.READY) {
             val models = backend.availableModels.value
             if (models.isNotEmpty()) {
@@ -90,12 +96,12 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             "OpenCode native provider or runtime is unavailable."
         }
         check(supports(request.profile)) { "OpenCode native provider does not support ${request.profile.id}." }
-        val backend = OpenCodeChatBackend.activeInstance
+        val backend = OpenCodeSessionFacade.activeInstance
             ?: error("OpenCode backend is unavailable.")
         val dir = resolveValidatedTeamCwd(binding, request.worktreePath)
         val scope = backend.client.catalogLocation(expectedRuntimeId = binding.runtime.id)
         check(scope.native) { "OpenCode native runtime scope is unavailable." }
-        val childId = OpenCodeChatBackend.newId("ses", descending = true)
+        val childId = OpenCodeSessionFacade.newId("ses", descending = true)
         if (request.isolatedDotBranch || request.dotImMode) {
             ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
         }
@@ -113,7 +119,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
         !AgentPreferences.hasChosenSync(app) || AgentKind.OPENCODE in AgentPreferences.enabledSync(app)
 
     private inner class Child(
-        private val backend: OpenCodeChatBackend,
+        private val backend: OpenCodeSessionFacade,
         private val childId: String,
         private val cwd: String,
         private val scope: OpenCodeBridgeClient.McpLocation,
@@ -200,7 +206,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             backend.client.rememberSessionRuntime(childId, scope.runtimeId)
 
             return observeTurn(waitForStart = false, update = update, onText = onText) {
-                val msgId = OpenCodeChatBackend.newId("msg", descending = false)
+                val msgId = OpenCodeSessionFacade.newId("msg", descending = false)
                 val promptBody = buildOpenCodePromptBody(msgId, prompt, attachments)
                 backend.client.post("/session/$childId/prompt", promptBody, scope).getOrThrow()
                 update(TeamSessionStatus.RUNNING)
@@ -216,7 +222,7 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
             mode: TeamDeliveryMode,
         ): Boolean {
             if (!sessionCreated || canceled || !binding.isLive()) return false
-            val msgId = OpenCodeChatBackend.newId("msg", descending = false)
+            val msgId = OpenCodeSessionFacade.newId("msg", descending = false)
             val body = buildOpenCodePromptBody(msgId, text, attachments)
             val posted = backend.client.post("/session/$childId/prompt", body, scope)
             if (posted.isFailure) return false
@@ -325,5 +331,72 @@ internal class OpenCodeTeamProvider(private val app: Application) : NativeTeamPr
                     ?.content
                     .orEmpty()
             }.getOrDefault("")
+    }
+}
+
+private val openCodeTeamMcpMutex = Mutex()
+
+internal suspend fun upsertOpenCodeTeamMcp(
+    context: Context,
+    client: OpenCodeBridgeClient,
+    endpoint: RustPublicServices.TeamMcpEndpoint,
+    scope: OpenCodeBridgeClient.McpLocation,
+): String? = openCodeTeamMcpMutex.withLock {
+    val actor = endpoint.headers["X-Agclio-Team-Session"]?.takeIf { it.isNotBlank() }
+        ?: return@withLock null
+    val callerToken = endpoint.headers["X-Agclio-Team-Token"]?.takeIf { it.isNotBlank() }
+        ?: return@withLock null
+    val serverName = scopedTeamMcpName(actor)
+    val existing = client.mcpList(scope).getOrThrow()
+        .firstOrNull { it.name == serverName }
+    reconcileLocalTeamMcp(
+        context = context,
+        agent = AgentKind.OPENCODE,
+        callerSessionId = actor,
+        callerToken = callerToken,
+        shouldAttach = true,
+        existingPresent = existing != null,
+        existingConfig = existing?.config,
+        onRemove = {
+            client.removeMcp(serverName, location = scope).getOrThrow()
+        },
+        onUpsert = { resolved, _ ->
+            client.addRemoteMcp(
+                serverName,
+                resolved.url,
+                resolved.headers,
+                location = scope,
+            ).getOrThrow()
+        },
+    )
+    serverName
+}
+
+internal suspend fun removeOpenCodeTeamMcp(
+    context: Context,
+    client: OpenCodeBridgeClient,
+    serverName: String,
+    scope: OpenCodeBridgeClient.McpLocation,
+) = openCodeTeamMcpMutex.withLock {
+    if (AuthPreferences.isRemoteEndpoint() || !scope.native) return@withLock
+    runCatching {
+        val existing = client.mcpList(scope).getOrNull()
+            ?.firstOrNull { it.name == serverName }
+        reconcileLocalTeamMcp(
+            context = context,
+            agent = AgentKind.OPENCODE,
+            callerSessionId = null,
+            callerToken = null,
+            shouldAttach = false,
+            existingPresent = existing != null,
+            existingConfig = existing?.config,
+            onRemove = {
+                client.removeMcp(serverName, location = scope).getOrThrow()
+            },
+            onUpsert = { _, _ -> },
+        )
+    }.onFailure {
+        if (it is CancellationException) throw it
+        Log.w("OpenCodeTeamProvider", "Unable to remove OpenCode local team MCP $serverName: ${it.message}")
     }
 }

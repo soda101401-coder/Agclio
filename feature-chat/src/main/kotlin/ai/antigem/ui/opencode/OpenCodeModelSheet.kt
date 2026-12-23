@@ -1,7 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
@@ -21,7 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 
 @Composable
-fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     val models by backend.chatAvailableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val refreshing by backend.chatIsRefreshingModels.collectAsState()
@@ -83,7 +83,7 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
 /** Native speed entries share their base model row in both model pickers. */
 @Composable
 internal fun rememberOpenCodeModelChoices(
-    backend: OpenCodeChatBackend,
+    backend: OpenCodeSessionFacade,
     models: List<AiModel>,
     selected: String,
 ): Pair<List<AiModel>, String> {

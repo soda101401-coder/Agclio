@@ -20,7 +20,7 @@ import ai.antigem.data.agent.extensions.marketplace.PluginsPlazaClient
 import ai.antigem.data.agent.extensions.marketplace.SkillsDirectoryItem
 import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaClient
 import ai.antigem.data.agent.extensions.marketplace.UnifiedPluginItem
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -82,7 +82,7 @@ internal fun UnifiedExtensionsPlaza(
     mcpManager: SharedMcpManager,
     claude: ClaudeConfigManager?,
     codexAvailable: Boolean,
-    openCode: OpenCodeChatBackend?,
+    openCode: OpenCodeSessionFacade?,
     enabledAgents: Set<AgentKind>,
     dsh: DshChatBackend? = null,
     skillsTarget: AgentSkillsClient.Target,

@@ -1,7 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.theme.AgclioDesign
@@ -81,7 +81,7 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 
 /** Settings → OpenCode: one row per page, each with its current state. */
 @Composable
-fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (OpenCodeSettingsPage) -> Unit) {
+fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (OpenCodeSettingsPage) -> Unit) {
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val connected by backend.connectedProviders.collectAsState()
@@ -133,7 +133,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (
 /** One page of Settings → OpenCode. */
 @Composable
 fun OpenCodeSettingsScreen(
-    backend: OpenCodeChatBackend,
+    backend: OpenCodeSessionFacade,
     page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER,
     mcpConversation: ai.antigem.domain.model.Conversation? = null
 ) {

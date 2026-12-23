@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -27,7 +27,7 @@ import androidx.compose.material3.Icon
 
 /** Project-scoped grants created by OpenCode's native "always" approval decision. */
 @Composable
-internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directory: String?) {
+internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeSessionFacade, directory: String?) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var permissions by remember(directory) {

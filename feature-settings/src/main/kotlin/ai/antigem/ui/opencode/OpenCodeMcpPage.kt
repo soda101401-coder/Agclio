@@ -73,7 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.o
@@ -96,7 +96,7 @@ private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "
  * but changed there.
  */
 @Composable
-fun OpenCodeMcpPage(backend: OpenCodeChatBackend, conversation: ai.antigem.domain.model.Conversation? = null,
+fun OpenCodeMcpPage(backend: OpenCodeSessionFacade, conversation: ai.antigem.domain.model.Conversation? = null,
     globalDirectory: String? = null) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -111,7 +111,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, conversation: ai.antigem.domai
 }
 
 @Composable
-private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: ai.antigem.domain.model.Conversation?,
+private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation: ai.antigem.domain.model.Conversation?,
     globalDirectory: String?, selectedRuntimeId: String, endpoint: String, remote: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

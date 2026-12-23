@@ -6,7 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
@@ -36,7 +36,7 @@ internal fun openCodePluginLoadStatus(state: String): OpenCodePluginLoadStatus =
 
 /** OpenCode owns the plugin runtime; shared Skills remain a separate inventory. */
 @Composable
-internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
+internal fun OpenCodeNativePluginsPanel(backend: OpenCodeSessionFacade) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -50,12 +50,12 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
 }
 
 @Composable
-private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstall: Boolean) {
+private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInstall: Boolean) {
     val resources = LocalResources.current
     val project by IdeDaemonManager.activeProject.collectAsState()
     val revision by backend.nativePluginRevision.collectAsState()
     val scope = rememberCoroutineScope()
-    var inventory by remember(backend, project?.path) { mutableStateOf<OpenCodeChatBackend.NativePluginInventory?>(null) }
+    var inventory by remember(backend, project?.path) { mutableStateOf<OpenCodeSessionFacade.NativePluginInventory?>(null) }
     val pageOperation = rememberSettingsOperation(backend, project?.path)
     val busy by pageOperation.busy
     var failure by remember(backend, project?.path) { mutableStateOf<String?>(null) }

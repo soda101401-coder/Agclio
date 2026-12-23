@@ -9,7 +9,7 @@ import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.SharedMcpSnapshot
 import ai.antigem.data.agent.extensions.SharedMcpState
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.domain.model.AgentKind
@@ -63,7 +63,7 @@ internal fun SharedMcpContent(
     agy: AgyMcpManager,
     claude: ClaudeConfigManager?,
     codex: CodexChatBackend?,
-    openCode: OpenCodeChatBackend?,
+    openCode: OpenCodeSessionFacade?,
     agents: Set<AgentKind>,
     dsh: DshChatBackend? = null,
     inventoryRevision: Int = 0

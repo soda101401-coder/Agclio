@@ -92,7 +92,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** OpenCode: one `opencode serve` on the bridge for all its chats (any provider, OpenAI-compatible ones included). */
     internal val openCodePrefs = ai.antigem.data.agent.opencode.OpenCodePreferences(application)
-    val openCodeBackend = ai.antigem.data.agent.opencode.OpenCodeChatBackend(application, viewModelScope, store, openCodePrefs)
+    val openCodeBackend = ai.antigem.data.agent.opencode.OpenCodeSessionFacade(application, viewModelScope, openCodePrefs, rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE))
 
     /** Codex: one `codex app-server` on the bridge for all its chats (OpenAI's Codex CLI, ChatGPT sign-in). */
     internal val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
@@ -111,7 +111,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val backendRegistry = AgentBackendRegistry(
         agy = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
         claude = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE),
-        openCode = openCodeBackend,
+        openCode = rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE),
         codex = codexBackend,
         acp = acpBackend,
         dsh = dshBackend,

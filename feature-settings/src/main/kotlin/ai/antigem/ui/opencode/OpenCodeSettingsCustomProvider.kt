@@ -1,7 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.theme.AgclioDesign
@@ -72,7 +72,7 @@ private enum class ModelFilter(val labelRes: Int) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCodeCustomProvider, onDismiss: () -> Unit, onSaved: () -> Unit) {
+internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenCodeCustomProvider, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val isNew = initial.id.isBlank()

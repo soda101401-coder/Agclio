@@ -95,7 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -158,7 +158,7 @@ private fun ProviderIconTile(providerId: String, providerName: String) {
 
 /** Settings → OpenCode → Providers: connected accounts, quick connect list, model visibility, and signing in. */
 @Composable
-fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: () -> Unit = {}) {
+fun OpenCodeProvidersPage(backend: OpenCodeSessionFacade, onCustomProviderSaved: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -170,7 +170,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend, onCustomProviderSaved: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OpenCodeProvidersContent(backend: OpenCodeChatBackend, onCustomProviderSaved: () -> Unit) {
+private fun OpenCodeProvidersContent(backend: OpenCodeSessionFacade, onCustomProviderSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val loginStates by backend.providerSignIns.collectAsState()
@@ -476,7 +476,7 @@ private fun OpenCodeProvidersContent(backend: OpenCodeChatBackend, onCustomProvi
  */
 @Composable
 private fun ModelsCard(
-    backend: OpenCodeChatBackend,
+    backend: OpenCodeSessionFacade,
     excludeProviderIds: Set<String> = emptySet(),
     editingProviderId: String? = null,
     onEditProvider: (String?) -> Unit = {}

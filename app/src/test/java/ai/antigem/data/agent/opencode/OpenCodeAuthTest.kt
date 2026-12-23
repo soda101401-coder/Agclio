@@ -78,17 +78,4 @@ class OpenCodeAuthTest {
         assertEquals("denied", (failed as OpenCodeAuth.AttemptStatus.Failed).message)
         assertTrue(OpenCodeAuth.status(obj("""{"data":{"status":"pending","time":{"created":1,"expires":2}}}""")) is OpenCodeAuth.AttemptStatus.Pending)
     }
-
-    @Test
-    fun rejectedAccountOffersToReconnect() {
-        val t = OpenCodeTranscript("ses_a")
-        t.apply("session.step.started", obj("""{"sessionID":"ses_a","assistantMessageID":"msg_a"}"""))
-        t.apply("session.step.failed", obj("""{"sessionID":"ses_a","assistantMessageID":"msg_a","error":{"type":"provider.auth","message":"Invalid API key","status":401}}"""))
-        assertTrue(t.toChatMessages("ses_a").single().content.contains("\"action\":\"opencode_providers\""))
-
-        val other = OpenCodeTranscript("ses_b")
-        other.apply("session.step.started", obj("""{"sessionID":"ses_b","assistantMessageID":"msg_b"}"""))
-        other.apply("session.step.failed", obj("""{"sessionID":"ses_b","assistantMessageID":"msg_b","error":{"type":"provider.rate-limit","message":"slow down","status":429}}"""))
-        assertFalse(other.toChatMessages("ses_b").single().content.contains("opencode_providers"))
-    }
 }

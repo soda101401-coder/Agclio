@@ -8,7 +8,7 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
@@ -105,7 +105,7 @@ private fun methodHint(m: OpenCodeAuth.Method, remote: Boolean): String = when {
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAuth.Integration,
+internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCodeAuth.Integration,
     location: OpenCodeBridgeClient.McpLocation, onDismiss: () -> Unit, onConnected: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

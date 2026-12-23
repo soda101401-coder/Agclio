@@ -2,7 +2,7 @@ package ai.antigem.ui.opencode
 
 import android.content.res.Resources
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
@@ -54,7 +54,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 
 /** The runtime catalogue is distinct from the installed SKILL.md file inventory. */
 @Composable
-internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevision: Int) {
+internal fun OpenCodeRegisteredSkills(backend: OpenCodeSessionFacade, inventoryRevision: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -274,11 +274,11 @@ internal fun OpenCodeDefaultShellPanel(
 }
 
 @Composable
-internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
+internal fun OpenCodeNativeImportPanel(backend: OpenCodeSessionFacade) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     var nativeImportReview by remember(backend) {
-        mutableStateOf<OpenCodeChatBackend.NativeImportReview?>(null)
+        mutableStateOf<OpenCodeSessionFacade.NativeImportReview?>(null)
     }
     var nativeImportBusy by remember(backend) { mutableStateOf(false) }
     val nativeImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
