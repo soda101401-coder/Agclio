@@ -79,9 +79,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             hubPort = BuildConfig.HUB_PORT
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
-            agyTasksRunning = { runtimeId ->
-                ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(runtimeId) ||
-                    ai.antigem.data.remote.AgyAccounts.busyForRuntime(runtimeId)
+            agyTasksRunning = { _ ->
+                ai.antigem.data.session.RustBridgeControlStore.refreshing.value
             }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
             remoteAutoStart = { ctx -> ai.antigem.data.remote.RemoteServerManager.autoStart(ctx) }
@@ -175,8 +174,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             // Initialize local independent Linux runtime selection and network observers
             runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(applicationContext) }
             runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(applicationContext) }
-            // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
-            runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(applicationContext) }
             runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(applicationContext) }
             runStartupStep("LocalAutomationScheduler") {
                 ai.antigem.data.automation.LocalAutomationScheduler.initialize(applicationContext)

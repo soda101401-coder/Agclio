@@ -412,7 +412,7 @@ private fun AppearanceSubScreen(
                                     }
                                 }
                                 Text(
-                                    stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
+                                    stringResource(R.string.settings_dialog_preview_assistant_sample),
                                     fontSize = (13 * draftFontScale).sp,
                                     lineHeight = (19 * draftFontScale).sp
                                 )

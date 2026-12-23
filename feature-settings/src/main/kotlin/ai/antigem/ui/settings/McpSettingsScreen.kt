@@ -58,13 +58,14 @@ internal fun McpSettingsScreen(
     val nativeMcpStreamError by mcpManager.nativeMcpStreamError.collectAsStateWithLifecycle()
     val hubStatus by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsStateWithLifecycle()
     val ownerStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
-    val accountBusy by ai.antigem.data.remote.AgyAccounts.busy.collectAsStateWithLifecycle()
+    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val accountEmail = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]?.email
+    val accountBusy by ai.antigem.data.session.RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
     val loadedOrigin by mcpManager.mcpReadOrigin.collectAsStateWithLifecycle()
     val origin = mcpManager.readOrigin()
     val online = hubStatus.status == "online" && !accountBusy
     var streamRevision by remember { mutableIntStateOf(0) }
-    var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+    var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, accountEmail) {
         mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
     }
     val routeSettled by rememberRouteMotionSettled()
@@ -72,7 +73,7 @@ internal fun McpSettingsScreen(
         if (!routeSettled) return@LaunchedEffect
         mcpManager.loadMcpServers()
     }
-    LaunchedEffect(routeSettled, origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+    LaunchedEffect(routeSettled, origin, online, streamRevision, ownerStatus.accountRevision, accountEmail) {
         if (!routeSettled) return@LaunchedEffect
         if (online) mcpManager.observeNativeMcp { nativeMcp = it }
     }
@@ -112,7 +113,7 @@ internal fun McpSettingsScreen(
         )
         else -> null
     }
-    key(origin, online, account?.current?.email) {
+    key(origin, online, accountEmail) {
         McpSubScreen(
             mcpServers = mcpServers,
             isLoading = isMcpLoading || nativeMcp?.loading == true,
@@ -168,9 +169,10 @@ internal fun SkillsAndPluginsSettingsScreen(
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val hub by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
     val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
+    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val accountEmail = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]?.email
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
-    val origin = remember(hub, owner.accountRevision, owner.hostGeneration, owner.generation, account?.current?.email) {
+    val origin = remember(hub, owner.accountRevision, owner.hostGeneration, owner.generation, accountEmail) {
         pluginsManager.readOrigin()
     }
     key(origin, project?.path) {

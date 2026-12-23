@@ -11,7 +11,10 @@ import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
-import ai.antigem.data.remote.services.AgyProjectService
+import ai.antigem.data.session.AgyConfigUpdateV2Request
+import ai.antigem.data.session.AgyGlobalConfigV2
+import ai.antigem.data.session.AgyPermissionGrantsV2
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
@@ -51,6 +54,20 @@ internal fun commandPolicyWithoutLocalSandbox(policy: String, sandboxDisabled: B
 
 internal fun AgyHubClient.GlobalUserSettings.confirmsTerminalSandbox(enabled: Boolean): Boolean =
     enableTerminalSandbox == enabled && (enabled || autoExecutionPolicy != SANDBOX_POLICY)
+
+private fun AgyGlobalConfigV2.toGlobalUserSettings(): AgyHubClient.GlobalUserSettings =
+    AgyHubClient.GlobalUserSettings(
+        autoExecutionPolicy = autoExecutionPolicy,
+        nonWorkspaceFileAccessPolicy = nonWorkspaceFileAccessPolicy,
+        artifactReviewMode = artifactReviewMode,
+        enableTerminalSandbox = enableTerminalSandbox,
+        globalPermissionGrants = AgyHubClient.GlobalPermissionGrants(
+            allow = globalPermissionGrants.allow,
+            deny = globalPermissionGrants.deny,
+            ask = globalPermissionGrants.ask,
+        ),
+        planningMode = planningMode,
+    )
 
 /** Antigravity global security settings, planning mode, permission grants, and project presets. */
 class AgySecuritySettingsManager(
@@ -150,7 +167,8 @@ class AgySecuritySettingsManager(
                 }
                 val verified = origin.getOrThrow()
                 withContext(verified) {
-                    val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    val globalRes = RustBridgeControlStore.refreshAgyConfig(runtimeId = verified.runtimeId)
+                        .map { it.config.toGlobalUserSettings() }
                     val projectRes = agyHubClient.fetchAllProjects(hubUrl)
                     synchronized(this@AgySecuritySettingsManager) {
                         if (settingsRead != owner) return@withContext
@@ -225,9 +243,11 @@ class AgySecuritySettingsManager(
                     _conversationError.value = msg
                     return@launch
                 }
-                val result = AgyProjectService.instance.writeGlobalUserSettings(
-                    hubUrl = hubUrl,
-                    planningMode = normalized
+                val result = RustBridgeControlStore.updateAgyConfig(
+                    AgyConfigUpdateV2Request(
+                        planningMode = normalized,
+                        runtimeId = pinned.runtimeId,
+                    )
                 )
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 if (result.isFailure) {
@@ -236,23 +256,21 @@ class AgySecuritySettingsManager(
                     _conversationError.value = msg
                     return@launch
                 }
-                val confirmed = AgyProjectService.instance.fetchPlanningMode(
-                    hubUrl = hubUrl,
-                    waitUntil = { it == normalized },
-                    timeoutMs = 1500L
-                )
+                val confirmed = result.getOrNull()?.config?.toGlobalUserSettings()
+                    ?: RustBridgeControlStore.refreshAgyConfig(runtimeId = pinned.runtimeId)
+                        .getOrNull()?.config?.toGlobalUserSettings()
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 settingsHub = hubUrl
-                _globalSettingsError.value = confirmed.exceptionOrNull()?.message
-                val observedMode = confirmed.getOrNull()
-                if (observedMode != null) synchronized(this@AgySecuritySettingsManager) {
+                val observedMode = confirmed?.planningMode
+                if (confirmed != null) synchronized(this@AgySecuritySettingsManager) {
                     if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
+                    _globalSecuritySettings.value = confirmed
                     planningConfirmationRevision++
-                    _planningMode.value = observedMode
+                    _planningMode.value = confirmed.planningMode
                     applied = observedMode == normalized
                 }
                 if (!applied) {
-                    val msg = confirmed.exceptionOrNull()?.message ?: "AGY Hub 未确认规划模式变更"
+                    val msg = "AGY Hub 未确认规划模式变更"
                     _globalSettingsError.value = msg
                     _conversationError.value = msg
                 }
@@ -298,22 +316,22 @@ class AgySecuritySettingsManager(
                 return@launch
             }
             if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
-            val updatedGrants = AgyHubClient.GlobalPermissionGrants(
-                allow = mutated.allow,
-                deny = mutated.deny,
-                ask = mutated.ask
-            )
-            val res = agyHubClient.writeGlobalUserSettings(
-                globalPermissionGrants = updatedGrants,
-                hubUrl = hubUrl
+            val res = RustBridgeControlStore.updateAgyConfig(
+                AgyConfigUpdateV2Request(
+                    globalPermissionGrants = AgyPermissionGrantsV2(
+                        allow = mutated.allow,
+                        deny = mutated.deny,
+                        ask = mutated.ask,
+                    ),
+                    runtimeId = pinned.runtimeId,
+                )
             )
             if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
             if (res.isFailure) {
                 _conversationError.value = "$errorPrefix：${res.exceptionOrNull()?.message}"
                 return@launch
             }
-            val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
-            if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
+            val confirmed = res.map { it.config.toGlobalUserSettings() }
             settingsHub = hubUrl
             confirmed.getOrNull()?.let { _globalSecuritySettings.value = it }
             _globalSettingsError.value = confirmed.exceptionOrNull()?.message
@@ -416,9 +434,14 @@ class AgySecuritySettingsManager(
                     _conversationError.value = msg
                     return@launch
                 }
-                val result = agyHubClient.writeGlobalUserSettings(
-                    autoExecutionPolicy = autoExec, nonWorkspaceFileAccessPolicy = fileAccess,
-                    artifactReviewMode = review, enableTerminalSandbox = sandbox, hubUrl = hubUrl
+                val result = RustBridgeControlStore.updateAgyConfig(
+                    AgyConfigUpdateV2Request(
+                        autoExecutionPolicy = autoExec,
+                        nonWorkspaceFileAccessPolicy = fileAccess,
+                        artifactReviewMode = review,
+                        enableTerminalSandbox = sandbox,
+                        runtimeId = pinned.runtimeId,
+                    )
                 )
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 if (result.isFailure) {
@@ -433,11 +456,13 @@ class AgySecuritySettingsManager(
                         (fileAccess == null || candidate.nonWorkspaceFileAccessPolicy == fileAccess) &&
                         (sandbox == null || candidate.confirmsTerminalSandbox(sandbox))
                 }
-                val confirmed = agyHubClient.fetchGlobalUserSettings(
-                    hubUrl = hubUrl,
-                    waitUntil = matchesExpected,
-                    timeoutMs = 1500L
-                )
+                val initialObserved = result.getOrNull()?.config?.toGlobalUserSettings()
+                val confirmed = if (initialObserved != null && matchesExpected(initialObserved)) {
+                    Result.success(initialObserved)
+                } else {
+                    RustBridgeControlStore.refreshAgyConfig(runtimeId = pinned.runtimeId)
+                        .map { it.config.toGlobalUserSettings() }
+                }
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 settingsHub = hubUrl
                 _globalSettingsError.value = confirmed.exceptionOrNull()?.message

@@ -288,14 +288,9 @@ fun CodexSettingsScreen(
             val accountEmail = account?.email?.takeIf { it.isNotBlank() }
             val accountPlan = account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
             val isCodexSignedIn = state == CodexState.READY && account != null
-            var codexAvatarUrl by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(isCodexSignedIn, accountEmail, remote) {
-                codexAvatarUrl = if (isCodexSignedIn && !remote) {
-                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
-                        context,
-                        ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX,
-                    )
-                } else null
+            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+            val codexAvatarUrl = remember(isCodexSignedIn, rustAuthStatuses) {
+                if (isCodexSignedIn) ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.CODEX) else null
             }
             AgentSettingsStatusHeader(
                 agent = ai.antigem.domain.model.AgentKind.CODEX,
@@ -421,14 +416,10 @@ fun CodexSettingsScreen(
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), local = nativeJob)
         }
         if (page == CodexSettingsPage.ACCOUNT && !remote) {
-            ai.antigem.ui.agents.SavedAccountsVaultCard(
-                provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX,
-                isSignedIn = state == CodexState.READY && account != null,
-                currentLabel = account?.email.orEmpty(),
-                currentEmail = account?.email.orEmpty(),
-                currentPlan = account?.plan.orEmpty(),
+            ai.antigem.ui.agents.RustProviderAuthControlsCard(
+                kind = ai.antigem.domain.model.AgentKind.CODEX,
                 refreshKey = runtime.id,
-                onAfterSwitch = { scope.launch { reload() } },
+                onAfterSync = { scope.launch { reload() } },
             )
         }
         if (page == CodexSettingsPage.ACCOUNT && state == CodexState.READY && account != null) {

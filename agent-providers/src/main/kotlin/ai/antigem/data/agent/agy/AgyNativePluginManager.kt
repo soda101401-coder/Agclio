@@ -12,6 +12,8 @@ import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.MarketplaceExtensionV2
+import ai.antigem.data.session.MarketplaceMutationV2Request
+import ai.antigem.data.session.RustBridgeControlStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -209,6 +211,16 @@ class AgyNativePluginManager(context: Context) {
                 if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME && action == "uninstall")
                     app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
                         .remove(snapshot.runtimeId).apply()
+                runCatching {
+                    RustBridgeControlStore.mutateExtensionsMarketplace(
+                        MarketplaceMutationV2Request(
+                            action = action,
+                            id = cliTarget,
+                            source = marketplace ?: targetPlugin?.source,
+                            version = actual?.version,
+                        )
+                    )
+                }
                 after
             }
         }
@@ -252,7 +264,7 @@ class AgyNativePluginManager(context: Context) {
         }
 
     suspend fun cachedMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin>? =
-        marketplaceService.extensionsMarketplace(source = marketplace.source, cacheOnly = true)
+        RustBridgeControlStore.refreshExtensionsMarketplace(source = marketplace.source, cacheOnly = true)
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()?.entries?.map { it.toAgyPlugin(marketplace) }?.takeIf { it.isNotEmpty() }
 
@@ -260,11 +272,11 @@ class AgyNativePluginManager(context: Context) {
         marketplace: AgyPluginMarketplace,
         forceRefresh: Boolean = false,
     ): List<AgyMarketplacePlugin> =
-        marketplaceService.extensionsMarketplace(source = marketplace.source, refresh = forceRefresh)
+        RustBridgeControlStore.refreshExtensionsMarketplace(source = marketplace.source, refresh = forceRefresh)
             .getOrThrow().entries.map { it.toAgyPlugin(marketplace) }
 
     suspend fun loadOfficialLogoMap(): Map<String, String> =
-        marketplaceService.extensionsMarketplace().getOrThrow().logoMap
+        RustBridgeControlStore.refreshExtensionsMarketplace().getOrThrow().logoMap
 
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
@@ -296,6 +308,17 @@ class AgyNativePluginManager(context: Context) {
                     throw IllegalStateException(unconfirmed, failure)
                 }
                 check(after.plugins.any { it.qualifiedId == target }) { unconfirmed }
+                val installedVersion = after.plugins.firstOrNull { it.qualifiedId == target }?.version
+                runCatching {
+                    RustBridgeControlStore.mutateExtensionsMarketplace(
+                        MarketplaceMutationV2Request(
+                            action = "install",
+                            id = target,
+                            source = targetSource,
+                            version = installedVersion,
+                        )
+                    )
+                }
                 after
             }
         }
@@ -309,8 +332,18 @@ class AgyNativePluginManager(context: Context) {
                 val url = repositoryUrl(source)
                 suspend fun install(input: String): String =
                     run(listOf("plugin", "install", input), runtimeId, timeoutSeconds = 180).second
-                if (url != null) install(url)
+                val output = if (url != null) install(url)
                 else LocalSkillsService.withAgyPluginStage(app, runtimeId, source, ::install)
+                runCatching {
+                    RustBridgeControlStore.mutateExtensionsMarketplace(
+                        MarketplaceMutationV2Request(
+                            action = "install",
+                            id = url ?: source.trim(),
+                            source = "repository",
+                        )
+                    )
+                }
+                output
             }
         }
     }

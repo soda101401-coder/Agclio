@@ -252,7 +252,7 @@
     <string name="servers_settings_screen_server_log">"服务器日志"</string>
     <string name="settings_dialog_live_preview">"实时预览"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">检查项目结构。</string>
-    <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">项目包含公共设计系统及独立的功能模块。</string>
+    <string name="settings_dialog_preview_assistant_sample">项目包含公共设计系统及独立的功能模块。</string>
     <string name="settings_dialog_test_refresh">"测试&amp;刷新"</string>
     <string name="settings_dialog_add_server">"添加服务器"</string>
     <string name="settings_dialog_configured_servers">"配置的服务器（%1$s）"</string>

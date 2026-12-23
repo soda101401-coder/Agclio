@@ -374,14 +374,10 @@ fun OpenCodeSettingsScreen(
                 onConnectedCountChanged = { connectedProviderCount = it },
             )
             if (!settingsRemote) {
-                ai.antigem.ui.agents.SavedAccountsVaultCard(
-                    provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.OPENCODE,
-                    isSignedIn = hasConnectedAccount,
-                    currentLabel = connectedProviders.take(2).joinToString(" · ").ifBlank { "OpenCode ($connectedProviderCount)" },
-                    currentEmail = "",
-                    currentPlan = "",
+                ai.antigem.ui.agents.RustProviderAuthControlsCard(
+                    kind = ai.antigem.domain.model.AgentKind.OPENCODE,
                     refreshKey = settingsRuntime.id,
-                    onAfterSwitch = { scope.launch { reload() } },
+                    onAfterSync = { scope.launch { reload() } },
                 )
             }
         }

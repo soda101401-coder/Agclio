@@ -173,11 +173,13 @@ internal fun AgyCliSettingsRoute(
                     onSignOut = { confirmSignOut = true },
                     onCancelSignIn = onCancelSignIn
                 )
-                ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+                ai.antigem.ui.agents.RustProviderAuthControlsCard(
+                    kind = ai.antigem.domain.model.AgentKind.AGY,
+                )
             }
             if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                SettingsSection(title = "AGY Hub") {
-                    AgyHubOwnerControls()
+                SettingsSection(title = "Rust Host") {
+                    RustHostControls()
                 }
             }
             if (agyStatus?.isReady == true) {
@@ -247,16 +249,6 @@ private fun MainSettingsMenu(
             ai.antigem.data.session.RustBridgeControlStore.refreshAll()
         }
     }
-    val vaultReady = remember(context) {
-        mapOf(
-            ai.antigem.domain.model.AgentKind.CODEX to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX),
-            ai.antigem.domain.model.AgentKind.CLAUDE to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE),
-            ai.antigem.domain.model.AgentKind.DSH to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH),
-            ai.antigem.domain.model.AgentKind.OPENCODE to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.OPENCODE),
-        )
-    }
-    val agyAccountState by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
-    val agySignedIn = agyAccountState?.accounts?.any { it.active } == true
     val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
     val signingInLabel = stringResource(R.string.agclio_acp_dialog_checking)
     val errorColor = MaterialTheme.colorScheme.error
@@ -266,18 +258,13 @@ private fun MainSettingsMenu(
         val preflightProvider = rustPreflight?.providers?.firstOrNull { it.provider.equals(providerId.wire, ignoreCase = true) }
         val phase = rustAuth?.phase?.takeUnless { it == ai.antigem.data.session.AuthPhase.UNKNOWN }
             ?: preflightProvider?.authPhase
-        val fallbackSignedIn = when (kind) {
-            ai.antigem.domain.model.AgentKind.AGY -> agySignedIn
-            else -> vaultReady[kind] == true
-        }
         val (valueText, valueTint) = when (phase) {
             ai.antigem.data.session.AuthPhase.SIGNED_IN ->
                 (rustAuth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel) to QuotaGreen
             ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel to null
             ai.antigem.data.session.AuthPhase.EXPIRED,
             ai.antigem.data.session.AuthPhase.ERROR -> "!" to errorColor
-            ai.antigem.data.session.AuthPhase.SIGNED_OUT -> null to null
-            else -> if (fallbackSignedIn) signedInLabel to QuotaGreen else null to null
+            else -> null to null
         }
         return SettingsRowItem(
             icon = DsIconKind.Agent.vector,
@@ -592,28 +579,32 @@ internal fun AntigravitySettingsMenu(
         cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
         else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
     }
-    val agyAccountState by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
-    val activeAgy = agyAccountState?.accounts?.firstOrNull { it.active }
+    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val agyAuthStatus = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]
+    val agySignedIn = agyAuthStatus?.phase == ai.antigem.data.session.AuthPhase.SIGNED_IN
+    val agyAvatarUrl = remember(rustAuthStatuses) {
+        ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.AGY)
+    }
     val agyHeroHeader: (@Composable () -> Unit) = {
         header?.invoke()
         ai.antigem.ui.agents.ProviderAccountHeroCard(
             agent = ai.antigem.domain.model.AgentKind.AGY,
-            title = activeAgy?.name?.takeIf { it.isNotBlank() }
-                ?: activeAgy?.email?.takeIf { it.isNotBlank() }
+            title = agyAuthStatus?.accountLabel?.takeIf { it.isNotBlank() }
+                ?: agyAuthStatus?.email?.takeIf { it.isNotBlank() }
                 ?: "Antigravity",
-            subtitle = activeAgy?.email?.takeIf { it.isNotBlank() }
+            subtitle = agyAuthStatus?.email?.takeIf { it.isNotBlank() }
                 ?: cliValue
                 ?: stringResource(R.string.agclio_settings_not_connected),
-            statusBadge = if (activeAgy != null) stringResource(R.string.claude_settings_screen_signed_in) else stringResource(R.string.agclio_settings_not_connected),
-            statusTone = if (activeAgy != null) ai.antigem.ui.designsystem.DsStatusTone.SUCCESS else ai.antigem.ui.designsystem.DsStatusTone.WARNING,
+            statusBadge = if (agySignedIn) stringResource(R.string.claude_settings_screen_signed_in) else stringResource(R.string.agclio_settings_not_connected),
+            statusTone = if (agySignedIn) ai.antigem.ui.designsystem.DsStatusTone.SUCCESS else ai.antigem.ui.designsystem.DsStatusTone.WARNING,
             cardBg = cardBg,
-            signedIn = activeAgy != null,
-            showVerifiedBadge = activeAgy != null,
-            avatarUrl = activeAgy?.avatarUrl,
-            avatarEmail = activeAgy?.email.orEmpty(),
-            avatarName = activeAgy?.name.orEmpty(),
-            actionLabel = if (activeAgy == null) stringResource(SettingsSection.AGY_CLI.titleRes) else null,
-            onAction = if (activeAgy == null) ({ onNavigate(SettingsSection.AGY_CLI) }) else null,
+            signedIn = agySignedIn,
+            showVerifiedBadge = agySignedIn,
+            avatarUrl = agyAvatarUrl,
+            avatarEmail = agyAuthStatus?.email.orEmpty(),
+            avatarName = agyAuthStatus?.accountLabel.orEmpty(),
+            actionLabel = if (!agySignedIn) stringResource(SettingsSection.AGY_CLI.titleRes) else null,
+            onAction = if (!agySignedIn) ({ onNavigate(SettingsSection.AGY_CLI) }) else null,
         )
     }
     SettingsRowList(
@@ -664,7 +655,7 @@ internal fun AntigravitySettingsMenu(
         footer = {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_group_cloud))
-                ai.antigem.ui.cloud.AgyCloudSettingsCard()
+                ai.antigem.ui.cloud.RustAgyCloudSettingsCard()
             }
         }
     )

@@ -330,14 +330,9 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     DsSettingsSubPage {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
-            var dshAvatarUrl by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(accountState.signedIn, accountState.profile?.contact, remote) {
-                dshAvatarUrl = if (accountState.signedIn && !remote) {
-                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
-                        context,
-                        ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH,
-                    )
-                } else null
+            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+            val dshAvatarUrl = remember(accountState.signedIn, rustAuthStatuses) {
+                if (accountState.signedIn) ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(AgentKind.DSH) else null
             }
             AgentSettingsStatusHeader(
                 agent = AgentKind.DSH,
@@ -582,14 +577,10 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
         }
 
         if (!remote) {
-            ai.antigem.ui.agents.SavedAccountsVaultCard(
-                provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH,
-                isSignedIn = accountState.signedIn,
-                currentLabel = accountState.profile?.displayName.orEmpty().ifBlank { accountState.profile?.contact.orEmpty() },
-                currentEmail = accountState.profile?.contact.orEmpty(),
-                currentPlan = "",
+            ai.antigem.ui.agents.RustProviderAuthControlsCard(
+                kind = AgentKind.DSH,
                 refreshKey = accountState.phase,
-                onAfterSwitch = { backend.refreshAccountInfo() },
+                onAfterSync = { backend.refreshAccountInfo() },
             )
         }
 

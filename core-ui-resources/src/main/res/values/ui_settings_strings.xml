@@ -252,7 +252,7 @@
     <string name="servers_settings_screen_server_log">"Server log"</string>
     <string name="settings_dialog_live_preview">"Live Preview"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">Check the project structure.</string>
-    <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">The project contains a shared design system and independent feature modules.</string>
+    <string name="settings_dialog_preview_assistant_sample">The project contains a shared design system and independent feature modules.</string>
     <string name="settings_dialog_test_refresh">"Test &amp; Refresh"</string>
     <string name="settings_dialog_add_server">"Add Server"</string>
     <string name="settings_dialog_configured_servers">"Configured Servers (%1$s)"</string>

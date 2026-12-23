@@ -16,14 +16,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.util.EnumMap
 
 /**
  * Single Rust-backed control-plane state store shared across Settings and Chat.
  *
- * Consumes `/api/v2/auth/status`, `/api/v2/preflight`, and `/api/v2/runtime/lifecycle`
- * directly from Rust `local-bridge` so Kotlin UI acts as a thin observer + command sender
- * rather than duplicating provider status polling or lifecycle state machines.
+ * Exposes immutable read-only [StateFlow] snapshots and intent command methods backed by
+ * Rust `local-bridge` `/api/v2/*` endpoints so Kotlin UI acts as a thin observer + command
+ * sender rather than duplicating provider status polling, config caches, or lifecycle state.
  */
 object RustBridgeControlStore {
     private const val MIN_REFRESH_INTERVAL_MS = 3_000L
@@ -59,6 +62,24 @@ object RustBridgeControlStore {
     private val _dshPricing = MutableStateFlow<DshPricingV2Response?>(null)
     val dshPricing: StateFlow<DshPricingV2Response?> = _dshPricing.asStateFlow()
 
+    private val _agyConfig = MutableStateFlow<AgyGlobalConfigV2?>(null)
+    val agyConfig: StateFlow<AgyGlobalConfigV2?> = _agyConfig.asStateFlow()
+
+    private val _agyCloudProjects = MutableStateFlow<List<AgyCloudProjectV2>>(emptyList())
+    val agyCloudProjects: StateFlow<List<AgyCloudProjectV2>> = _agyCloudProjects.asStateFlow()
+
+    private val _selectedAgyCloudProjectId = MutableStateFlow<String?>(null)
+    val selectedAgyCloudProjectId: StateFlow<String?> = _selectedAgyCloudProjectId.asStateFlow()
+
+    private val _agyCloudLoading = MutableStateFlow(false)
+    val agyCloudLoading: StateFlow<Boolean> = _agyCloudLoading.asStateFlow()
+
+    private val _agyCloudError = MutableStateFlow<String?>(null)
+    val agyCloudError: StateFlow<String?> = _agyCloudError.asStateFlow()
+
+    private val _marketplace = MutableStateFlow<MarketplaceV2Response?>(null)
+    val marketplace: StateFlow<MarketplaceV2Response?> = _marketplace.asStateFlow()
+
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -82,6 +103,11 @@ object RustBridgeControlStore {
         _preflight.value = null
         _runtimeSlots.value = emptyMap()
         _dshPricing.value = null
+        _agyConfig.value = null
+        _agyCloudProjects.value = emptyList()
+        _selectedAgyCloudProjectId.value = null
+        _agyCloudError.value = null
+        _marketplace.value = null
         _lastUpdatedAtMs.value = 0L
     }
 
@@ -154,6 +180,14 @@ object RustBridgeControlStore {
         }
     }
 
+    suspend fun updateAuthStatus(request: AuthStatusUpdateRequest): Result<ProviderAuthStatus> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.updateAuthStatus(request).onSuccess { status ->
+            updateSingleAuth(status)
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
     suspend fun refreshDshPricing(currency: String = "CNY"): Result<DshPricingV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
         return client.dshPricing(currency = currency).onSuccess { resp ->
@@ -200,9 +234,111 @@ object RustBridgeControlStore {
         }
     }
 
+    // ---- AGY Global Config (/api/v2/agy/config) ----
+
+    suspend fun refreshAgyConfig(
+        runtimeId: String? = null,
+        generation: Long? = null,
+    ): Result<AgyConfigV2Response> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.agyConfig(runtimeId = runtimeId, generation = generation).onSuccess { resp ->
+            _agyConfig.value = resp.config
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun updateAgyConfig(request: AgyConfigUpdateV2Request): Result<AgyConfigV2Response> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.updateAgyConfig(request).onSuccess { resp ->
+            _agyConfig.value = resp.config
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
+    // ---- AGY Cloud Projects (/api/v2/agy/cloud/projects) ----
+
+    suspend fun refreshAgyCloudProjects(
+        runtimeId: String? = null,
+        generation: Long? = null,
+    ): Result<List<AgyCloudProjectV2>> {
+        if (!canQueryBridgeNow()) {
+            val err = IllegalStateException("Rust host is not running")
+            _agyCloudError.value = err.message
+            return Result.failure(err)
+        }
+        _agyCloudLoading.value = true
+        return try {
+            client.agyCloudProjects(runtimeId = runtimeId, generation = generation)
+                .onSuccess { list ->
+                    _agyCloudProjects.value = list
+                    _agyCloudError.value = null
+                    val selected = _selectedAgyCloudProjectId.value
+                    if (selected != null && list.none { it.id == selected }) {
+                        _selectedAgyCloudProjectId.value = null
+                    }
+                    _lastUpdatedAtMs.value = System.currentTimeMillis()
+                }
+                .onFailure { err ->
+                    _agyCloudError.value = err.message
+                }
+        } finally {
+            _agyCloudLoading.value = false
+        }
+    }
+
+    fun selectAgyCloudProject(projectId: String?) {
+        _selectedAgyCloudProjectId.value = projectId
+    }
+
+    fun clearAgyCloudState() {
+        _agyCloudProjects.value = emptyList()
+        _selectedAgyCloudProjectId.value = null
+        _agyCloudError.value = null
+    }
+
+    // ---- Extensions Marketplace (/api/v2/extensions/marketplace) ----
+
+    suspend fun refreshExtensionsMarketplace(
+        source: String? = null,
+        query: String? = null,
+        refresh: Boolean = false,
+        cacheOnly: Boolean = false,
+    ): Result<MarketplaceV2Response> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.extensionsMarketplace(
+            source = source,
+            query = query,
+            refresh = refresh,
+            cacheOnly = cacheOnly,
+        ).onSuccess { resp ->
+            _marketplace.value = resp
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun mutateExtensionsMarketplace(
+        request: MarketplaceMutationV2Request,
+    ): Result<MarketplaceV2Response> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.mutateExtensionsMarketplace(request).onSuccess { resp ->
+            _marketplace.value = resp
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
     fun providerIdFor(kind: AgentKind): ProviderId = kind.toProviderId()
 
     fun authStatusFor(kind: AgentKind): ProviderAuthStatus? = _authStatuses.value[kind.toProviderId()]
+
+    fun avatarUrlFor(kind: AgentKind): String? {
+        val ext = authStatusFor(kind)?.nativeExt as? JsonObject ?: return null
+        val keys = listOf("avatarUrl", "avatar_url", "picture", "avatar", "photoUrl")
+        for (key in keys) {
+            val value = (ext[key] as? JsonPrimitive)?.contentOrNull?.trim()
+            if (!value.isNullOrBlank()) return value
+        }
+        return null
+    }
 
     fun preflightFor(kind: AgentKind): PreflightProviderStatus? {
         val wire = kind.toProviderId().wire

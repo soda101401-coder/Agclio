@@ -113,14 +113,9 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     if (!cliMissing) SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
-            var claudeAvatarUrl by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(auth.loggedIn, auth.email, runtime.id) {
-                claudeAvatarUrl = if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
-                        context,
-                        ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE,
-                    )
-                } else null
+            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsState()
+            val claudeAvatarUrl = remember(rustAuthStatuses) {
+                ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.CLAUDE)
             }
             DsSettingsGroup(1) {
                 val accountSubtitle = listOfNotNull(
@@ -167,14 +162,10 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     }
 
     if (!cliMissing && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-        ai.antigem.ui.agents.SavedAccountsVaultCard(
-            provider = ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE,
-            isSignedIn = status?.auth?.loggedIn == true,
-            currentLabel = status?.auth?.email.orEmpty(),
-            currentEmail = status?.auth?.email.orEmpty(),
-            currentPlan = status?.auth?.subscriptionType.orEmpty(),
+        ai.antigem.ui.agents.RustProviderAuthControlsCard(
+            kind = ai.antigem.domain.model.AgentKind.CLAUDE,
             refreshKey = runtime.id,
-            onAfterSwitch = {
+            onAfterSync = {
                 deps.account.refreshStatus()
                 deps.account.refreshUsage(force = true)
             },

@@ -117,33 +117,31 @@ internal fun OnAppResume(onResume: () -> Unit) {
 }
 
 /**
- * Settings → Antigravity → Cloud agents: the on/off switch (off by default), and while on the cloud projects (repos)
- * and the connections the cloud agent may use (GitHub, Drive, …).
+ * Settings → Antigravity → Cloud agents: thin Rust V2 card backed by [ai.antigem.data.session.RustBridgeControlStore]
+ * (`/api/v2/agy/cloud/projects`). Replaces the retired `AgyCloudSettingsCard`.
  */
 @Composable
-fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
+fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
     val enabled by AgyCloud.enabled.collectAsState()
-    val projects by AgyCloud.projects.collectAsState()
-    val loading by AgyCloud.loading.collectAsState()
-    val cloudError by AgyCloud.error.collectAsState()
-    var github by remember { mutableStateOf<AgyCloud.CloudPlugin?>(null) }
-    var githubChecked by remember { mutableStateOf(false) }
+    val projects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsState()
+    val loading by ai.antigem.data.session.RustBridgeControlStore.agyCloudLoading.collectAsState()
+    val cloudError by ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsState()
     /** The projects dialog on screen: its tab (0 projects, 1 connections), or null. */
     var dialogTab by remember { mutableStateOf<Int?>(null) }
-    // on open, after switching on, and after the dialog closes (something may have changed there)
     LaunchedEffect(enabled, dialogTab) {
         if (enabled && dialogTab == null) {
             AgyCloud.refreshProjects()
-            github = AgyCloud.plugins().getOrNull()?.firstOrNull { it.id == "github" }
-            githubChecked = true
         }
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
         SettingsSection(footer = stringResource(R.string.agclio_agent_cloud_scope)) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
-                    icon = DsRoundedIcons.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
+                DsSettingsRow(
+                    title = stringResource(R.string.agy_cloud_ui_cloud_agents),
+                    icon = DsRoundedIcons.Cloud,
+                    trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) },
+                )
             }
         }
         if (enabled) {
@@ -157,18 +155,17 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                             cloudError != null && projects.isEmpty() -> stringResource(R.string.agy_cloud_ui_not_ready)
                             projects.size == 1 -> stringResource(R.string.agy_cloud_ui_one_project)
                             else -> stringResource(R.string.agy_cloud_ui_n_projects, projects.size)
-                        }, showChevron = true, onClick = { dialogTab = 0 })
+                        },
+                        showChevron = true,
+                        onClick = { dialogTab = 0 },
+                    )
                 } else {
                     DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_connections_row),
                         icon = DsRoundedIcons.Link,
-                        trailingText = when {
-                            !githubChecked -> "…"
-                            github == null -> null
-                            github!!.connected -> stringResource(R.string.agy_cloud_ui_github_connected)
-                            github!!.expired -> stringResource(R.string.agy_cloud_ui_github_expired)
-                            else -> stringResource(R.string.agy_cloud_ui_github_not_connected)
-                        }, showChevron = true, onClick = { dialogTab = 1 })
+                        showChevron = true,
+                        onClick = { dialogTab = 1 },
+                    )
                 }
             }
             cloudError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

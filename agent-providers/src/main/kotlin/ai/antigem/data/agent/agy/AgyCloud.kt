@@ -1,7 +1,8 @@
 package ai.antigem.data.agent.agy
 
 import android.content.Context
-import android.content.SharedPreferences
+import ai.antigem.data.session.AgyCloudProjectV2
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -76,8 +77,6 @@ object AgyCloud {
     /** Current Antigravity sign-in mode or license does not support cloud agents (fail fast, no retry). */
     class UnsupportedCloudAccountException(message: String) : Exception(message)
 
-    private var sp: SharedPreferences? = null
-
     private val _projects = MutableStateFlow<List<CloudProject>>(emptyList())
     val projects: StateFlow<List<CloudProject>> = _projects.asStateFlow()
 
@@ -110,19 +109,15 @@ object AgyCloud {
     /** Called when cloud agents are switched on or off: the chat list adds or drops its cloud part. */
     @Volatile var onEnabledChanged: ((Boolean) -> Unit)? = null
 
+    /** Compatibility no-op bridge for Track B callers; Rust V2 is the single source of truth (no SharedPreferences). */
+    @Suppress("UNUSED_PARAMETER")
     fun init(context: Context) {
-        if (sp != null) return
-        val p = context.applicationContext.getSharedPreferences("agy_cloud", Context.MODE_PRIVATE)
-        sp = p
-        _enabled.value = p.getBoolean("enabled", false)
-        // a cloud project picked earlier counts only while cloud agents are on
-        _selectedProjectId.value = if (_enabled.value) p.getString("selected_project", null) else null
+        // Intentionally no-op: SharedPreferences dual-write removed.
     }
 
     fun setEnabled(on: Boolean) {
         if (_enabled.value == on) return
         _enabled.value = on
-        sp?.edit()?.putBoolean("enabled", on)?.apply()
         if (!on) {
             // new chats run on the hub's machine again; nothing cloud is shown
             select(null)
@@ -130,13 +125,14 @@ object AgyCloud {
             _error.value = null
             _environmentStates.value = emptyMap()
             _environmentErrors.value = emptyMap()
+            RustBridgeControlStore.clearAgyCloudState()
         }
         onEnabledChanged?.invoke(on)
     }
 
     fun select(projectId: String?) {
         _selectedProjectId.value = projectId
-        sp?.edit()?.apply { if (projectId == null) remove("selected_project") else putString("selected_project", projectId) }?.apply()
+        RustBridgeControlStore.selectAgyCloudProject(projectId)
     }
 
     fun projectName(id: String?): String? = id?.let { pid -> _projects.value.firstOrNull { it.id == pid }?.name }
@@ -201,55 +197,33 @@ object AgyCloud {
     /** Called when the cloud project list loaded: the chat list may (re)start its cloud part. */
     @Volatile var onAvailable: (() -> Unit)? = null
 
+    private fun AgyCloudProjectV2.toCloudProject(): CloudProject {
+        val remoteRepos = repositoryUrl?.takeIf { it.isNotBlank() }?.let { repoUrl ->
+            listOf(
+                RemoteResource(
+                    type = "github",
+                    resource_id = repoUrl,
+                    display_name = repoUrl.removePrefix("https://github.com/").ifBlank { repoUrl },
+                )
+            )
+        }.orEmpty()
+        val proto = Project(
+            id = id,
+            name = name.ifBlank { "云端项目" },
+            backend_type = BACKEND,
+            project_resources = if (remoteRepos.isNotEmpty()) {
+                Resources(resources = remoteRepos.map { Resource(remote_resource = it) })
+            } else null,
+        )
+        return CloudProject(id = id, name = name.ifBlank { "云端项目" }, repos = remoteRepos, raw = proto)
+    }
+
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!_enabled.value) return@withContext Result.success(emptyList())
-        val origin = resourceOrigin()
         _loading.value = true
         try {
-            // Pre-flight license / auth-mode check so enterprise, pay-as-you-go, ADC/WIF, and GEMINI_API_KEY
-            // sessions fail fast with an actionable error instead of retrying 30 times (90 s).
-            val authCheck = withAgyHubAccount(origin.endpoint) { client ->
-                checkOrigin(origin)
-                client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result
-            }
+            val res = RustBridgeControlStore.refreshAgyCloudProjects()
             if (!_enabled.value) return@withContext Result.success(emptyList())
-            if (resourceOrigin() != origin)
-                return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化，请重新打开项目。"))
-            authCheck.getOrNull()?.let { auth ->
-                unsupportedAuthReason(auth)?.let { reason ->
-                    _projects.value = emptyList()
-                    _error.value = reason
-                    return@withContext Result.failure(UnsupportedCloudAccountException(reason))
-                }
-            }
-
-            // Retry only the original account's read-only feature-flag probe.
-            // A failed or changed binding or non-retryable precondition is not a warm-up response.
-            var tries = 0
-            suspend fun load() = withAgyHubAccount(origin.endpoint) { client ->
-                checkOrigin(origin)
-                val ids = client.ListProjects().execute(ListProjectsRequest(backend = BACKEND)).project_ids
-                val list = coroutineScope {
-                    ids.map { id -> async {
-                        checkOrigin(origin)
-                        val p = client.ReadProject().execute(ReadProjectRequest(id = id)).project
-                        p?.let { CloudProject(it.id.ifBlank { id }, it.name.ifBlank { "云端项目" }, repos(it), it) }
-                    } }.awaitAll().filterNotNull()
-                }.sortedByDescending { it.raw.updated_at?.seconds ?: 0L }
-                checkOrigin(origin)
-                list
-            }
-            var res = load()
-            while (res.isFailure && isWarmingUp(rpcMessage(res.exceptionOrNull())) &&
-                tries < 30 && _enabled.value && resourceOrigin() == origin) {
-                kotlinx.coroutines.delay(3_000L)
-                if (!_enabled.value || resourceOrigin() != origin) break
-                tries++
-                res = load()
-            }
-            if (!_enabled.value) return@withContext Result.success(emptyList())
-            if (resourceOrigin() != origin)
-                return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化，请重新打开项目。"))
             val list = res.getOrElse { e ->
                 val raw = rpcMessage(e)
                 _error.value = friendlyError(raw)
@@ -258,12 +232,11 @@ object AgyCloud {
                 } else {
                     Result.failure(e)
                 }
-            }
+            }.map { it.toCloudProject() }
             _projects.value = list
             val wasFailing = _error.value != null
             _error.value = null
             if (wasFailing || list.isNotEmpty()) onAvailable?.invoke()
-            // a project deleted elsewhere is no longer where new chats start
             if (_selectedProjectId.value != null && list.none { it.id == _selectedProjectId.value }) select(null)
             Result.success(list)
         } finally {
