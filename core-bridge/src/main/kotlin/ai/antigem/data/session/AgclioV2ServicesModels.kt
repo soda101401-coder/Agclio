@@ -678,3 +678,69 @@ data class MarketplaceMutationV2Request(
     val version: String? = null,
     val installed: List<InstalledExtensionRecordV2>? = null,
 )
+
+// Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle)
+
+@Serializable
+enum class RuntimeLifecycleMode {
+    @SerialName("on_demand") ON_DEMAND,
+    @SerialName("keep_warm") KEEP_WARM,
+}
+
+@Serializable
+data class RuntimeLifecyclePolicy(
+    val mode: RuntimeLifecycleMode = RuntimeLifecycleMode.ON_DEMAND,
+    val idleReapSecs: Long = 300L,
+)
+
+@Serializable
+data class RuntimeLifecycleUpdateRequest(
+    val mode: RuntimeLifecycleMode? = null,
+    val idleReapSecs: Long? = null,
+)
+
+@Serializable
+data class RuntimeLifecycleResponse(
+    val success: Boolean = false,
+    val lifecycle: RuntimeLifecyclePolicy = RuntimeLifecyclePolicy(),
+)
+
+@Serializable
+data class PreflightToolStatus(
+    val installed: Boolean = false,
+    val path: String? = null,
+)
+
+@Serializable
+data class PreflightEnvironment(
+    val os: String = "",
+    val arch: String = "",
+    val tools: Map<String, PreflightToolStatus> = emptyMap(),
+)
+
+@Serializable
+data class PreflightProviderStatus(
+    val provider: String,
+    val protocol: String = "",
+    val binaryInstalled: Boolean? = null,
+    val authPhase: AuthPhase = AuthPhase.UNKNOWN,
+    val authError: String? = null,
+    val nextAction: String = "probe_or_login",
+) {
+    /** Maps Rust AuthPhase into the canonical ACP v2 UI auth state. */
+    fun canonicalAuthState(): String = when (authPhase) {
+        AuthPhase.SIGNED_IN -> "authenticated"
+        AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.ERROR -> "unauthenticated"
+        AuthPhase.UNKNOWN, AuthPhase.SIGNING_IN -> "unknown"
+    }
+}
+
+@Serializable
+data class PreflightResponse(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val lifecycle: RuntimeLifecyclePolicy = RuntimeLifecyclePolicy(),
+    val environment: PreflightEnvironment = PreflightEnvironment(),
+    val providers: List<PreflightProviderStatus> = emptyList(),
+)
+

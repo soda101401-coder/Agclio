@@ -91,7 +91,7 @@ private suspend fun SharedTools.followRepositoryJob(
         coroutineContext.ensureActive()
         check(job.getString("id") == id && job.getString("tool") == tool.id) { "Component job owner changed" }
         update(tool, job.forAndroid())
-        val path = "/api/components/jobs/${tool.id}?waitMs=20000&id=$id"
+        val path = "/api/components/jobs/${tool.id}?wait_ms=20000&id=$id"
         val response = try {
             host.call(path, timeoutSeconds = 25)
         } catch (failure: Exception) {

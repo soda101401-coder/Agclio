@@ -3,6 +3,7 @@ package ai.antigem.data.local
 /** Read the package's declared engines through npm; do not substitute an App version range. */
 internal object DshNpmInstall {
     val engineOptions = listOf("--engine-strict", "--force=false", "--color=false")
+    val relaxedEngineOptions = listOf("--engine-strict=false", "--color=false")
 
     private val errorCode = Regex("npm (?:ERR!|error) code EBADENGINE")
     private val engineDetail = Regex("npm (?:ERR!|error) notsup ((?:Required|Actual):.*)")

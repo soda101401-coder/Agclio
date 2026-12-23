@@ -8,22 +8,32 @@ import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentQuotaStatus
 import ai.antigem.data.agent.LiveBackgroundTurn
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentIdentity
 import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.session.AcpProviderConfigDto
 import ai.antigem.data.session.AcpProviderSource
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.AuthLogoutRequest
+import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
 import android.app.Application
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,9 +41,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
 
@@ -332,23 +345,150 @@ class AcpSessionFacade private constructor(
 
     fun prepareAgyConnection(@Suppress("UNUSED_PARAMETER") selection: String? = null) = Unit
 
-    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount =
-        _agyAcpAccount.value ?: AgyAcpAccount(
-            runtimeId = targetRuntimeId ?: RuntimeEnvironments.current(app).id,
-            state = "unauthenticated",
+    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {
+        val runtimeId = targetRuntimeId ?: RuntimeEnvironments.current(app).id
+        val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
+            else AgentPersistentStorage.activeProfile(app)
+
+        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub()) {
+            val binding = LocalServerManager.currentAgyHubRpcBinding(runtimeId)
+            if (binding != null) {
+                val live = v2Services.agyAccount(
+                    routeScope = RustPublicServices.sharedBridgeScope(),
+                    profile = profile,
+                    runtimeId = runtimeId,
+                    generation = binding.generation,
+                    forceRefresh = true,
+                ).getOrNull()
+                if (live != null) {
+                    val account = live.account
+                    val resolved = AgyAcpAccount(
+                        runtimeId = runtimeId,
+                        state = if (account.isLoggedIn) "authenticated" else "unauthenticated",
+                        email = account.email,
+                        offersGoogleLogin = !account.isLoggedIn,
+                        canLogout = account.isLoggedIn,
+                        version = null,
+                        verifiedSession = account.isLoggedIn,
+                    )
+                    _agyAcpAccount.value = resolved
+                    return resolved
+                }
+            }
+        }
+
+        if (RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
+            val status = v2Services.getAuthStatus(ProviderId.AGY, profile = profile).getOrNull()
+            if (status != null) {
+                val signedIn = status.phase == AuthPhase.SIGNED_IN
+                val state = when (status.phase) {
+                    AuthPhase.SIGNED_IN -> "authenticated"
+                    AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.ERROR -> "unauthenticated"
+                    AuthPhase.UNKNOWN, AuthPhase.SIGNING_IN -> "unknown"
+                }
+                val resolved = AgyAcpAccount(
+                    runtimeId = runtimeId,
+                    state = state,
+                    email = status.email ?: status.accountLabel,
+                    offersGoogleLogin = !signedIn,
+                    canLogout = signedIn,
+                    version = null,
+                    verifiedSession = signedIn,
+                    verificationError = status.error,
+                )
+                _agyAcpAccount.value = resolved
+                return resolved
+            }
+        }
+
+        val fallback = AgyAcpAccount(
+            runtimeId = runtimeId,
+            state = "unknown",
             email = null,
-            offersGoogleLogin = false,
+            offersGoogleLogin = !AuthPreferences.currentRemoteMode,
             canLogout = false,
             version = null,
+            verifiedSession = false,
         )
+        _agyAcpAccount.value = fallback
+        return fallback
+    }
 
     fun prepareAgyTerminalLogin(): String = UUID.randomUUID().toString()
-    fun finishAgyTerminalLogin(@Suppress("UNUSED_PARAMETER") id: String) = Unit
+    fun finishAgyTerminalLogin(@Suppress("UNUSED_PARAMETER") id: String) {
+        _agyAcpAccount.value = null
+    }
 
-    suspend fun signInAgy(@Suppress("UNUSED_PARAMETER") methodId: String = "oauth-personal"): AgyAcpAccount =
-        probeAgyAccount()
+    suspend fun signInAgy(@Suppress("UNUSED_PARAMETER") methodId: String = "oauth-personal"): AgyAcpAccount {
+        val runtimeId = RuntimeEnvironments.current(app).id
+        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub() &&
+            LocalServerManager.currentAgyHubRpcBinding(runtimeId) == null
+        ) {
+            withTimeoutOrNull(45_000L) {
+                LocalServerManager.ensureAgyHubStarted(app, runtimeId)?.join()
+                LocalServerManager.agyHubStatuses.first { statuses ->
+                    statuses[runtimeId]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
+                }
+            }
+        }
 
-    suspend fun signOutAgy(): AgyAcpAccount = probeAgyAccount()
+        AgyBridgeService.instance.clearNativeLoginFeedback()
+        _agyLoginUrl.value = null
+        val urlJob = scope.launch {
+            AgyBridgeService.instance.loginUrlEvents.collect { url ->
+                if (url.isNotBlank()) _agyLoginUrl.value = url
+            }
+        }
+        var loginError: String? = null
+        try {
+            val pinned = AgyHubPinnedOperation.capture(
+                if (LocalServerManager.ownsAgyHub()) runtimeId else null,
+                strictAccount = false,
+            )
+            withContext(pinned) { AgyHubClient().login() }
+                .onSuccess { result ->
+                    if (result != null && !result.signedIn && !result.message.isNullOrBlank()) {
+                        loginError = result.message
+                    }
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    loginError = err.message ?: "Sign-in failed"
+                }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (err: Exception) {
+            loginError = err.message ?: "Sign-in failed"
+        } finally {
+            urlJob.cancel()
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            _agyLoginUrl.value = null
+        }
+
+        val fresh = probeAgyAccount(runtimeId)
+        return if (fresh.state != "authenticated" && !loginError.isNullOrBlank()) {
+            fresh.copy(verificationError = loginError).also { _agyAcpAccount.value = it }
+        } else {
+            fresh
+        }
+    }
+
+    suspend fun signOutAgy(): AgyAcpAccount {
+        val runtimeId = RuntimeEnvironments.current(app).id
+        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub() &&
+            LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null
+        ) {
+            runCatching {
+                val pinned = AgyHubPinnedOperation.capture(runtimeId, strictAccount = false)
+                withContext(pinned) { AgyHubClient().authLogout() }
+            }
+        }
+        if (RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
+            runCatching { v2Services.logoutAuth(AuthLogoutRequest(provider = ProviderId.AGY)) }
+        }
+        _agyAcpAccount.value = null
+        return probeAgyAccount(runtimeId)
+    }
 
     suspend fun syncAgyNativeHistory(): AcpHistorySync = AcpHistorySync(0, 0, 0)
 

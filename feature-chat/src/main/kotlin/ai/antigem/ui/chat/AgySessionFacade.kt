@@ -237,12 +237,25 @@ class AgySessionFacade(
     private var presentedAccount: AgyHubPinnedOperation? = null
     private var presentedAccountScope: String? = null
     private var accountRead: Job? = null
+    private var loginJob: Job? = null
 
     init {
         scope.launch {
             rustBackend.nativeExt.map {
                 rustBackend.currentConversation.value?.id?.let(::nativeRuntimeId)
             }.distinctUntilChanged().collect { if (it != null) checkAgyAuthStatus() }
+        }
+        scope.launch {
+            agyBridgeService.loginUrlEvents.collect { url ->
+                if (url.isNotBlank()) {
+                    _pendingLoginUrl.value = url
+                }
+            }
+        }
+        scope.launch {
+            agyBridgeService.agyAccountEvents.collect {
+                checkAgyAuthStatus(userInitiated = false)
+            }
         }
     }
 
@@ -327,33 +340,59 @@ class AgySessionFacade(
     }
 
     fun loginToAgyHub() {
-        scope.launch {
+        loginJob?.cancel()
+        agyBridgeService.clearNativeLoginFeedback()
+        _pendingLoginUrl.value = null
+        _agyLoginIssue.value = null
+        var launched: Job? = null
+        launched = scope.launch {
             _isAuthBusy.value = true
             try {
-                val pinned = runCatching { captureAccountTarget(accountRuntimeId(), strictAccount = false) }
+                val targetRuntimeId = accountRuntimeId()
+                if (LocalServerManager.ownsAgyHub() && targetRuntimeId != null &&
+                    LocalServerManager.currentAgyHubRpcBinding(targetRuntimeId) == null
+                ) {
+                    withTimeoutOrNull(45_000L) {
+                        LocalServerManager.ensureAgyHubStarted(application, targetRuntimeId)?.join()
+                        LocalServerManager.agyHubStatuses.first { statuses ->
+                            statuses[targetRuntimeId]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
+                        }
+                    }
+                }
+                val pinned = runCatching { captureAccountTarget(targetRuntimeId, strictAccount = false) }
                     .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
                 withContext(pinned) { agyHubClient.login() }
                     .onSuccess { result ->
                         if (result == null) return@onSuccess
                         if (result.signedIn) {
-                            checkAgyAuthStatus(userInitiated = false)
-                        } else if (!result.message.isNullOrBlank()) {
+                            _pendingLoginUrl.value = null
+                            agyBridgeService.clearNativeLoginFeedback()
+                            checkAgyAuthStatus(userInitiated = true)
+                        } else if (!result.message.isNullOrBlank() || !result.verificationUrl.isNullOrBlank()) {
                             _agyLoginIssue.value = AgyLoginIssue(
-                                message = result.message.orEmpty(),
+                                message = result.message.orEmpty().ifBlank { "Sign-in requires verification" },
                                 verificationUrl = result.verificationUrl,
                             )
                         }
                     }
                     .onFailure { err ->
+                        if (err is kotlinx.coroutines.CancellationException) throw err
                         _agyLoginIssue.value = AgyLoginIssue(message = err.message ?: "Sign-in failed")
                     }
             } finally {
-                _isAuthBusy.value = false
+                if (loginJob === launched) {
+                    loginJob = null
+                    _isAuthBusy.value = false
+                }
             }
         }
+        loginJob = launched
     }
 
     fun cancelAgyLogin() {
+        loginJob?.cancel()
+        loginJob = null
+        agyBridgeService.clearNativeLoginFeedback()
         _pendingLoginUrl.value = null
         _isAuthBusy.value = false
     }

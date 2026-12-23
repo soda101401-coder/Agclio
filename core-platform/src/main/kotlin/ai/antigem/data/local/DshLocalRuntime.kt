@@ -452,7 +452,7 @@ object DshLocalRuntime {
                 for ((idx, registry) in registries.withIndex()) {
                     val sourceLabel = registry ?: "自定义 npm registry"
                     onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
-                    val argv = buildList {
+                    fun buildInstallArgv(engineFlags: List<String>) = buildList {
                         add(npm)
                         add("install")
                         add("--prefix")
@@ -461,7 +461,7 @@ object DshLocalRuntime {
                             add("--registry")
                             add(registry)
                         }
-                        addAll(DshNpmInstall.engineOptions)
+                        addAll(engineFlags)
                         add("--no-audit")
                         add("--no-fund")
                         add("--no-update-notifier")
@@ -473,8 +473,8 @@ object DshLocalRuntime {
                         add("--fetch-retry-maxtimeout=10000")
                         add("$NPM_PACKAGE@latest")
                     }
-                    val result = runtime.executeArgvLive(
-                        argv = argv,
+                    var result = runtime.executeArgvLive(
+                        argv = buildInstallArgv(DshNpmInstall.engineOptions),
                         workingDir = runtime.homePath,
                         environment = installEnv,
                     ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
@@ -482,10 +482,23 @@ object DshLocalRuntime {
                         installedOk = true
                         break
                     }
-                    val output = RustManagedDaemon.redactSensitive(result.output)
-                    DshNpmInstall.engineMismatchDetails(output)?.let { details ->
+                    var output = RustManagedDaemon.redactSensitive(result.output)
+                    val engineMismatch = DshNpmInstall.engineMismatchDetails(output)
+                    if (engineMismatch != null) {
+                        onProgressLine("检测到当前 Node.js 版本与 $NPM_PACKAGE 声明的 engines 不完全匹配（EBADENGINE），将跳过 engines 严格校验重试安装…")
+                        val relaxedResult = runtime.executeArgvLive(
+                            argv = buildInstallArgv(DshNpmInstall.relaxedEngineOptions),
+                            workingDir = runtime.homePath,
+                            environment = installEnv,
+                        ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                        if (relaxedResult.exitCode == 0) {
+                            installedOk = true
+                            break
+                        }
+                        result = relaxedResult
+                        output = RustManagedDaemon.redactSensitive(relaxedResult.output)
                         val message = app.getString(ai.antigem.core.platform.R.string.dsh_install_engine_mismatch)
-                        throw IOException(if (details.isEmpty()) message else "$message\n$details")
+                        throw IOException(if (engineMismatch.isEmpty()) message else "$message\n$engineMismatch")
                     }
                     lastFailure = "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${output.takeLast(300)}"
                     if (idx + 1 < registries.size) {

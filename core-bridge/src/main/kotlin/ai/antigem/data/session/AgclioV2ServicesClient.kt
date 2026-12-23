@@ -924,6 +924,55 @@ class AgclioV2ServicesClient(
         }
     }
 
+    // ---- Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle) ----
+
+    suspend fun getPreflight(
+        profile: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<PreflightResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlBuilder = "${baseUrl()}/api/v2/preflight".toHttpUrl().newBuilder()
+            if (!profile.isNullOrBlank()) urlBuilder.addQueryParameter("profile", profile)
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(PreflightResponse.serializer(), raw)
+        }
+    }
+
+    suspend fun getRuntimeLifecycle(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<RuntimeLifecyclePolicy> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/runtime/lifecycle")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw).lifecycle
+        }
+    }
+
+    suspend fun setRuntimeLifecycle(
+        request: RuntimeLifecycleUpdateRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<RuntimeLifecyclePolicy> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(RuntimeLifecycleUpdateRequest.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/runtime/lifecycle")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw).lifecycle
+        }
+    }
+
     private suspend fun executeRawSuccess(
         request: Request,
         authorizer: (suspend (Request) -> Request)? = requestAuthorizer,
