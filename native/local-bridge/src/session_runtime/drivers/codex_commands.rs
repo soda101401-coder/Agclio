@@ -21,6 +21,12 @@ impl ProviderDriver for CodexDriver {
             supports_slash_commands: true,
             supports_mcp: true,
             native_actions_complete: true,
+            settings: crate::session_runtime::types::ProviderSettingsCapabilities {
+                supports_hooks: true,
+                supports_rules: true,
+                supports_instructions: true,
+                ..Default::default()
+            },
             native_actions: vec![
                 "turn/steer".to_owned(),
                 "review/start".to_owned(),

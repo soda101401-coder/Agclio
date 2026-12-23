@@ -533,7 +533,13 @@ async fn post_auth_login(
         return bad_request("Invalid profile");
     };
     let status = catalog.begin_login(&profile, req);
-    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
+    no_store_response(json!({
+        "success": true,
+        "executionMode": "catalogOnly",
+        "backendManaged": false,
+        "profile": profile,
+        "status": status,
+    }))
 }
 
 async fn post_auth_logout(
@@ -545,7 +551,13 @@ async fn post_auth_logout(
         return bad_request("Invalid profile");
     };
     let status = catalog.logout(&profile, req.provider, req.native_ext);
-    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
+    no_store_response(json!({
+        "success": true,
+        "executionMode": "catalogOnly",
+        "backendManaged": false,
+        "profile": profile,
+        "status": status,
+    }))
 }
 
 #[cfg(test)]

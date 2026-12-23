@@ -23,6 +23,10 @@ impl ProviderDriver for AgyDriver {
             supports_slash_commands: true,
             supports_mcp: true,
             native_actions_complete: true,
+            settings: crate::session_runtime::types::ProviderSettingsCapabilities {
+                supports_memory: true,
+                ..Default::default()
+            },
             native_actions: vec![
                 "CancelCascadeSteps".to_owned(),
                 "ResolveOutstandingSteps".to_owned(),

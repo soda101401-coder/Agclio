@@ -184,6 +184,7 @@ impl ProviderDriver for PaseoDriver {
             supports_slash_commands: false,
             supports_mcp: false,
             native_actions_complete: true,
+            settings: crate::session_runtime::types::ProviderSettingsCapabilities::default(),
             native_actions: vec![
                 "listHosts".to_owned(),
                 "listWorkspaces".to_owned(),

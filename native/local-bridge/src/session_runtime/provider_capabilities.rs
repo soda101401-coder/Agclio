@@ -1,6 +1,6 @@
 //! Static capability declarations kept separate from the larger provider drivers.
 
-use super::types::{ProviderCapabilities, ProviderId};
+use super::types::{ProviderCapabilities, ProviderId, ProviderSettingsCapabilities};
 
 pub(crate) fn acp() -> ProviderCapabilities {
     ProviderCapabilities {
@@ -27,6 +27,7 @@ pub(crate) fn acp() -> ProviderCapabilities {
             "logout".to_owned(),
             "extension".to_owned(),
         ],
+        settings: ProviderSettingsCapabilities::default(),
     }
 }
 
@@ -99,5 +100,11 @@ pub(super) fn opencode() -> ProviderCapabilities {
             "session.active".to_owned(),
             "session.export".to_owned(),
         ],
+        settings: ProviderSettingsCapabilities {
+            supports_web_console: true,
+            supports_pty: true,
+            supports_custom_providers: true,
+            ..Default::default()
+        },
     }
 }

@@ -21,6 +21,12 @@ impl ProviderDriver for DshDriver {
             supports_slash_commands: false,
             supports_mcp: false,
             native_actions_complete: true,
+            settings: crate::session_runtime::types::ProviderSettingsCapabilities {
+                supports_schedules: true,
+                supports_web_console: true,
+                supports_instructions: true,
+                ..Default::default()
+            },
             native_actions: vec![
                 "estimate_token_pricing".to_owned(),
                 "list_models".to_owned(),

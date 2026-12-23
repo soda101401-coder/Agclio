@@ -44,6 +44,8 @@ pub struct ComponentTargetInventory {
 #[serde(rename_all = "camelCase")]
 pub struct ComponentInventory {
     pub tool: String,
+    pub kind: &'static str,
+    pub missing: bool,
     pub active: Option<String>,
     pub releases: Vec<ComponentReleaseInfo>,
     pub bytes: u64,
@@ -676,12 +678,15 @@ impl Store {
         let default_target = self.target_for(tool);
         let cache_bytes = self.cache_bytes_for(tool);
         let tool_dir = self.root.join(tool);
+        let kind = if is_cli_tool(tool) { "cli" } else { "shared" };
         if checked_dir(&self.root)
             .and_then(|_| checked_dir(&tool_dir))
             .is_err()
         {
             return ComponentInventory {
                 tool: tool.to_owned(),
+                kind,
+                missing: true,
                 active: None,
                 releases: vec![],
                 bytes: 0,
@@ -718,8 +723,11 @@ impl Store {
         } else {
             targets.iter().map(|t| t.bytes).sum()
         };
+        let missing = primary.active.is_none();
         ComponentInventory {
             tool: tool.to_owned(),
+            kind,
+            missing,
             active: primary.active,
             releases: primary.releases,
             bytes: total_bytes,

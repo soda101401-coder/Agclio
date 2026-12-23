@@ -228,7 +228,7 @@ pub(super) async fn list(State(state): State<ComponentsState>) -> Json<serde_jso
 
 #[derive(Deserialize, Default)]
 pub(super) struct JobQuery {
-    #[serde(default)]
+    #[serde(default, alias = "waitMs")]
     wait_ms: u64,
     id: Option<String>,
 }

@@ -514,7 +514,10 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
     if !owned {
         return failure(StatusCode::CONFLICT, "OAuth callback does not belong to the active OpenCode authorization");
     }
-    if target.set_host(Some("127.0.0.1")).is_err(){return failure(StatusCode::BAD_REQUEST,"Invalid callback host");}
+    // RFC 8252 §7.3: normalize `localhost` to IPv4 loopback while preserving `[::1]`.
+    if target.host_str() == Some("localhost") && target.set_host(Some("127.0.0.1")).is_err() {
+        return failure(StatusCode::BAD_REQUEST, "Invalid callback host");
+    }
     target.set_fragment(None);
     // No credentials, redirects or callback response body leave this request.
     match upstream.client.get(target).timeout(Duration::from_secs(20)).send().await{

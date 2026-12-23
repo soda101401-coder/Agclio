@@ -21,6 +21,13 @@ impl ProviderDriver for ClaudeDriver {
             supports_slash_commands: true,
             supports_mcp: true,
             native_actions_complete: true,
+            settings: crate::session_runtime::types::ProviderSettingsCapabilities {
+                supports_hooks: true,
+                supports_custom_providers: true,
+                supports_instructions: true,
+                supports_memory: true,
+                ..Default::default()
+            },
             native_actions: vec![
                 "steer".to_owned(),
                 "queue_message".to_owned(),

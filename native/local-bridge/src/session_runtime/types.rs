@@ -679,6 +679,44 @@ pub struct ProviderCapabilities {
     pub native_actions: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub native_actions_complete: bool,
+    #[serde(default, skip_serializing_if = "ProviderSettingsCapabilities::is_empty")]
+    pub settings: ProviderSettingsCapabilities,
+}
+
+/// Settings-surface capability flags allowing a single unified provider detail screen
+/// to render shared sections and provider-unique extension slots without hardcoding `AgentKind`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSettingsCapabilities {
+    #[serde(default)]
+    pub supports_hooks: bool,
+    #[serde(default)]
+    pub supports_rules: bool,
+    #[serde(default)]
+    pub supports_schedules: bool,
+    #[serde(default)]
+    pub supports_web_console: bool,
+    #[serde(default)]
+    pub supports_pty: bool,
+    #[serde(default)]
+    pub supports_custom_providers: bool,
+    #[serde(default)]
+    pub supports_instructions: bool,
+    #[serde(default)]
+    pub supports_memory: bool,
+}
+
+impl ProviderSettingsCapabilities {
+    pub fn is_empty(&self) -> bool {
+        !(self.supports_hooks
+            || self.supports_rules
+            || self.supports_schedules
+            || self.supports_web_console
+            || self.supports_pty
+            || self.supports_custom_providers
+            || self.supports_instructions
+            || self.supports_memory)
+    }
 }
 
 impl ProviderCapabilities {
@@ -699,6 +737,7 @@ impl ProviderCapabilities {
             supports_mcp: false,
             native_actions: Vec::new(),
             native_actions_complete: false,
+            settings: ProviderSettingsCapabilities::default(),
         }
     }
 }
