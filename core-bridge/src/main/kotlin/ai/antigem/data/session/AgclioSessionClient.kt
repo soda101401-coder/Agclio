@@ -149,6 +149,26 @@ class AgclioSessionClient(
         }
     }
 
+    suspend fun screenView(
+        key: SessionKey,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<SessionScreenView> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = (baseUrl() + "/api/v2/sessions/screen").toHttpUrl().newBuilder()
+                .addQueryParameter("profile", key.profile)
+                .addQueryParameter("provider", key.provider.wire)
+                .addQueryParameter("conversationId", key.conversationId)
+                .build()
+            val req = Request.Builder().url(url).get()
+                .applyHeaders(key.profile, extraHeaders)
+                .build()
+            val obj = executeJson(req)
+            SessionRuntimeJson.decodeFromJsonElement<SessionScreenView>(
+                obj["screen"] ?: error("Missing screen payload")
+            )
+        }
+    }
+
     suspend fun createSession(
         profile: String,
         provider: ProviderId,
@@ -193,6 +213,7 @@ class AgclioSessionClient(
         attachments: List<SessionAttachment> = emptyList(),
         params: JsonElement = JsonObject(emptyMap()),
         timeoutMs: Long? = null,
+        clientTxnId: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
@@ -212,6 +233,7 @@ class AgclioSessionClient(
                 }
                 put("params", params)
                 timeoutMs?.let { put("timeoutMs", it) }
+                clientTxnId?.takeIf { it.isNotBlank() }?.let { put("clientTxnId", it) }
             }
             postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
         }

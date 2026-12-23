@@ -65,6 +65,23 @@ data class ToolRecord(
     val meta: JsonElement = JsonNull,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("kind")
+sealed interface MessageBlock {
+    @Serializable
+    @SerialName("text")
+    data class Text(val text: String) : MessageBlock
+
+    @Serializable
+    @SerialName("reasoning")
+    data class Reasoning(val text: String) : MessageBlock
+
+    @Serializable
+    @SerialName("toolCall")
+    data class ToolCall(val toolId: String) : MessageBlock
+}
+
 @Serializable
 data class SessionMessage(
     val id: String,
@@ -72,6 +89,8 @@ data class SessionMessage(
     val text: String,
     val thought: String? = null,
     val toolCalls: List<ToolRecord> = emptyList(),
+    val blocks: List<MessageBlock> = emptyList(),
+    val contentRev: ULong = 0uL,
     val turnId: String? = null,
     val streaming: Boolean = false,
     val meta: JsonElement = JsonNull,
