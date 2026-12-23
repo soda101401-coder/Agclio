@@ -122,6 +122,8 @@ fn empty_turn_message(turn_id: &str) -> SessionMessage {
         streaming: false,
         meta: Value::Null,
         updated_at_ms: now_ms(),
+        blocks: Vec::new(),
+        content_rev: 0,
     }
 }
 
@@ -228,6 +230,8 @@ pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Opti
         streaming: false,
         meta,
         updated_at_ms: now_ms(),
+        blocks: Vec::new(),
+        content_rev: 0,
     })
 }
 

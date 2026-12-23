@@ -125,6 +125,8 @@ impl ProviderDriver for CodexDriver {
                         "model": row["model"],
                         "archived": row["archived"].as_bool().unwrap_or(false),
                     }),
+                    pending_approval_count: 0,
+                    canonical_meta: Default::default(),
                 });
             }
             Ok(summaries)

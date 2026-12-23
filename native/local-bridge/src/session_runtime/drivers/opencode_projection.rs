@@ -132,6 +132,8 @@ fn parse_v1_message(item: &Value) -> (SessionMessage, Option<(u64, u64, u64, u64
         streaming: false,
         meta: Value::Null,
         updated_at_ms: info["time"]["created"].as_i64().unwrap_or_else(now_ms),
+        blocks: Vec::new(),
+        content_rev: 0,
     };
     (msg, usage)
 }
@@ -157,6 +159,8 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                     streaming: false,
                     meta: Value::Null,
                     updated_at_ms,
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
                 None,
             ))
@@ -199,6 +203,8 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                     streaming: false,
                     meta: Value::Null,
                     updated_at_ms,
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
                 usage,
             ))
@@ -218,6 +224,8 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                 streaming: false,
                 meta: json!({ "itemType": "compaction" }),
                 updated_at_ms,
+                blocks: Vec::new(),
+                content_rev: 0,
             },
             None,
         )),
@@ -555,6 +563,8 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                         streaming: false,
                         meta: json!({ "itemType": "compaction", "properties": props }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

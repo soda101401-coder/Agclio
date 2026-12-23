@@ -25,7 +25,7 @@ use driver::{DriverContext, DriverError, ProviderDriver};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
-    collections::{hash_map::DefaultHasher, HashMap},
+    collections::{hash_map::DefaultHasher, HashMap, VecDeque},
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -36,6 +36,36 @@ pub(crate) use types::CAPABILITY;
 
 const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
 const SESSION_LOCK_SHARDS: usize = 64;
+const MAX_IDEMPOTENCY_ENTRIES: usize = 2048;
+
+#[derive(Default)]
+struct TxnIdempotencyCache {
+    results: HashMap<(SessionKey, String), serde_json::Value>,
+    order: VecDeque<(SessionKey, String)>,
+}
+
+impl TxnIdempotencyCache {
+    fn get(&self, key: &SessionKey, txn_id: &str) -> Option<serde_json::Value> {
+        self.results.get(&(key.clone(), txn_id.to_owned())).cloned()
+    }
+
+    fn insert(&mut self, key: &SessionKey, txn_id: String, value: serde_json::Value) {
+        let cache_key = (key.clone(), txn_id);
+        if self.results.insert(cache_key.clone(), value).is_none() {
+            self.order.push_back(cache_key);
+            while self.order.len() > MAX_IDEMPOTENCY_ENTRIES {
+                if let Some(evicted) = self.order.pop_front() {
+                    self.results.remove(&evicted);
+                }
+            }
+        }
+    }
+
+    fn clear_session(&mut self, key: &SessionKey) {
+        self.results.retain(|(k, _), _| k != key);
+        self.order.retain(|(k, _)| k != key);
+    }
+}
 
 fn new_session_locks() -> Arc<Vec<tokio::sync::Mutex<()>>> {
     Arc::new((0..SESSION_LOCK_SHARDS).map(|_| tokio::sync::Mutex::new(())).collect())
@@ -48,6 +78,7 @@ pub struct SessionRuntime {
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
+    txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
 }
 
 impl Default for SessionRuntime {
@@ -93,6 +124,27 @@ impl SessionRuntime {
     async fn lock_session(&self, key: &SessionKey) -> tokio::sync::MutexGuard<'_, ()> {
         let idx = self.session_lock_shard(key);
         self.session_locks[idx].lock().await
+    }
+
+    pub(crate) fn lookup_txn(&self, key: &SessionKey, txn_id: &str) -> Option<serde_json::Value> {
+        self.txn_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key, txn_id)
+    }
+
+    pub(crate) fn record_txn(&self, key: &SessionKey, txn_id: String, result: serde_json::Value) {
+        self.txn_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, txn_id, result);
+    }
+
+    pub(crate) fn clear_txns_for_session(&self, key: &SessionKey) {
+        self.txn_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_session(key);
     }
 
     pub fn driver(&self, provider: ProviderId) -> Result<Arc<dyn ProviderDriver>, DriverError> {
@@ -191,6 +243,7 @@ impl SessionRuntimeBuilder {
             auth: self.auth,
             shutdown: self.shutdown,
             session_locks: new_session_locks(),
+            txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
         }
     }
 }
@@ -275,6 +328,8 @@ async fn list_provider_capabilities(
 pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
     let Some(snap) = store.snapshot(&summary.key) else { return };
     let pending = snap.pending_approvals.len();
+    summary.pending_approval_count = pending.min(u32::MAX as usize) as u32;
+    summary.canonical_meta = snap.canonical_meta.clone();
     if pending > 0 {
         summary.phase = types::RunPhase::WaitingApproval;
         if !summary.native_ext.is_object() {
@@ -433,6 +488,8 @@ async fn dispatch_command(
             attachments,
             params,
             timeout_ms,
+            client_txn_id,
+            delivery_mode,
         } => {
             let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
                 Ok(k) => k,
@@ -442,9 +499,37 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let txn_id = client_txn_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 128)
+                .map(str::to_owned);
             let _session_guard = runtime.lock_session(&key).await;
+            if let Some(ref id) = txn_id {
+                if let Some(cached) = runtime.lookup_txn(&key, id) {
+                    return Json(json!({
+                        "success": true,
+                        "result": cached,
+                        "deduplicated": true,
+                    }))
+                    .into_response();
+                }
+            }
             // Optional Rust-owned lexical memory recall when requested or enabled on params.
             let mut params = params;
+            if txn_id.is_some() || delivery_mode.is_some() {
+                if params.is_null() {
+                    params = json!({});
+                }
+                if let Some(obj) = params.as_object_mut() {
+                    if let Some(ref id) = txn_id {
+                        obj.entry("clientTxnId".to_owned()).or_insert_with(|| json!(id));
+                    }
+                    if let Some(mode) = delivery_mode {
+                        obj.entry("deliveryMode".to_owned()).or_insert_with(|| json!(mode));
+                    }
+                }
+            }
             if params
                 .get("injectMemory")
                 .and_then(|v| v.as_bool())
@@ -471,7 +556,12 @@ async fn dispatch_command(
                 .send_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
             {
-                Ok(result) => Json(json!({ "success": true, "result": result })).into_response(),
+                Ok(result) => {
+                    if let Some(id) = txn_id {
+                        runtime.record_txn(&key, id, result.clone());
+                    }
+                    Json(json!({ "success": true, "result": result })).into_response()
+                }
                 Err(e) => err_response(e),
             }
         }
@@ -550,7 +640,10 @@ async fn dispatch_command(
             match driver.delete_session(&ctx, &key).await {
                 Ok(reply) => {
                     match runtime.store.remove_session(&key) {
-                        Ok(()) => Json(json!({ "success": true, "result": reply })).into_response(),
+                        Ok(()) => {
+                            runtime.clear_txns_for_session(&key);
+                            Json(json!({ "success": true, "result": reply })).into_response()
+                        }
                         Err(error) => err_response(DriverError::internal(format!(
                             "Session delete command completed, but the local session snapshot could not be removed: {error}"
                         ))),

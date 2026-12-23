@@ -120,6 +120,8 @@ impl ProviderDriver for ClaudeDriver {
                                 "sizeBytes": row["size_bytes"],
                                 "lastPrompt": row["last_prompt"],
                             }),
+                            pending_approval_count: 0,
+                            canonical_meta: Default::default(),
                         });
                     }
                 }
@@ -143,6 +145,8 @@ impl ProviderDriver for ClaudeDriver {
                     updated_at_ms: now_ms(),
                     phase,
                     native_ext: json!({ "live": true }),
+                    pending_approval_count: 0,
+                    canonical_meta: Default::default(),
                 });
             }
             Ok(out)

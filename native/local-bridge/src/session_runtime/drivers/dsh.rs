@@ -541,6 +541,8 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
                 message: SessionMessage {
                     id, role: "user".into(), text: text.into(), thought: None, tool_calls: Vec::new(),
                     turn_id: None, streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             });
         }
@@ -551,6 +553,8 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
                 message: SessionMessage {
                     id, role: "assistant".into(), text: text.into(), thought: data["reasoning"].as_str().map(str::to_owned),
                     tool_calls: Vec::new(), turn_id: None, streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             });
         }
@@ -684,6 +688,8 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                     turn_id: ev["requestId"].as_str().map(str::to_owned), streaming: false,
                     meta: json!({ "itemType": "compaction", "beforeTokens": ev["beforeTokens"], "afterTokens": ev["afterTokens"], "status": ev["status"] }),
                     updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             });
         }
@@ -696,6 +702,8 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                     thought: ev["thought"].as_str().map(str::to_owned),
                     tool_calls: Vec::new(), turn_id: ev["requestId"].as_str().map(str::to_owned),
                     streaming: false, meta: ev["meta"].clone(), updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             });
         }

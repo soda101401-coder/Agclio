@@ -61,6 +61,8 @@ impl ProviderDriver for OpenCodeDriver {
                         "agent": row["agent"],
                         "model": row["model"], "openCodeRuntimeId": ctx.instance_id,
                     }),
+                    pending_approval_count: 0,
+                    canonical_meta: Default::default(),
                 });
             }
             Ok(out)

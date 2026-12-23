@@ -42,6 +42,8 @@ impl ProviderDriver for MockDriver {
                     updated_at_ms: 1,
                     phase: RunPhase::Idle,
                     native_ext: Value::Null,
+                    pending_approval_count: 0,
+                    canonical_meta: Default::default(),
                 })
                 .collect())
         })
@@ -881,7 +883,7 @@ fn golden_wire_contract_fixtures_round_trip() {
         serde_json::from_str(&raw_deltas).expect("invalid JSON in ws_deltas.json");
     let parsed_deltas: Vec<WsServerFrame> = serde_json::from_value(expected_deltas.clone())
         .expect("failed to deserialize ws_deltas.json");
-    assert_eq!(parsed_deltas.len(), 17, "expected all 17 SessionDelta variants");
+    assert_eq!(parsed_deltas.len(), 18, "expected all 18 SessionDelta variants");
     let actual_deltas =
         serde_json::to_value(&parsed_deltas).expect("failed to re-serialize ws_deltas.json");
     assert_eq!(actual_deltas, expected_deltas, "golden wire drift in ws_deltas.json");
@@ -943,9 +945,12 @@ fn enrich_session_summary_surfaces_waiting_approval_and_pending_count() {
         updated_at_ms: 1000,
         phase: RunPhase::Idle,
         native_ext: json!({ "source": "disk" }),
+        pending_approval_count: 0,
+        canonical_meta: Default::default(),
     };
     super::enrich_session_summary(&store, &mut summary);
     assert_eq!(summary.phase, RunPhase::WaitingApproval);
+    assert_eq!(summary.pending_approval_count, 1);
     assert_eq!(summary.native_ext["pendingApprovalCount"], 1);
     assert_eq!(summary.native_ext["source"], "disk");
 
@@ -964,6 +969,8 @@ fn enrich_session_summary_surfaces_waiting_approval_and_pending_count() {
         updated_at_ms: 1001,
         phase: RunPhase::Idle,
         native_ext: Value::Null,
+        pending_approval_count: 0,
+        canonical_meta: Default::default(),
     };
     super::enrich_session_summary(&store, &mut running_summary);
     assert_eq!(running_summary.phase, RunPhase::Running);
@@ -1016,4 +1023,122 @@ fn session_runtime_initializes_lock_shards_and_tracks_shutdown_flag() {
     let default_rt = SessionRuntime::default();
     assert!(default_rt.session_lock_shard(&key_a) < 64);
     assert!(!default_rt.is_shutting_down());
+}
+
+#[test]
+fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Claude, "conv-blocks").unwrap();
+    store.apply_delta(
+        &key,
+        SessionDelta::ThoughtAppend {
+            message_id: "m1".to_owned(),
+            turn_id: Some("t1".to_owned()),
+            delta: "Plan first".to_owned(),
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::ToolRecordUpsert {
+            message_id: "m1".to_owned(),
+            turn_id: Some("t1".to_owned()),
+            tool: ToolRecord {
+                id: "tool-1".to_owned(),
+                kind: "bash".to_owned(),
+                name: "shell".to_owned(),
+                status: "running".to_owned(),
+                command: Some("ls".to_owned()),
+                output: String::new(),
+                exit_code: None,
+                meta: Value::Null,
+            },
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::MessageAppend {
+            message_id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            turn_id: Some("t1".to_owned()),
+            delta: "Step 1 done. ".to_owned(),
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::ToolRecordUpsert {
+            message_id: "m1".to_owned(),
+            turn_id: Some("t1".to_owned()),
+            tool: ToolRecord {
+                id: "tool-2".to_owned(),
+                kind: "edit".to_owned(),
+                name: "apply_patch".to_owned(),
+                status: "completed".to_owned(),
+                command: None,
+                output: "ok".to_owned(),
+                exit_code: Some(0),
+                meta: Value::Null,
+            },
+        },
+    );
+    store.apply_delta(
+        &key,
+        SessionDelta::MessageAppend {
+            message_id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            turn_id: Some("t1".to_owned()),
+            delta: "All finished.".to_owned(),
+        },
+    );
+
+    let snap = store.snapshot(&key).unwrap();
+    let msg = &snap.messages[0];
+    assert_eq!(msg.content_rev, 5);
+    assert_eq!(
+        msg.blocks,
+        vec![
+            super::types::MessageBlock::Reasoning {
+                text: "Plan first".to_owned(),
+            },
+            super::types::MessageBlock::ToolCall {
+                tool_id: "tool-1".to_owned(),
+            },
+            super::types::MessageBlock::Text {
+                text: "Step 1 done. ".to_owned(),
+            },
+            super::types::MessageBlock::ToolCall {
+                tool_id: "tool-2".to_owned(),
+            },
+            super::types::MessageBlock::Text {
+                text: "All finished.".to_owned(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
+    let rt = SessionRuntime::default();
+    let key = SessionKey::validated("work", ProviderId::Codex, "conv-meta").unwrap();
+    let meta = super::types::SessionCanonicalMeta {
+        title: Some("Renamed".to_owned()),
+        cwd: Some("/repo".to_owned()),
+        archived: false,
+        compacting: true,
+        plan_mode: true,
+        can_steer: true,
+        queued_count: 2,
+    };
+    rt.store().apply_delta(
+        &key,
+        SessionDelta::CanonicalMetaUpdated {
+            canonical_meta: meta.clone(),
+        },
+    );
+    assert_eq!(rt.store().snapshot(&key).unwrap().canonical_meta, meta);
+
+    assert!(rt.lookup_txn(&key, "txn-1").is_none());
+    rt.record_txn(&key, "txn-1".to_owned(), json!({ "turnId": "t-99" }));
+    assert_eq!(rt.lookup_txn(&key, "txn-1"), Some(json!({ "turnId": "t-99" })));
+    rt.clear_txns_for_session(&key);
+    assert!(rt.lookup_txn(&key, "txn-1").is_none());
 }

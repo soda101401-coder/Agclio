@@ -253,6 +253,8 @@ pub(super) fn project_assistant_message(store: &SessionStore, key: &SessionKey, 
                 streaming: false,
                 meta,
                 updated_at_ms: now_ms(),
+                blocks: Vec::new(),
+                content_rev: 0,
             },
         },
     );
@@ -333,6 +335,8 @@ pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Va
                         streaming: false,
                         meta: json!({ "itemType": "compact_summary" }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -363,6 +367,8 @@ pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Va
                         streaming: false,
                         meta: json!({ "itemType": "local_command" }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -396,6 +402,8 @@ pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Va
                 streaming: false,
                 meta,
                 updated_at_ms: now_ms(),
+                blocks: Vec::new(),
+                content_rev: 0,
             },
         },
     );

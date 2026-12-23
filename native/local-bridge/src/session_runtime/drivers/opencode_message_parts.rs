@@ -148,6 +148,8 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
                             streaming: true,
                             meta: Value::Null,
                             updated_at_ms: now_ms(),
+                            blocks: Vec::new(),
+                            content_rev: 0,
                         },
                     },
                 );
@@ -219,6 +221,8 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
                         streaming: false,
                         meta: json!({ "itemType": "compaction" }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

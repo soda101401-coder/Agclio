@@ -230,6 +230,8 @@ impl ProviderDriver for PaseoDriver {
                             .map_or(0, |at| at.timestamp_millis()),
                         phase: native_phase(agent["status"].as_str()),
                         native_ext: agent.clone(),
+                        pending_approval_count: 0,
+                        canonical_meta: Default::default(),
                     });
                 }
                 let next = &payload["pageInfo"]["nextCursor"];
@@ -752,6 +754,8 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                         streaming: false,
                         meta: Value::Object(meta),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -806,6 +810,8 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
                         streaming: false,
                         meta: ev.clone(),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

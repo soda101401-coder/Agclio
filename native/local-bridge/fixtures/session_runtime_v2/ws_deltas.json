@@ -549,5 +549,28 @@
         }
       }
     }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 18,
+      "tsMs": 1735000000018,
+      "delta": {
+        "kind": "canonicalMetaUpdated",
+        "canonical_meta": {
+          "title": "Golden Contract Session",
+          "cwd": "/repo",
+          "planMode": true,
+          "canSteer": true,
+          "queuedCount": 1
+        }
+      }
+    }
   }
 ]

@@ -135,6 +135,29 @@ pub struct ToolRecord {
     pub meta: Value,
 }
 
+/// Chronologically ordered content block inside a `SessionMessage`, enabling any UI
+/// to render interleaved reasoning, tool calls, and text without fragile client-side
+/// reconstruction, while referencing `ToolRecord`s by `tool_id` to avoid duplicating
+/// large tool outputs on the wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MessageBlock {
+    Text {
+        text: String,
+    },
+    Reasoning {
+        text: String,
+    },
+    ToolCall {
+        #[serde(rename = "toolId")]
+        tool_id: String,
+    },
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionMessage {
@@ -145,6 +168,10 @@ pub struct SessionMessage {
     pub thought: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<MessageBlock>,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub content_rev: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     #[serde(default)]
@@ -273,6 +300,10 @@ pub struct SessionSummary {
     pub updated_at_ms: i64,
     #[serde(default)]
     pub phase: RunPhase,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub pending_approval_count: u32,
+    #[serde(default, skip_serializing_if = "SessionCanonicalMeta::is_empty")]
+    pub canonical_meta: SessionCanonicalMeta,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub native_ext: Value,
 }
@@ -448,6 +479,9 @@ pub enum SessionDelta {
     PlanRemoved {
         plan_id: String,
     },
+    CanonicalMetaUpdated {
+        canonical_meta: SessionCanonicalMeta,
+    },
     NativeExtPatched {
         patch: Value,
     },
@@ -465,6 +499,15 @@ pub struct SessionEventEnvelope {
     pub revision: u64,
     pub ts_ms: i64,
     pub delta: SessionDelta,
+}
+
+/// Delivery semantics when submitting a user turn while a turn may already be active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DeliveryMode {
+    #[default]
+    FollowUp,
+    Steer,
 }
 
 /// Unified command contract for POST /api/v2/sessions/command.
@@ -495,6 +538,10 @@ pub enum SessionCommand {
         params: Value,
         #[serde(rename = "timeoutMs", default)]
         timeout_ms: Option<u64>,
+        #[serde(rename = "clientTxnId", alias = "clientMessageId", default)]
+        client_txn_id: Option<String>,
+        #[serde(rename = "deliveryMode", default)]
+        delivery_mode: Option<DeliveryMode>,
     },
     Cancel {
         provider: ProviderId,

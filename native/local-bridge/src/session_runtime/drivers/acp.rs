@@ -117,6 +117,8 @@ impl AcpDriver {
                         streaming: false,
                         meta: record,
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -232,6 +234,8 @@ impl ProviderDriver for AcpDriver {
                                 updated_at_ms: row["updatedAt"].as_i64().unwrap_or_else(now_ms),
                                 phase,
                                 native_ext: row.clone(),
+                                pending_approval_count: 0,
+                                canonical_meta: Default::default(),
                             });
                         }
                     }
@@ -261,6 +265,8 @@ impl ProviderDriver for AcpDriver {
                             updated_at_ms: local.updated_at_ms,
                             phase,
                             native_ext: json!({ "archived": local.archived, "source": "acp_history" }),
+                            pending_approval_count: 0,
+                            canonical_meta: Default::default(),
                         });
                 }
             }
@@ -282,6 +288,8 @@ impl ProviderDriver for AcpDriver {
                     .or_insert(SessionSummary {
                         key, title, cwd, updated_at_ms: snapshot.updated_at_ms,
                         phase: snapshot.run_state.phase, native_ext: snapshot.native_ext.clone(),
+                        pending_approval_count: 0,
+                        canonical_meta: Default::default(),
                     });
             }
             let mut list: Vec<_> = by_id.into_values().collect();

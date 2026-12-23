@@ -120,6 +120,8 @@ pub(crate) fn project_summaries(profile: &str, response: &Value) -> Vec<SessionS
             updated_at_ms,
             phase,
             native_ext,
+            pending_approval_count: 0,
+            canonical_meta: Default::default(),
         });
     }
     rows.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
@@ -195,6 +197,8 @@ fn apply_step_to_snapshot(
                 "clientMessageId": client_msg_id,
             }),
             updated_at_ms: now_ms(),
+            blocks: Vec::new(),
+            content_rev: 0,
         });
         *active_assistant_idx = None;
         return;
@@ -248,6 +252,8 @@ fn apply_step_to_snapshot(
             streaming,
             meta: json!({ "stepIndex": step_idx }),
             updated_at_ms: now_ms(),
+            blocks: Vec::new(),
+            content_rev: 0,
         });
         *active_assistant_idx = Some(snapshot.messages.len() - 1);
         return;
@@ -269,6 +275,8 @@ fn apply_step_to_snapshot(
                 streaming: false,
                 meta: json!({ "stepIndex": step_idx, "notifyUser": true }),
                 updated_at_ms: now_ms(),
+                blocks: Vec::new(),
+                content_rev: 0,
             });
             *active_assistant_idx = Some(snapshot.messages.len() - 1);
         }
@@ -306,6 +314,8 @@ fn apply_step_to_snapshot(
                     streaming: false,
                     meta: json!({ "stepIndex": step_idx }),
                     updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 });
                 let new_pos = snapshot.messages.len() - 1;
                 *active_assistant_idx = Some(new_pos);
@@ -720,6 +730,8 @@ fn project_live_step(
                         "clientMessageId": step["userInput"]["clientMessageId"],
                     }),
                     updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             },
         );
@@ -761,6 +773,8 @@ fn project_live_step(
                     streaming,
                     meta: json!({ "stepIndex": step_idx }),
                     updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             },
         );
@@ -786,6 +800,8 @@ fn project_live_step(
                         streaming: false,
                         meta: json!({ "stepIndex": step_idx, "notifyUser": true }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -889,6 +905,8 @@ fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
                         streaming: ev["streaming"].as_bool().unwrap_or(false),
                         meta: ev["meta"].clone(),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

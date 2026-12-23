@@ -139,6 +139,8 @@ fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
                             "metadata": ev["compact_metadata"],
                         }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );
@@ -167,6 +169,8 @@ fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
                                 streaming: false,
                                 meta: json!({ "itemType": "local_command" }),
                                 updated_at_ms: now_ms(),
+                                blocks: Vec::new(),
+                                content_rev: 0,
                             },
                         },
                     );
@@ -252,6 +256,8 @@ fn project_permission_denied(store: &SessionStore, key: &SessionKey, ev: &Value)
                         "blockedPath": blocked_path,
                     }),
                     updated_at_ms: now_ms(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                 },
             },
         );
@@ -333,6 +339,8 @@ fn project_command_lifecycle(store: &SessionStore, key: &SessionKey, ev: &Value)
                             "state": state,
                         }),
                         updated_at_ms: ts,
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

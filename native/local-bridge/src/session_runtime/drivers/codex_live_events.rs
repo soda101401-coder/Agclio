@@ -410,6 +410,8 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                         streaming: false,
                         meta: json!({ "itemType": "contextCompaction", "params": params }),
                         updated_at_ms: now_ms(),
+                        blocks: Vec::new(),
+                        content_rev: 0,
                     },
                 },
             );

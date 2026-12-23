@@ -105,6 +105,8 @@ impl ProviderDriver for DshDriver {
                     updated_at_ms: item["updatedAt"].as_i64().or_else(|| item["lastActivityAt"].as_i64()).unwrap_or_else(now_ms),
                     phase,
                     native_ext: item,
+                    pending_approval_count: 0,
+                    canonical_meta: Default::default(),
                 });
             }
             Ok(out)

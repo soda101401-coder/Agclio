@@ -4,8 +4,8 @@
 use super::{
     sync::SessionSync,
     types::{
-        now_ms, ProviderId, RunPhase, SessionCanonicalMeta, SessionDelta, SessionEventEnvelope,
-        SessionKey, SessionMessage, SessionSnapshot,
+        now_ms, MessageBlock, ProviderId, RunPhase, SessionCanonicalMeta, SessionDelta,
+        SessionEventEnvelope, SessionKey, SessionMessage, SessionSnapshot,
     },
 };
 use crate::services::storage::write_json_atomic;
@@ -212,6 +212,7 @@ impl SessionStore {
         }
         snapshot.bridge_epoch = self.bridge_epoch;
         sync_canonical_meta(&mut snapshot);
+        normalize_snapshot_messages(&mut snapshot);
         Some(snapshot)
     }
 
@@ -289,6 +290,7 @@ impl SessionStore {
             snapshot.revision = next_rev;
             snapshot.updated_at_ms = ts;
             sync_canonical_meta(&mut snapshot);
+            normalize_snapshot_messages(&mut snapshot);
             slot.snapshot = snapshot.clone();
             slot.last_touch_ms = ts;
             let event = Arc::new(SessionEventEnvelope {
@@ -540,6 +542,7 @@ fn stream_delta_bytes(delta: &SessionDelta) -> usize {
 
 fn mark_message_aborted(msg: &mut SessionMessage) {
     msg.streaming = false;
+    msg.content_rev = msg.content_rev.saturating_add(1);
     match &mut msg.meta {
         Value::Object(map) => {
             map.insert("aborted".to_owned(), Value::Bool(true));
@@ -559,7 +562,85 @@ fn seal_streaming_messages(snapshot: &mut SessionSnapshot, aborted: bool) {
                 mark_message_aborted(msg);
             } else {
                 msg.streaming = false;
+                msg.content_rev = msg.content_rev.saturating_add(1);
             }
+        }
+    }
+}
+
+fn synthesize_default_blocks(msg: &SessionMessage) -> Vec<MessageBlock> {
+    let mut blocks = Vec::new();
+    if let Some(thought) = msg.thought.as_deref().filter(|t| !t.is_empty()) {
+        blocks.push(MessageBlock::Reasoning {
+            text: thought.to_owned(),
+        });
+    }
+    for tool in &msg.tool_calls {
+        blocks.push(MessageBlock::ToolCall {
+            tool_id: tool.id.clone(),
+        });
+    }
+    if !msg.text.is_empty() {
+        blocks.push(MessageBlock::Text {
+            text: msg.text.clone(),
+        });
+    }
+    blocks
+}
+
+fn append_text_block(blocks: &mut Vec<MessageBlock>, chunk: &str) {
+    if chunk.is_empty() {
+        return;
+    }
+    if let Some(MessageBlock::Text { text }) = blocks.last_mut() {
+        text.push_str(chunk);
+    } else {
+        blocks.push(MessageBlock::Text {
+            text: chunk.to_owned(),
+        });
+    }
+}
+
+fn append_reasoning_block(blocks: &mut Vec<MessageBlock>, chunk: &str) {
+    if chunk.is_empty() {
+        return;
+    }
+    if let Some(MessageBlock::Reasoning { text }) = blocks.last_mut() {
+        text.push_str(chunk);
+    } else {
+        blocks.push(MessageBlock::Reasoning {
+            text: chunk.to_owned(),
+        });
+    }
+}
+
+fn ensure_tool_block(blocks: &mut Vec<MessageBlock>, tool_id: &str) {
+    if !blocks
+        .iter()
+        .any(|b| matches!(b, MessageBlock::ToolCall { tool_id: id } if id == tool_id))
+    {
+        blocks.push(MessageBlock::ToolCall {
+            tool_id: tool_id.to_owned(),
+        });
+    }
+}
+
+fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
+    if msg.blocks.is_empty() {
+        msg.blocks = synthesize_default_blocks(msg);
+    }
+    if msg.content_rev <= prev_rev {
+        msg.content_rev = prev_rev.saturating_add(1);
+    }
+}
+
+fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
+    for msg in &mut snapshot.messages {
+        if msg.blocks.is_empty() {
+            msg.blocks = synthesize_default_blocks(msg);
+        }
+        if msg.content_rev == 0 {
+            msg.content_rev = 1;
         }
     }
 }
@@ -692,9 +773,13 @@ fn apply_delta_to_snapshot(
     match delta {
         SessionDelta::MessageUpsert { message } => {
             if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == message.id) {
+                let prev_rev = existing.content_rev;
                 *existing = message.clone();
+                normalize_message_blocks(existing, prev_rev);
             } else {
-                snapshot.messages.push(message.clone());
+                let mut inserted = message.clone();
+                normalize_message_blocks(&mut inserted, 0);
+                snapshot.messages.push(inserted);
             }
         }
         SessionDelta::MessageAppend {
@@ -705,15 +790,24 @@ fn apply_delta_to_snapshot(
         } => {
             if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
                 existing.text.push_str(chunk);
+                append_text_block(&mut existing.blocks, chunk);
+                existing.content_rev = existing.content_rev.saturating_add(1);
                 existing.streaming = true;
                 existing.updated_at_ms = ts_ms;
             } else {
+                let blocks = if chunk.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![MessageBlock::Text { text: chunk.clone() }]
+                };
                 snapshot.messages.push(SessionMessage {
                     id: message_id.clone(),
                     role: role.clone(),
                     text: chunk.clone(),
                     thought: None,
                     tool_calls: Vec::new(),
+                    blocks,
+                    content_rev: 1,
                     turn_id: turn_id.clone(),
                     streaming: true,
                     meta: Value::Null,
@@ -728,8 +822,25 @@ fn apply_delta_to_snapshot(
             if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
                 if let Some(text) = final_text {
                     existing.text = text.clone();
+                    let text_block_count = existing
+                        .blocks
+                        .iter()
+                        .filter(|b| matches!(b, MessageBlock::Text { .. }))
+                        .count();
+                    if text_block_count == 0 && !text.is_empty() {
+                        existing.blocks.push(MessageBlock::Text { text: text.clone() });
+                    } else if text_block_count == 1 {
+                        if let Some(MessageBlock::Text { text: slot }) = existing
+                            .blocks
+                            .iter_mut()
+                            .find(|b| matches!(b, MessageBlock::Text { .. }))
+                        {
+                            *slot = text.clone();
+                        }
+                    }
                 }
                 existing.streaming = false;
+                existing.content_rev = existing.content_rev.saturating_add(1);
                 existing.updated_at_ms = ts_ms;
             }
         }
@@ -740,15 +851,24 @@ fn apply_delta_to_snapshot(
         } => {
             if let Some(existing) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
                 existing.thought.get_or_insert_with(String::new).push_str(chunk);
+                append_reasoning_block(&mut existing.blocks, chunk);
+                existing.content_rev = existing.content_rev.saturating_add(1);
                 existing.streaming = true;
                 existing.updated_at_ms = ts_ms;
             } else {
+                let blocks = if chunk.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![MessageBlock::Reasoning { text: chunk.clone() }]
+                };
                 snapshot.messages.push(SessionMessage {
                     id: message_id.clone(),
                     role: "assistant".to_owned(),
                     text: String::new(),
                     thought: Some(chunk.clone()),
                     tool_calls: Vec::new(),
+                    blocks,
+                    content_rev: 1,
                     turn_id: turn_id.clone(),
                     streaming: true,
                     meta: Value::Null,
@@ -770,6 +890,8 @@ fn apply_delta_to_snapshot(
                     text: String::new(),
                     thought: None,
                     tool_calls: Vec::new(),
+                    blocks: Vec::new(),
+                    content_rev: 0,
                     turn_id: turn_id.clone(),
                     streaming: true,
                     meta: Value::Null,
@@ -789,6 +911,8 @@ fn apply_delta_to_snapshot(
                 truncate_tool_output(&mut inserted.output);
                 msg.tool_calls.push(inserted);
             }
+            ensure_tool_block(&mut msg.blocks, &tool.id);
+            msg.content_rev = msg.content_rev.saturating_add(1);
             msg.updated_at_ms = ts_ms;
         }
         SessionDelta::ToolOutputAppend {
@@ -799,6 +923,7 @@ fn apply_delta_to_snapshot(
             if let Some(msg) = snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
                 if let Some(tool) = msg.tool_calls.iter_mut().find(|t| t.id == *tool_id) {
                     tool.output.push_str(chunk);
+                    msg.content_rev = msg.content_rev.saturating_add(1);
                     msg.updated_at_ms = ts_ms;
                 }
             }
@@ -861,6 +986,9 @@ fn apply_delta_to_snapshot(
         SessionDelta::PlanRemoved { plan_id } => {
             snapshot.plans.retain(|p| p.plan_id != *plan_id);
         }
+        SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
+            snapshot.canonical_meta = canonical_meta.clone();
+        }
         SessionDelta::NativeExtPatched { patch } => {
             merge_json(&mut snapshot.native_ext, patch);
             sync_canonical_meta(snapshot);
@@ -872,6 +1000,7 @@ fn apply_delta_to_snapshot(
             snapshot.revision = revision;
             snapshot.updated_at_ms = ts_ms;
             sync_canonical_meta(snapshot);
+            normalize_snapshot_messages(snapshot);
         }
     }
 }
