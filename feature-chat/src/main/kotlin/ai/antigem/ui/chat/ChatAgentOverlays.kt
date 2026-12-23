@@ -161,7 +161,7 @@ internal fun ChatCloudDialogsHost(
             startWithCreate = showCloudCreate,
             onStartChatIn = { projectId ->
                 onDismissCloudProjects()
-                ai.antigem.data.agent.agy.AgyCloud.select(projectId)
+                ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(projectId)
                 onStartChatInCloudProject(projectId)
             },
             onDismiss = onDismissCloudProjects

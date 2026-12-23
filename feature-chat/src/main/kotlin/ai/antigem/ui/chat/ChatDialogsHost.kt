@@ -230,7 +230,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     isAgyChat: Boolean,
     isPaseoChat: Boolean,
     cloudEnabled: Boolean,
-    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
     showStopConfirmDialog: Boolean,
     onDismissStopConfirm: () -> Unit,
@@ -588,7 +588,7 @@ internal fun ChatWorkspacePicker(
     isAgyChat: Boolean,
     isPaseoChat: Boolean,
     cloudEnabled: Boolean,
-    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
     onDismissProjectPicker: () -> Unit,
     onOpenWorkspaceFolderBrowser: () -> Unit,
@@ -613,7 +613,7 @@ internal fun ChatWorkspacePicker(
 
     val agyWorkspace = !isPaseoChat && isAgyChat
     val chatCloudId = if (agyWorkspace) {
-        currentConv?.cloudProjectId ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsStateWithLifecycle().value
+        currentConv?.cloudProjectId ?: ai.antigem.data.session.RustBridgeControlStore.selectedAgyCloudProjectId.collectAsStateWithLifecycle().value
     } else null
     val cloudAvailable = agyWorkspace && cloudEnabled
     val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsStateWithLifecycle().value
@@ -630,7 +630,7 @@ internal fun ChatWorkspacePicker(
     }
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
     val cloudError = if (cloudAvailable && !nativeCodex)
-        ai.antigem.data.agent.agy.AgyCloud.error.collectAsStateWithLifecycle().value else null
+        ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle().value else null
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
         nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             codexCloudSection(

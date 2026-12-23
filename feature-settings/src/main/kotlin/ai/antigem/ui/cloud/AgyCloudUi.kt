@@ -122,7 +122,7 @@ internal fun OnAppResume(onResume: () -> Unit) {
  */
 @Composable
 fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
-    val enabled by AgyCloud.enabled.collectAsState()
+    val enabled by ai.antigem.data.session.RustBridgeControlStore.agyCloudEnabled.collectAsState()
     val projects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsState()
     val loading by ai.antigem.data.session.RustBridgeControlStore.agyCloudLoading.collectAsState()
     val cloudError by ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsState()
@@ -130,7 +130,7 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
     var dialogTab by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(enabled, dialogTab) {
         if (enabled && dialogTab == null) {
-            AgyCloud.refreshProjects()
+            ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects()
         }
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
@@ -140,7 +140,7 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
                 DsSettingsRow(
                     title = stringResource(R.string.agy_cloud_ui_cloud_agents),
                     icon = DsRoundedIcons.Cloud,
-                    trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) },
+                    trailing = { DsSwitch(enabled, { ai.antigem.data.session.RustBridgeControlStore.setAgyCloudEnabled(it) }) },
                 )
             }
         }
@@ -186,8 +186,15 @@ private fun repoSummary(p: AgyCloud.CloudProject): String = when (p.repos.size) 
  * The cloud part of the project chooser: the account's Antigravity cloud projects (chats run in Google's VM with the
  * project's repos), a new one, and managing them.
  */
+@Composable
+private fun repoSummaryV2(p: ai.antigem.data.session.AgyCloudProjectV2): String {
+    val raw = p.repositoryUrl?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return stringResource(R.string.agy_cloud_ui_no_repos)
+    return raw.removePrefix("https://github.com/").removeSuffix(".git").ifBlank { raw }
+}
+
 fun LazyListScope.cloudProjectsSection(
-    projects: List<AgyCloud.CloudProject>,
+    projects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     selectedId: String?,
     error: String?,
     onSelect: (String) -> Unit
@@ -206,8 +213,8 @@ fun LazyListScope.cloudProjectsSection(
     }
     itemsIndexed(projects, key = { _, project -> "cloud_" + project.id }) { index, project ->
         WorkspacePickerRow(
-            title = project.name,
-            description = repoSummary(project),
+            title = project.name.ifBlank { stringResource(R.string.agy_cloud_ui_cloud) },
+            description = repoSummaryV2(project),
             icon = DsRoundedIcons.Cloud,
             selected = project.id == selectedId,
             index = index,

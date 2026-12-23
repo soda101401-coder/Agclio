@@ -305,7 +305,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     onOpenNativeReview: (() -> Unit)? = null,
     onOpenBackgroundTerminals: (() -> Unit)? = null,
     cloudEnabled: Boolean,
-    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
     messageCheckpoints: Map<String, ai.antigem.data.checkpoint.CheckpointSummary>,
     composerWidthPx: Int,

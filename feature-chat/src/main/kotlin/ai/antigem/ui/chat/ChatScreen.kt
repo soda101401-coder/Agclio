@@ -93,8 +93,8 @@ fun ChatScreen(
     val activeReportedUsage = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveReportedUsage)
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsStateWithLifecycle()
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsStateWithLifecycle()
-    val cloudProjects by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsStateWithLifecycle()
-    val cloudEnabled by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsStateWithLifecycle()
+    val cloudProjects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
+    val cloudEnabled by ai.antigem.data.session.RustBridgeControlStore.agyCloudEnabled.collectAsStateWithLifecycle()
     val usedProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
     val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
     val paseoWorkspaces = paseoUi.workspaces

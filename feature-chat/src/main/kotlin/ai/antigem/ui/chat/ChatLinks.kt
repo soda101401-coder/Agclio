@@ -46,7 +46,7 @@ internal fun rememberChatLinkHandlers(
     val currentUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
     val activeIdeProject by IdeDaemonManager.activeProject.collectAsState()
-    val cloudProjectsForLinks by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsState()
+    val cloudProjectsForLinks by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsState()
     val linkRuntimeId = currentConv?.let { conversation ->
         if (conversation.paseo) null
         else viewModel.workspaceRuntimeId(conversation)
@@ -214,19 +214,14 @@ internal fun rememberChatLinkHandlers(
     val cloudCommitBaseUrl = remember(currentConv?.isCloud, currentConv?.cloudProjectId, cloudProjectsForLinks) {
         if (currentConv?.isCloud != true) return@remember null
         val targetId = currentConv.cloudProjectId?.takeIf { it.isNotBlank() }
-            ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.value
+            ?: ai.antigem.data.session.RustBridgeControlStore.selectedAgyCloudProjectId.value
         val project = cloudProjectsForLinks.firstOrNull { it.id == targetId } ?: cloudProjectsForLinks.firstOrNull()
-        val repo = project?.repos?.firstOrNull {
-            it.type.startsWith("github", ignoreCase = true) || it.url.contains("github.com", ignoreCase = true)
-        } ?: project?.repos?.firstOrNull()
-        val rawUrl = repo?.url?.trim().orEmpty()
+        val rawUrl = project?.repositoryUrl?.trim().orEmpty()
         when {
             rawUrl.startsWith("https://", ignoreCase = true) || rawUrl.startsWith("http://", ignoreCase = true) ->
                 rawUrl.removeSuffix(".git").trimEnd('/')
-            repo?.resource_id?.contains('/') == true && !repo.resource_id.contains(' ') ->
-                "https://github.com/${repo.resource_id.trim().removePrefix("/").removeSuffix(".git")}"
-            repo?.display_name?.contains('/') == true && !repo.display_name.contains(' ') ->
-                "https://github.com/${repo.display_name.trim().removePrefix("/").removeSuffix(".git")}"
+            rawUrl.contains('/') && !rawUrl.contains(' ') ->
+                "https://github.com/${rawUrl.removePrefix("/").removeSuffix(".git")}"
             else -> null
         }
     }

@@ -60,7 +60,7 @@ internal data class ChatComposerUiState(
     val currentConv: Conversation?,
     val messages: List<ChatMessage>,
     val attachments: List<ai.antigem.domain.model.ChatAttachment>,
-    val cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    val cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
     val openCodePending: List<ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission>,
     val codexPending: List<ai.antigem.data.session.ApprovalItem>,
@@ -341,7 +341,7 @@ internal fun ChatComposerArea(
     val bottomWorkspaceName = when {
         currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX ->
             ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
-        currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel
+        currentConv?.isCloud == true -> ai.antigem.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv.cloudProjectId) ?: cloudLabel
         else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
     }
     val configuration = LocalConfiguration.current

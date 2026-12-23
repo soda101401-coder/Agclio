@@ -85,7 +85,7 @@ internal fun ChatScreenScaffold(
     conversationDirectory: String,
     usesAppProject: Boolean,
     cloudEnabled: Boolean,
-    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     conversationError: String?,

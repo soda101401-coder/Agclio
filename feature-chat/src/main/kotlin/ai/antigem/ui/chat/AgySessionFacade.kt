@@ -715,7 +715,6 @@ class AgySessionFacade(
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) =
         readNativeAccount(force = force, reportFailure = showToastFeedback)
-    fun setNewChatCloudProject(@Suppress("UNUSED_PARAMETER") projectId: String?) = Unit
     fun startPersistentStream(conversationId: String) {
         val focused = rustBackend.currentConversation.value ?: return
         if (focused.id != conversationId || focused.agent != AgentKind.AGY || focused.acpProvider != null ||

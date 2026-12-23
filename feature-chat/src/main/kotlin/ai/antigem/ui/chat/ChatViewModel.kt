@@ -984,6 +984,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
     internal fun acpQuotas(conversationId: String) = acpBackend.quotas(conversationId)
     internal fun refreshAcpQuotas(conversationId: String) = acpBackend.refreshQuotas(conversationId)
+    internal val acpSessions get() = acpBackend.sessions
+    internal suspend fun inspectAgyNativeTasks(conversationId: String) =
+        acpBackend.inspectAgyNativeTasks(conversationId)
+    internal suspend fun inspectAgyNativeChildren(conversationId: String, childSessionId: String? = null) =
+        acpBackend.inspectAgyNativeChildren(conversationId, childSessionId)
+    internal suspend fun cancelAcpNativeChild(conversationId: String, childSessionId: String) =
+        acpBackend.cancelNativeChild(conversationId, childSessionId)
     internal fun acpSessionTranscript(conversationId: String) = acpBackend.sessions.value[conversationId]?.transcript
     internal fun acpModelsForProvider(providerId: String): List<AiModel> = acpBackend.sessions.value.values
         .filter { it.transcript.provider.id == providerId }
@@ -1030,7 +1037,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun forkAgyConversation(hubConversationId: String, targetStepIndex: Int) =
         agyBackend.forkConversation(hubConversationId, targetStepIndex)
     internal fun setNewAgyChatCloudProject(projectId: String?) =
-        agyBackend.setNewChatCloudProject(projectId)
+        ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(projectId)
     internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
     internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
     internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()

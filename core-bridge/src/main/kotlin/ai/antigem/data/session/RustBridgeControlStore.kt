@@ -65,6 +65,9 @@ object RustBridgeControlStore {
     private val _agyConfig = MutableStateFlow<AgyGlobalConfigV2?>(null)
     val agyConfig: StateFlow<AgyGlobalConfigV2?> = _agyConfig.asStateFlow()
 
+    private val _agyCloudEnabled = MutableStateFlow(false)
+    val agyCloudEnabled: StateFlow<Boolean> = _agyCloudEnabled.asStateFlow()
+
     private val _agyCloudProjects = MutableStateFlow<List<AgyCloudProjectV2>>(emptyList())
     val agyCloudProjects: StateFlow<List<AgyCloudProjectV2>> = _agyCloudProjects.asStateFlow()
 
@@ -257,10 +260,20 @@ object RustBridgeControlStore {
 
     // ---- AGY Cloud Projects (/api/v2/agy/cloud/projects) ----
 
+    fun setAgyCloudEnabled(enabled: Boolean) {
+        if (_agyCloudEnabled.value == enabled) return
+        _agyCloudEnabled.value = enabled
+        if (!enabled) clearAgyCloudState()
+    }
+
+    fun agyCloudProjectName(projectId: String?): String? =
+        projectId?.let { id -> _agyCloudProjects.value.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } }
+
     suspend fun refreshAgyCloudProjects(
         runtimeId: String? = null,
         generation: Long? = null,
     ): Result<List<AgyCloudProjectV2>> {
+        if (!_agyCloudEnabled.value) return Result.success(emptyList())
         if (!canQueryBridgeNow()) {
             val err = IllegalStateException("Rust host is not running")
             _agyCloudError.value = err.message

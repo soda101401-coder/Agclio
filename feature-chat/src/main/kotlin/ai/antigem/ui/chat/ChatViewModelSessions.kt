@@ -133,7 +133,7 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daem
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
     if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
-        agyBackend.setNewChatCloudProject(null)
+        setNewAgyChatCloudProject(null)
     }
     var failure: String? = null
     if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
@@ -165,7 +165,7 @@ internal fun ChatViewModel.startNewAcpChatImpl(provider: ai.antigem.data.agent.a
 
 internal fun ChatViewModel.startCloudChatImpl(projectId: String) {
     startNewChatInternal(AgentKind.AGY, nativeOnly = true)
-    agyBackend.setNewChatCloudProject(projectId)
+    setNewAgyChatCloudProject(projectId)
 }
 
 

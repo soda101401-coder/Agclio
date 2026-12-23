@@ -90,7 +90,7 @@ internal fun ChatTopBar(
     defaultPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
     conversationDirectory: String,
     usesAppProject: Boolean,
-    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     isLocalToolsInstalled: Boolean,
@@ -211,7 +211,7 @@ internal fun ChatTopBar(
                     ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
                 } else if (currentConv?.isCloud == true) {
                     // an Antigravity cloud chat: its cloud project
-                    ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel
+                    ai.antigem.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv?.cloudProjectId) ?: cloudLabel
                 } else if (!convUri.isNullOrBlank()) {
                     val clean = convUri.removePrefix("file://").trimEnd('/')
                     File(clean).name.ifBlank { workspaceLabel }

@@ -451,7 +451,7 @@ internal fun ChatNativeOverlaysHost(
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
         if (mode.isAcp) {
             AgyNativeChildHistorySheet(
-                viewModel.acpBackend, conversationId,
+                viewModel, conversationId,
                 initialLiveChildId = nativeLiveChildId,
                 onDismiss = onDismissNativeChildren
             )

@@ -479,7 +479,7 @@ internal fun ChatScreenGlobalEffects(
     }
     LaunchedEffect(systemCanSend, cloudEnabled, enabledAgents) {
         if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && systemCanSend && cloudEnabled) {
-            ai.antigem.data.agent.agy.AgyCloud.refreshProjects()
+            ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects()
         }
     }
     LaunchedEffect(lifecycleOwner) {

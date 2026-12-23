@@ -62,10 +62,10 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
-internal fun AgyNativeChildHistorySheet(backend: AcpSessionFacade, conversationId: String,
+internal fun AgyNativeChildHistorySheet(viewModel: ChatViewModel, conversationId: String,
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val resources = LocalResources.current
-    val sessions by backend.sessions.collectAsStateWithLifecycle()
+    val sessions by viewModel.acpSessions.collectAsStateWithLifecycle()
     val session = sessions[conversationId]
     val isAgy = session?.transcript?.provider?.id == "agy" && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
     val liveChildren = session?.nativeChildren.orEmpty()
@@ -89,7 +89,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpSessionFacade, conversationI
         taskFailure = null
         if (!isAgy || session?.connected != true) return@LaunchedEffect
         taskLoading = true
-        try { taskSnapshot = backend.inspectAgyNativeTasks(conversationId) }
+        try { taskSnapshot = viewModel.inspectAgyNativeTasks(conversationId) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { taskFailure = failure.message ?: resources.getString(R.string.agclio_agy_native_history_task_unreadable) }
         finally { taskLoading = false }
@@ -103,7 +103,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpSessionFacade, conversationI
         loading = true
         failure = null
         try {
-            val result = backend.inspectAgyNativeChildren(conversationId, selectedId)
+            val result = viewModel.inspectAgyNativeChildren(conversationId, selectedId)
             if (selectedId == null) listSnapshot = result else detailSnapshot = result
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -241,7 +241,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpSessionFacade, conversationI
                 val child = liveChildren.firstOrNull { it.sessionId == targetLiveChildId }
                 if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = stringResource(R.string.agclio_agy_native_history_child_missing), kind = DsEmptyStateKind.INLINE)
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
-                    backend.cancelNativeChild(conversationId, child.sessionId)
+                    viewModel.cancelAcpNativeChild(conversationId, child.sessionId)
                 }
                 return@Column
             }

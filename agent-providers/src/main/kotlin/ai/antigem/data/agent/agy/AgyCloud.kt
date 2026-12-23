@@ -96,43 +96,36 @@ object AgyCloud {
     val environmentErrors: StateFlow<Map<String, String>> = _environmentErrors.asStateFlow()
 
     /** The cloud project new Antigravity chats start in; null = they run on the hub's machine (as before). */
-    private val _selectedProjectId = MutableStateFlow<String?>(null)
-    val selectedProjectId: StateFlow<String?> = _selectedProjectId.asStateFlow()
+    val selectedProjectId: StateFlow<String?> get() = RustBridgeControlStore.selectedAgyCloudProjectId
 
     /**
      * Settings → Antigravity → Cloud agents. Off (the default): the app never asks the hub for cloud projects or
      * cloud chats, and new chats run on the hub's machine.
      */
-    private val _enabled = MutableStateFlow(false)
-    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    val enabled: StateFlow<Boolean> get() = RustBridgeControlStore.agyCloudEnabled
 
     /** Called when cloud agents are switched on or off: the chat list adds or drops its cloud part. */
     @Volatile var onEnabledChanged: ((Boolean) -> Unit)? = null
 
-    /** Compatibility no-op bridge for Track B callers; Rust V2 is the single source of truth (no SharedPreferences). */
-    @Suppress("UNUSED_PARAMETER")
-
     fun setEnabled(on: Boolean) {
-        if (_enabled.value == on) return
-        _enabled.value = on
+        if (RustBridgeControlStore.agyCloudEnabled.value == on) return
+        RustBridgeControlStore.setAgyCloudEnabled(on)
         if (!on) {
             // new chats run on the hub's machine again; nothing cloud is shown
-            select(null)
             _projects.value = emptyList()
             _error.value = null
             _environmentStates.value = emptyMap()
             _environmentErrors.value = emptyMap()
-            RustBridgeControlStore.clearAgyCloudState()
         }
         onEnabledChanged?.invoke(on)
     }
 
     fun select(projectId: String?) {
-        _selectedProjectId.value = projectId
         RustBridgeControlStore.selectAgyCloudProject(projectId)
     }
 
-    fun projectName(id: String?): String? = id?.let { pid -> _projects.value.firstOrNull { it.id == pid }?.name }
+    fun projectName(id: String?): String? =
+        RustBridgeControlStore.agyCloudProjectName(id) ?: id?.let { pid -> _projects.value.firstOrNull { it.id == pid }?.name }
 
     // ------------------------------------------------------------------------------------------------ auth & warm-up guards
 
@@ -216,11 +209,11 @@ object AgyCloud {
     }
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
-        if (!_enabled.value) return@withContext Result.success(emptyList())
+        if (!enabled.value) return@withContext Result.success(emptyList())
         _loading.value = true
         try {
             val res = RustBridgeControlStore.refreshAgyCloudProjects()
-            if (!_enabled.value) return@withContext Result.success(emptyList())
+            if (!enabled.value) return@withContext Result.success(emptyList())
             val list = res.getOrElse { e ->
                 val raw = rpcMessage(e)
                 _error.value = friendlyError(raw)
@@ -234,7 +227,7 @@ object AgyCloud {
             val wasFailing = _error.value != null
             _error.value = null
             if (wasFailing || list.isNotEmpty()) onAvailable?.invoke()
-            if (_selectedProjectId.value != null && list.none { it.id == _selectedProjectId.value }) select(null)
+            if (selectedProjectId.value != null && list.none { it.id == selectedProjectId.value }) select(null)
             Result.success(list)
         } finally {
             _loading.value = false
@@ -284,7 +277,7 @@ object AgyCloud {
             client.UpdateProject().execute(UpdateProjectRequest(project = change(current), rename = rename))
             checkOrigin(origin)
         }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
-        if (!_enabled.value || resourceOrigin() != origin)
+        if (!enabled.value || resourceOrigin() != origin)
             return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
         refreshProjects()
         Result.success(Unit)
@@ -301,9 +294,9 @@ object AgyCloud {
             client.DeleteProject().execute(DeleteProjectRequest(id = projectId))
             checkOrigin(origin)
         }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
-        if (!_enabled.value || resourceOrigin() != origin)
+        if (!enabled.value || resourceOrigin() != origin)
             return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
-        if (_selectedProjectId.value == projectId) select(null)
+        if (selectedProjectId.value == projectId) select(null)
         refreshProjects()
         Result.success(Unit)
     }
@@ -354,7 +347,7 @@ object AgyCloud {
     suspend fun resumeEnvironment(conversationId: String): Result<Unit> = withContext(Dispatchers.IO) {
         val id = conversationId.trim()
         if (id.isEmpty()) return@withContext Result.failure(IllegalArgumentException("缺少云端会话 ID。"))
-        if (!_enabled.value) return@withContext Result.failure(IllegalStateException("云智能体未开启。"))
+        if (!enabled.value) return@withContext Result.failure(IllegalStateException("云智能体未开启。"))
         val origin = resourceOrigin()
         _environmentStates.update { it + (id to CloudEnvironmentState.RESUMING) }
         _environmentErrors.update { it - id }
@@ -391,7 +384,7 @@ object AgyCloud {
     }
     fun resourceKey(resource: RemoteResource) = ResourceKey(resource.type, resource.resource_id)
     private fun checkOrigin(origin: ResourceOrigin) {
-        check(_enabled.value && resourceOrigin() == origin) { "云端账户或 Hub 已变化，请重新打开项目。" }
+        check(enabled.value && resourceOrigin() == origin) { "云端账户或 Hub 已变化，请重新打开项目。" }
     }
 
     suspend fun resourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
