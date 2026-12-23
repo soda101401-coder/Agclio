@@ -109,6 +109,9 @@ internal fun ChatScreenScaffold(
     teamDotActiveCount: Int = 0,
 ) {
     val density = LocalDensity.current
+    val drawerFullyOpen by remember(drawerState) {
+        derivedStateOf { drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning }
+    }
     val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
