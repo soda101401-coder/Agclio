@@ -350,43 +350,7 @@ fun SettingsDialog(
                 }
                 val topBarActions = remember { SettingsTopBarActionsState() }
                 CompositionLocalProvider(LocalSettingsTopBarActions provides topBarActions) {
-                DsPageFrame(
-                    overlayHeader = !hasOwnHeader,
-                    containerColor = canvasBg,
-                    // Protect the top and sides; scroll containers still own the bottom navigation inset.
-                    insets = WindowInsets.safeDrawing
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                        .union(WindowInsets.imeAnimationTarget),
-                    header = if (!hasOwnHeader) {
-                        {
-                            SettingsTopBar(
-                                title = headerTitle,
-                                onBack = {
-                                    if (isRoot || section == entryRoot) onDismiss()
-                                    else if (section == SettingsSection.SERVERS) runtimeBackRequest++
-                                    else navigateBackFrom(section)
-                                },
-                                close = isRoot,
-                                titleLeading = when {
-                                    brandAgent != null -> {
-                                        @Composable {
-                                            ai.antigem.ui.components.AgentBrandLogo(brandAgent, size = 24.dp)
-                                        }
-                                    }
-                                    section == SettingsSection.PASEO -> {
-                                        @Composable {
-                                            ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
-                                        }
-                                    }
-                                    else -> null
-                                },
-                                actions = {
-                                    topBarActions.content?.invoke(this)
-                                }
-                            )
-                        }
-                    } else null
-                ) {
+                val sectionContent: @Composable () -> Unit = {
                     when (section) {
                         SettingsSection.MAIN -> MainSettingsMenuScreen(
                             authPrefs = authPreferences,
@@ -825,6 +789,47 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
+                    }
+                }
+                if (hasOwnHeader) {
+                    sectionContent()
+                } else {
+                    DsPageFrame(
+                        overlayHeader = true,
+                        containerColor = canvasBg,
+                        // Protect the top and sides; scroll containers still own the bottom navigation inset.
+                        insets = WindowInsets.safeDrawing
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                            .union(WindowInsets.imeAnimationTarget),
+                        header = {
+                            SettingsTopBar(
+                                title = headerTitle,
+                                onBack = {
+                                    if (isRoot || section == entryRoot) onDismiss()
+                                    else if (section == SettingsSection.SERVERS) runtimeBackRequest++
+                                    else navigateBackFrom(section)
+                                },
+                                close = isRoot,
+                                titleLeading = when {
+                                    brandAgent != null -> {
+                                        @Composable {
+                                            ai.antigem.ui.components.AgentBrandLogo(brandAgent, size = 24.dp)
+                                        }
+                                    }
+                                    section == SettingsSection.PASEO -> {
+                                        @Composable {
+                                            ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
+                                        }
+                                    }
+                                    else -> null
+                                },
+                                actions = {
+                                    topBarActions.content?.invoke(this)
+                                }
+                            )
+                        }
+                    ) {
+                        sectionContent()
                     }
                 }
                 }
