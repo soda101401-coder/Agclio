@@ -251,18 +251,13 @@ fun SavedAccountsVaultCard(
 
                     st?.slots?.forEach { slot ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .background(dsSoftSelectedFill(), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = slot.label.trim().take(1).uppercase().ifBlank { "?" },
-                                    style = AgclioDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            AccountAvatar(
+                                avatarUrl = slot.avatarUrl.ifBlank { null },
+                                email = slot.email,
+                                displayName = slot.label,
+                                size = 32.dp,
+                                showVerifiedBadge = slot.active && isSignedIn,
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(

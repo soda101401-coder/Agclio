@@ -248,12 +248,13 @@ fun AgyAccountsCard(
                             }
                             st.accounts.forEach { acc ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier.size(30.dp).background(dsSoftSelectedFill(), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    AccountAvatar(
+                                        avatarUrl = if (acc.active) auth.profilePictureUrl else null,
+                                        email = acc.email,
+                                        displayName = acc.name,
+                                        size = 32.dp,
+                                        showVerifiedBadge = acc.active,
+                                    )
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(acc.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)

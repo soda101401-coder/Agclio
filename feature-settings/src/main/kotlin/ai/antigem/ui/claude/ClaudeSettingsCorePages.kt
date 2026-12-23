@@ -113,6 +113,15 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     if (!cliMissing) SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
+            var claudeAvatarUrl by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(auth.loggedIn, auth.email, runtime.id) {
+                claudeAvatarUrl = if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
+                        context,
+                        ai.antigem.data.local.AgentAccountVault.VaultProvider.CLAUDE,
+                    )
+                } else null
+            }
             DsSettingsGroup(1) {
                 val accountSubtitle = listOfNotNull(
                     auth.subscriptionType?.let { stringResource(R.string.cli_panel_plan, it.replaceFirstChar { c -> c.uppercase() }) },
@@ -122,19 +131,13 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                     title = auth.email ?: stringResource(R.string.claude_settings_screen_signed_in),
                     subtitle = accountSubtitle,
                     leading = {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = (auth.email?.firstOrNull()?.uppercaseChar() ?: 'C').toString(),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        ai.antigem.ui.agents.AccountAvatar(
+                            avatarUrl = claudeAvatarUrl,
+                            email = auth.email.orEmpty(),
+                            displayName = auth.email.orEmpty(),
+                            size = 38.dp,
+                            showVerifiedBadge = true,
+                        )
                     }
                 )
             }

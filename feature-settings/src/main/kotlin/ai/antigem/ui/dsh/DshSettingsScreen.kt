@@ -312,6 +312,15 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     DsSettingsSubPage {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
+            var dshAvatarUrl by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(accountState.signedIn, accountState.profile?.contact, remote) {
+                dshAvatarUrl = if (accountState.signedIn && !remote) {
+                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
+                        context,
+                        ai.antigem.data.local.AgentAccountVault.VaultProvider.DSH,
+                    )
+                } else null
+            }
             AgentSettingsStatusHeader(
                 agent = AgentKind.DSH,
                 title = stringResource(R.string.agent_secondary_dsh_account),
@@ -329,7 +338,11 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     accountState.phase == DshAccountManager.Phase.UNKNOWN -> stringResource(R.string.bridge_ui_checking)
                     else -> stringResource(R.string.agent_secondary_signed_out)
                 },
-                statusColor = if (accountState.signedIn) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                statusColor = if (accountState.signedIn) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                showAvatar = accountState.signedIn,
+                avatarUrl = dshAvatarUrl,
+                avatarEmail = accountState.profile?.contact.orEmpty(),
+                avatarName = accountState.profile?.displayName.orEmpty().ifBlank { accountState.profile?.contact.orEmpty() },
             )
 
             Spacer(Modifier.height(14.dp))

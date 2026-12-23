@@ -281,13 +281,27 @@ fun CodexSettingsScreen(
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             val accountEmail = account?.email?.takeIf { it.isNotBlank() }
             val accountPlan = account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+            val isCodexSignedIn = state == CodexState.READY && account != null
+            var codexAvatarUrl by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(isCodexSignedIn, accountEmail, remote) {
+                codexAvatarUrl = if (isCodexSignedIn && !remote) {
+                    ai.antigem.data.local.AgentAccountVault.extractAvatarUrlFromCredentials(
+                        context,
+                        ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX,
+                    )
+                } else null
+            }
             AgentSettingsStatusHeader(
                 agent = ai.antigem.domain.model.AgentKind.CODEX,
                 title = accountEmail ?: "Codex",
-                status = if (state == CodexState.READY && account != null) {
+                status = if (isCodexSignedIn) {
                     accountPlan ?: stringResource(R.string.agent_secondary_signed_in)
                 } else stringResource(codexStatusLabelRes(state)),
-                statusColor = agentStatusColor(state)
+                statusColor = agentStatusColor(state),
+                showAvatar = isCodexSignedIn,
+                avatarUrl = codexAvatarUrl,
+                avatarEmail = accountEmail.orEmpty(),
+                avatarName = accountEmail ?: "Codex",
             )
             val l = login
             when {

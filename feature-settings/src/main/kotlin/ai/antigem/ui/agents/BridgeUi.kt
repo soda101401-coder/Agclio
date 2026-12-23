@@ -260,20 +260,13 @@ fun AgyAccountCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                primaryName.trim().take(1).uppercase().ifBlank { "A" },
-                                style = AgclioDesign.typography.rowTitle,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        AccountAvatar(
+                            avatarUrl = auth.profilePictureUrl,
+                            email = auth.email,
+                            displayName = primaryName,
+                            size = 40.dp,
+                            showVerifiedBadge = true,
+                        )
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),

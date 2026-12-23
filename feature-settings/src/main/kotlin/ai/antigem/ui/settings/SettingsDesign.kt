@@ -343,18 +343,32 @@ internal fun AgentSettingsStatusHeader(
     title: String,
     status: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    showAvatar: Boolean = false,
+    avatarUrl: String? = null,
+    avatarEmail: String = "",
+    avatarName: String = "",
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ai.antigem.ui.components.AgentBrandLogo(
-            agent = agent,
-            size = ai.antigem.ui.components.BrandLogoSizes.Detail,
-            tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
-            contentDescription = null
-        )
+        if (showAvatar) {
+            ai.antigem.ui.agents.AccountAvatar(
+                avatarUrl = avatarUrl,
+                email = avatarEmail,
+                displayName = avatarName.ifBlank { title },
+                size = 40.dp,
+                showVerifiedBadge = true,
+            )
+        } else {
+            ai.antigem.ui.components.AgentBrandLogo(
+                agent = agent,
+                size = ai.antigem.ui.components.BrandLogoSizes.Detail,
+                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
+                contentDescription = null
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)

@@ -45,6 +45,7 @@ object AgentAccountVault {
         val usedAt: Long,
         val fingerprint: String,
         val active: Boolean,
+        val avatarUrl: String = "",
     )
 
     data class VaultState(
@@ -160,6 +161,58 @@ object AgentAccountVault {
         return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
+    private fun extractAvatarUrlFromJwt(jwt: String?): String? {
+        val raw = jwt?.trim().orEmpty()
+        val parts = raw.split('.')
+        if (parts.size < 2) return null
+        val payloadBytes = runCatching {
+            Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }.getOrNull() ?: return null
+        val obj = runCatching { JSONObject(String(payloadBytes, Charsets.UTF_8)) }.getOrNull() ?: return null
+        return listOf("picture", "avatar_url", "avatarUrl", "photo_url")
+            .firstNotNullOfOrNull { key -> obj.optString(key).trim().takeIf { it.startsWith("http") } }
+    }
+
+    private fun extractAvatarUrlFromJson(obj: JSONObject?): String? {
+        if (obj == null) return null
+        val direct = listOf("picture", "avatar_url", "avatarUrl", "photo_url", "photoUrl", "profilePictureUrl")
+            .firstNotNullOfOrNull { key -> obj.optString(key).trim().takeIf { it.startsWith("http") } }
+        if (direct != null) return direct
+        extractAvatarUrlFromJwt(obj.optString("id_token"))?.let { return it }
+        extractAvatarUrlFromJwt(obj.optString("idToken"))?.let { return it }
+        for (nestedKey in listOf("tokens", "user", "account", "oauthAccount", "profile")) {
+            val nested = obj.optJSONObject(nestedKey) ?: continue
+            extractAvatarUrlFromJson(nested)?.let { return it }
+        }
+        return null
+    }
+
+    private fun extractAvatarUrlFromSnapshot(snapshot: LiveSnapshot): String {
+        val primaryObj = runCatching { JSONObject(String(snapshot.primaryBytes, Charsets.UTF_8)) }.getOrNull()
+        extractAvatarUrlFromJson(primaryObj)?.let { return it }
+        snapshot.claudeOauthAccountJson?.let { raw ->
+            val oauthObj = runCatching { JSONObject(raw) }.getOrNull()
+            extractAvatarUrlFromJson(oauthObj)?.let { return it }
+        }
+        for ((_, bytes) in snapshot.extraFiles) {
+            val obj = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
+            extractAvatarUrlFromJson(obj)?.let { return it }
+        }
+        return ""
+    }
+
+    /**
+     * Reads any locally cached OAuth / JWT avatar URL (`picture`, `avatar_url`, `id_token.picture`)
+     * from [provider]'s local credential files without making any network requests.
+     */
+    suspend fun extractAvatarUrlFromCredentials(context: Context, provider: VaultProvider): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val snap = captureLiveSnapshot(context, provider) ?: return@runCatching null
+                extractAvatarUrlFromSnapshot(snap).takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+
     private data class LiveSnapshot(
         val primaryBytes: ByteArray,
         val extraFiles: Map<String, ByteArray>,
@@ -258,6 +311,7 @@ object AgentAccountVault {
                 usedAt = obj.optLong("usedAt"),
                 fingerprint = fp,
                 active = live != null && fp.isNotBlank() && fp == live.fingerprint,
+                avatarUrl = obj.optString("avatarUrl"),
             )
         }.sortedWith(compareByDescending<SavedSlot> { it.active }.thenByDescending { it.usedAt.coerceAtLeast(it.savedAt) })
 
@@ -295,6 +349,8 @@ object AgentAccountVault {
             put("savedAt", existingSavedAt ?: now)
             put("usedAt", now)
             put("fingerprint", snapshot.fingerprint)
+            val avatar = extractAvatarUrlFromSnapshot(snapshot)
+            if (avatar.isNotBlank()) put("avatarUrl", avatar)
             put("primaryBase64", Base64.encodeToString(snapshot.primaryBytes, Base64.NO_WRAP))
             if (snapshot.extraFiles.isNotEmpty()) {
                 val extras = JSONObject()
