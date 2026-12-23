@@ -84,32 +84,37 @@ impl OpenCodeDriver {
                 .await
             {
                 let mut stream = resp.bytes_stream();
-                let mut buf = String::new();
-                let mut data_buf = String::new();
+                let mut buf = Vec::new();
+                let mut data_buf = Vec::new();
                 while let Some(Ok(chunk)) = stream.next().await {
-                    if let Ok(text) = std::str::from_utf8(&chunk) {
-                        buf.push_str(text);
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].trim_end_matches('\r').to_owned();
-                            buf.drain(..=pos);
-                            if line.is_empty() {
-                                if !data_buf.is_empty() {
-                                    if let Ok(ev) = serde_json::from_str::<Value>(&data_buf) {
-                                        project_opencode_sse_event(&store, &profile, &ev);
-                                    }
-                                    data_buf.clear();
+                    // HTTP chunks can split UTF-8; parse only complete SSE lines.
+                    let scan_from = buf.len();
+                    buf.extend_from_slice(&chunk);
+                    let mut consumed = 0;
+                    for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
+                        let end = scan_from + pos;
+                        let line = &buf[consumed..end];
+                        consumed = end + 1;
+                        if line.iter().all(|&b| b == b'\r') {
+                            if !data_buf.is_empty() {
+                                if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
+                                    project_opencode_sse_event(&store, &profile, &ev);
                                 }
-                            } else if let Some(data) = line.strip_prefix("data:") {
-                                if !data_buf.is_empty() {
-                                    data_buf.push('\n');
-                                }
-                                data_buf.push_str(data.trim());
+                                data_buf.clear();
                             }
+                        } else if let Some(data) = line.strip_prefix(b"data:") {
+                            if !data_buf.is_empty() {
+                                data_buf.push(b'\n');
+                            }
+                            let data = std::str::from_utf8(data)
+                                .map_or(data, |text| text.trim().as_bytes());
+                            data_buf.extend_from_slice(data);
                         }
                     }
+                    buf.drain(..consumed);
                 }
                 if !data_buf.is_empty() {
-                    if let Ok(ev) = serde_json::from_str::<Value>(&data_buf) {
+                    if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
                         project_opencode_sse_event(&store, &profile, &ev);
                     }
                 }

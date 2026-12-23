@@ -52,6 +52,18 @@ pub(crate) fn stop_keyed_stream<K: Eq + Hash>(
     }
 }
 
+// A stopped task may exit after a replacement is already registered for the same key.
+fn remove_finished_keyed_stream<K: Eq + Hash>(
+    active: &Arc<Mutex<HashMap<K, watch::Sender<bool>>>>,
+    key: &K,
+    receiver: &watch::Receiver<bool>,
+) {
+    let mut guard = active.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.get(key).is_some_and(|sender| receiver.same_channel(&sender.subscribe())) {
+        guard.remove(key);
+    }
+}
+
 /// Backward-compatible SSE / NDJSON line stream pump with exponential backoff
 /// reconnect and `Last-Event-ID` cursor resume (when `RequestBuilder::try_clone` succeeds).
 pub(crate) fn spawn_line_stream_pump<K, F>(
@@ -184,10 +196,7 @@ pub(crate) fn spawn_resumable_line_stream_pump<K, B, F>(
                 _ = wait_stopped(&mut stop_rx) => break,
             }
         }
-        active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&dedup_key);
+        remove_finished_keyed_stream(&active, &dedup_key, &stop_rx);
     });
 }
 
@@ -272,10 +281,7 @@ pub(crate) fn spawn_grpc_web_stream_pump<K, B, F>(
             }
         }
 
-        active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&dedup_key);
+        remove_finished_keyed_stream(&active, &dedup_key, &stop_rx);
     });
 }
 
@@ -409,4 +415,45 @@ fn is_terminal_grpc_error(err: &str) -> bool {
         || err.contains("gRPC status 7")
         || err.contains("gRPC status 12")
         || err.contains("gRPC status 16")
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+    use std::future::pending;
+    use tokio::sync::{Notify, oneshot};
+
+    struct Done(Option<oneshot::Sender<()>>);
+    impl Drop for Done {
+        fn drop(&mut self) { if let Some(tx) = self.0.take() { let _ = tx.send(()); } }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn stopped_pump_cleanup_does_not_remove_successor() {
+        let active = Arc::new(Mutex::new(HashMap::new()));
+        let old_started = Arc::new(Notify::new());
+        let started = old_started.clone();
+        let (old_finished, old_done) = oneshot::channel();
+        let old = Done(Some(old_finished));
+        spawn_grpc_web_stream_pump(active.clone(), "same", ReconnectPolicy::default(), move |_| {
+            let _ = &old;
+            started.notify_one();
+            Box::pin(pending())
+        }, |_| None);
+        tokio::time::timeout(Duration::from_secs(2), old_started.notified()).await.unwrap();
+        stop_keyed_stream(&active, &"same");
+        let (next_finished, next_done) = oneshot::channel();
+        let next = Done(Some(next_finished));
+        spawn_grpc_web_stream_pump(active.clone(), "same", ReconnectPolicy::default(), move |_| {
+            let _ = &next;
+            Box::pin(pending())
+        }, |_| None);
+        let mut next_stop = active.lock().unwrap().get("same").unwrap().subscribe();
+        tokio::time::timeout(Duration::from_secs(2), old_done).await.unwrap().unwrap();
+        assert!(active.lock().unwrap().contains_key("same"), "stopped task must not remove its successor");
+        stop_keyed_stream(&active, &"same");
+        assert!(*next_stop.wait_for(|v| *v).await.unwrap());
+        tokio::time::timeout(Duration::from_secs(2), next_done).await.unwrap().unwrap();
+        assert!(active.lock().unwrap().is_empty());
+    }
 }

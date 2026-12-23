@@ -134,9 +134,7 @@ impl ProviderDriver for DshDriver {
             if let Some(tz) = params["clientTimeZone"].as_str().filter(|s| !s.is_empty()) {
                 req_obj["clientTimeZone"] = Value::String(tz.to_owned());
             }
-            self.store.apply_delta(key, SessionDelta::RunStateChanged {
-                run_state: RunState { phase: RunPhase::Running, active_turn_id: Some(request_id.clone()), status_text: None, error: None },
-            });
+            // The prompt receipt means inbox admission. Native follow owns turn state.
             let res = self.call_rpc(&ep, "session/prompt", json!({ "request": req_obj })).await?;
             Ok(json!({ "requestId": request_id, "result": res }))
         })
