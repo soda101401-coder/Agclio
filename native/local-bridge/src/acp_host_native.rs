@@ -284,8 +284,8 @@ impl Host {
         profile: &str,
         session_id: Option<&str>,
         caps: crate::session_runtime::types::ProviderCapabilities,
-    ) -> mpsc::UnboundedReceiver<String> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    ) -> mpsc::Receiver<String> {
+        let (tx, rx) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let (stop_tx, _stop_rx) = watch::channel(false);
         let mut channel = LiveChannel::new(execution_id.to_owned(), profile.to_owned(), tx);
         channel.native = Some(Owner {
@@ -406,8 +406,8 @@ async fn serve_native(
 impl Host {
     pub(crate) fn attach_ready_native_fixture(
         &self, execution: &str, profile: &str, runtime_id: &str, provider_id: &str, cwd: &str,
-    ) -> mpsc::UnboundedReceiver<String> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    ) -> mpsc::Receiver<String> {
+        let (tx, rx) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let (stop, _rx) = watch::channel(false);
         let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
         channel.native = Some(Owner {
@@ -449,7 +449,7 @@ mod tests {
     fn cold_binding_disallows_other_profiles_runtimes_providers_and_workspaces() {
         let (_, shutdown) = watch::channel(false);
         let host = Host::new("/unused".into(), shutdown);
-        let (input, _) = mpsc::unbounded_channel();
+        let (input, _) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let (stop, _) = watch::channel(false);
         let mut ch = LiveChannel::new("execution-1".into(), "profile-a".into(), input);
         ch.native = Some(Owner {

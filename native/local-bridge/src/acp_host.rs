@@ -361,8 +361,8 @@ impl Host {
     }
 
     #[cfg(test)]
-    pub(crate) fn attach_test_channel(&self, execution_id: &str, profile: &str, session_id: Option<&str>) -> mpsc::UnboundedReceiver<String> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    pub(crate) fn attach_test_channel(&self, execution_id: &str, profile: &str, session_id: Option<&str>) -> mpsc::Receiver<String> {
+        let (tx, rx) = mpsc::channel(STDIN_CHANNEL_CAPACITY);
         self.channels.lock().unwrap_or_else(|e| e.into_inner())
             .insert(execution_id.to_owned(), Arc::new(LiveChannel::new(execution_id.to_owned(), profile.to_owned(), tx)));
         if let Some(sid) = session_id { self.register_session_route(profile, sid, execution_id); }
