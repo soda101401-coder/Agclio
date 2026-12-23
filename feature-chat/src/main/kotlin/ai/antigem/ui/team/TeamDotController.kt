@@ -74,7 +74,7 @@ internal class TeamDotController(
 ) {
     internal val prefs = TeamDotPreferences.get(appContext)
     internal val convStore = TeamDotConversationStore.get(appContext)
-    internal val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope, ::groupFilesForRoom)
+    internal val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope, ::groupDataForRoom)
     internal val groupActions = TeamDotGroupActions(
         appContext = appContext,
         viewModel = viewModel,
@@ -99,7 +99,8 @@ internal class TeamDotController(
     internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
-    private suspend fun groupFilesForRoom(roomId: String) = groupActions.groupFileSnapshot(roomId)
+    private suspend fun groupDataForRoom(roomId: String, base: TeamDotConfig): TeamDotConfig =
+        groupActions.refreshGroupData(roomId, base)
 
     private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
@@ -144,7 +145,7 @@ internal class TeamDotController(
                 .distinctUntilChanged()
                 .collect { (roomId, _) ->
                     if (convStore.threads.value.any { it.id == roomId && it.mode == TeamDotMode.GROUP_CHAT }) {
-                        groupActions.groupFileSnapshot(roomId)
+                        groupDataForRoom(roomId, prefs.config.value)
                     }
                 }
         }
@@ -193,7 +194,7 @@ internal class TeamDotController(
         ownerNickname: String,
         ownerAvatarEmoji: String,
     ) = groupActions.updateGroupProfile(groupName, groupAvatarEmoji, ownerNickname, ownerAvatarEmoji)
-    fun updateGroupAnnouncement(text: String, notifyAll: Boolean = false) =
+    suspend fun updateGroupAnnouncement(text: String, notifyAll: Boolean = false) =
         groupActions.updateGroupAnnouncement(text, notifyAll)
     fun addGroupMember(
         option: TeamDotModelOption,

@@ -50,12 +50,16 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     private val file = File(dir, "team_dot_prefs.json")
     // Only preserve the original migration input; never save a Rust projection here.
     private val legacyGroupFiles: JSONArray?
+    private val legacyAnnouncement: String?
+    private val legacyAnnouncementUpdatedAtMs: Long
     private val _config: MutableStateFlow<TeamDotConfig>
     val config: StateFlow<TeamDotConfig>
 
     init {
         val storedConfig = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
         legacyGroupFiles = storedConfig?.optJSONArray("groupFiles")
+        legacyAnnouncement = storedConfig?.takeIf { it.has("groupAnnouncement") }?.optString("groupAnnouncement")
+        legacyAnnouncementUpdatedAtMs = storedConfig?.optLong("groupAnnouncementUpdatedAtMs") ?: 0L
         _config = MutableStateFlow(loadFromDisk(storedConfig))
         config = _config.asStateFlow()
     }
@@ -152,16 +156,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    fun updateGroupAnnouncement(text: String, nowMs: Long = System.currentTimeMillis()) {
-        val bounded = text.trim().take(MAX_GROUP_ANNOUNCEMENT_CHARS)
-        update { prev ->
-            prev.copy(
-                groupAnnouncement = bounded,
-                groupAnnouncementUpdatedAtMs = if (bounded.isBlank()) 0L else nowMs,
-            )
-        }
-    }
-
     fun togglePinMessage(
         sourceMessageId: String,
         senderName: String,
@@ -196,8 +190,12 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    fun projectGroupFiles(files: List<TeamDotGroupFile>) {
-        _config.value = _config.value.copy(groupFiles = files)
+    fun projectGroupData(files: List<TeamDotGroupFile>, announcement: String, updatedAtMs: Long) {
+        _config.value = _config.value.copy(
+            groupFiles = files,
+            groupAnnouncement = announcement,
+            groupAnnouncementUpdatedAtMs = updatedAtMs,
+        )
     }
 
     fun togglePinnedModel(modelKey: String) {
@@ -344,8 +342,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 groupAvatarEmoji = obj.optString("groupAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
                 ownerNickname = obj.optString("ownerNickname", "").take(MAX_OWNER_NICKNAME_CHARS),
                 ownerAvatarEmoji = obj.optString("ownerAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
-                groupAnnouncement = obj.optString("groupAnnouncement", "").take(MAX_GROUP_ANNOUNCEMENT_CHARS),
-                groupAnnouncementUpdatedAtMs = obj.optLong("groupAnnouncementUpdatedAtMs", 0L),
                 pinnedMessages = buildList {
                     val arr = obj.optJSONArray("pinnedMessages") ?: return@buildList
                     for (i in 0 until minOf(arr.length(), MAX_PINNED_MESSAGES)) {
@@ -440,8 +436,10 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("groupAvatarEmoji", cfg.groupAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
                 put("ownerNickname", cfg.ownerNickname.take(MAX_OWNER_NICKNAME_CHARS))
                 put("ownerAvatarEmoji", cfg.ownerAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
-                put("groupAnnouncement", cfg.groupAnnouncement.take(MAX_GROUP_ANNOUNCEMENT_CHARS))
-                put("groupAnnouncementUpdatedAtMs", cfg.groupAnnouncementUpdatedAtMs)
+                legacyAnnouncement?.let {
+                    put("groupAnnouncement", it)
+                    put("groupAnnouncementUpdatedAtMs", legacyAnnouncementUpdatedAtMs)
+                }
                 val pinnedMsgsArr = JSONArray()
                 cfg.pinnedMessages.take(MAX_PINNED_MESSAGES).forEach { p ->
                     pinnedMsgsArr.put(

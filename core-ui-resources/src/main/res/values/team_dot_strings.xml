@@ -218,6 +218,7 @@
     <string name="team_dot_group_announcement_label">Group Announcement</string>
     <string name="team_dot_group_announcement_empty">Set global context or rules for all members</string>
     <string name="team_dot_group_announcement_editor_subtitle">Always injected as global context for every group member</string>
+    <string name="team_dot_announcement_save_failed">Could not save the group announcement. Try again.</string>
     <string name="team_dot_group_announcement_field_label">Announcement / Global Context</string>
     <string name="team_dot_group_announcement_placeholder">Write shared background, goals, or rules for this group...</string>
     <string name="team_dot_group_announcement_notify_all">Notify all in chat</string>

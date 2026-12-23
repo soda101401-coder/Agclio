@@ -218,6 +218,7 @@
     <string name="team_dot_group_announcement_label">群公告</string>
     <string name="team_dot_group_announcement_empty">设置全局上下文或群规，所有成员可见</string>
     <string name="team_dot_group_announcement_editor_subtitle">将作为全局上下文持续注入到每位群成员的对话中</string>
+    <string name="team_dot_announcement_save_failed">群公告保存失败，请重试。</string>
     <string name="team_dot_group_announcement_field_label">群公告 / 全局上下文</string>
     <string name="team_dot_group_announcement_placeholder">输入本群的背景资料、目标或发言规则...</string>
     <string name="team_dot_group_announcement_notify_all">保存并通知全员</string>

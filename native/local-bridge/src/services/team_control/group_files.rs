@@ -10,6 +10,7 @@ use std::{
 };
 
 const MAX_FILES: usize = 20;
+const MAX_ANNOUNCEMENT_UNITS: usize = 2_000;
 const GROUP_ROOM: &str = "dot-stream-group";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -21,6 +22,21 @@ pub(super) struct GroupFile {
     content: String,
     #[serde(default)]
     updated_at_ms: u64,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RoomData {
+    files: Vec<GroupFile>,
+    announcement: String,
+    announcement_updated_at_ms: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum StoredRoom {
+    Shared(RoomData),
+    NotesOnly(Vec<GroupFile>),
 }
 
 #[derive(Deserialize)]
@@ -36,6 +52,7 @@ enum Action {
     List,
     Add { title: String, content: String },
     Remove { id: String },
+    SetAnnouncement { text: String },
 }
 
 fn capped(s: &str, max: usize) -> String {
@@ -58,19 +75,18 @@ fn read_optional_json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result
     }
 }
 
-fn import_legacy(home: &Path) -> io::Result<Vec<GroupFile>> {
+fn import_legacy(home: &Path) -> io::Result<RoomData> {
     let directory = home.join("team_dot");
     match std::fs::symlink_metadata(&directory) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Err(io::Error::other("Invalid legacy Dot preferences directory")),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(RoomData::default()),
         Err(e) => return Err(e),
     }
     let old: Option<Value> = read_optional_json(&directory.join("team_dot_prefs.json"))?;
+    let old = old.unwrap_or_default();
     let mut seen = HashSet::new();
-    Ok(old
-        .as_ref()
-        .and_then(|obj| obj["groupFiles"].as_array())
+    let files = old["groupFiles"].as_array()
         .into_iter()
         .flatten()
         .take(MAX_FILES)
@@ -83,7 +99,14 @@ fn import_legacy(home: &Path) -> io::Result<Vec<GroupFile>> {
                 && seen.insert(file.id.clone()))
             .then_some(file)
         })
-        .collect())
+        .collect();
+    let announcement = capped(old["groupAnnouncement"].as_str().unwrap_or("").trim(), MAX_ANNOUNCEMENT_UNITS);
+    let announcement_updated_at_ms = if announcement.is_empty() {
+        0
+    } else {
+        old["groupAnnouncementUpdatedAtMs"].as_u64().unwrap_or_default()
+    };
+    Ok(RoomData { files, announcement, announcement_updated_at_ms })
 }
 
 fn apply(store: &ControlStore, root: &str, action: Action) -> io::Result<Value> {
@@ -91,17 +114,19 @@ fn apply(store: &ControlStore, root: &str, action: Action) -> io::Result<Value> 
     // or rewriting the graph/mailbox every time somebody edits a note.
     store.with_home_lock(|home| {
         let path = store.data_dir().join("group-files.json");
-        let mut index: BTreeMap<String, Vec<GroupFile>> =
-            read_optional_json(&path)?.unwrap_or_default();
-        let (mut changed, mut files) = match index.remove(root) {
-            Some(files) => (false, files),
-            None if root == GROUP_ROOM => {
-                let files = import_legacy(home)?;
-                (!files.is_empty(), files)
+        let mut index: BTreeMap<String, StoredRoom> = read_optional_json(&path)?.unwrap_or_default();
+        let (mut changed, mut room) = match index.remove(root) {
+            Some(StoredRoom::Shared(room)) => (false, room),
+            Some(StoredRoom::NotesOnly(files)) => {
+                let mut room = if root == GROUP_ROOM { import_legacy(home)? } else { RoomData::default() };
+                room.files = files; // Preserve already-migrated files and empty deletion tombstones.
+                (true, room)
             }
-            None => (false, Vec::new()),
+            None if root == GROUP_ROOM => (true, import_legacy(home)?),
+            None => (false, RoomData::default()),
         };
         let mut created = None;
+        let files = &mut room.files;
         match action {
             Action::List => {}
             Action::Add { title, content } => {
@@ -134,11 +159,17 @@ fn apply(store: &ControlStore, root: &str, action: Action) -> io::Result<Value> 
                 files.retain(|file| file.id != id);
                 changed |= prior != files.len();
             }
+            Action::SetAnnouncement { text } => {
+                room.announcement = capped(text.trim(), MAX_ANNOUNCEMENT_UNITS);
+                room.announcement_updated_at_ms = if room.announcement.is_empty() { 0 } else { now_ms() };
+                changed = true;
+            }
         }
-        let response = json!({ "files": files, "created": created });
+        let mut response = serde_json::to_value(&room).map_err(io::Error::other)?;
+        response["created"] = json!(created);
         if changed {
-            // Keep empty buckets after removal so legacy notes never resurrect.
-            index.insert(root.to_owned(), files);
+            // Store even empty values; neither old notes nor cleared announcements should be reimported.
+            index.insert(root.to_owned(), StoredRoom::Shared(room));
             store.write_atomic_locked(&path, &index)?;
         }
         Ok(response)
@@ -176,6 +207,33 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_announcement_without_resurrecting_previously_deleted_files_and_keeps_clear() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path();
+        std::fs::create_dir(home.join("team_dot")).unwrap();
+        std::fs::write(home.join("team_dot/team_dot_prefs.json"),
+            r#"{"groupAnnouncement":"  当前项目规则  ","groupAnnouncementUpdatedAtMs":42,
+            "groupFiles":[{"id":"old","title":"旧资料","content":"删除过"}]}"#).unwrap();
+        let store = ControlStore::new(home);
+        std::fs::create_dir_all(store.data_dir()).unwrap();
+        std::fs::write(store.data_dir().join("group-files.json"), r#"{"dot-stream-group":[]}"#).unwrap();
+        let room = apply(&store, GROUP_ROOM, Action::List).unwrap();
+        assert_eq!(room["files"], json!([]));
+        assert_eq!(room["announcement"], "当前项目规则");
+        assert_eq!(room["announcementUpdatedAtMs"], 42);
+        assert_eq!(apply(&store, "other", Action::List).unwrap()["announcement"], "");
+        let saved = apply(&store, GROUP_ROOM, Action::SetAnnouncement { text: "🙂".repeat(2_200) }).unwrap();
+        assert_eq!(saved["announcement"].as_str().unwrap().encode_utf16().count(), MAX_ANNOUNCEMENT_UNITS);
+        assert!(saved["announcementUpdatedAtMs"].as_u64().unwrap() > 0);
+        let cleared = apply(&store, GROUP_ROOM, Action::SetAnnouncement { text: "  ".into() }).unwrap();
+        assert_eq!(cleared["announcement"], "");
+        assert_eq!(cleared["announcementUpdatedAtMs"], 0);
+        let reopened = apply(&ControlStore::new(home), GROUP_ROOM, Action::List).unwrap();
+        assert_eq!(reopened["announcement"], "");
+        assert_eq!(reopened["files"], json!([]));
+    }
 
     #[test]
     fn migrates_once_and_does_not_resurrect_removed_notes_or_cross_rooms() {

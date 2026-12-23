@@ -72,19 +72,34 @@ internal class TeamDotGroupActions(
         }
     }
 
-    fun updateGroupAnnouncement(text: String, notifyAll: Boolean) {
-        val clean = text.trim()
-        prefs.updateGroupAnnouncement(clean)
-        if (clean.isEmpty()) return
-        val snippet = clean.replace('\n', ' ').take(48)
-        appendNotice(
-            appContext.getString(
-                if (notifyAll) R.string.team_dot_notice_announcement_notify_all else R.string.team_dot_notice_announcement_updated,
-                snippet,
-            ),
-            SystemNoticeKind.ANNOUNCEMENT,
-        )
+    suspend fun updateGroupAnnouncement(text: String, notifyAll: Boolean): Boolean {
+        val roomId = currentGroupRoom() ?: return false
+        return saveGroupAnnouncement(roomId, text, notifyAll)
     }
+
+    private suspend fun saveGroupAnnouncement(roomId: String, text: String, notifyAll: Boolean): Boolean =
+        groupFileRequests.withLock {
+            val saved = groupFileRequest(roomId, JSONObject().put("action", "set_announcement").put("text", text))
+            if (saved == null) {
+                AppToastHelper.showToast(
+                    appContext.getString(R.string.team_dot_announcement_save_failed),
+                    ChatToastType.ERROR,
+                )
+                return@withLock false
+            }
+            if (saved.announcement.isNotEmpty()) {
+                val snippet = saved.announcement.replace('\n', ' ').take(48)
+                appendNotice(
+                    appContext.getString(
+                        if (notifyAll) R.string.team_dot_notice_announcement_notify_all else R.string.team_dot_notice_announcement_updated,
+                        snippet,
+                    ),
+                    SystemNoticeKind.ANNOUNCEMENT,
+                    roomId,
+                )
+            }
+            true
+        }
 
     fun addGroupMember(
         option: TeamDotModelOption,
@@ -144,9 +159,14 @@ internal class TeamDotGroupActions(
         prefs.unpinMessage(pinId)
     }
 
-    suspend fun groupFileSnapshot(roomId: String): List<TeamDotGroupFile>? =
+    suspend fun refreshGroupData(roomId: String, base: TeamDotConfig): TeamDotConfig =
         groupFileRequests.withLock {
-            groupFileRequest(roomId, JSONObject().put("action", "list"))?.first
+            val data = groupFileRequest(roomId, JSONObject().put("action", "list")) ?: return@withLock base
+            base.copy(
+                groupFiles = data.files,
+                groupAnnouncement = data.announcement,
+                groupAnnouncementUpdatedAtMs = data.announcementUpdatedAtMs,
+            )
         }
 
     suspend fun addGroupFile(title: String, content: String): Boolean {
@@ -154,7 +174,7 @@ internal class TeamDotGroupActions(
         return groupFileRequests.withLock {
             val result = groupFileRequest(roomId, JSONObject()
                 .put("action", "add").put("title", title).put("content", content))
-            val created = result?.second
+            val created = result?.created
             if (created == null) {
                 showFileFailure()
                 return@withLock false
@@ -179,18 +199,24 @@ internal class TeamDotGroupActions(
         }
     }
 
-    private suspend fun groupFileRequest(
-        roomId: String,
-        request: JSONObject,
-    ): Pair<List<TeamDotGroupFile>, TeamDotGroupFile?>? {
+    private data class GroupData(
+        val files: List<TeamDotGroupFile>,
+        val announcement: String,
+        val announcementUpdatedAtMs: Long,
+        val created: TeamDotGroupFile?,
+    )
+
+    private suspend fun groupFileRequest(roomId: String, request: JSONObject): GroupData? {
         val response = RustPublicServices.teamGroupFiles(appContext, request.put("root_session_id", roomId))
             ?: return null
         val raw = response.optJSONArray("files") ?: return null
         val files = List(raw.length()) { i -> raw.optJSONObject(i)?.toGroupFile() ?: return null }
         // The only Dot Group has its own room; a late acknowledgement must not
         // change a different room. Android keeps a projection, not a second store.
-        if (currentGroupRoom() == roomId) prefs.projectGroupFiles(files)
-        return files to response.optJSONObject("created")?.toGroupFile()
+        val announcement = response.optString("announcement")
+        val updatedAtMs = response.optLong("announcementUpdatedAtMs")
+        if (currentGroupRoom() == roomId) prefs.projectGroupData(files, announcement, updatedAtMs)
+        return GroupData(files, announcement, updatedAtMs, response.optJSONObject("created")?.toGroupFile())
     }
 
     private fun JSONObject.toGroupFile(): TeamDotGroupFile? {
@@ -297,7 +323,7 @@ internal class TeamDotGroupActions(
                 val summaryText = (result as? DotGroupTurnResult.Completed)?.text?.trim().orEmpty()
                 if (summaryText.isNotEmpty()) {
                     if (saveToAnnouncement) {
-                        updateGroupAnnouncement(summaryText, notifyAll = false)
+                        saveGroupAnnouncement(threadId, summaryText, notifyAll = false)
                     } else {
                         val bubbleId = "summary-${UUID.randomUUID().toString().take(8)}"
                         val senderLabel = appContext.getString(R.string.team_dot_summary_sender_label)

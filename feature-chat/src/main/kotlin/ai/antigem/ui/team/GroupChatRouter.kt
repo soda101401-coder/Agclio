@@ -32,7 +32,7 @@ internal class GroupChatRouter(
     private val runtime: NativeTeamRuntime,
     private val store: TeamDotConversationStore,
     private val scope: CoroutineScope,
-    private val loadGroupFiles: suspend (String) -> List<TeamDotGroupFile>?,
+    private val loadGroupData: suspend (String, TeamDotConfig) -> TeamDotConfig,
 ) {
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
@@ -152,7 +152,7 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         attachments: List<ChatAttachment> = emptyList(),
     ) {
-        val config = configWithGroupFiles(roomId, baseConfig)
+        val config = loadGroupData(roomId, baseConfig)
         val lastSpeaker = store.messagesOfThread(roomId)
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
             .lastOrNull { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
@@ -264,9 +264,6 @@ internal class GroupChatRouter(
         }
     }
 
-    private suspend fun configWithGroupFiles(roomId: String, config: TeamDotConfig): TeamDotConfig =
-        loadGroupFiles(roomId)?.let { config.copy(groupFiles = it) } ?: config
-
     fun nudge(
         roomId: String,
         member: GroupMemberConfig,
@@ -288,7 +285,7 @@ internal class GroupChatRouter(
                         user = syntheticUser,
                         member = member,
                         members = members,
-                        config = configWithGroupFiles(roomId, config),
+                        config = loadGroupData(roomId, config),
                         policy = GroupRoutingPolicy.MENTION_ONLY,
                     )
                 } finally {
@@ -347,8 +344,13 @@ internal class GroupChatRouter(
             val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
             "@${peer.mentionHandle}$role"
         }
-        // Preferences are read for every turn, including warm native member sessions.
-        val announcement = TeamDotPreferences.get(context).config.value.groupAnnouncement
+        // The active room observes native changes between member turns; a background room
+        // uses only the snapshot loaded for its own user wave.
+        val announcement = if (store.activeThreadId.value == roomId) {
+            TeamDotPreferences.get(context).config.value.groupAnnouncement
+        } else {
+            config.groupAnnouncement
+        }
         val projection = RustTeamDotContext.group(
             context = context,
             transcript = store.messagesOfThread(roomId),

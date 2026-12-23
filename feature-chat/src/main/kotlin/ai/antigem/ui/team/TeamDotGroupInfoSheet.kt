@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 private fun TeamDotDiscussionPaceSetting() {
@@ -91,7 +93,7 @@ internal fun TeamDotGroupInfoSheet(
     onDismiss: () -> Unit,
     onSetMode: (TeamDotMode) -> Unit,
     onUpdateGroupProfile: (groupName: String, groupAvatarEmoji: String, ownerNickname: String, ownerAvatarEmoji: String) -> Unit,
-    onUpdateAnnouncement: (text: String, notifyAll: Boolean) -> Unit,
+    onUpdateAnnouncement: suspend (text: String, notifyAll: Boolean) -> Boolean,
     onAddMember: (option: TeamDotModelOption, displayName: String, roleTitle: String) -> Unit,
     onUpdateMember: (memberId: String, (GroupMemberConfig) -> GroupMemberConfig) -> Unit,
     onRemoveMember: (memberId: String) -> Unit,
@@ -666,10 +668,13 @@ internal fun TeamDotGroupProfileEditorSheet(
 internal fun TeamDotGroupAnnouncementSheet(
     initialText: String,
     onDismiss: () -> Unit,
-    onSave: (text: String, notifyAll: Boolean) -> Unit,
+    onSave: suspend (text: String, notifyAll: Boolean) -> Boolean,
 ) {
-    var text by remember(initialText) { mutableStateOf(initialText) }
+    var draft by remember { mutableStateOf<String?>(null) }
+    val text = draft ?: initialText
     var notifyAll by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         DsSheetHeader(
@@ -685,7 +690,7 @@ internal fun TeamDotGroupAnnouncementSheet(
         ) {
             DsTextField(
                 value = text,
-                onValueChange = { text = it.take(TeamDotPreferences.MAX_GROUP_ANNOUNCEMENT_CHARS) },
+                onValueChange = { draft = it.take(TeamDotPreferences.MAX_GROUP_ANNOUNCEMENT_CHARS) },
                 label = stringResource(R.string.team_dot_group_announcement_field_label),
                 placeholder = stringResource(R.string.team_dot_group_announcement_placeholder),
                 singleLine = false,
@@ -708,9 +713,22 @@ internal fun TeamDotGroupAnnouncementSheet(
                 secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
                 primaryLabel = stringResource(R.string.team_dot_action_save),
                 onSecondary = onDismiss,
+                primaryEnabled = !saving,
                 onPrimary = {
-                    onSave(text, notifyAll)
-                    onDismiss()
+                    if (!saving) {
+                        val submitted = text
+                        val shouldNotify = notifyAll
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (onSave(submitted, shouldNotify) && (draft ?: initialText) == submitted && notifyAll == shouldNotify) {
+                                    onDismiss()
+                                }
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
                 },
             )
         }
