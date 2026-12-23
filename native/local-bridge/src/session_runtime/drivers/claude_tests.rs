@@ -52,6 +52,8 @@ fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
         request_id: "req-plan".into(),
         kind: "can_use_tool".into(),
         title: "ExitPlanMode".into(),
+        preview: None,
+        options: Vec::new(),
         payload: json!({
             "subtype": "can_use_tool",
             "tool_name": "ExitPlanMode",
@@ -77,6 +79,8 @@ fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
         request_id: "req-bash".into(),
         kind: "can_use_tool".into(),
         title: "Bash".into(),
+        preview: Some("cargo test".into()),
+        options: Vec::new(),
         payload: json!({
             "subtype": "can_use_tool",
             "tool_name": "Bash",
@@ -101,6 +105,8 @@ fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
         request_id: "req-ask".into(),
         kind: "can_use_tool".into(),
         title: "AskUserQuestion".into(),
+        preview: None,
+        options: Vec::new(),
         payload: json!({
             "subtype": "can_use_tool",
             "tool_name": "AskUserQuestion",

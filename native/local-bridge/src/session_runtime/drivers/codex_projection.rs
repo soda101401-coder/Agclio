@@ -8,7 +8,7 @@
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, ConfigOption, ContextWindowState, ProviderId, RunPhase, RunState,
+        now_ms, ApprovalItem, ApprovalOption, ConfigOption, ContextWindowState, ProviderId, RunPhase, RunState,
         SessionDelta, SessionKey, SessionMessage, SessionSnapshot, ToolRecord, UsageSummary,
     },
 };
@@ -527,11 +527,78 @@ pub(crate) fn merge_config_options(store: &SessionStore, key: &SessionKey, updat
     );
 }
 
+fn codex_decision_option(decision: &str) -> Option<ApprovalOption> {
+    match decision {
+        "accept" => Some(ApprovalOption {
+            id: "accept".to_owned(),
+            label: "Allow".to_owned(),
+            kind: Some("allow_once".to_owned()),
+        }),
+        "acceptForSession" => Some(ApprovalOption {
+            id: "acceptForSession".to_owned(),
+            label: "Allow for session".to_owned(),
+            kind: Some("allow_always".to_owned()),
+        }),
+        "decline" => Some(ApprovalOption {
+            id: "decline".to_owned(),
+            label: "Decline".to_owned(),
+            kind: Some("reject_once".to_owned()),
+        }),
+        "cancel" => Some(ApprovalOption {
+            id: "cancel".to_owned(),
+            label: "Cancel turn".to_owned(),
+            kind: Some("reject_always".to_owned()),
+        }),
+        _ => None,
+    }
+}
+
 fn codex_approval(request_id: &str, method: &str, params: &Value) -> ApprovalItem {
+    let title = match method {
+        "item/commandExecution/requestApproval" | "execCommandApproval" => "Run command",
+        "item/fileChange/requestApproval" | "applyPatchApproval" => "Apply file changes",
+        "item/permissions/requestApproval" => "Grant permissions",
+        _ => method,
+    }
+    .to_owned();
+    let preview = params["command"]
+        .as_str()
+        .or_else(|| params["reason"].as_str())
+        .or_else(|| params["grantRoot"].as_str())
+        .or_else(|| params["description"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut options: Vec<ApprovalOption> = params["availableDecisions"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(codex_decision_option)
+                .collect()
+        })
+        .unwrap_or_default();
+    if options.is_empty()
+        && matches!(
+            method,
+            "item/commandExecution/requestApproval"
+                | "item/fileChange/requestApproval"
+                | "execCommandApproval"
+                | "applyPatchApproval"
+        )
+    {
+        options = ["accept", "acceptForSession", "decline", "cancel"]
+            .into_iter()
+            .filter_map(codex_decision_option)
+            .collect();
+    }
     ApprovalItem {
         request_id: request_id.to_owned(),
         kind: method.to_owned(),
-        title: method.to_owned(),
+        title,
+        preview,
+        options,
         payload: params.clone(),
     }
 }

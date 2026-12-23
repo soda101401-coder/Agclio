@@ -459,6 +459,8 @@ fn handle_mux_frame(
                                     request_id: event_id,
                                     kind: kind.to_owned(),
                                     title,
+                                    preview: payload["command"].as_str().or_else(|| payload["reason"].as_str()).map(str::to_owned),
+                                    options: Vec::new(),
                                     payload: json!({ "event": name, "payload": payload }),
                                 },
                             },
@@ -749,6 +751,8 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                         request_id: request_id.to_owned(),
                         kind: ev["kind"].as_str().unwrap_or("dsh_permission").to_owned(),
                         title: ev["title"].as_str().unwrap_or("DSH Permission").to_owned(),
+                        preview: ev["preview"].as_str().map(str::to_owned),
+                        options: Vec::new(),
                         payload: ev["payload"].clone(),
                     },
                 });

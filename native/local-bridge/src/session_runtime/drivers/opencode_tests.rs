@@ -160,6 +160,8 @@ async fn native_questions_and_forms_resolve_only_through_their_own_routes() {
                 request_id: id.to_owned(),
                 kind: kind.to_owned(),
                 title: id.to_owned(),
+                preview: None,
+                options: Vec::new(),
                 payload: json!({ "id": id, "sessionID": "ses-1" }),
             },
         });

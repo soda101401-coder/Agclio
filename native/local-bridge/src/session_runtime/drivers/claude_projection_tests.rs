@@ -203,3 +203,31 @@ fn projects_command_lifecycle_and_config_options() {
     assert!(done_snap.native_ext["queuedMessages"].get("c-1").is_none());
     assert!(done_snap.messages.iter().any(|m| m.id == "cmd-c-1" && m.text == "Compacted successfully"));
 }
+
+#[test]
+fn projects_claude_can_use_tool_preview_and_typed_options() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "approval-typed").unwrap();
+    project_claude_stream_event(
+        &store,
+        &key,
+        &json!({
+            "type": "control_request",
+            "request_id": "req-claude-1",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": { "command": "git diff --stat" },
+                "permission_suggestions": [
+                    { "type": "addRules", "behavior": "allow", "destination": "session" }
+                ]
+            }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.pending_approvals.len(), 1);
+    let approval = &snap.pending_approvals[0];
+    assert_eq!(approval.preview.as_deref(), Some("git diff --stat"));
+    let ids: Vec<&str> = approval.options.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, vec!["allow", "alwaysAllow", "deny"]);
+}

@@ -264,6 +264,8 @@ fn approval_lifecycle_transitions_run_phase_deterministically() {
                 request_id: "req-1".to_owned(),
                 kind: "item/commandExecution/requestApproval".to_owned(),
                 title: "Run shell".to_owned(),
+                preview: Some("ls".to_owned()),
+                options: Vec::new(),
                 payload: json!({"cmd": "ls"}),
             },
         },

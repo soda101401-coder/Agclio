@@ -59,7 +59,25 @@
         "title": "Run shell command",
         "payload": {
           "cmd": "git status"
-        }
+        },
+        "preview": "git status",
+        "options": [
+          {
+            "id": "accept",
+            "label": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "id": "acceptForSession",
+            "label": "Allow for session",
+            "kind": "allow_always"
+          },
+          {
+            "id": "decline",
+            "label": "Decline",
+            "kind": "reject_once"
+          }
+        ]
       }
     ],
     "configOptions": [

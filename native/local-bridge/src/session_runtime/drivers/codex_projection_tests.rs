@@ -191,3 +191,24 @@ fn deduplicates_collab_and_subagent_activity_for_same_child_thread() {
     assert_eq!(turn_msg.tool_calls[0].status, "SUCCESS");
     assert_eq!(turn_msg.tool_calls[0].output, "All good");
 }
+
+#[test]
+fn projects_codex_approval_preview_and_available_decisions() {
+    let approval = codex_approval(
+        "req-cmd-1",
+        "item/commandExecution/requestApproval",
+        &json!({
+            "command": "cargo test --workspace",
+            "cwd": "/repo",
+            "availableDecisions": ["accept", "acceptForSession", "decline", "cancel"]
+        }),
+    );
+    assert_eq!(approval.title, "Run command");
+    assert_eq!(approval.preview.as_deref(), Some("cargo test --workspace"));
+    let ids: Vec<&str> = approval.options.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, vec!["accept", "acceptForSession", "decline", "cancel"]);
+    assert_eq!(approval.options[0].kind.as_deref(), Some("allow_once"));
+    assert_eq!(approval.options[1].kind.as_deref(), Some("allow_always"));
+    assert_eq!(approval.options[2].kind.as_deref(), Some("reject_once"));
+    assert_eq!(approval.options[3].kind.as_deref(), Some("reject_always"));
+}

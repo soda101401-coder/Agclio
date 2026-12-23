@@ -979,6 +979,8 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
                         request_id: request_id.to_owned(),
                         kind: "acp_permission".to_owned(),
                         title: update["title"].as_str().unwrap_or("Permission").to_owned(),
+                        preview: extract_acp_approval_preview(update),
+                        options: parse_acp_approval_options(update.get("options")),
                         payload: update.clone(),
                     },
                 });
@@ -987,6 +989,10 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
         _ => {}
     }
 }
+
+#[path = "acp_approval_projection.rs"]
+mod approval_projection;
+pub(crate) use approval_projection::{extract_acp_approval_preview, parse_acp_approval_options};
 
 #[cfg(test)]
 #[path = "acp_tests.rs"]

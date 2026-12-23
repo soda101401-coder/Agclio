@@ -7,7 +7,7 @@
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, ConfigOption, ContextWindowState, RunPhase, RunState, SessionDelta,
+        now_ms, ApprovalItem, ApprovalOption, ConfigOption, ContextWindowState, RunPhase, RunState, SessionDelta,
         SessionKey, SessionMessage, ToolRecord, UsageSummary,
     },
 };
@@ -354,6 +354,21 @@ fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
         .or_else(|| req["title"].as_str())
         .unwrap_or(&kind)
         .to_owned();
+    let preview = [
+        req["input"]["command"].as_str(), req["input"]["file_path"].as_str(), req["input"]["path"].as_str(),
+        req["decision_reason"].as_str(), req["blocked_path"].as_str(), req["description"].as_str(),
+    ].into_iter().flatten().next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let option = |id: &str, label: &str, kind: &str| ApprovalOption {
+        id: id.to_owned(), label: label.to_owned(), kind: Some(kind.to_owned()),
+    };
+    let mut options = Vec::new();
+    if kind == "can_use_tool" && title != "AskUserQuestion" {
+        options.push(option("allow", "Allow", "allow_once"));
+        if req["permission_suggestions"].as_array().is_some_and(|arr| !arr.is_empty()) {
+            options.push(option("alwaysAllow", "Always allow", "allow_always"));
+        }
+        options.push(option("deny", "Deny", "reject_once"));
+    }
     store.apply_delta(
         key,
         SessionDelta::ApprovalAdded {
@@ -361,6 +376,8 @@ fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
                 request_id: request_id.to_owned(),
                 title,
                 kind,
+                preview,
+                options,
                 payload: req.clone(),
             },
         },

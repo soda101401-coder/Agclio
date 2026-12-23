@@ -539,6 +539,8 @@ fn approval_from_step(
         request_id: format!("step:{step_idx}"),
         kind: kind.to_owned(),
         title,
+        preview: None,
+        options: Vec::new(),
         payload: json!({
             "cascadeId": cascade_id,
             "trajectoryId": trajectory_id,
@@ -900,6 +902,8 @@ fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
                             request_id: request_id.to_owned(),
                             kind: ev["kind"].as_str().unwrap_or("agy_interaction").to_owned(),
                             title: ev["title"].as_str().unwrap_or("Approval").to_owned(),
+                            preview: ev["preview"].as_str().map(str::to_owned),
+                            options: Vec::new(),
                             payload: ev["payload"].clone(),
                         },
                     },

@@ -42,6 +42,13 @@ class SessionRuntimeGoldenContractTest {
         assertEquals(1, snapshotFrame.snapshot.slashCommands.size)
         assertEquals("review", snapshotFrame.snapshot.slashCommands.first().name)
         assertEquals("file", snapshotFrame.snapshot.slashCommands.first().argumentHint)
+        val approval = snapshotFrame.snapshot.pendingApprovals.single()
+        assertEquals("git status", approval.preview)
+        assertEquals(listOf("accept", "acceptForSession", "decline"), approval.options.map { it.id })
+        val mappedApproval = approval.toAgentApproval()
+        assertEquals("git status", mappedApproval.preview)
+        assertEquals("decline", mappedApproval.denyId)
+        assertEquals(3, mappedApproval.choices.size)
 
         val resyncFrame = strictJson.decodeFromString(
             WsServerFrame.serializer(),

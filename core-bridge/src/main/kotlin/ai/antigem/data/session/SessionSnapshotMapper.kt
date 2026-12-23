@@ -270,20 +270,31 @@ fun ConfigOption.toAgentControl(): AgentControl {
 
 fun ApprovalItem.toAgentApproval(): AgentApproval {
     val payloadObj = payload.objOrNull()
-    val preview = payloadObj?.str("command")
+    val resolvedPreview = preview?.takeIf { it.isNotBlank() }
+        ?: payloadObj?.str("command")
         ?: payloadObj?.str("description")
         ?: payloadObj?.str("preview")
         ?: payloadObj?.str("reason")
-    val rawOptions = (payloadObj?.get("options") as? JsonArray).orEmpty()
-    val mappedChoices = rawOptions.mapNotNull { elem ->
-        val obj = elem.objOrNull() ?: return@mapNotNull null
-        val cid = obj.str("id") ?: obj.str("optionId") ?: return@mapNotNull null
-        val clabel = obj.str("label") ?: obj.str("name") ?: cid
+    val typedChoices = options.mapNotNull { opt ->
+        val cid = opt.id.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         AgentControlChoice(
             id = cid,
-            label = clabel,
-            approvalKind = obj.str("kind"),
+            label = opt.label.trim().ifEmpty { cid },
+            approvalKind = opt.kind?.takeIf { it.isNotBlank() },
         )
+    }
+    val mappedChoices = typedChoices.ifEmpty {
+        val rawOptions = (payloadObj?.get("options") as? JsonArray).orEmpty()
+        rawOptions.mapNotNull { elem ->
+            val obj = elem.objOrNull() ?: return@mapNotNull null
+            val cid = obj.str("id") ?: obj.str("optionId") ?: return@mapNotNull null
+            val clabel = obj.str("label") ?: obj.str("name") ?: cid
+            AgentControlChoice(
+                id = cid,
+                label = clabel,
+                approvalKind = obj.str("kind"),
+            )
+        }
     }.ifEmpty {
         listOf(
             AgentControlChoice(id = "allow", label = "Allow"),
@@ -293,12 +304,14 @@ fun ApprovalItem.toAgentApproval(): AgentApproval {
     val denyId = mappedChoices.firstOrNull {
         it.id.equals("deny", ignoreCase = true) ||
             it.id.equals("reject", ignoreCase = true) ||
+            it.id.equals("decline", ignoreCase = true) ||
+            it.id.equals("cancel", ignoreCase = true) ||
             it.approvalKind?.contains("reject", ignoreCase = true) == true
     }?.id ?: "deny"
     return AgentApproval(
         id = requestId,
         title = title.ifBlank { kind },
-        preview = preview,
+        preview = resolvedPreview,
         choices = mappedChoices,
         denyId = denyId,
     )

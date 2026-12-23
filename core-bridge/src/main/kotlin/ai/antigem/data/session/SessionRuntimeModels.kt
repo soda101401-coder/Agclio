@@ -94,11 +94,20 @@ data class UsageSummary(
 )
 
 @Serializable
+data class ApprovalOption(
+    val id: String,
+    val label: String,
+    val kind: String? = null,
+)
+
+@Serializable
 data class ApprovalItem(
     val requestId: String,
     val kind: String,
     val title: String,
     val payload: JsonElement = JsonNull,
+    val preview: String? = null,
+    val options: List<ApprovalOption> = emptyList(),
 )
 
 @Serializable

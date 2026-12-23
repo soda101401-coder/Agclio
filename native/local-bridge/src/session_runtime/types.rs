@@ -173,12 +173,28 @@ pub struct UsageSummary {
     pub total_tokens: u64,
 }
 
+/// First-class typed decision option on an `ApprovalItem`, aligned with
+/// ACP v2 `PermissionOption` (`allow_once` / `allow_always` / `reject_once` / `reject_always`)
+/// and provider-native decision IDs (Codex `availableDecisions`, OpenCode `once`/`always`/`reject`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalItem {
     pub request_id: String,
     pub kind: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<ApprovalOption>,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub payload: Value,
 }

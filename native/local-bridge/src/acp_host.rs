@@ -351,11 +351,19 @@ impl Host {
                         .or_else(|| params["title"].as_str())
                         .unwrap_or(if is_elicitation { "Elicitation" } else { "Permission" })
                         .to_owned();
+                    let preview = crate::session_runtime::drivers::acp::extract_acp_approval_preview(&params);
+                    let options = if is_elicitation {
+                        Vec::new()
+                    } else {
+                        crate::session_runtime::drivers::acp::parse_acp_approval_options(params.get("options"))
+                    };
                     store.apply_delta(&key, SessionDelta::ApprovalAdded {
                         approval: ApprovalItem {
                             request_id: rpc_id_string(&id),
                             kind: if is_elicitation { "acp_elicitation" } else { "acp_permission" }.to_owned(),
                             title,
+                            preview,
+                            options,
                             payload: json!({ "executionId": execution_id, "rpcId": id.to_value(), "method": method, "params": params }),
                         },
                     });

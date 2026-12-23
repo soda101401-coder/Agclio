@@ -606,6 +606,8 @@ fn paseo_approval(request: &Value) -> Option<ApprovalItem> {
         request_id: request_id.to_owned(),
         kind: "paseo_permission".into(),
         title: request["title"].as_str().unwrap_or("Paseo Permission").to_owned(),
+        preview: request["description"].as_str().or_else(|| request["command"].as_str()).map(str::to_owned),
+        options: Vec::new(),
         payload: Value::Object(payload),
     })
 }
