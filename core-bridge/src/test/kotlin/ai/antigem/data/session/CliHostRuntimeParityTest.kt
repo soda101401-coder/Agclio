@@ -18,6 +18,7 @@ class CliHostRuntimeParityTest {
                 SessionMessage(
                     id = "m1",
                     role = "assistant",
+                    text = "",
                     toolCalls = listOf(
                         ToolRecord(id = "tc-done", kind = "command", name = "bash", status = "SUCCESS"),
                         ToolRecord(id = "tc-live", kind = "command", name = "bash", status = "RUNNING"),

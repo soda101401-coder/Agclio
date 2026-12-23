@@ -214,6 +214,7 @@ class SessionSnapshotMapperTest {
 
         val cleared = base.applyEnvelope(
             SessionEventEnvelope(
+                key = base.key,
                 revision = 2L,
                 tsMs = 210L,
                 delta = SessionDelta.NativeExtPatched(
@@ -227,9 +228,10 @@ class SessionSnapshotMapperTest {
 
         val appended = base.applyEnvelope(
             SessionEventEnvelope(
+                key = base.key,
                 revision = 3L,
                 tsMs = 220L,
-                delta = SessionDelta.MessageAppend(messageId = "m1", delta = " there"),
+                delta = SessionDelta.MessageAppend(messageId = "m1", role = "assistant", delta = " there"),
             )
         )
         assertEquals(2uL, appended.messages.single().contentRev)
@@ -240,7 +242,7 @@ class SessionSnapshotMapperTest {
     fun wave26CumulativeUsageMcpProgressAndPaseoDispositionProjection() {
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-cum"),
-            usage = SessionUsage(inputTokens = 0L, outputTokens = 0L, cachedInputTokens = 0L, totalTokens = 4200L),
+            usage = UsageSummary(inputTokens = 0L, outputTokens = 0L, cachedInputTokens = 0L, totalTokens = 4200L),
         )
         val summary = acpSnap.toSessionUsageSummary()
         assertEquals(4200L, summary.totalTokens)
