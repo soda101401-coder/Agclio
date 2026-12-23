@@ -2,7 +2,7 @@ package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentControlRequest
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexPending
 import ai.antigem.data.agent.codex.codexApprovalDecision
 import ai.antigem.data.agent.codex.codexApprovalReply
@@ -188,7 +188,7 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?, reso
 
 /** Codex's model picker, with the account's shared quota above the available models. */
 @Composable
-fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val refreshing by backend.isRefreshingModels.collectAsState()

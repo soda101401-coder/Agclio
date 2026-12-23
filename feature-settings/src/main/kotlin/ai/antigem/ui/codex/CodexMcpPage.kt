@@ -62,7 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.ImeAction
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
@@ -84,7 +84,7 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
  * Codex's own config (~/.codex/config.toml on the server), so the Codex CLI and the VSCode extension see them too.
  */
 @Composable
-fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
+fun CodexMcpPage(backend: CodexSessionFacade, threadId: String? = null) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -94,7 +94,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val target = remember(runtime.id, remote, endpoint) { backend.mcpSettingsTarget() }
-    var servers by remember(target, threadId) { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
+    var servers by remember(target, threadId) { mutableStateOf<List<CodexSessionFacade.McpServer>>(emptyList()) }
     var loading by remember(target, threadId) { mutableStateOf(false) }
     var error by remember(target, threadId) { mutableStateOf<String?>(null) }
     var draft by remember(target, threadId) { mutableStateOf<McpDraft?>(null) }

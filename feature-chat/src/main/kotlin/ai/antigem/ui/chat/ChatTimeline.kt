@@ -115,7 +115,7 @@ internal data class ChatTimelineUiState(
 @Stable
 internal data class ChatTimelineCallbacks(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
-    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
+    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand) -> Unit,
     val onOpenLocalServerOutput: () -> Unit,
     val onShowRawPayload: ((String) -> Unit)?,
     val onOpenReplyTelemetry: (ChatMessage) -> Unit,

@@ -1,11 +1,11 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend.PermissionScope
-import ai.antigem.data.agent.codex.CodexChatBackend.ScopedNativePermission
+import ai.antigem.data.agent.codex.CodexSessionFacade.PermissionScope
+import ai.antigem.data.agent.codex.CodexSessionFacade.ScopedNativePermission
 
 /** A staged override is not portable between projects, even when the native profile has the same ID. */
-internal fun CodexChatBackend.permissionDispatchError(
+internal fun CodexSessionFacade.permissionDispatchError(
     threadId: String, mode: String, approved: PermissionScope?, revision: Long,
 ): String? {
     if (mode == "inherit") return null

@@ -1,6 +1,6 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.TAG
+import ai.antigem.data.agent.codex.CodexSessionFacade.Companion.TAG
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
@@ -11,7 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
-internal suspend fun CodexChatBackend.createThread(
+internal suspend fun CodexSessionFacade.createThread(
     conv: Conversation,
     binding: RustCodexRuntime.Binding? = null,
     validateOrigin: () -> String? = { null },
@@ -54,10 +54,10 @@ internal suspend fun CodexChatBackend.createThread(
         }
     } else {
         ensureMemoryMcpAttached(newSessionBinding).onFailure {
-            Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
+            Log.w("CodexSessionFacade", "Unable to attach shared memory MCP", it)
         }
         ensureWebPreviewMcpAttached(newSessionBinding).onFailure {
-            Log.w("CodexChatBackend", "Unable to attach web preview MCP", it)
+            Log.w("CodexSessionFacade", "Unable to attach web preview MCP", it)
         }
         null
     }
@@ -75,7 +75,6 @@ internal suspend fun CodexChatBackend.createThread(
         _toasts.tryEmit("无法启动 Codex 聊天：${conciseCodexError(r.exceptionOrNull()?.message)}")
         return null
     }
-    conversationCatalog.localRows[conv.id] = conv
     client.rememberThreadBinding(tid, newSessionBinding)
     if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(conv, tid, dotProfile)
     onCreated(tid)
@@ -85,3 +84,6 @@ internal suspend fun CodexChatBackend.createThread(
     recordSessionSettings(tid, started, fromSettings = false, binding = newSessionBinding)
     return tid
 }
+
+internal fun conciseCodexError(raw: String?, fallback: String = "操作失败"): String =
+    raw?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(180) ?: fallback

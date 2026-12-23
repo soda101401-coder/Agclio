@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.automation.AutomationEngine
 import ai.antigem.data.automation.AutomationRunStatus
 import ai.antigem.data.automation.AutomationScheduleType
@@ -87,7 +87,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexChatBackend?) {
+internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val failed by LocalAutomationScheduler.error.collectAsState()

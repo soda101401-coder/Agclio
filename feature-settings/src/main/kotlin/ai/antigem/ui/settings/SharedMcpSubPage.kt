@@ -3,7 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyMcpManager
 import ai.antigem.data.agent.claude.ClaudeConfigManager
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
@@ -62,7 +62,7 @@ private fun pairs(text: String, delimiter: Char): Map<String, String> =
 internal fun SharedMcpContent(
     agy: AgyMcpManager,
     claude: ClaudeConfigManager?,
-    codex: CodexChatBackend?,
+    codex: CodexSessionFacade?,
     openCode: OpenCodeSessionFacade?,
     agents: Set<AgentKind>,
     dsh: DshChatBackend? = null,

@@ -170,10 +170,8 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
         @Volatile
         private var canceled = false
 
-        private val transcript = DshTranscript(
-            conversationId = childId,
-            sessionCwd = cwd,
-        )
+        private val replyBuffer = StringBuilder()
+        private var terminalPhase: AgentRunPhase? = null
 
         private fun toDshImages(attachments: List<ChatAttachment>): List<DshPromptImage> =
             attachments.mapNotNull { att ->
@@ -291,29 +289,36 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                     val followJob = launch(start = CoroutineStart.UNDISPATCHED) {
                         try {
                             handle.asFlow().collect { frame ->
-                                transcript.applyFollowFrame(frame)
-                                if (turnSeen) {
-                                    val msgs = transcript.toChatMessages()
-                                    val lastUserIdx = msgs.indexOfLast { it.role == MessageRole.USER }
-                                    val lastAssistantIdx = msgs.indexOfLast { it.role == MessageRole.ASSISTANT }
-                                    if (lastAssistantIdx > lastUserIdx) {
-                                        val partial = msgs[lastAssistantIdx].content
+                                val obj = frame as? JsonObject ?: return@collect
+                                if (obj.str("type") != "event") return@collect
+                                val event = (obj["event"] as? JsonObject) ?: obj
+                                val evType = event.str("type")
+                                if (turnSeen && (evType == "content/delta" || evType == "text/delta" || evType == "message/delta")) {
+                                    val delta = event.str("delta") ?: event.str("text") ?: ""
+                                    if (delta.isNotEmpty()) {
+                                        replyBuffer.append(delta)
+                                        val partial = replyBuffer.toString()
                                         if (partial.isNotBlank() && partial != lastEmitted) {
                                             lastEmitted = partial
                                             onText(partial)
                                         }
                                     }
                                 }
-                                val obj = frame as? JsonObject ?: return@collect
-                                if (obj.str("type") != "event") return@collect
-                                val event = (obj["event"] as? JsonObject) ?: obj
-                                when (event.str("type")) {
+                                when (evType) {
                                     "turn/start" -> {
                                         turnSeen = true
+                                        replyBuffer.clear()
+                                        terminalPhase = null
                                         update(TeamSessionStatus.RUNNING)
                                     }
                                     "turn/end" -> if (turnSeen) {
-                                        val result = when (transcript.terminalPhase) {
+                                        val status = (event.str("status") ?: event.str("reason")).orEmpty().lowercase()
+                                        terminalPhase = when {
+                                            status.contains("cancel") || status.contains("interrupt") -> AgentRunPhase.CANCELED
+                                            status.contains("fail") || status.contains("error") -> AgentRunPhase.FAILED
+                                            else -> AgentRunPhase.IDLE
+                                        }
+                                        val result = when (terminalPhase) {
                                             AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED ->
                                                 NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                                             AgentRunPhase.FAILED ->
@@ -322,10 +327,9 @@ internal class DshTeamProvider(private val app: Application) : NativeTeamProvide
                                                     event.dshFailure()?.message.orEmpty(),
                                                 )
                                             else -> {
-                                                val summary = transcript.toChatMessages()
-                                                    .lastOrNull { it.role == MessageRole.ASSISTANT }
-                                                    ?.content
-                                                    .orEmpty()
+                                                val summary = replyBuffer.toString().ifBlank {
+                                                    event.str("text") ?: event.str("content").orEmpty()
+                                                }
                                                 NativeTeamOutcome(TeamSessionStatus.COMPLETED, summary)
                                             }
                                         }

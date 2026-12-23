@@ -194,7 +194,7 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
         if (dsh.service.activePermissionPreset.value == "read-only") return false
         val current = dsh.service.currentConversation.value
         if (current != null && current.id == id) {
-            return dsh.service.isStreaming.value || dsh.service.activeTranscript?.running == true
+            return dsh.isStreaming.value
         }
         return true
     }

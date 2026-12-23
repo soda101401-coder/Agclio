@@ -118,7 +118,6 @@ class DshBackendService(
     val accountState: StateFlow<DshAccountManager.State> = accountManager.state
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal val transcriptWorker = Dispatchers.IO.limitedParallelism(1)
     internal val connectionTransitions = DshConnectionTransitions()
     internal val catalogRefreshMutex = Mutex()
     internal val sessionControlMutex = Mutex()
@@ -270,7 +269,6 @@ class DshBackendService(
     internal val agentPresetLock = MutableStateFlow<DshAgentPresetLock?>(null)
 
     @Volatile
-    internal var activeTranscript: DshTranscript? = null
         set(value) {
             field = value
             agentPresetLock.value = value?.agentPresetLock
@@ -283,7 +281,6 @@ class DshBackendService(
 
     internal val hydratedImagePaths = ConcurrentHashMap<String, String>()
     internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
-    internal val inFlightImageFetches = ConcurrentHashMap.newKeySet<Pair<DshTranscript, String>>()
     internal val preferredLocalizedTitles = ConcurrentHashMap<String, String>()
     internal val autoRenamedRemoteTitles = ConcurrentHashMap<String, String>()
     internal val manuallyRenamedSessions = ConcurrentHashMap.newKeySet<String>()
@@ -450,83 +447,50 @@ class DshBackendService(
     }
 
     // DshBackendSessionMessaging.kt
-    fun registerPendingCheckpoint(
-        sessionId: String,
-        workspaceUri: String?,
-        afterSeq: Int,
-        summary: ai.antigem.data.checkpoint.CheckpointSummary
-    ) =
-        registerPendingCheckpointImpl(sessionId, workspaceUri, afterSeq, summary)
-    fun stageOptimisticUserMessage(
-        sessionId: String,
-        text: String,
-        attachments: List<ai.antigem.domain.model.ChatAttachment>
-    ): String =
-        stageOptimisticUserMessageImpl(sessionId, text, attachments)
-    fun clearOptimisticUserMessage(requestId: String) = clearOptimisticUserMessageImpl(requestId)
-    suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) = refreshCatalogAndSessionsImpl(coalesce)
-    suspend fun refreshPresets() = refreshPresetsImpl()
-    internal suspend fun ensureActiveSessionId(dotProfile: ai.antigem.data.context.DotSessionProfile? = null): Result<String> =
-        ensureActiveSessionIdImpl(dotProfile)
-    fun setWorkspaceOfNewChat(path: String): Conversation? = setWorkspaceOfNewChatImpl(path)
-    suspend fun createAndSelectSession(cwd: String? = null): Result<String> = createAndSelectSessionImpl(cwd)
-    fun nativeRuntimeId(): String? = nativeRuntimeIdImpl()
-    suspend fun loadSessionMessages(sessionId: String): List<ChatMessage> = loadSessionMessagesImpl(sessionId)
-    fun resetForNewChat() = resetForNewChatImpl()
-    fun reportError(message: String?) = reportErrorImpl(message)
-    fun selectSession(sessionId: String, initialCwd: String? = null) = selectSessionImpl(sessionId, initialCwd)
-    suspend fun uploadFile(sessionId: String, bytes: ByteArray, name: String? = null): Result<String> = uploadFileImpl(sessionId, bytes, name)
-    suspend fun sendMessage(
-        text: String,
-        images: List<DshPromptImage> = emptyList(),
-        fileReceiptIds: List<String> = emptyList(),
-        mode: String = "queue"
-    ): Result<String> =
-        sendMessageImpl(text, images, fileReceiptIds, mode)
-    suspend fun sendQueuedNow(itemId: String): Result<Unit> = sendQueuedNowImpl(itemId)
-    suspend fun deleteQueued(itemId: String): Result<Unit> = deleteQueuedImpl(itemId)
+    suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
+        withRpc { client ->
+            runCatching { applyModelCatalog(client.listModels()) }
+        }
+    }
+    suspend fun refreshPresets() {
+        withRpc { client ->
+            runCatching {
+                val (presets, catalogDefault) = client.listPermissionPresets()
+                _permissionPresets.value = presets
+                catalogDefaultPermissionPreset.value = catalogDefault
+                _activePermissionPreset.value = resolvePreferredPermissionPreset(presets)
+            }
+            runCatching {
+                val agents = client.listAgentPresets()
+                _agentPresets.value = agents
+            }
+        }
+    }
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
     suspend fun setPermissionPreset(preset: String, conversationId: String?, binding: AgentControlBinding? = null): AgentControlWriteState =
         setPermissionPresetImpl(preset, conversationId, binding)
     internal fun canSelectAgentPreset(sessionId: String?): Boolean =
         sessionId.orEmpty() == _currentConversation.value?.id.orEmpty() && agentPresetLock.value?.forSession(sessionId) == null
-
     suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id, binding: AgentControlBinding? = null): Result<Unit> =
         selectAgentPresetImpl(presetId, sessionId, binding)
-    suspend fun actOnActionCard(
-        cardId: String,
-        verb: String,
-        payload: JsonObject? = null
-    ): Result<DshActionCardResult> =
-        actOnActionCardImpl(cardId, verb, payload)
-    suspend fun regenerateMessage(messageId: String): Result<Unit> = regenerateMessageImpl(messageId)
-    suspend fun editMessage(sessionId: String, messageId: String): Result<DshMessageEditFork> = editMessageImpl(sessionId, messageId)
-    fun stopStreaming(conversationId: String? = currentConversation.value?.id) = stopStreamingImpl(conversationId)
     suspend fun selectModel(
         compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id,
         binding: AgentControlBinding? = null,
     ): Result<Unit> = selectModelImpl(compositeModelId, reasoningEffort, conversationId, binding)
     suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String, binding: AgentControlBinding? = null): Result<Unit> =
         setReasoningEffortImpl(effort, conversationId, expectedModel, binding)
-    suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = respondApprovalImpl(eventId, allow, reason)
-    suspend fun approveAndSwitchPermissionPreset(
-        eventId: String,
-        sessionId: String,
-        preset: String = "auto"
-    ): Result<Unit> =
-        approveAndSwitchPermissionPresetImpl(eventId, sessionId, preset)
-    suspend fun answerQuestion(
-        request: DshUserQuestionRequest,
-        answers: List<DshQuestionAnswer>
-    ): Result<Unit> =
-        answerQuestionImpl(request, answers)
-    suspend fun rejectQuestion(request: DshUserQuestionRequest): Result<Unit> = rejectQuestionImpl(request)
-    suspend fun renameSession(sessionId: String, title: String): Result<String> = renameSessionImpl(sessionId, title)
-    suspend fun setSessionArchived(sessionId: String, archived: Boolean): Result<Unit> = setSessionArchivedImpl(sessionId, archived)
-    suspend fun forkSession(sessionId: String): Result<String> = forkSessionImpl(sessionId)
-    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> = sessionRefCandidatesImpl(query)
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = refreshModelCatalogImpl()
-    suspend fun markSessionUnread(sessionId: String): Result<Unit> = markSessionUnreadImpl(sessionId)
+    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: return@withRpc emptyList()
+        client.sessionRefCandidates(sid, query)
+    }
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withRpc { client ->
+        val catalog = client.listModels()
+        applyModelCatalog(catalog)
+        catalog
+    }
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> = withRpc { client ->
+        client.markSessionUnread(sessionId)
+    }
 
     // DshBackendExtensions.kt
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = listPluginBundlesImpl()
@@ -634,4 +598,32 @@ class DshBackendService(
             "agent-preset/selected"
         )
     }
+}
+
+data class DshMessageEditFork(val conversationId: String, val text: String)
+
+data class DshFileLinkOrigin(val runtimeId: String, val directory: String?)
+
+internal fun DshBackendService.resolvePreferredPermissionPreset(
+    presets: List<DshPermissionPreset> = _permissionPresets.value,
+): String {
+    localPermissionPresetOverride(presets)?.let { return it }
+    val catalogDefault = catalogDefaultPermissionPreset.value.trim()
+    if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
+    return presets.firstOrNull { it.id == "workspace-write" }?.id
+        ?: presets.firstOrNull()?.id.orEmpty()
+}
+
+internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog) {
+    _modelCatalog.value = catalog
+    val models = catalog.providers.flatMap { provider ->
+        provider.models.map { spec ->
+            ai.antigem.domain.model.AiModel(
+                id = "${provider.id}/${spec.id}",
+                displayName = spec.name.ifBlank { spec.id },
+                family = ai.antigem.domain.model.ModelFamily.OTHER,
+            )
+        }
+    }
+    _availableModels.value = models
 }

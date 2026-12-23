@@ -11,7 +11,7 @@ class CodexVoiceTarget internal constructor(
     val binding: RustCodexRuntime.Binding,
 )
 
-suspend fun CodexChatBackend.ensureThreadReadyForVoice(
+suspend fun CodexSessionFacade.ensureThreadReadyForVoice(
     conversationId: String,
     onCreated: (String) -> Unit,
 ): Result<CodexVoiceTarget> = withContext(worker) {

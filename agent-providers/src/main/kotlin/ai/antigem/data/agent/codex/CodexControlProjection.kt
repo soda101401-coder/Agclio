@@ -35,7 +35,7 @@ internal fun projectCodexPermissionControl(
     )
 }
 
-internal fun CodexChatBackend.codexControlBinding(
+internal fun CodexSessionFacade.codexControlBinding(
     conversationId: String?, modelId: String, scope: AgentControlScope,
 ): AgentControlBinding? {
     val conv = currentConversation.value?.takeIf { it.id == conversationId && isFocusedNativeChat(it) && !it.readOnly }
@@ -48,18 +48,18 @@ internal fun CodexChatBackend.codexControlBinding(
     )
 }
 
-internal fun CodexChatBackend.ownsCodexControl(request: AgentControlRequest): Boolean =
+internal fun CodexSessionFacade.ownsCodexControl(request: AgentControlRequest): Boolean =
     request.binding.let { it == codexControlBinding(it.conversationId, it.modelId, it.scope) }
 
-internal fun CodexChatBackend.preparedCodexScope(conv: Conversation): CodexPreparedScope =
+internal fun CodexSessionFacade.preparedCodexScope(conv: Conversation): CodexPreparedScope =
     CodexPreparedScope(conv.id, sessionControlsKey(conv.id)?.owner, conv.workspaceUri, conv.workingDirectory)
 
-internal fun CodexChatBackend.stageCodexEffort(conv: Conversation, model: String, value: String) {
+internal fun CodexSessionFacade.stageCodexEffort(conv: Conversation, model: String, value: String) {
     effortSelectionRevision.incrementAndGet()
     preparedEffort.value = CodexEffortChoice(preparedCodexScope(conv), model, value)
 }
 
-internal fun CodexChatBackend.scopedCodexEffort(
+internal fun CodexSessionFacade.scopedCodexEffort(
     threadId: String?, model: String, staged: CodexEffortChoice? = preparedEffort.value,
 ): String? {
     val conv = currentConversation.value?.takeIf { it.id == threadId } ?: return null
@@ -68,40 +68,40 @@ internal fun CodexChatBackend.scopedCodexEffort(
     }?.effort
 }
 
-internal fun CodexChatBackend.scopedCodexServiceTier(threadId: String, model: String): CodexChatBackend.NativeServiceTierChoice? {
+internal fun CodexSessionFacade.scopedCodexServiceTier(threadId: String, model: String): CodexSessionFacade.NativeServiceTierChoice? {
     val conv = currentConversation.value?.takeIf { it.id == threadId } ?: return null
     return _nativeServiceTierChoice.value?.takeIf {
         it.modelId == model && it.scope.matches(conv.id, sessionControlsKey(conv.id)?.owner, conv.workspaceUri, conv.workingDirectory)
     }
 }
 
-internal fun CodexChatBackend.consumeCodexServiceTier(sent: CodexChatBackend.NativeServiceTierChoice) {
+internal fun CodexSessionFacade.consumeCodexServiceTier(sent: CodexSessionFacade.NativeServiceTierChoice) {
     _nativeServiceTierChoice.update { if (it?.operation === sent.operation) null else it }
 }
 
-internal fun CodexChatBackend.promotePreparedCodexControls(draftId: String, threadId: String) {
+internal fun CodexSessionFacade.promotePreparedCodexControls(draftId: String, threadId: String) {
     fun CodexPreparedScope.promoted() = copy(thread = threadId, owner = sessionControlsKey(threadId)?.owner)
     _planMode.update { if (it?.scope?.thread == draftId) CodexPlanChoice(it.scope.promoted(), it.plan) else it }
     preparedEffort.update { if (it?.scope?.thread == draftId) CodexEffortChoice(it.scope.promoted(), it.model, it.effort) else it }
     _nativeServiceTierChoice.update {
-        if (it?.scope?.thread == draftId) CodexChatBackend.NativeServiceTierChoice(it.scope.promoted(), it.modelId, it.tierId, it.operation)
+        if (it?.scope?.thread == draftId) CodexSessionFacade.NativeServiceTierChoice(it.scope.promoted(), it.modelId, it.tierId, it.operation)
         else it
     }
 }
 
-internal fun CodexChatBackend.codexPreparedEffort(threadId: String?, model: String, staged: String?, preferred: String): String? =
+internal fun CodexSessionFacade.codexPreparedEffort(threadId: String?, model: String, staged: String?, preferred: String): String? =
     effectiveCodexEffort(
         staged.orEmpty(), preferred.takeUnless(::isCodexPersistentEffort).orEmpty(),
         modelDefaultEffort[model], modelEfforts[model].orEmpty(), useDraftDefault = isCodexDraftId(threadId),
     )
 
-internal fun CodexChatBackend.effectiveCodexEffortForTurn(threadId: String?, model: String): String? =
+internal fun CodexSessionFacade.effectiveCodexEffortForTurn(threadId: String?, model: String): String? =
     codexPreparedEffort(threadId, model, scopedCodexEffort(threadId, model), prefs.effort.value)
         ?: threadId?.let { observedCodexControls(it).effortForModel(model, modelEfforts[model].orEmpty()) }
 
 private data class CodexControlReadback(val conversation: Conversation, val key: CodexSessionControlsKey?, val settings: CodexSessionControls?)
 
-private fun CodexChatBackend.observeCodexSession() = combine(
+private fun CodexSessionFacade.observeCodexSession() = combine(
     currentConversation, sessionControls, RustCodexRuntime.bindingRevision,
 ) { conv, snapshots, _ ->
     conv?.takeIf { isFocusedNativeChat(it) && !it.readOnly }?.let {
@@ -110,7 +110,7 @@ private fun CodexChatBackend.observeCodexSession() = combine(
     }
 }.distinctUntilChanged()
 
-internal fun CodexChatBackend.observeCodexModeControl(): Flow<AgentControl?> =
+internal fun CodexSessionFacade.observeCodexModeControl(): Flow<AgentControl?> =
     combine(observeCodexSession(), _planMode, nativeModePresets) { current, staged, presets ->
         current?.let {
             val conv = it.conversation
@@ -122,7 +122,7 @@ internal fun CodexChatBackend.observeCodexModeControl(): Flow<AgentControl?> =
 
 private data class CodexEffortControlState(val model: String, val options: CodexPersistentModeOptions, val observed: String?, val staged: String?)
 
-private fun CodexChatBackend.observeCodexEffortState() = combine(
+private fun CodexSessionFacade.observeCodexEffortState() = combine(
     observeCodexSession(), selectedModelId, efforts, preparedEffort, prefs.effort,
 ) { current, model, choices, staged, preferred ->
     current?.let {
@@ -135,10 +135,10 @@ private fun CodexChatBackend.observeCodexEffortState() = combine(
     }
 }
 
-internal fun CodexChatBackend.observeCodexEffort(): Flow<String> =
+internal fun CodexSessionFacade.observeCodexEffort(): Flow<String> =
     observeCodexEffortState().map { (it?.staged ?: it?.observed).orEmpty() }.distinctUntilChanged()
 
-internal fun CodexChatBackend.observeCodexReasoningControl(model: String): Flow<AgentControl?> =
+internal fun CodexSessionFacade.observeCodexReasoningControl(model: String): Flow<AgentControl?> =
     observeCodexEffortState().mapControl { state ->
         if (state == null || state.model != model || state.options.regularEfforts.isEmpty()) return@mapControl null
         if (state.observed?.let(::isCodexPersistentEffort) == true && state.staged == null) return@mapControl null
@@ -151,7 +151,7 @@ internal fun CodexChatBackend.observeCodexReasoningControl(model: String): Flow<
             transition = codexPreparedTransition(state.staged?.takeIf { it in state.options.regularEfforts }))
     }
 
-internal fun CodexChatBackend.observeCodexPersistentControl(model: String): Flow<AgentControl?> =
+internal fun CodexSessionFacade.observeCodexPersistentControl(model: String): Flow<AgentControl?> =
     observeCodexEffortState().mapControl { state ->
         if (state == null || state.model != model || state.options.persistentEffort == null) return@mapControl null
         val active = state.observed?.let(::isCodexPersistentEffort)
@@ -166,13 +166,13 @@ internal fun CodexChatBackend.observeCodexPersistentControl(model: String): Flow
 private fun Flow<CodexEffortControlState?>.mapControl(project: (CodexEffortControlState?) -> AgentControl?): Flow<AgentControl?> =
     map(project).distinctUntilChanged()
 
-internal fun CodexChatBackend.selectTypedCodexControl(request: AgentControlRequest) {
+internal fun CodexSessionFacade.selectTypedCodexControl(request: AgentControlRequest) {
     if (!ownsCodexControl(request)) return
     val binding = request.binding
     selectChatOptionImpl(binding.conversationId, binding.modelId, request.optionId, request.choiceId)
 }
 
-internal fun CodexChatBackend.selectConfirmedTypedCodexControl(
+internal fun CodexSessionFacade.selectConfirmedTypedCodexControl(
     request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit,
 ) {
     if (!ownsCodexControl(request)) {

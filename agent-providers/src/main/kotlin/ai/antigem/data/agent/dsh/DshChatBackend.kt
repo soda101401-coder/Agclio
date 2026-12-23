@@ -643,45 +643,27 @@ class DshChatBackend(
     }
 
     fun respondApproval(eventId: String, allow: Boolean, reason: String? = null) {
-        localChat()?.let { it.respond(eventId, allow); return }
-        scope.launch {
-            service.respondApproval(eventId, allow, reason)
-        }
+        localChat()?.respond(eventId, allow)
     }
 
     fun approveAndEnableAutoPreset(eventId: String, sessionId: String, preset: String = "auto") {
-        localChat()?.let { if (it.current.value?.id == sessionId) it.respond(eventId, true, preset); return }
-        scope.launch {
-            service.approveAndSwitchPermissionPreset(eventId, sessionId, preset)
-        }
+        localChat()?.let { if (it.current.value?.id == sessionId) it.respond(eventId, true, preset) }
     }
 
     fun answerQuestion(request: DshUserQuestionRequest, answers: List<DshQuestionAnswer>) {
-        localChat()?.let { it.answer(request, answers); return }
-        scope.launch {
-            service.answerQuestion(request, answers)
-        }
+        localChat()?.answer(request, answers)
     }
 
     fun rejectQuestion(request: DshUserQuestionRequest) {
-        localChat()?.let { it.answer(request, null); return }
-        scope.launch {
-            service.rejectQuestion(request)
-        }
+        localChat()?.answer(request, null)
     }
 
     fun sendQueuedNow(id: String) {
-        localChat()?.let { it.queueAction(id, remove = false); return }
-        scope.launch {
-            service.sendQueuedNow(id)
-        }
+        localChat()?.queueAction(id, remove = false)
     }
 
     fun deleteQueued(id: String) {
-        localChat()?.let { it.queueAction(id, remove = true); return }
-        scope.launch {
-            service.deleteQueued(id)
-        }
+        localChat()?.queueAction(id, remove = true)
     }
 
     fun exitPlanMode() {
@@ -689,50 +671,28 @@ class DshChatBackend(
             native.binding(native.current.value?.id, native.backend.selectedModelId.value)?.let {
                 native.write(AgentControlRequest(it, "plan_mode", "execute"))
             }
-            return
         }
-        val conversationId = service.currentConversation.value?.id ?: return
-        val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
-        scope.launch { service.changeComposerPlanMode(conversationId, planning = false, binding = binding) }
     }
 
     fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
-        localChat()?.let {
-            it.action("action_card", kotlinx.serialization.json.buildJsonObject {
-                put("cardId", kotlinx.serialization.json.JsonPrimitive(cardId))
-                put("verb", kotlinx.serialization.json.JsonPrimitive(verb))
-                payload?.let { put("payload", it) }
-            })
-            return
-        }
-        scope.launch {
-            service.actOnActionCard(cardId, verb, payload)
-        }
+        localChat()?.action("action_card", kotlinx.serialization.json.buildJsonObject {
+            put("cardId", kotlinx.serialization.json.JsonPrimitive(cardId))
+            put("verb", kotlinx.serialization.json.JsonPrimitive(verb))
+            payload?.let { put("payload", it) }
+        })
     }
 
     fun regenerate(messageId: String) {
-        localChat()?.let { it.regenerate(messageId); return }
-        scope.launch {
-            service.regenerateMessage(messageId)
-        }
+        localChat()?.regenerate(messageId)
     }
 
     fun editMessage(sessionId: String, messageId: String, onForked: (DshMessageEditFork) -> Unit) {
-        localChat()?.let { it.editMessage(sessionId, messageId, onForked); return }
-        scope.launch {
-            service.editMessage(sessionId, messageId).onSuccess { fork ->
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    if (attached && service.currentConversation.value?.id == sessionId) onForked(fork)
-                }
-            }
-        }
+        localChat()?.editMessage(sessionId, messageId, onForked)
     }
 
-    fun nativeRuntimeId(conversationId: String): String? =
-        if (usesNativeChat()) localChat()?.runtimeOf(conversationId) else service.nativeRuntimeId()
+    fun nativeRuntimeId(conversationId: String): String? = localChat()?.runtimeOf(conversationId)
 
-    fun fileLinkOrigin(conversationId: String, messageId: String): DshFileLinkOrigin? =
-        service.activeTranscript?.takeIf { it.conversationId == conversationId }?.fileLinks?.forMessage(messageId)
+    fun fileLinkOrigin(conversationId: String, messageId: String): DshFileLinkOrigin? = null
 
     fun canChangeWorkspace(conversationId: String): Boolean = conversationId.isBlank()
 
@@ -740,60 +700,31 @@ class DshChatBackend(
         localChat()?.let {
             val id = it.current.value?.id ?: return
             if (it.backend.isDraft(id)) it.backend.selectDraftWorkspace(id, path)
-            return
-        }
-        val updated = service.setWorkspaceOfNewChat(path)
-        val draft = store?.currentConversation?.value?.takeIf { it.agent == AgentKind.DSH && it.id.isBlank() }
-        val normalized = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(app, path).takeIf { it.isNotBlank() }
-        if (attached) {
-            (updated ?: draft?.copy(
-                workspaceUri = normalized?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
-                workingDirectory = normalized
-            ))?.let(onCurrentConversationChanged)
         }
     }
 
     override fun selectModel(modelId: String) {
-        localChat()?.let { it.selectModel(modelId); return }
-        val conversationId = service.currentConversation.value?.id
-        val binding = service.dshControlBinding(conversationId, "", AgentControlScope.SESSION) ?: return
-        scope.launch { service.selectModel(modelId, conversationId = conversationId, binding = binding) }
+        localChat()?.selectModel(modelId)
     }
 
     override fun startNewChat() {
-        localChat()?.let { it.backend.startNewDraft(workspace = ai.antigem.data.agent.nativeDraftWorkspace(app)); return }
-        attached = true
-        service.resetForNewChat()
-        // A blank chat is a local draft. Create a native session only for an
-        // operation that needs it (send/command/upload), not for Agent selection.
-        onCurrentConversationChanged(
-            Conversation(
-                id = "",
-                title = "New Chat",
-                agent = AgentKind.DSH
-            ).withDraftWorkspace(ai.antigem.data.agent.nativeDraftWorkspace(app))
-        )
+        localChat()?.backend?.startNewDraft(workspace = ai.antigem.data.agent.nativeDraftWorkspace(app))
     }
 
     override fun selectConversation(id: String) {
         if (ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).contains(id)) return
-        localChat()?.let { it.backend.selectConversation(id); return }
-        attached = true
-        service.selectSession(id)
-        service.currentConversation.value?.let(onCurrentConversationChanged)
-        refreshSlashCommands()
+        localChat()?.backend?.selectConversation(id)
     }
 
-    private val submission = DshChatSubmission(service, scope, store, app)
     override val runtimeFailures get() = service.runtimeFailures
 
     override fun sendMessageWithReceipt(
-        content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit
-    ): Boolean = localChat()?.backend?.sendMessageWithReceipt(content, onNotSent, onAccepted) ?: submission.submit(content, onNotSent, onAccepted)
+        content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
+    ): Boolean = localChat()?.backend?.sendMessageWithReceipt(content, onNotSent, onAccepted) ?: false
 
     override fun sendWithDiagnostics(
-        content: String, recoverDraft: (String) -> Unit, onAccepted: (String) -> Unit
-    ): Boolean = localChat()?.backend?.sendMessageWithReceipt(content, recoverDraft, onAccepted) ?: submission.submit(content, recoverDraft, onAccepted, diagnosed = true)
+        content: String, recoverDraft: (String) -> Unit, onAccepted: (String) -> Unit,
+    ): Boolean = localChat()?.backend?.sendMessageWithReceipt(content, recoverDraft, onAccepted) ?: false
 
     override fun checkpointKey(message: ChatMessage): String? =
         message.id.takeIf { it.startsWith("dsh-u-") }
@@ -807,8 +738,7 @@ class DshChatBackend(
         if (current.id != conversation.id || current.agent != kind || current.acpProvider != null ||
             current.paseo || current.cloudProjectId != conversation.cloudProjectId
         ) return
-        localChat()?.let { it.backend.stopStreaming(conversation); return }
-        service.stopStreaming(conversation.id)
+        localChat()?.backend?.stopStreaming(conversation)
     }
 
     override fun detach() {
@@ -816,62 +746,14 @@ class DshChatBackend(
     }
 
     suspend fun loadMessages(conversationId: String): List<ChatMessage> =
-        localChat()?.loadMessages(conversationId) ?: service.loadSessionMessages(conversationId)
+        localChat()?.loadMessages(conversationId).orEmpty()
 
-    override fun deleteConversation(id: String) {
-        setArchived(id, archived = true)
-    }
-
-    override fun forkConversation(id: String) {
-        localChat()?.let { it.backend.forkConversation(id); return }
-        scope.launch {
-            if (!service.connected.value && service.connectLocal(userInitiated = true).isFailure) return@launch
-            service.forkSession(id)
-        }
-    }
-
-    override fun renameConversation(id: String, title: String) {
-        localChat()?.let { it.backend.renameConversation(id, title); return }
-        scope.launch {
-            service.renameSession(id, title)
-        }
-    }
-
-    override fun setArchived(id: String, archived: Boolean) {
-        localChat()?.let { it.backend.setArchived(id, archived); return }
-        scope.launch {
-            service.setSessionArchived(id, archived)
-        }
-    }
-
-    override fun retryConnections() {
-        localChat()?.let { it.retry(); return }
-        val remote = remoteBaseUrl.value
-        if (remote.isNotBlank()) {
-            val host = remoteHostHeader.value
-            scope.launch {
-                if (service.connected.value) service.onAppForegrounded()
-                else service.connectRemoteImpl(remote, host, restoreSaved = true)
-            }
-            return
-        }
-        scope.launch {
-            _isRefreshingModels.value = true
-            try {
-                service.connectLocal(userInitiated = true)
-                service.refreshCatalogAndSessions()
-            } finally {
-                _isRefreshingModels.value = false
-            }
-        }
-    }
-
-    override fun onAppForegrounded() {
-        localChat()?.let { it.refresh(); return }
-        scope.launch {
-            service.onAppForegrounded()
-        }
-    }
+    override fun deleteConversation(id: String) = setArchived(id, archived = true)
+    override fun forkConversation(id: String) { localChat()?.backend?.forkConversation(id) }
+    override fun renameConversation(id: String, title: String) { localChat()?.backend?.renameConversation(id, title) }
+    override fun setArchived(id: String, archived: Boolean) { localChat()?.backend?.setArchived(id, archived) }
+    override fun retryConnections() { localChat()?.retry() }
+    override fun onAppForegrounded() { localChat()?.refresh() }
 
     companion object {
         @Volatile internal var activeInstance: DshChatBackend? = null

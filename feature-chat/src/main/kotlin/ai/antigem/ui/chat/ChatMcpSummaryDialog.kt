@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
 import ai.antigem.data.agent.codex.readSessionMcpStatus
 import ai.antigem.domain.model.AgentKind
@@ -26,7 +26,7 @@ internal fun Conversation?.hasCodexMcpSessionSummary(): Boolean =
 @Composable
 internal fun ChatMcpSummaryDialog(
     conversation: Conversation?,
-    backend: CodexChatBackend,
+    backend: CodexSessionFacade,
     onDismiss: () -> Unit,
     onManage: () -> Unit,
 ) {

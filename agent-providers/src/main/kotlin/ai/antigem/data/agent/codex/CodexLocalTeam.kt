@@ -27,7 +27,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Codex-native injection and delivery only. Shared team behavior lives in NativeTeamRuntime. */
-class CodexLocalTeam internal constructor(private val codex: CodexChatBackend) {
+class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade) {
     private val runtime get() = NativeTeamRuntime.get(codex.application)
     val sessions get() = runtime.sessions
     val attemptReceiptChanges get() = runtime.attemptReceiptChanges

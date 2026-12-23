@@ -74,7 +74,7 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
  * entries, each sent in the first message of a chat or with every message.
  */
 @Composable
-fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = null) {
+fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? = null) {
     val builtInOn by GlobalContext.builtInEnabled.collectAsState()
     val entries by GlobalContext.entries.collectAsState()
     var showBuiltIn by remember { mutableStateOf(false) }

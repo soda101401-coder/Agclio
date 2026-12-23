@@ -28,7 +28,7 @@ import java.io.IOException
  * Supplies the existing on-device app-server binding to the shared v2 session gateway.
  * Commands, request IDs and event projection are owned by the Rust Codex driver.
  */
-internal suspend fun CodexChatBackend.prepareRustChatCommand(
+internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     profile: String,
     command: String,
     id: String?,
@@ -114,7 +114,7 @@ internal suspend fun CodexChatBackend.prepareRustChatCommand(
 }
 
 /** Only the Android host binding stays here. The checked MCP owner and queue live in Rust. */
-private suspend fun CodexChatBackend.prepareTeamRoot(
+private suspend fun CodexSessionFacade.prepareTeamRoot(
     conversation: ai.antigem.domain.model.Conversation,
     binding: RustCodexRuntime.Binding,
     profile: String,

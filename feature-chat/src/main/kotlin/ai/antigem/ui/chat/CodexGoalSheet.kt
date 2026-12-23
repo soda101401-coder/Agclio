@@ -4,7 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.CodexGoalV2
 import kotlinx.coroutines.launch
@@ -272,7 +272,7 @@ internal fun CodexGoalCardContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit) {
+internal fun CodexGoalSheet(backend: CodexSessionFacade, conversationId: String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var snapshot by remember(conversationId) { mutableStateOf<CodexGoalV2?>(null) }
     var busy by remember(conversationId) { mutableStateOf(false) }
@@ -285,7 +285,7 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
     val remoteBusy by backend.goalBusy.collectAsState()
     val remoteLoaded by backend.goalLoaded.collectAsState()
     val remoteError by backend.goalError.collectAsState()
-    fun CodexChatBackend.NativeGoal.toView() =
+    fun CodexSessionFacade.NativeGoal.toView() =
         CodexGoalV2(threadId, objective, status, tokenBudget, tokensUsed, timeUsedSeconds)
 
     fun dispatch(argument: String, forceObjective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {

@@ -2,7 +2,7 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -25,18 +25,18 @@ import kotlinx.coroutines.delay
 
 /** This manages the currently selected Codex host, not an independent cloud relay. */
 @Composable
-internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
+internal fun CodexRemoteControlPage(backend: CodexSessionFacade) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    var status by remember { mutableStateOf<CodexChatBackend.NativeRemoteStatus?>(null) }
-    var devices by remember { mutableStateOf<List<CodexChatBackend.NativeRemoteClient>?>(null) }
-    var pairing by remember { mutableStateOf<CodexChatBackend.NativeRemotePairing?>(null) }
+    var status by remember { mutableStateOf<CodexSessionFacade.NativeRemoteStatus?>(null) }
+    var devices by remember { mutableStateOf<List<CodexSessionFacade.NativeRemoteClient>?>(null) }
+    var pairing by remember { mutableStateOf<CodexSessionFacade.NativeRemotePairing?>(null) }
     val pageOperation = rememberSettingsOperation()
     val busy by pageOperation.busy
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var enableConfirmation by remember { mutableStateOf<Boolean?>(null) }
-    var revokeConfirmation by remember { mutableStateOf<CodexChatBackend.NativeRemoteClient?>(null) }
+    var revokeConfirmation by remember { mutableStateOf<CodexSessionFacade.NativeRemoteClient?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
 
     suspend fun refresh() {

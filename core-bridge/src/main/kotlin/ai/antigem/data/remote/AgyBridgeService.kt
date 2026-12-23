@@ -373,14 +373,6 @@ class AgyBridgeService(
     fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> =
         monitorHubStatusImpl(wsUrl)
 
-    suspend fun fetchConversations(
-        searchQuery: String? = null,
-        page: Int = 1,
-        limit: Int = 30,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ): Result<List<AgyConversationSummary>> =
-        fetchConversationsImpl(searchQuery, page, limit, httpBaseUrl)
-
     suspend fun downloadConversationArchive(
         conversationId: String,
         httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
@@ -413,32 +405,4 @@ class AgyBridgeService(
         onLine: (String) -> Unit
     ): Int = cloneRepositoryImpl(repoUrl, name, httpBaseUrl, onLine)
 
-    suspend fun uploadAttachment(
-        filename: String,
-        base64Data: String,
-        projectPath: String? = null,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ): Result<ai.antigem.domain.model.ChatAttachment> =
-        uploadAttachmentImpl(filename, base64Data, projectPath, httpBaseUrl)
-
-    suspend fun fetchConversationMessages(
-        conversationId: String,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ): Result<List<ChatMessage>> =
-        fetchConversationMessagesImpl(conversationId, httpBaseUrl)
-
-    suspend fun prewarm(
-        conversationId: String?,
-        model: String,
-        workspaceDir: String? = null,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ) = prewarmImpl(conversationId, model, workspaceDir, httpBaseUrl)
-
-    suspend fun fetchActiveInstances(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Result<List<AgyActiveInstance>> =
-        fetchActiveInstancesImpl(httpBaseUrl)
-
-    suspend fun terminateInstance(
-        conversationId: String,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ): Boolean = terminateInstanceImpl(conversationId, httpBaseUrl)
 }

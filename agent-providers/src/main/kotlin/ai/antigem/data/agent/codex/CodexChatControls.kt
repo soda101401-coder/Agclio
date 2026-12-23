@@ -30,9 +30,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import ai.antigem.data.agent.codex.CodexChatBackend.*
+import ai.antigem.data.agent.codex.CodexSessionFacade.*
 
-internal fun CodexChatBackend.recordSessionSettings(threadId: String, raw: JsonObject?, fromSettings: Boolean,
+internal fun CodexSessionFacade.recordSessionSettings(threadId: String, raw: JsonObject?, fromSettings: Boolean,
         binding: RustCodexRuntime.Binding?) {
     if (threadId != wantedId || threadId != store.currentConversation.value?.id || raw == null) return
     val sandboxKey = if (fromSettings) "sandboxPolicy" else "sandbox"
@@ -51,12 +51,12 @@ internal fun CodexChatBackend.recordSessionSettings(threadId: String, raw: JsonO
     }
 }
 
-internal fun CodexChatBackend.restorePermissionChoice(conv: Conversation) {
+internal fun CodexSessionFacade.restorePermissionChoice(conv: Conversation) {
     val choice = sessionPermissionChoices[conv.id]
     requestedPermission.value = choice?.takeIf { runCatching { it.scope == permissionScope(conv) }.getOrDefault(false) }?.mode ?: "inherit"
 }
 
-internal fun CodexChatBackend.permissionScope(conv: Conversation) : PermissionScope = PermissionScope(
+internal fun CodexSessionFacade.permissionScope(conv: Conversation) : PermissionScope = PermissionScope(
     conv.id, executionDirectory(conv),
     RustCodexRuntime.runtimeForPaths(application, client.runtimeIdForThread(conv.id))?.identity?.id
         ?: AuthPreferences.currentBridgeHttpUrl,
@@ -64,20 +64,20 @@ internal fun CodexChatBackend.permissionScope(conv: Conversation) : PermissionSc
 )
 
 /** A named profile can mean different permissions on another project or host. */
-internal fun CodexChatBackend.nativePermissionNeedsReviewImpl(): Boolean {
+internal fun CodexSessionFacade.nativePermissionNeedsReviewImpl(): Boolean {
     val mode = requestedPermission.value
     if (CodexPreferences.nativeProfileId(mode) == null) return false
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return true
     return !runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
 }
 
-internal fun CodexChatBackend.permissionScopeError(conv: Conversation, mode: String) : String? {
+internal fun CodexSessionFacade.permissionScopeError(conv: Conversation, mode: String) : String? {
     if (mode == "inherit") return null
     val matches = runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
     return if (matches) null else application.getString(R.string.composer_codex_scope)
 }
 
-internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<List<AgentControl>> {
+internal fun CodexSessionFacade.observeChatOptionsImpl(modelId: String) : Flow<List<AgentControl>> {
     val focused = currentConversation.map { it?.let { conv -> conv.id to conv.workingDirectory } }.distinctUntilChanged()
     val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
     val modes = observeCodexModeControl()
@@ -136,7 +136,7 @@ internal fun CodexChatBackend.observeChatOptionsImpl(modelId: String) : Flow<Lis
     }
 }
 
-internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+internal fun CodexSessionFacade.selectChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
     val conv = currentConversation.value
     if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
         selectedModelId.value != modelId) return
@@ -158,7 +158,7 @@ internal fun CodexChatBackend.selectChatOptionImpl(conversationId: String?, mode
     }
 }
 
-internal fun CodexChatBackend.selectConfirmedChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String, onComplete: (Boolean) -> Unit,) {
+internal fun CodexSessionFacade.selectConfirmedChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String, onComplete: (Boolean) -> Unit,) {
     val conv = currentConversation.value
     if (optionId != "permission-profile" || conv == null || conv.id != conversationId ||
         conv.agent != kind || conv.acpProvider != null || conv.paseo ||
@@ -183,7 +183,7 @@ internal fun CodexChatBackend.selectConfirmedChatOptionImpl(conversationId: Stri
     }
 }
 
-internal fun CodexChatBackend.effortDisplayLabel(effort: String) : String = when (effort.lowercase()) {
+internal fun CodexSessionFacade.effortDisplayLabel(effort: String) : String = when (effort.lowercase()) {
     "none", "off" -> application.getString(R.string.agclio_ui_off)
     "minimal" -> application.getString(R.string.agent_control_minimal)
     "low" -> application.getString(R.string.claude_ui_kit_effort_low)
@@ -195,7 +195,7 @@ internal fun CodexChatBackend.effortDisplayLabel(effort: String) : String = when
     else -> effort
 }
 
-internal fun CodexChatBackend.selectModelImpl(modelId: String, persistPreference: Boolean = true) {
+internal fun CodexSessionFacade.selectModelImpl(modelId: String, persistPreference: Boolean = true) {
     modelSelectionRevision.incrementAndGet()
     val previousEffort = effectiveCodexEffortForTurn(currentConversation.value?.id, _selectedModelId.value).orEmpty()
     if (_selectedModelId.value != modelId) {
@@ -219,7 +219,7 @@ internal fun CodexChatBackend.selectModelImpl(modelId: String, persistPreference
 }
 
 /** Match official TUI catalog/feature/managed-policy constraints; no automatic paid-tier selection. */
-internal fun CodexChatBackend.publishNativeServiceTiers(catalog: Map<String, List<NativeServiceTier>>) {
+internal fun CodexSessionFacade.publishNativeServiceTiers(catalog: Map<String, List<NativeServiceTier>>) {
     _nativeServiceTiers.value = catalog
     val choice = _nativeServiceTierChoice.value ?: return
     val options = catalog[choice.modelId]
@@ -229,7 +229,7 @@ internal fun CodexChatBackend.publishNativeServiceTiers(catalog: Map<String, Lis
     }
 }
 
-internal suspend fun CodexChatBackend.readNativeServiceTiers(models: List<JsonObject>, binding: RustCodexRuntime.Binding?) : Map<String, List<NativeServiceTier>> {
+internal suspend fun CodexSessionFacade.readNativeServiceTiers(models: List<JsonObject>, binding: RustCodexRuntime.Binding?) : Map<String, List<NativeServiceTier>> {
     val advertised = models.filter { it.a("serviceTiers") != null }
     if (advertised.isEmpty()) return emptyMap()
     val flags = nativeFeatures(binding).getOrNull()?.associate { it.name to it.enabled }
@@ -259,7 +259,7 @@ internal suspend fun CodexChatBackend.readNativeServiceTiers(models: List<JsonOb
     }.toMap()
 }
 
-internal fun CodexChatBackend.selectNativeServiceTierImpl(tier: String?) {
+internal fun CodexSessionFacade.selectNativeServiceTierImpl(tier: String?) {
     if (tier == null) {
         _nativeServiceTierChoice.value = null
         return
@@ -270,7 +270,7 @@ internal fun CodexChatBackend.selectNativeServiceTierImpl(tier: String?) {
     _nativeServiceTierChoice.value = NativeServiceTierChoice(preparedCodexScope(conv), model, tier)
 }
 
-internal fun CodexChatBackend.setPersistentModeImpl(conversationId: String, modelId: String, enabled: Boolean) {
+internal fun CodexSessionFacade.setPersistentModeImpl(conversationId: String, modelId: String, enabled: Boolean) {
     val current = store.currentConversation.value ?: return
     if (current.id != conversationId || !isFocusedNativeChat(current) || _selectedModelId.value != modelId) return
     val options = CodexPersistentModeOptions(modelEfforts[modelId].orEmpty())
@@ -290,18 +290,17 @@ internal fun CodexChatBackend.setPersistentModeImpl(conversationId: String, mode
     stageCodexEffort(current, modelId, next)
 }
 
-internal fun CodexChatBackend.selectEffort(effort: String) {
+internal fun CodexSessionFacade.selectEffort(effort: String) {
     val conv = currentConversation.value?.takeIf { isFocusedNativeChat(it) && !it.readOnly } ?: return
     stageCodexEffort(conv, selectedModelId.value, effort)
     if (isCodexDraftId(conv.id)) prefs.setEffort(effort)
 }
 
 /** Apply the actual next-turn settings, without replacing a newer local choice. */
-internal fun CodexChatBackend.observeThreadControls(threadId: String, settings: JsonObject?) {
+internal fun CodexSessionFacade.observeThreadControls(threadId: String, settings: JsonObject?) {
     val model = settings.str("model")?.takeIf { it.isNotBlank() }
     if (model != null) {
-        conversationCatalog.update(threadId, updateFocus = false) { it.copy(modelId = model) }
-    }
+        }
     if (wantedId != threadId || store.currentConversation.value?.id != threadId || settings == null) return
     nativeControlsRevision++
     val submitted = submittedControls
@@ -327,7 +326,7 @@ internal fun CodexChatBackend.observeThreadControls(threadId: String, settings: 
     }
 }
 
-internal suspend fun CodexChatBackend.resolveRustTurnControls(
+internal suspend fun CodexSessionFacade.resolveRustTurnControls(
         mode: String,
         forTurn: Boolean,
         model: String? = null,
@@ -348,10 +347,10 @@ internal suspend fun CodexChatBackend.resolveRustTurnControls(
         ResolvedCodexTurnControls(Json.parseToJsonElement(result.params.toString()).jsonObject, collaborationMode)
     }
 
-internal suspend fun CodexChatBackend.resolveRustPermissionParams(mode: String, forTurn: Boolean) : Result<Pair<JsonObject, JsonObject?>> =
+internal suspend fun CodexSessionFacade.resolveRustPermissionParams(mode: String, forTurn: Boolean) : Result<Pair<JsonObject, JsonObject?>> =
     resolveRustTurnControls(mode, forTurn).map { it.params to it.collaborationMode }
 
-internal fun CodexChatBackend.setPermissionModeImpl(mode: String, expectedConversationId: String?) {
+internal fun CodexSessionFacade.setPermissionModeImpl(mode: String, expectedConversationId: String?) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     if (expectedConversationId != null && conv.id != expectedConversationId) return
     if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
@@ -362,8 +361,8 @@ internal fun CodexChatBackend.setPermissionModeImpl(mode: String, expectedConver
     requestedPermission.value = mode
 }
 
-internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String, expectedConversationId: String?) : Result<Unit> = runCatching {
-    check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
+internal suspend fun CodexSessionFacade.setNativePermissionProfileImpl(id: String, expectedConversationId: String?) : Result<Unit> = runCatching {
+    check(!isStreaming.value && queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
         ?: error(application.getString(R.string.composer_codex_open))
     check(expectedConversationId == null || conv.id == expectedConversationId) { application.getString(R.string.composer_codex_moved) }
@@ -384,7 +383,7 @@ internal suspend fun CodexChatBackend.setNativePermissionProfileImpl(id: String,
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error(application.getString(R.string.composer_codex_changed))
         check(permissionScope(current) == scope) { application.getString(R.string.composer_codex_mismatch) }
-        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
+        check(!isStreaming.value && queuedMessages.value.isEmpty()) { application.getString(R.string.composer_codex_queue) }
         check(permissionSelectionRevision.get() == selectionRevision) { application.getString(R.string.composer_codex_newer) }
         val mode = CodexPreferences.nativeMode(profile.id)
         sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)

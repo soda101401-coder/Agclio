@@ -1,7 +1,7 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.agent.codex.CodexChatBackend.PermissionScope
-import ai.antigem.data.agent.codex.CodexChatBackend.ScopedNativePermission
+import ai.antigem.data.agent.codex.CodexSessionFacade.PermissionScope
+import ai.antigem.data.agent.codex.CodexSessionFacade.ScopedNativePermission
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

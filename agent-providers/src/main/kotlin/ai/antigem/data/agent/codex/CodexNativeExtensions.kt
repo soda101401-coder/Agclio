@@ -21,16 +21,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import ai.antigem.data.agent.codex.CodexChatBackend.*
-import ai.antigem.data.agent.codex.CodexChatBackend.Companion.BUILTIN_COMMANDS
+import ai.antigem.data.agent.codex.CodexSessionFacade.*
+import ai.antigem.data.agent.codex.CodexSessionFacade.Companion.BUILTIN_COMMANDS
 
-internal suspend fun CodexChatBackend.existingBackgroundTerminalBinding(threadId: String) : RustCodexRuntime.Binding? =
+internal suspend fun CodexSessionFacade.existingBackgroundTerminalBinding(threadId: String) : RustCodexRuntime.Binding? =
     if (!client.usesRustRuntime()) null else
         checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
             "无法确认 Codex 会话所属运行环境。"
         })) { "当前 Codex 实例未连接，无法查询后台终端。" }
 
-internal suspend fun CodexChatBackend.nativeBackgroundTerminalsImpl(threadId: String, binding: RustCodexRuntime.Binding?) : Result<List<NativeBackgroundTerminal>> = runCatching {
+internal suspend fun CodexSessionFacade.nativeBackgroundTerminalsImpl(threadId: String, binding: RustCodexRuntime.Binding?) : Result<List<NativeBackgroundTerminal>> = runCatching {
     requireCurrentCodexThread(threadId)
     if (threadId !in created) return@runCatching emptyList()
     val pinned = binding ?: existingBackgroundTerminalBinding(threadId)
@@ -61,7 +61,7 @@ internal suspend fun CodexChatBackend.nativeBackgroundTerminalsImpl(threadId: St
     error("Background terminal discovery exceeded 10 pages")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.terminateNativeBackgroundTerminalImpl(threadId: String, terminal: NativeBackgroundTerminal) : Result<Boolean> = runCatching {
+internal suspend fun CodexSessionFacade.terminateNativeBackgroundTerminalImpl(threadId: String, terminal: NativeBackgroundTerminal) : Result<Boolean> = runCatching {
     requireCurrentCodexThread(threadId)
     val binding = existingBackgroundTerminalBinding(threadId)
     check(terminal.generation == binding?.generation) { "Codex 实例已重启，请重新查询后台终端。" }
@@ -75,7 +75,7 @@ internal suspend fun CodexChatBackend.terminateNativeBackgroundTerminalImpl(thre
     }, binding = binding).getOrThrow().obj().str("terminated")?.toBooleanStrictOrNull() ?: error("Invalid termination response")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.cleanNativeBackgroundTerminalsImpl(threadId: String) : Result<Unit> = runCatching {
+internal suspend fun CodexSessionFacade.cleanNativeBackgroundTerminalsImpl(threadId: String) : Result<Unit> = runCatching {
     requireCurrentCodexThread(threadId)
     check(threadId in created) { "当前会话尚未创建" }
     val binding = existingBackgroundTerminalBinding(threadId)
@@ -85,7 +85,7 @@ internal suspend fun CodexChatBackend.cleanNativeBackgroundTerminalsImpl(threadI
     Unit
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal fun CodexChatBackend.nativeChildStatus(status: JsonObject?, latestTurn: JsonObject? = null) : String =
+internal fun CodexSessionFacade.nativeChildStatus(status: JsonObject?, latestTurn: JsonObject? = null) : String =
     when (val type = status.str("type")) {
         "active" -> {
             val flags = status.a("activeFlags").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
@@ -102,16 +102,16 @@ internal fun CodexChatBackend.nativeChildStatus(status: JsonObject?, latestTurn:
         else -> type ?: "unknown"
     }
 
-internal fun CodexChatBackend.rememberNativeChild(id: String, parentId: String) {
+internal fun CodexSessionFacade.rememberNativeChild(id: String, parentId: String) {
     if (id != parentId && nativeChildParents.size < 2048) nativeChildParents[id] = parentId
 }
 
-internal fun CodexChatBackend.invalidateNativeChildren(parentId: String?) {
+internal fun CodexSessionFacade.invalidateNativeChildren(parentId: String?) {
     if (parentId != null && parentId == wantedId)
         _nativeChildrenRevision.update { it + 1 }
 }
 
-internal fun CodexChatBackend.observeNativeChildEvent(method: String, p: JsonObject, tid: String?) {
+internal fun CodexSessionFacade.observeNativeChildEvent(method: String, p: JsonObject, tid: String?) {
     val parent = wantedId ?: return
     if (method == "thread/started") {
         val thread = p.o("thread")
@@ -135,7 +135,7 @@ internal fun CodexChatBackend.observeNativeChildEvent(method: String, p: JsonObj
     }
 }
 
-internal suspend fun CodexChatBackend.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {
+internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {
     requireCurrentCodexThread(parentId)
     if (parentId !in created) return@runCatching NativeChildInventory(emptyList(), false)
     val binding = client.captureLocalBinding(parentId)
@@ -184,7 +184,7 @@ internal suspend fun CodexChatBackend.nativeChildrenImpl(parentId: String) : Res
     NativeChildInventory(children.values.toList(), truncated)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeChildHistoryImpl(parentId: String, childId: String) : Result<NativeChildHistory> = runCatching {
+internal suspend fun CodexSessionFacade.nativeChildHistoryImpl(parentId: String, childId: String) : Result<NativeChildHistory> = runCatching {
     requireCurrentCodexThread(parentId)
     check(childId.isNotBlank() && childId != parentId)
     val binding = client.captureLocalBinding(parentId)
@@ -219,10 +219,7 @@ internal suspend fun CodexChatBackend.nativeChildHistoryImpl(parentId: String, c
         if (pageIndex == 3) truncated = true
     }
     requireCurrentCodexThread(parentId)
-    val transcript = CodexTranscript(childId, application)
-    transcript.model = thread.str("model")
-    transcript.loadHistory(turns.asReversed(), thread.o("status").str("type") == "active")
-    NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated,
+    NativeChildHistory(projectSimpleCodexTurns(childId, turns.asReversed()), truncated,
         nativeChildStatus(thread.o("status"), turns.firstOrNull()))
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
@@ -230,15 +227,15 @@ internal suspend fun CodexChatBackend.nativeChildHistoryImpl(parentId: String, c
  * Inspect user/project rule files in the exact local Codex runtime.
  * This is a file inventory, not a claim to enumerate every managed policy.
  */
-internal fun CodexChatBackend.ruleCwd() : String? = store.currentConversation.value
+internal fun CodexSessionFacade.ruleCwd() : String? = store.currentConversation.value
     ?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
 
-internal suspend fun <T : Any> CodexChatBackend.withRuleBinding(action: suspend (RustCodexRuntime.Binding) -> T) : T =
+internal suspend fun <T : Any> CodexSessionFacade.withRuleBinding(action: suspend (RustCodexRuntime.Binding) -> T) : T =
     kotlinx.coroutines.withTimeoutOrNull(30_000L) {
         RustCodexRuntime.withExistingBinding(application, action = action)
     } ?: error("规则操作超时，请刷新后重试。")
 
-internal suspend fun CodexChatBackend.ruleDirectories(binding: RustCodexRuntime.Binding, cwd: String?) : Map<String, String> {
+internal suspend fun CodexSessionFacade.ruleDirectories(binding: RustCodexRuntime.Binding, cwd: String?) : Map<String, String> {
     val layers = client.readOnBinding(binding, "config/read", buildJsonObject {
         put("includeLayers", true)
         cwd?.let { put("cwd", it) }
@@ -258,7 +255,7 @@ internal suspend fun CodexChatBackend.ruleDirectories(binding: RustCodexRuntime.
     return dirs
 }
 
-internal suspend fun CodexChatBackend.ruleInventory(binding: RustCodexRuntime.Binding) : NativeRuleInventory {
+internal suspend fun CodexSessionFacade.ruleInventory(binding: RustCodexRuntime.Binding) : NativeRuleInventory {
     val cwd = ruleCwd()
     val dirs = ruleDirectories(binding, cwd)
     val found = linkedMapOf<String, NativeRuleFile>()
@@ -289,7 +286,7 @@ internal suspend fun CodexChatBackend.ruleInventory(binding: RustCodexRuntime.Bi
     return NativeRuleInventory(found.values.toList(), diagnostics, truncated)
 }
 
-internal suspend fun CodexChatBackend.checkRuleFile(binding: RustCodexRuntime.Binding, file: NativeRuleFile) {
+internal suspend fun CodexSessionFacade.checkRuleFile(binding: RustCodexRuntime.Binding, file: NativeRuleFile) {
     check(file.bindingId == binding.bindingId && ruleCwd() == file.cwd) {
         "运行环境或工作目录已切换，请刷新。"
     }
@@ -306,7 +303,7 @@ internal suspend fun CodexChatBackend.checkRuleFile(binding: RustCodexRuntime.Bi
     check(size in 0..262144) { "规则文件超过 256 KiB 的检查上限。" }
 }
 
-internal suspend fun CodexChatBackend.readRuleText(binding: RustCodexRuntime.Binding, file: NativeRuleFile) : String {
+internal suspend fun CodexSessionFacade.readRuleText(binding: RustCodexRuntime.Binding, file: NativeRuleFile) : String {
     val encoded = client.readOnBinding(binding, "fs/readFile", buildJsonObject { put("path", file.path) },
         timeoutMs = 4_000).obj().str("dataBase64") ?: error("Invalid rule file response")
     check(encoded.length <= 350000) { "规则文件过大。" }
@@ -316,7 +313,7 @@ internal suspend fun CodexChatBackend.readRuleText(binding: RustCodexRuntime.Bin
     return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
 }
 
-internal suspend fun CodexChatBackend.nativeRuleTextImpl(file: NativeRuleFile) : Result<String> = runCatching {
+internal suspend fun CodexSessionFacade.nativeRuleTextImpl(file: NativeRuleFile) : Result<String> = runCatching {
     withRuleBinding { binding ->
         checkRuleFile(binding, file)
         readRuleText(binding, file).also {
@@ -325,7 +322,7 @@ internal suspend fun CodexChatBackend.nativeRuleTextImpl(file: NativeRuleFile) :
     }
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.evaluateNativeRuleImpl(file: NativeRuleFile, expectedText: String, tokens: List<String>) : Result<NativeRuleEvaluation> = runCatching {
+internal suspend fun CodexSessionFacade.evaluateNativeRuleImpl(file: NativeRuleFile, expectedText: String, tokens: List<String>) : Result<NativeRuleEvaluation> = runCatching {
     check(tokens.isNotEmpty() && tokens.size <= 64 && tokens.all { it.isNotEmpty() && it.length <= 4096 && '\u0000' !in it })
     withRuleBinding { binding ->
         checkRuleFile(binding, file)
@@ -344,7 +341,7 @@ internal suspend fun CodexChatBackend.evaluateNativeRuleImpl(file: NativeRuleFil
     }
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeExtensionScope(settingsTarget: String? = null) : Pair<RustCodexRuntime.Binding?, String?> {
+internal suspend fun CodexSessionFacade.nativeExtensionScope(settingsTarget: String? = null) : Pair<RustCodexRuntime.Binding?, String?> {
     val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && !it.isCloud } else null
     val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
     val project = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
@@ -353,13 +350,13 @@ internal suspend fun CodexChatBackend.nativeExtensionScope(settingsTarget: Strin
     return binding to cwd
 }
 
-internal fun CodexChatBackend.nativePluginSettingsCwdImpl(binding: RustCodexRuntime.Binding?) : String? {
+internal fun CodexSessionFacade.nativePluginSettingsCwdImpl(binding: RustCodexRuntime.Binding?) : String? {
     val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")
         ?.takeIf { it.startsWith("/") } ?: return null
     return binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path
 }
 
-internal suspend fun CodexChatBackend.nativeSkillsImpl(force: Boolean, settingsTarget: String?) : Result<List<NativeSkill>> = runCatching {
+internal suspend fun CodexSessionFacade.nativeSkillsImpl(force: Boolean, settingsTarget: String?) : Result<List<NativeSkill>> = runCatching {
     val (binding, cwd) = nativeExtensionScope(settingsTarget)
     val res = client.rpc("skills/list", buildJsonObject {
         cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
@@ -379,7 +376,7 @@ internal suspend fun CodexChatBackend.nativeSkillsImpl(force: Boolean, settingsT
     }.distinctBy { it.path }
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.setNativeSkillEnabledImpl(path: String, enabled: Boolean, settingsTarget: String) : Result<Unit> = runCatching {
+internal suspend fun CodexSessionFacade.setNativeSkillEnabledImpl(path: String, enabled: Boolean, settingsTarget: String) : Result<Unit> = runCatching {
     val binding = mcpBinding(null, settingsTarget)
     client.rpc("skills/config/write", buildJsonObject {
         put("path", path)
@@ -389,7 +386,7 @@ internal suspend fun CodexChatBackend.setNativeSkillEnabledImpl(path: String, en
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 /** Native plugin IDs and configured MCP server names; no second plugin registry. */
-internal suspend fun CodexChatBackend.nativeExtensionItems() : List<ai.antigem.data.remote.SlashCommandItem> {
+internal suspend fun CodexSessionFacade.nativeExtensionItems() : List<ai.antigem.data.remote.SlashCommandItem> {
     val (binding, cwd) = nativeExtensionScope()
     val params = buildJsonObject {
         cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
@@ -426,7 +423,7 @@ internal suspend fun CodexChatBackend.nativeExtensionItems() : List<ai.antigem.d
     return plugins + mcp
 }
 
-internal fun CodexChatBackend.refreshSkillsImpl(force: Boolean, includeExtensions: Boolean) {
+internal fun CodexSessionFacade.refreshSkillsImpl(force: Boolean, includeExtensions: Boolean) {
     skillsJob?.cancel()
     skillPaths = emptyMap()
     _slashCommands.value = BUILTIN_COMMANDS
@@ -459,7 +456,7 @@ internal fun CodexChatBackend.refreshSkillsImpl(force: Boolean, includeExtension
 }
 
 /** Runs a Codex command typed as a message ("/compact", "/review …", "/fork"); false when it is not one. */
-internal fun CodexChatBackend.runCommand(conv: Conversation, text: String) : Boolean {
+internal fun CodexSessionFacade.runCommand(conv: Conversation, text: String) : Boolean {
     if (!text.startsWith("/")) return false
     val name = text.substringBefore(' ').lowercase()
     val arg = text.substringAfter(' ', "").trim()
@@ -474,56 +471,28 @@ internal fun CodexChatBackend.runCommand(conv: Conversation, text: String) : Boo
     return true
 }
 
-internal fun CodexChatBackend.compactImpl() {
-    val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
-    backendScope.launch(worker) {
-        if (id !in created) { _toasts.tryEmit("暂无可压缩的内容。"); return@launch }
-        if (transcript.isTurnActive || transcript.isCompacting) { _toasts.tryEmit("请先等待回复完成"); return@launch }
-        if (attachedId == id) {
-            transcript.awaitingStart = true
-            transcript.isCompacting = true
-            emitNow()
-        }
-        _isStreaming.value = true
-        client.rpc("thread/compact/start", buildJsonObject { put("threadId", id) })
-            .onFailure {
-                if (attachedId == id) {
-                    transcript.awaitingStart = false
-                    transcript.isCompacting = false
-                    emitNow()
-                }
-                _isStreaming.value = false
-                _toasts.tryEmit("无法压缩：${it.message}")
-            }
-    }
+internal fun CodexSessionFacade.compactImpl() {
+    val id = attachedId ?: run { _toasts.tryEmit("暂无可压缩的内容。"); return }
+    if (isStreaming.value) { _toasts.tryEmit("请先等待回复完成"); return }
+    rustBackend.compactConversation(id) { msg -> _toasts.tryEmit("无法压缩：$msg") }
 }
 
-internal fun CodexChatBackend.startReviewImpl(instructions: String?) {
+internal fun CodexSessionFacade.startReviewImpl(instructions: String?) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     backendScope.launch(worker) {
-        if (transcript.isTurnActive) { _toasts.tryEmit("请先等待回复完成"); return@launch }
-        val id = if (conv.id in created) conv.id else createThread(conv) ?: return@launch
-        if (attachedId == id) {
-            transcript.awaitingStart = true
-            emitNow()
-        }
-        _isStreaming.value = true
+        if (isStreaming.value) { _toasts.tryEmit("请先等待回复完成"); return@launch }
+        val id = attachedId ?: createThread(conv) ?: return@launch
         client.rpc("review/start", buildJsonObject {
             put("threadId", id)
             put("target", if (instructions == null) buildJsonObject { put("type", "uncommittedChanges") }
             else buildJsonObject { put("type", "custom"); put("instructions", instructions) })
         }).onFailure {
-            if (attachedId == id) {
-                transcript.awaitingStart = false
-                emitNow()
-            }
-            _isStreaming.value = false
             _toasts.tryEmit("无法启动审查：${it.message}")
         }
     }
 }
 
-internal suspend fun CodexChatBackend.mcpBinding(threadId: String?, expectedTarget: String) : RustCodexRuntime.Binding? {
+internal suspend fun CodexSessionFacade.mcpBinding(threadId: String?, expectedTarget: String) : RustCodexRuntime.Binding? {
     check(threadId == null || threadId in created) { "请先连接 Codex 会话。" }
     if (threadId == null || AuthPreferences.isRemoteEndpoint() || expectedTarget.startsWith("remote:")) {
         check(expectedTarget == mcpSettingsTarget()) { "MCP 设置环境已变化，请刷新。" }
@@ -533,14 +502,14 @@ internal suspend fun CodexChatBackend.mcpBinding(threadId: String?, expectedTarg
     return binding
 }
 
-internal fun CodexChatBackend.checkMcpSettingsBinding(binding: RustCodexRuntime.Binding?, expectedTarget: String) {
+internal fun CodexSessionFacade.checkMcpSettingsBinding(binding: RustCodexRuntime.Binding?, expectedTarget: String) {
     check(expectedTarget == mcpSettingsTarget() && (binding == null ||
         (binding.runtime.id == expectedTarget && RustCodexRuntime.isActiveBinding(application, binding)))) {
         "MCP 设置环境或服务已变化，请刷新。"
     }
 }
 
-internal suspend fun CodexChatBackend.mcpListImpl(threadId: String?, expectedTarget: String) : Result<List<McpServer>> = runCatching {
+internal suspend fun CodexSessionFacade.mcpListImpl(threadId: String?, expectedTarget: String) : Result<List<McpServer>> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
     val cwd = store.currentConversation.value?.takeIf { it.id == threadId }
         ?.let { executionDirectory(it, binding?.runtime) }
@@ -608,7 +577,7 @@ internal suspend fun CodexChatBackend.mcpListImpl(threadId: String?, expectedTar
     }
 }
 
-internal suspend fun CodexChatBackend.startMcpOAuthImpl(name: String, threadId: String?, expectedTarget: String) : Result<String> = runCatching {
+internal suspend fun CodexSessionFacade.startMcpOAuthImpl(name: String, threadId: String?, expectedTarget: String) : Result<String> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
     if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
     val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
@@ -624,12 +593,12 @@ internal suspend fun CodexChatBackend.startMcpOAuthImpl(name: String, threadId: 
     url
 }
 
-internal suspend fun CodexChatBackend.configuredMcpServersImpl(binding: RustCodexRuntime.Binding?, cwd: String?) : Result<JsonObject> = runCatching {
+internal suspend fun CodexSessionFacade.configuredMcpServersImpl(binding: RustCodexRuntime.Binding?, cwd: String?) : Result<JsonObject> = runCatching {
     client.rpc("config/read", buildJsonObject { put("includeLayers", false); cwd?.let { put("cwd", it) } }, binding = binding).getOrThrow().obj()
         .o("config").o("mcp_servers") ?: JsonObject(emptyMap())
 }
 
-internal suspend fun CodexChatBackend.writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
+internal suspend fun CodexSessionFacade.writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
         editing: Boolean = false, phonePreset: Boolean = false) : Result<Unit> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
     val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
@@ -680,7 +649,7 @@ internal suspend fun CodexChatBackend.writeMcp(name: String, value: JsonElement,
     Unit
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.addLocalMcpImpl(name: String, command: List<String>, env: Map<String, String>, expectedTarget: String, threadId: String?, enabled: Boolean?, editing: Boolean) : Result<Unit> {
+internal suspend fun CodexSessionFacade.addLocalMcpImpl(name: String, command: List<String>, env: Map<String, String>, expectedTarget: String, threadId: String?, enabled: Boolean?, editing: Boolean) : Result<Unit> {
     if (command.isEmpty()) return Result.failure(IllegalArgumentException("命令为空"))
     return writeMcp(name, buildJsonObject {
         put("command", command.first())
@@ -690,7 +659,7 @@ internal suspend fun CodexChatBackend.addLocalMcpImpl(name: String, command: Lis
     }, expectedTarget, threadId, editing)
 }
 
-internal suspend fun CodexChatBackend.addRemoteMcpImpl(name: String, url: String, headers: Map<String, String>, expectedTarget: String, threadId: String?, enabled: Boolean?, editing: Boolean) : Result<Unit> =
+internal suspend fun CodexSessionFacade.addRemoteMcpImpl(name: String, url: String, headers: Map<String, String>, expectedTarget: String, threadId: String?, enabled: Boolean?, editing: Boolean) : Result<Unit> =
     writeMcp(name, buildJsonObject {
         put("url", url)
         if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))

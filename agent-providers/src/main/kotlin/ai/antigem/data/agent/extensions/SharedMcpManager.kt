@@ -13,7 +13,7 @@ import kotlinx.coroutines.NonCancellable
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.daemon.IdeApiClient
@@ -79,7 +79,7 @@ class SharedMcpManager(
     context: Context,
     private val agy: AgyMcpManager,
     private val claude: ClaudeConfigManager?,
-    private val codex: CodexChatBackend?,
+    private val codex: CodexSessionFacade?,
     private val openCode: OpenCodeSessionFacade?,
     private val enabledAgents: Set<AgentKind>,
     private val dsh: DshChatBackend? = null

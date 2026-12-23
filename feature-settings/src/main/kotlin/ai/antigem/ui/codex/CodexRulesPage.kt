@@ -2,7 +2,7 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -22,14 +22,14 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CodexRulesPage(backend: CodexChatBackend) {
+internal fun CodexRulesPage(backend: CodexSessionFacade) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleInventory?>(null) }
-    var selected by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleFile?>(null) }
+    var inventory by remember(backend) { mutableStateOf<CodexSessionFacade.NativeRuleInventory?>(null) }
+    var selected by remember(backend) { mutableStateOf<CodexSessionFacade.NativeRuleFile?>(null) }
     var content by remember(backend) { mutableStateOf<String?>(null) }
     var arguments by remember(backend) { mutableStateOf("") }
-    var result by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleEvaluation?>(null) }
+    var result by remember(backend) { mutableStateOf<CodexSessionFacade.NativeRuleEvaluation?>(null) }
     val pageOperation = rememberSettingsOperation(backend)
     val busy by pageOperation.busy
     var error by remember(backend) { mutableStateOf<String?>(null) }

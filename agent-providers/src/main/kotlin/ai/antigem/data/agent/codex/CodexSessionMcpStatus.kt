@@ -25,7 +25,7 @@ data class CodexSessionMcpStatus(
 )
 
 /** Reads only an existing local thread and generation; never starts a CLI or queries global configuration. */
-suspend fun CodexChatBackend.readSessionMcpStatus(threadId: String): CodexSessionMcpStatus? {
+suspend fun CodexSessionFacade.readSessionMcpStatus(threadId: String): CodexSessionMcpStatus? {
     fun currentThread() = store.currentConversation.value?.let {
         it.id == threadId && it.agent == AgentKind.CODEX && it.acpProvider == null && !it.isCloud
     } == true

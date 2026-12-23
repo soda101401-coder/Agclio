@@ -134,7 +134,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Codex: one `codex app-server` on the bridge for all its chats (OpenAI's Codex CLI, ChatGPT sign-in). */
     internal val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
-    val codexBackend = ai.antigem.data.agent.codex.CodexChatBackend(application, viewModelScope, store, codexPrefs)
+    val codexBackend = ai.antigem.data.agent.codex.CodexSessionFacade(application, viewModelScope, store, codexPrefs, rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX))
     /** DeepSeek Harness (dsh web): on-device or remote DSH engine with official DeepSeek Account OAuth login. */
     private val dshNativeChat: ai.antigem.data.agent.dsh.DshNativeChat = ai.antigem.data.agent.dsh.DshNativeChat(
         rustSessionHub.backend(ai.antigem.data.session.ProviderId.DSH), rustSessionHub.dshClient,
@@ -154,18 +154,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         agy = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
         claude = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE),
         openCode = rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE),
-        codex = codexBackend,
+        codex = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX),
         acp = acpBackend,
         dsh = dshBackend,
-        useRustDsh = dshBackend::usesNativeChat,
         rustHub = rustSessionHub,
     )
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
         when (backendRegistry.ownerOf(conversation)) {
             AgentBackendRegistry.Owner.NATIVE -> (conversation?.agent ?: draftAgent).let { agent ->
-                if (agent == AgentKind.DSH) dshBackend
-                else backendRegistry.backendOf(agent) as? ai.antigem.data.agent.AgentChatOptionsBackend
+                when (agent) {
+                    AgentKind.DSH -> dshBackend
+                    AgentKind.CODEX -> codexBackend
+                    else -> backendRegistry.backendOf(agent) as? ai.antigem.data.agent.AgentChatOptionsBackend
+                }
             }
             else -> null
         }

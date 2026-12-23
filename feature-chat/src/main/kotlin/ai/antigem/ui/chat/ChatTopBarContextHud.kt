@@ -6,7 +6,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.data.preferences.AppBuildConfig
 import androidx.compose.runtime.collectAsState
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionMcpServer
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
 import ai.antigem.data.agent.codex.readSessionMcpStatus
@@ -82,7 +82,7 @@ import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 internal class TopBarContextHudState {
     val pull = HudPull()
     var conversation by mutableStateOf<Conversation?>(null)
-    var codexBackend by mutableStateOf<CodexChatBackend?>(null)
+    var codexBackend by mutableStateOf<CodexSessionFacade?>(null)
     var agentLabel by mutableStateOf("")
     var activeAgent by mutableStateOf(AgentKind.AGY)
     var activeAcpBrand by mutableStateOf<ChatAcpBrand?>(null)

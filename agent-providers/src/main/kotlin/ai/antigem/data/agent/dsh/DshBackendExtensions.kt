@@ -634,8 +634,6 @@ internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: Stri
     }
     withContext(transcriptWorker) {
         localCompactingSessionId = sid
-        refreshRunState(sid)
-        updateTelemetry(sid, _messages.value)
     }
     try {
         client.executeCommand(sid, commandLine)
@@ -643,8 +641,6 @@ internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: Stri
         withContext(NonCancellable + transcriptWorker) {
             if (localCompactingSessionId == sid) {
                 localCompactingSessionId = null
-                refreshRunState(sid)
-                updateTelemetry(sid, _messages.value)
             }
         }
     }

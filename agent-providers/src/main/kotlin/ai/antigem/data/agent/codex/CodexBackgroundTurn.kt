@@ -22,32 +22,32 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Observe or interrupt one already-running native turn. Never start or rediscover a host. */
-suspend fun CodexChatBackend.captureBackgroundTurn(conversation: Conversation, modelId: String): LiveBackgroundTurn? =
+suspend fun CodexSessionFacade.captureBackgroundTurn(conversation: Conversation, modelId: String): LiveBackgroundTurn? =
     withContext(worker) {
         val id = conversation.id
         if (conversation.agent != AgentKind.CODEX || conversation.acpProvider != null || conversation.paseo ||
             conversation.readOnly || conversation.isCloud || id.startsWith("codex-new-") ||
-            attachedId != id || wantedId != id || id !in created || store.currentConversation.value?.id != id ||
+            attachedId != id || wantedId != id || store.currentConversation.value?.id != id ||
             AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode
         ) return@withContext null
         val runtimeId = client.runtimeIdForThread(id) ?: return@withContext null
         val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return@withContext null
-        val turnId = transcript.activeTurnId ?: return@withContext null
-        if (modelId.isBlank() || transcript.turns[turnId]?.model != modelId) return@withContext null
+        val turnId = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId") ?: return@withContext null
+        if (modelId.isBlank() || !rustBackend.isStreaming.value) return@withContext null
         val profile = AgentPersistentStorage.activeProfile(application)
         val permissions = permissionMode.value
         val directorySetting = directoryPreferences.getString("cwd:$id", null)
         val workspaceSetting = directoryPreferences.getString("workspace:$id", null)
 
         fun sameTurn(): Boolean {
-            val observed = if (attachedId == id) transcript else shadows[id]
+            val activeTurn = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId")
             return !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
                 AgentPersistentStorage.activeProfile(application) == profile && permissionMode.value == permissions &&
                 client.runtimeIdForThread(id) == runtimeId &&
                 directoryPreferences.getString("cwd:$id", null) == directorySetting &&
                 directoryPreferences.getString("workspace:$id", null) == workspaceSetting &&
                 RustCodexRuntime.isActiveBinding(application, binding) &&
-                observed != null && observed.activeTurnId == turnId && observed.turns[turnId]?.model == modelId
+                rustBackend.isStreaming.value && activeTurn == turnId
         }
 
         suspend fun identity(): BackgroundNativeScope? {
@@ -78,12 +78,10 @@ suspend fun CodexChatBackend.captureBackgroundTurn(conversation: Conversation, m
             readback = readback,
             terminalEvidence = {
                 withContext(worker) {
-                    // Never infer completion simply from disappearance, or use a newer turn.
-                    val observed = if (attachedId == id) transcript else shadows[id]
                     if (!RustCodexRuntime.isActiveBinding(application, binding) ||
                         AgentPersistentStorage.activeProfile(application) != profile ||
                         client.runtimeIdForThread(id) != runtimeId) null
-                    else codexTerminalPhase(observed?.turns?.get(turnId)?.status)
+                    else null
                 }
             })
     }
@@ -95,7 +93,7 @@ private data class BackgroundNativeScope(
     val status: JsonObject?,
 )
 
-private suspend fun CodexChatBackend.readBackgroundScope(id: String, binding: RustCodexRuntime.Binding): BackgroundNativeScope? {
+private suspend fun CodexSessionFacade.readBackgroundScope(id: String, binding: RustCodexRuntime.Binding): BackgroundNativeScope? {
     return try {
         val account = client.readOnBinding(binding, "account/read", buildJsonObject { put("refreshToken", false) }, 4_000)
             .obj().o("account")
@@ -112,7 +110,7 @@ private suspend fun CodexChatBackend.readBackgroundScope(id: String, binding: Ru
     catch (_: Exception) { null }
 }
 
-private fun CodexChatBackend.backgroundStableScope(binding: RustCodexRuntime.Binding, id: String,
+private fun CodexSessionFacade.backgroundStableScope(binding: RustCodexRuntime.Binding, id: String,
     native: BackgroundNativeScope): String? {
     val project = BackgroundChatTurn.projectScope(application, binding.runtime, native.directory) ?: return null
     return BackgroundChatTurn.fingerprint("codex-readback-v1", id, project,
@@ -144,7 +142,7 @@ internal fun codexBackgroundEvidence(thread: String, key: String, nativeStatus: 
 }
 
 /** Original-chat readback only. Looking up an outcome does not load/resume/send or revive a lease. */
-suspend fun CodexChatBackend.readBackgroundTurn(conversation: Conversation, expected: BackgroundReadback): BackgroundTurnPhase? =
+suspend fun CodexSessionFacade.readBackgroundTurn(conversation: Conversation, expected: BackgroundReadback): BackgroundTurnPhase? =
     withContext(worker) {
         val id = conversation.id
         fun focused() = !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&

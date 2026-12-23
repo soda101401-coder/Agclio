@@ -87,47 +87,6 @@ internal suspend fun DshBackendService.changeComposerPlanMode(
     }
 }
 
-internal suspend fun DshBackendService.observeDshSessionControls(sessionId: String, transcript: DshTranscript) {
-    val target = dshSessionTarget(sessionId) ?: return
-    val client = target.client
-    val args = client.requestArgs { put("sessionId", target.nativeId) }
-    try {
-        client.watchStream("session/observeProjections", args) { it as? JsonObject }.collect { frame ->
-            if (dshSessionTarget(sessionId) != target || activeTranscript !== transcript) return@collect
-            val projection = transcript.controlProjection
-            val changed = when (frame.str("type")) {
-                "ready" -> {
-                    // Subscribe first; updates queued during the read carry their own sequence.
-                    val baseline = client.call("session/projections", args) as? JsonObject
-                    if (dshSessionTarget(sessionId) != target || activeTranscript !== transcript) return@collect
-                    baseline?.let(projection::acceptBaseline) == true
-                }
-                "projection" -> projection.acceptChange(frame)
-                else -> false
-            }
-            if (changed) publishDshSessionControls(sessionId, transcript)
-        }
-    } catch (failure: CancellationException) {
-        throw failure
-    } catch (failure: DshRemoteException) {
-        if (failure.code != "gateway/invocation-unavailable") {
-            Log.w(TAG, "DSH session projection failed: ${failure.message}")
-        }
-        // Only an unimplemented endpoint uses the original follow baseline/events without a retry.
-    } catch (failure: Exception) {
-        Log.w(TAG, "DSH session projection interrupted: ${failure.message}")
-    }
-}
-
-internal fun DshBackendService.publishDshSessionControls(sessionId: String, transcript: DshTranscript) {
-    if (_currentConversation.value?.id != sessionId || activeTranscript !== transcript) return
-    val projection = transcript.controlProjection
-    _sessionControls.value = DshSessionControlState(sessionId, projection.plan, projection.model, projection.modelKnown)
-    _activePermissionPreset.value = transcript.currentPermissionPreset.orEmpty()
-    _activeAgentPreset.value = projection.agentPreset.orEmpty()
-    agentPresetLock.value = transcript.agentPresetLock
-}
-
 internal suspend fun DshBackendService.selectModelImpl(
     compositeModelId: String, reasoningEffort: String?, conversationId: String?, binding: AgentControlBinding?,
 ): Result<Unit> = changeDshModelSelection(conversationId, compositeModelId, reasoningEffort, expectedModel = null, binding = binding)
@@ -167,13 +126,6 @@ private suspend fun DshBackendService.changeDshModelSelection(
         val selected = if (target != null) {
             target.client.selectConfirmedModel(target.nativeId, provider, name, validatedEffort).also { checkOwner(afterModelWrite = expectedModel == null) }
         } else DshModelSelection(provider, name, validatedEffort)
-        if (target != null) withContext(transcriptWorker) {
-            checkOwner(afterModelWrite = expectedModel == null)
-            val transcript = activeTranscript?.takeIf { it.conversationId == target.id }
-            if (transcript?.controlProjection?.acceptLegacyModelAcknowledgement(selected) == true) {
-                publishDshSessionControls(target.id, transcript)
-            }
-        }
         preferences.setSelectedModel(selected.compositeId)
         preferences.setReasoningEffort(selected.reasoningEffort.orEmpty())
     }

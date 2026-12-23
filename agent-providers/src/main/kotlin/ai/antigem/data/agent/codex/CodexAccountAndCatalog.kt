@@ -26,9 +26,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import ai.antigem.data.agent.codex.CodexChatBackend.*
+import ai.antigem.data.agent.codex.CodexSessionFacade.*
 
-internal suspend fun CodexChatBackend.refreshStatusImpl(showProgress: Boolean) {
+internal suspend fun CodexSessionFacade.refreshStatusImpl(showProgress: Boolean) {
     val origin = defaultAccountScope()
     if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
     val usesRust = client.usesRustRuntime()
@@ -64,11 +64,11 @@ internal suspend fun CodexChatBackend.refreshStatusImpl(showProgress: Boolean) {
         }
 }
 
-internal fun CodexChatBackend.defaultAccountScope() : String =
+internal fun CodexSessionFacade.defaultAccountScope() : String =
     if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
     else ai.antigem.data.local.RuntimeEnvironments.current(application).id
 
-internal suspend fun CodexChatBackend.refreshAccountImpl(ignoreTransientFailure: Boolean) {
+internal suspend fun CodexSessionFacade.refreshAccountImpl(ignoreTransientFailure: Boolean) {
     val origin = defaultAccountScope()
     // Status/settings reads must not reacquire a CLI between observing it and issuing the RPC.
     val binding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application, origin) ?: return
@@ -76,7 +76,7 @@ internal suspend fun CodexChatBackend.refreshAccountImpl(ignoreTransientFailure:
     refreshAccountOn(binding, origin, ignoreTransientFailure)
 }
 
-internal suspend fun CodexChatBackend.refreshAccountOn(binding: RustCodexRuntime.Binding?, origin: String,
+internal suspend fun CodexSessionFacade.refreshAccountOn(binding: RustCodexRuntime.Binding?, origin: String,
         ignoreTransientFailure: Boolean = false) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding)
     if (!current()) return
@@ -99,7 +99,7 @@ internal suspend fun CodexChatBackend.refreshAccountOn(binding: RustCodexRuntime
         }
 }
 
-internal fun CodexChatBackend.nativeAccountState(response: JsonObject?) : CodexState = when {
+internal fun CodexSessionFacade.nativeAccountState(response: JsonObject?) : CodexState = when {
     response?.o("account") != null -> CodexState.READY
     response?.str("requiresOpenaiAuth") == "true" -> CodexState.SIGNED_OUT
     response?.str("requiresOpenaiAuth") == "false" -> CodexState.READY
@@ -107,7 +107,7 @@ internal fun CodexChatBackend.nativeAccountState(response: JsonObject?) : CodexS
 }
 
 /** Reads the usage limits again shortly (a burst of finished turns asks once). */
-internal fun CodexChatBackend.refreshRateLimitsSoon(binding: RustCodexRuntime.Binding?) {
+internal fun CodexSessionFacade.refreshRateLimitsSoon(binding: RustCodexRuntime.Binding?) {
     if (limitsJob?.isActive == true) return
     val origin = defaultAccountScope()
     val account = _account.value
@@ -117,7 +117,7 @@ internal fun CodexChatBackend.refreshRateLimitsSoon(binding: RustCodexRuntime.Bi
     }
 }
 
-internal suspend fun CodexChatBackend.refreshRateLimitsImpl() {
+internal suspend fun CodexSessionFacade.refreshRateLimitsImpl() {
     val origin = defaultAccountScope()
     val binding = if (client.usesRustRuntime()) {
         RustCodexRuntime.existingBinding(application, origin) ?: return
@@ -125,7 +125,7 @@ internal suspend fun CodexChatBackend.refreshRateLimitsImpl() {
     refreshRateLimitsOn(binding, origin, _account.value)
 }
 
-internal suspend fun CodexChatBackend.refreshRateLimitsOn(binding: RustCodexRuntime.Binding?, origin: String, account: CodexAccount?) {
+internal suspend fun CodexSessionFacade.refreshRateLimitsOn(binding: RustCodexRuntime.Binding?, origin: String, account: CodexAccount?) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding) && _account.value == account
     if (!current() || account == null) return
     client.rpc("account/rateLimits/read", binding = binding).onSuccess { res ->
@@ -133,7 +133,7 @@ internal suspend fun CodexChatBackend.refreshRateLimitsOn(binding: RustCodexRunt
     }
 }
 
-internal fun CodexChatBackend.limitsOfImpl(o: JsonObject?) : CodexRateLimits? {
+internal fun CodexSessionFacade.limitsOfImpl(o: JsonObject?) : CodexRateLimits? {
     if (o == null) return null
     fun window(w: JsonObject?) = w?.let { raw ->
         raw.dbl("usedPercent")?.let { used -> CodexLimitWindow(used, raw.long("windowDurationMins"), raw.long("resetsAt")) }
@@ -141,14 +141,14 @@ internal fun CodexChatBackend.limitsOfImpl(o: JsonObject?) : CodexRateLimits? {
     return CodexRateLimits(window(o.o("primary")), window(o.o("secondary")), o.str("planType"))
 }
 
-internal fun CodexChatBackend.publishLogin() {
+internal fun CodexSessionFacade.publishLogin() {
     val selected = RustCodexRuntime.existingBinding(application)
     _login.value = if (AuthPreferences.isRemoteEndpoint()) loginAttempts[null]
         else selected?.let { loginAttempts[it] }
     _startingLogin.value = defaultAccountScope() in startingLogin
 }
 
-internal fun CodexChatBackend.startLoginImpl(deviceCode: Boolean) {
+internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
     val origin = defaultAccountScope()
     backendScope.launch(Dispatchers.IO) {
         val acquired = withContext(worker) {
@@ -205,7 +205,7 @@ internal fun CodexChatBackend.startLoginImpl(deviceCode: Boolean) {
     }
 }
 
-internal fun CodexChatBackend.nativeLogin(result: JsonObject?, binding: RustCodexRuntime.Binding?) : CodexLogin? {
+internal fun CodexSessionFacade.nativeLogin(result: JsonObject?, binding: RustCodexRuntime.Binding?) : CodexLogin? {
     val id = result.str("loginId")?.takeIf(String::isNotBlank) ?: return null
     val browser = result.str("authUrl")?.takeIf(String::isNotBlank)
     if (browser != null) return CodexLogin(id, browser, null, binding)
@@ -214,7 +214,7 @@ internal fun CodexChatBackend.nativeLogin(result: JsonObject?, binding: RustCode
     return CodexLogin(id, url, code, binding)
 }
 
-internal fun CodexChatBackend.cancelLoginImpl() {
+internal fun CodexSessionFacade.cancelLoginImpl() {
     val login = _login.value ?: return
     val origin = defaultAccountScope()
     backendScope.launch(worker) {
@@ -237,7 +237,7 @@ internal fun CodexChatBackend.cancelLoginImpl() {
     }
 }
 
-internal fun CodexChatBackend.completeLogin(id: String, params: JsonObject, binding: RustCodexRuntime.Binding?) {
+internal fun CodexSessionFacade.completeLogin(id: String, params: JsonObject, binding: RustCodexRuntime.Binding?) {
     if (loginAttempts[binding]?.loginId != id) {
         val origin = binding?.runtime?.id ?: defaultAccountScope()
         if (origin in startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[binding to id] = params
@@ -253,7 +253,7 @@ internal fun CodexChatBackend.completeLogin(id: String, params: JsonObject, bind
     }
 }
 
-internal fun CodexChatBackend.finishSuccessfulLogin(binding: RustCodexRuntime.Binding?) {
+internal fun CodexSessionFacade.finishSuccessfulLogin(binding: RustCodexRuntime.Binding?) {
     _toasts.tryEmit("已登录 Codex")
     val origin = defaultAccountScope()
     backendScope.launch {
@@ -266,7 +266,7 @@ internal fun CodexChatBackend.finishSuccessfulLogin(binding: RustCodexRuntime.Bi
     }
 }
 
-internal fun CodexChatBackend.logoutImpl() {
+internal fun CodexSessionFacade.logoutImpl() {
     val origin = defaultAccountScope()
     backendScope.launch(worker) {
         try {
@@ -286,18 +286,18 @@ internal fun CodexChatBackend.logoutImpl() {
     }
 }
 
-internal fun CodexChatBackend.modelCatalogScope() : String {
+internal fun CodexSessionFacade.modelCatalogScope() : String {
     if (AuthPreferences.isRemoteEndpoint()) return "remote:" + AuthPreferences.currentBridgeHttpUrl
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
     return nativeRuntimeId(conv?.id.orEmpty())
         ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
 }
 
-internal fun CodexChatBackend.modelCatalogThreadId() : String? = store.currentConversation.value?.takeIf {
+internal fun CodexSessionFacade.modelCatalogThreadId() : String? = store.currentConversation.value?.takeIf {
     isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
 }?.id
 
-internal suspend fun CodexChatBackend.readNativeModels(binding: RustCodexRuntime.Binding?, provider: String? = null) : List<JsonObject> {
+internal suspend fun CodexSessionFacade.readNativeModels(binding: RustCodexRuntime.Binding?, provider: String? = null) : List<JsonObject> {
     val models = mutableListOf<JsonObject>()
     val seen = mutableSetOf<String>()
     var cursor: String? = null
@@ -314,7 +314,7 @@ internal suspend fun CodexChatBackend.readNativeModels(binding: RustCodexRuntime
     return models.distinctBy { it.str("id") }
 }
 
-internal fun CodexChatBackend.refreshModelsImpl() {
+internal fun CodexSessionFacade.refreshModelsImpl() {
     val origin = modelCatalogScope()
     val threadId = modelCatalogThreadId()
     val bindingThreadId = threadId ?: store.currentConversation.value?.takeIf {
@@ -460,114 +460,13 @@ internal fun CodexChatBackend.refreshModelsImpl() {
     }
 }
 
-internal fun CodexChatBackend.syncEfforts() {
+internal fun CodexSessionFacade.syncEfforts() {
     _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
 }
 
-internal suspend fun CodexChatBackend.refreshThreadsPeriodically() {
-    if (!client.usesRustRuntime()) return refreshThreads()
-    val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
-    val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let { nativeRuntimeId(it) }
-    val active = setOf(selected, focused) + _conversations.value.filter { it.isRunning }.mapNotNull { nativeRuntimeId(it.id) }
-    historyReads.refreshAll(RustCodexRuntime.activeBindings(application), { refreshThreads(it) }) { it?.runtime?.id in active }
-}
-
-internal fun CodexChatBackend.historyKeyImpl(binding: RustCodexRuntime.Binding?) =
-    binding?.runtime?.id ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
-
-internal suspend fun CodexChatBackend.refreshThreadsImpl() = historyReads.refreshAll(
-    if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application) else listOf(null), { refreshThreads(it) },
-)
-
-internal suspend fun CodexChatBackend.refreshThreads(binding: RustCodexRuntime.Binding?) = historyReads.refresh(
-    binding, { binding == null || RustCodexRuntime.isActiveBinding(application, binding) },
-    { startedAt -> readThreads(binding, startedAt) },
-)
-
-internal suspend fun CodexChatBackend.readThreads(binding: RustCodexRuntime.Binding?, startedAt: Long) {
-    val base = listOf("cli", "vscode", "exec", "appServer")
-    // subAgentThreadSpawn: agents a chat spawned, nested under it in the sidebar (review / compact threads stay out).
-    // A Codex that does not know that kind yet gets the old list.
-    var sources = buildJsonArray { (base + "subAgentThreadSpawn").forEach { add(JsonPrimitive(it)) } }
-    fun listCall(src: kotlinx.serialization.json.JsonArray) = buildJsonObject {
-        put("limit", 100); put("sortKey", "updated_at"); put("sourceKinds", src)
-    }
-    val res = client.rpc("thread/list", listCall(sources), binding = binding).getOrNull() ?: run {
-        sources = buildJsonArray { base.forEach { add(JsonPrimitive(it)) } }
-        client.rpc("thread/list", listCall(sources), binding = binding).getOrElse { return }
-    }
-    val archived = client.rpc("thread/list", buildJsonObject {
-        put("limit", 50); put("sortKey", "updated_at"); put("archived", true); put("sourceKinds", sources)
-    }, binding = binding).getOrNull()
-    val list = res.obj().a("data").orEmpty().mapNotNull { conversationOf(it.obj(), false) } +
-        archived.obj().a("data").orEmpty().mapNotNull { conversationOf(it.obj(), true) }
-    val active = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
-        .filter { it.o("status").str("type") == "active" }.mapNotNull { it.str("id") }.toSet()
-    withContext(worker) {
-        if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return@withContext
-        list.forEach { client.rememberThreadBinding(it.id, binding) }
-        val scoped = list.filter { threadOnBinding(it.id, binding) }
-        val listedIds = scoped.mapTo(HashSet()) { it.id }
-        created.addAll(listedIds)
-        running.removeAll { it !in active && it in listedIds }
-        running.addAll(active.intersect(listedIds))
-        conversationCatalog.localRows.keys.removeAll(listedIds)
-        val normalComplete = res.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
-        val archiveComplete = archived != null && archived.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
-        val retained = conversationCatalog.nativeRows.filter { old ->
-            old.id !in listedIds && (!threadOnBinding(old.id, binding) ||
-                if (old.archived) !archiveComplete else !normalComplete)
-        }
-        conversationCatalog.publish(retained + scoped)
-        if (binding != null) historyReads.record(binding, startedAt)
-    }
-}
-
-/** Only native ancestry establishes ownership; a fork or a similar title is not a child. */
-internal fun CodexChatBackend.nativeParentId(t: JsonObject?) : String? {
+internal fun CodexSessionFacade.nativeParentId(t: JsonObject?) : String? {
     val source = t.o("source").o("subAgent")
     val spawn = source.o("threadSpawn") ?: source.o("thread_spawn")
     return (t.str("parentThreadId") ?: spawn.str("parentThreadId") ?: spawn.str("parent_thread_id"))
         ?.takeIf { it.isNotBlank() && it != "null" && it != t.str("id") }
-}
-
-internal fun CodexChatBackend.updateThreadSummary(id: String, thread: JsonObject?, binding: RustCodexRuntime.Binding?) : Boolean {
-    if (thread.str("id") != id || !threadOnBinding(id, binding)) return false
-    if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return false
-    val previous = conversationCatalog.nativeRows.firstOrNull { it.id == id }
-    val summary = conversationOf(thread, previous?.archived ?: false) ?: return false
-    created.add(id)
-    conversationCatalog.acknowledge(summary)
-    return true
-}
-
-internal fun CodexChatBackend.conversationOf(t: JsonObject?, archived: Boolean) : Conversation? {
-    val id = t.str("id") ?: return null
-    val cwd = t.str("cwd").orEmpty()
-    // the preview is the first message as sent: its hidden blocks (even cut off) never become the title
-    val title = t.str("name")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.takeIf { it.isNotBlank() }
-        ?: t.str("preview")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.lines()?.firstOrNull { it.isNotBlank() }?.trim()?.let { if (it.length > 60) it.take(60) + "…" else it }
-        ?: "New Chat"
-    // a spawned sub-agent: {"source": {"subAgent": {"thread_spawn": {parent_thread_id, depth, agent_nickname, agent_role}}}}
-    val subAgent = t.o("source").o("subAgent")
-    val spawn = subAgent.o("threadSpawn") ?: subAgent.o("thread_spawn")
-    val parent = nativeParentId(t)
-    return Conversation(
-        id = id,
-        title = title,
-        modelId = t.str("model").orEmpty(),
-        sessionId = id,
-        createdAt = (t.long("createdAt") ?: 0L) * 1000,
-        updatedAt = (t.long("updatedAt") ?: t.long("createdAt") ?: 0L) * 1000,
-        isRunning = t.o("status").str("type") == "active",
-        workspaceUri = directoryPreferences.getString("workspace:$id", null)
-            ?: if (cwd.isBlank()) "" else "file://$cwd",
-        workingDirectory = directoryPreferences.getString("cwd:$id", null)?.takeIf { it.isNotBlank() },
-        parentConversationId = parent,
-        subagentRole = if (parent == null) null else (t.str("agentNickname") ?: spawn.str("agent_nickname") ?: t.str("agentRole") ?: spawn.str("agent_role")),
-        subagentTypeName = if (parent == null) null else (t.str("agentRole") ?: spawn.str("agent_role")),
-        nestingDepth = (spawn.long("depth") ?: 0L).toInt(),
-        agent = AgentKind.CODEX,
-        archived = archived
-    )
 }

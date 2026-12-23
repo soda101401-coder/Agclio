@@ -5,7 +5,7 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.local.RustCodexRuntime
 import kotlinx.coroutines.CancellationException
 
-internal suspend fun CodexChatBackend.mcpServerNamesImpl(): Result<Set<String>> = runCatching {
+internal suspend fun CodexSessionFacade.mcpServerNamesImpl(): Result<Set<String>> = runCatching {
     val target = mcpSettingsTarget()
     readCodexMcpOverview(
         remote = target.startsWith("remote:"),

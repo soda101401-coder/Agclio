@@ -19,13 +19,13 @@ data class CodexContextSettings(
     val autoCompactTokenLimit: Long? = null,
 )
 
-suspend fun CodexChatBackend.readContextSettings(
+suspend fun CodexSessionFacade.readContextSettings(
     settingsTarget: String = mcpSettingsTarget(),
 ): Result<CodexContextSettings> = runCatching {
     readContextSettings(mcpBinding(null, settingsTarget), settingsTarget)
 }.onFailure { if (it is CancellationException) throw it }
 
-private suspend fun CodexChatBackend.readContextSettings(
+private suspend fun CodexSessionFacade.readContextSettings(
     binding: RustCodexRuntime.Binding?,
     settingsTarget: String,
 ): CodexContextSettings {
@@ -44,7 +44,7 @@ private suspend fun CodexChatBackend.readContextSettings(
     )
 }
 
-suspend fun CodexChatBackend.writeContextSettings(
+suspend fun CodexSessionFacade.writeContextSettings(
     modelContextWindow: Long?,
     autoCompactTokenLimit: Long?,
     settingsTarget: String = mcpSettingsTarget(),

@@ -289,7 +289,7 @@ fun ChatScreen(
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
     val openAgyBackgroundTerminals: (() -> Unit)? = reviewConversationId?.let { { nativeTerminalsOpen = true } }
     val openBackgroundTerminals: (() -> Unit)? = if (canOpenCodexSessionActions) {
-        { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
+        { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.BACKGROUND_TERMINALS) }
     } else openAgyBackgroundTerminals
 
     val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
@@ -676,7 +676,7 @@ fun ChatScreen(
                     onOpenMcp = when {
                         isReadOnlyChat || mode.isPaseo -> null
                         mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-                        mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
+                        mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
                         mode.isOpenCode -> { {
                             dialogs.settingsRequest = ChatSettingsRequest(
                                 openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,

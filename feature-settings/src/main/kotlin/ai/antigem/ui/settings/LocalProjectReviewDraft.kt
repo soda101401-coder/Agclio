@@ -10,7 +10,7 @@ import ai.antigem.data.automation.matchesInspection
 import ai.antigem.data.automation.LocalAutomationScheduler
 import ai.antigem.data.automation.AutomationEngine
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.automation.InspectionDraft
 import ai.antigem.data.automation.InspectionDraftLoad
 import ai.antigem.data.automation.InspectionDraftSave
@@ -59,7 +59,7 @@ private data class DraftTarget(val project: ProjectItem, val scope: InspectionDr
 
 /** On-device checks and isolated Codex drafts share one validated project selector. */
 @Composable
-internal fun LocalProjectReviewEntry(cardBg: Color, codex: CodexChatBackend?) {
+internal fun LocalProjectReviewEntry(cardBg: Color, codex: CodexSessionFacade?) {
     var expanded by remember { mutableStateOf(false) }
     DsSettingsGroup(count = 1, containerColor = cardBg) {
         DsSettingsRow(
@@ -73,7 +73,7 @@ internal fun LocalProjectReviewEntry(cardBg: Color, codex: CodexChatBackend?) {
 }
 
 @Composable
-private fun LocalProjectReviewDraft(cardBg: Color, codex: CodexChatBackend?) {
+private fun LocalProjectReviewDraft(cardBg: Color, codex: CodexSessionFacade?) {
     val context = LocalContext.current.applicationContext
     val prefs = remember(context) { AuthPreferences.getInstance(context) }
     val remoteFlow = remember(prefs) { prefs.observeRemoteMode() }
@@ -99,7 +99,7 @@ private fun LocalProjectReviewDraft(cardBg: Color, codex: CodexChatBackend?) {
 @Composable
 private fun ProjectDraftSelection(
     cardBg: Color,
-    codex: CodexChatBackend?,
+    codex: CodexSessionFacade?,
     codexId: String?,
     projects: List<ProjectItem>
 ) {
@@ -235,7 +235,7 @@ private fun InspectionActions(cardBg: Color, target: DraftTarget) {
 }
 
 @Composable
-private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: DraftTarget) {
+private fun ProjectReviewEditor(cardBg: Color, codex: CodexSessionFacade, target: DraftTarget) {
     val context = LocalContext.current.applicationContext
     val coroutine = rememberCoroutineScope()
     val loaded by produceState<InspectionDraftLoad?>(null, target.scope) {
@@ -340,7 +340,7 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexChatBackend, target: 
 }
 
 private fun projectDraftTarget(
-    context: Context, codex: CodexChatBackend?, agentId: String, project: ProjectItem
+    context: Context, codex: CodexSessionFacade?, agentId: String, project: ProjectItem
 ): DraftTarget? {
     if (AuthPreferences.isRemoteEndpoint() || IdeDaemonManager.projects.value.none { it.path == project.path } ||
         (agentId != LOCAL_REVIEW && (codex == null ||

@@ -28,7 +28,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /** Explicit user action for the local Codex settings target only. */
-suspend fun CodexChatBackend.connectPhoneAutomation(): Int {
+suspend fun CodexSessionFacade.connectPhoneAutomation(): Int {
     val target = mcpSettingsTarget()
     check(!AuthPreferences.isRemoteEndpoint() && !target.startsWith("remote:"))
     check(AndroidAutomation.isServiceRunning())
@@ -56,7 +56,7 @@ suspend fun CodexChatBackend.connectPhoneAutomation(): Int {
 
 private class PhoneReadPlan(val scope: AndroidPhoneReadScope.Scope, val params: JsonObject)
 
-private fun CodexChatBackend.phoneReadEligible(binding: RustCodexRuntime.Binding): Boolean {
+private fun CodexSessionFacade.phoneReadEligible(binding: RustCodexRuntime.Binding): Boolean {
     val version = binding.componentVersion ?: return false
     return !AuthPreferences.isRemoteEndpoint() && binding.sharedServerUrl == null &&
         RustCodexRuntime.isActiveBinding(application, binding) &&
@@ -64,7 +64,7 @@ private fun CodexChatBackend.phoneReadEligible(binding: RustCodexRuntime.Binding
         AndroidAutomation.isServiceRunning() && AutomationControl.automaticUiReadGeneration(application) != null
 }
 
-private suspend fun CodexChatBackend.phoneReadPlan(
+private suspend fun CodexSessionFacade.phoneReadPlan(
     binding: RustCodexRuntime.Binding?, params: JsonObject, cwd: String?,
 ): PhoneReadPlan? {
     if (binding == null || !phoneReadEligible(binding)) return null
@@ -96,7 +96,7 @@ private suspend fun CodexChatBackend.phoneReadPlan(
     return PhoneReadPlan(scope, JsonObject(params + ("config" to JsonObject(previous.orEmpty() + added))))
 }
 
-internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
+internal suspend fun CodexSessionFacade.startThreadWithPhoneRead(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
     validatePermission: () -> String? = { null },
 ): Result<JsonElement> {
@@ -119,7 +119,7 @@ internal suspend fun CodexChatBackend.startThreadWithPhoneRead(
 }
 
 /** Do not reload other conversations or change settings of an already-loaded native thread. */
-internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
+internal suspend fun CodexSessionFacade.resumeColdThreadWithPhoneRead(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, cwd: String?, requestedMode: String,
     validatePermission: () -> String? = { null },
 ) {
@@ -158,7 +158,7 @@ internal suspend fun CodexChatBackend.resumeColdThreadWithPhoneRead(
 }
 
 /** Non-persistent thread config; never reload the server, touch native settings, or alter tool approvals. */
-private suspend fun CodexChatBackend.withManagedPhoneMcp(
+private suspend fun CodexSessionFacade.withManagedPhoneMcp(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
 ): JsonObject {
     if (binding == null || conversation.isCloud || conversation.paseo || conversation.readOnly ||

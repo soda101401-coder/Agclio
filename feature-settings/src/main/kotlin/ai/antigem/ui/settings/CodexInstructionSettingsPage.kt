@@ -1,6 +1,6 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
@@ -25,10 +25,10 @@ private val instructionTitles = mapOf(
 )
 
 @Composable
-internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: () -> Unit) {
+internal fun CodexInstructionSettingsPage(backend: CodexSessionFacade, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val target = remember(backend) { backend.mcpSettingsTarget() }
-    var snapshot by remember { mutableStateOf<CodexChatBackend.NativeInstructionSettings?>(null) }
+    var snapshot by remember { mutableStateOf<CodexSessionFacade.NativeInstructionSettings?>(null) }
     var selectedKey by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -36,7 +36,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     var tone by remember { mutableStateOf(DsStatusTone.WARNING) }
     var discard by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
-    var builtIn by remember { mutableStateOf<List<CodexChatBackend.PromptSection>?>(null) }
+    var builtIn by remember { mutableStateOf<List<CodexSessionFacade.PromptSection>?>(null) }
     var builtInError by remember { mutableStateOf<String?>(null) }
     var builtInLoading by remember { mutableStateOf(false) }
     var expandedSection by remember { mutableStateOf(-1) }
@@ -82,7 +82,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     val dirty = selected?.let { draft != it.userValue.orEmpty() } == true
     val canEdit = selected?.let { !it.flag || it.reported } == true
 
-    fun select(field: CodexChatBackend.NativeInstructionField) {
+    fun select(field: CodexSessionFacade.NativeInstructionField) {
         selectedKey = field.key
         draft = field.userValue.orEmpty()
     }

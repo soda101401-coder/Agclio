@@ -203,7 +203,7 @@ internal fun rememberChatScreenDialogState(
 }
 
 internal class ChatScreenCommandHandlers(
-    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
+    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand) -> Unit,
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
     val openAgyConfig: (Boolean, ai.antigem.ui.settings.SettingsSection) -> Unit,
 )
@@ -217,22 +217,22 @@ internal fun chatScreenCommandHandlers(
 ): ChatScreenCommandHandlers = ChatScreenCommandHandlers(
     handleCodexCommand = { cmd ->
         when (cmd) {
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> dialogs.showModelSelector = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL -> dialogs.showCodexGoal = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS -> {
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MODEL_PICKER -> dialogs.showModelSelector = true
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.GOAL -> dialogs.showCodexGoal = true
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.SUBAGENTS -> {
                 dialogs.nativeLiveChildId = null
                 dialogs.nativeChildrenConversation = currentConv?.id
             }
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS -> dialogs.showCodexBackgroundTerminals = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SETTINGS ->
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.BACKGROUND_TERMINALS -> dialogs.showCodexBackgroundTerminals = true
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.SETTINGS ->
                 dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX)
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP -> {
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP -> {
                 dialogs.settingsRequest = ChatSettingsRequest(
                     codexPage = ai.antigem.ui.codex.CodexSettingsPage.MCP,
                     codexMcpThreadId = currentConv?.id?.takeIf { mode.isCodex && !it.startsWith("codex-new-") && currentConv?.isCloud != true }
                 )
             }
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.NEW_CHAT -> viewModel.startNewChat(AgentKind.CODEX)
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.NEW_CHAT -> viewModel.startNewChat(AgentKind.CODEX)
         }
     },
     handleClaudeCommand = { cmd ->
@@ -466,7 +466,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenMcp = when {
             isReadOnlyChat || mode.isPaseo -> null
             mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-            mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
+            mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
             mode.isOpenCode -> { {
                 dialogs.settingsRequest = ChatSettingsRequest(
                     openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
@@ -490,7 +490,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         } else null,
         onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
-            { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
+            { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.GOAL) }
         } else null,
         onOpenBackgroundTerminals = onOpenBackgroundTerminals,
         onOpenSessionChanges = onOpenNativeReview,

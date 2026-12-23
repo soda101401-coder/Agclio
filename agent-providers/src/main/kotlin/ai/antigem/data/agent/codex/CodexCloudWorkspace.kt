@@ -166,7 +166,7 @@ object CodexCloudWorkspace {
     }
 
     internal fun submitCloudTurn(
-        backend: CodexChatBackend,
+        backend: CodexSessionFacade,
         conv: Conversation,
         prompt: String,
         modelId: String,
@@ -180,7 +180,7 @@ object CodexCloudWorkspace {
         } else conv.title
         val updatedConv = conv.copy(title = title, updatedAt = now, modelId = modelId)
         backend.store.currentConversation.value = updatedConv
-        backend._conversations.update { list ->
+        backend._cloudConversations.update { list ->
             listOf(updatedConv) + list.filterNot { it.id == convId }
         }
 
@@ -207,9 +207,9 @@ object CodexCloudWorkspace {
         val baseHistory = existing + userMsg
         cloudMessages[convId] = baseHistory + initialAssistant
         backend.store.messages.value = baseHistory + initialAssistant
-        backend._conversationError.value = null
-        backend._isStreaming.value = true
-        backend._runState.value = AgentRunSnapshot(
+        backend.store.conversationError.value = null
+        backend._cloudStreaming.value = true
+        backend._cloudRunState.value = AgentRunSnapshot(
             conversationId = convId,
             agent = AgentKind.CODEX,
             phase = AgentRunPhase.WAITING_MODEL,
@@ -269,7 +269,7 @@ object CodexCloudWorkspace {
                 cloudMessages[convId] = full
                 if (backend.store.currentConversation.value?.id == convId) {
                     backend.store.messages.value = full
-                    backend._runState.value = AgentRunSnapshot(
+                    backend._cloudRunState.value = AgentRunSnapshot(
                         conversationId = convId,
                         agent = AgentKind.CODEX,
                         phase = phase,
@@ -379,7 +379,7 @@ object CodexCloudWorkspace {
             } finally {
                 activeJobs.remove(convId, coroutineContext.job)
                 if (cloudMessages[convId]?.lastOrNull()?.id == assistantMsgId && backend.store.currentConversation.value?.id == convId) {
-                    backend._isStreaming.value = false
+                    backend._cloudStreaming.value = false
                 }
             }
         }
@@ -389,7 +389,7 @@ object CodexCloudWorkspace {
     }
 
     private fun finishWithError(
-        backend: CodexChatBackend,
+        backend: CodexSessionFacade,
         convId: String,
         baseHistory: List<ChatMessage>,
         assistantMsgId: String,
@@ -401,8 +401,8 @@ object CodexCloudWorkspace {
         if (!cloudMessages.replace(convId, previous, full)) return
         if (backend.store.currentConversation.value?.id == convId) {
             backend.store.messages.value = full
-            backend._isStreaming.value = false
-            backend._runState.value = AgentRunSnapshot(
+            backend._cloudStreaming.value = false
+            backend._cloudRunState.value = AgentRunSnapshot(
                 conversationId = convId,
                 agent = AgentKind.CODEX,
                 phase = AgentRunPhase.FAILED,

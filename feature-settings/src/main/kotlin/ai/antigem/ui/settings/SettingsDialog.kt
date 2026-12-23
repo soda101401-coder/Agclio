@@ -174,7 +174,7 @@ fun SettingsDialog(
     securityManager: AgySecuritySettingsManager,
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
     openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade? = null,
-    codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
+    codex: ai.antigem.data.agent.codex.CodexSessionFacade? = null,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */

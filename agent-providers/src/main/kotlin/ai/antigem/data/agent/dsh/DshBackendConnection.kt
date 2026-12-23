@@ -539,7 +539,6 @@ private fun DshBackendService.publishConnection(
     accountManager.attach(rpcClient, callbackOrigin)
     observeHostEvents(muxClient)
     _currentConversation.value?.id?.takeIf { it.isNotBlank() }?.let { activeSessionId ->
-        startFollowingSession(activeSessionId)
     }
     // Stage hydration into critical chat state first (sessions, models, presets) and defer
     // secondary streams/metadata (MCP watch, session badges, slash commands, schedules,

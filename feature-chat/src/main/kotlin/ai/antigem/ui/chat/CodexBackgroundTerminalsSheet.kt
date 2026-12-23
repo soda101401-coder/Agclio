@@ -1,6 +1,6 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -24,16 +24,16 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodexBackgroundTerminalsSheet(
-    backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit
+    backend: CodexSessionFacade, conversationId: String, onDismiss: () -> Unit
 ) {
     key(conversationId) {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        var terminals by remember { mutableStateOf<List<CodexChatBackend.NativeBackgroundTerminal>?>(null) }
+        var terminals by remember { mutableStateOf<List<CodexSessionFacade.NativeBackgroundTerminal>?>(null) }
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
         var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
-        var selected by remember { mutableStateOf<CodexChatBackend.NativeBackgroundTerminal?>(null) }
+        var selected by remember { mutableStateOf<CodexSessionFacade.NativeBackgroundTerminal?>(null) }
         var confirmAll by remember { mutableStateOf(false) }
         suspend fun reload() {
             backend.nativeBackgroundTerminals(conversationId).onSuccess { terminals = it }.onFailure {

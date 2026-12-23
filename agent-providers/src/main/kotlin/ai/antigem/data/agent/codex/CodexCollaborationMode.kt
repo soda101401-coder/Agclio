@@ -43,7 +43,7 @@ internal fun projectCodexModeControl(
 }
 
 /** All user mode actions stage the same current-chat state, not a second slash-mode flag. */
-internal fun CodexChatBackend.selectCodexMode(expectedId: String?, choice: String): Boolean {
+internal fun CodexSessionFacade.selectCodexMode(expectedId: String?, choice: String): Boolean {
     val conv = currentConversation.value?.takeIf { it.id == expectedId && isFocusedNativeChat(it) && !it.readOnly } ?: return false
     val presets = focusedCodexModePresets()
     val preset = presets?.firstOrNull { it.codexModeId() == choice }
@@ -67,7 +67,7 @@ internal fun CodexChatBackend.selectCodexMode(expectedId: String?, choice: Strin
     return true
 }
 
-internal fun CodexChatBackend.focusedCodexModePresets(): List<JsonObject>? =
+internal fun CodexSessionFacade.focusedCodexModePresets(): List<JsonObject>? =
     nativeModePresets.value.takeIf { modelCatalogOwner?.first == modelCatalogScope() }
 
 internal fun codexModeSelection(plan: Boolean?): String = when (plan) {

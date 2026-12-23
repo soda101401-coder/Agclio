@@ -8,7 +8,7 @@ import ai.antigem.data.agent.acp.AcpDraftModels
 import ai.antigem.data.agent.acp.AcpDraftModelsPhase
 import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.data.agent.claude.ClaudeSessionFacade
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.paseo.PaseoAgentSettings
 import ai.antigem.data.agent.paseo.PaseoV2Controller
@@ -220,7 +220,7 @@ internal fun ChatModelSheetsHost(
     isPaseoChat: Boolean,
     claudeBackend: ClaudeSessionFacade,
     claudeAccount: ClaudeAccountManager,
-    codexBackend: CodexChatBackend,
+    codexBackend: CodexSessionFacade,
     openCodeBackend: OpenCodeSessionFacade,
     dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseoBackend: PaseoV2Controller,

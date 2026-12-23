@@ -118,7 +118,7 @@ internal data class ChatComposerUiState(
 internal data class ChatComposerCallbacks(
     val openClaudeSetup: () -> Unit,
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
-    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
+    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand) -> Unit,
     val showToast: (String, ChatToastType?) -> Unit,
     val onOpenClaudeLogin: () -> Unit,
     val onOpenCloudProjects: () -> Unit,

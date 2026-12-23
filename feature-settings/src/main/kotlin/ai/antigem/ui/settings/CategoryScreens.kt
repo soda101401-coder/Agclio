@@ -350,7 +350,7 @@ internal fun ExtensionsMenuScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
     claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
-    codex: ai.antigem.data.agent.codex.CodexChatBackend?,
+    codex: ai.antigem.data.agent.codex.CodexSessionFacade?,
     openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade?,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,

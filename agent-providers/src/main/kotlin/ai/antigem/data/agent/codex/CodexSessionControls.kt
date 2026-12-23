@@ -59,7 +59,7 @@ internal fun mergeCodexSessionControls(prior: CodexSessionControls?, raw: JsonOb
     return CodexSessionControls(plan ?: prior?.plan, tier ?: prior?.tier, effort, effortModel)
 }
 
-internal fun CodexChatBackend.sessionControlsKey(threadId: String): CodexSessionControlsKey? {
+internal fun CodexSessionFacade.sessionControlsKey(threadId: String): CodexSessionControlsKey? {
     val owner = if (client.usesRustRuntime()) {
         val runtime = nativeRuntimeId(threadId) ?: return null
         RustCodexRuntime.existingBinding(application, runtime)?.bindingId ?: return null
@@ -67,21 +67,21 @@ internal fun CodexChatBackend.sessionControlsKey(threadId: String): CodexSession
     return CodexSessionControlsKey(threadId, owner)
 }
 
-internal fun CodexChatBackend.stagedCodexPlan(threadId: String): Boolean? =
+internal fun CodexSessionFacade.stagedCodexPlan(threadId: String): Boolean? =
     currentConversation.value?.takeIf { it.id == threadId }?.let { conv ->
         _planMode.value?.forSession(threadId, sessionControlsKey(threadId)?.owner, conv.workspaceUri, conv.workingDirectory)
     }
 
-internal fun CodexChatBackend.currentCodexPlan(threadId: String): Boolean? =
+internal fun CodexSessionFacade.currentCodexPlan(threadId: String): Boolean? =
     stagedCodexPlan(threadId) ?: observedCodexPlan(threadId)
 
-internal fun CodexChatBackend.observedCodexPlan(threadId: String): Boolean? =
+internal fun CodexSessionFacade.observedCodexPlan(threadId: String): Boolean? =
     observedCodexControls(threadId)?.plan
 
-internal fun CodexChatBackend.observedCodexControls(threadId: String): CodexSessionControls? =
+internal fun CodexSessionFacade.observedCodexControls(threadId: String): CodexSessionControls? =
     sessionControlsKey(threadId)?.let { sessionControls.value[it] }
 
-internal fun CodexChatBackend.rememberCodexSessionControls(
+internal fun CodexSessionFacade.rememberCodexSessionControls(
     threadId: String, raw: JsonObject?, binding: RustCodexRuntime.Binding?,
 ) {
     if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return

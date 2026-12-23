@@ -78,3 +78,11 @@ internal suspend fun DshBackendService.setPermissionPresetImpl(
         else AgentControlWriteState.AwaitingNative
     }
 }
+
+internal fun DshBackendService.permissionPresetDisplayLabel(id: String): String = when (id.lowercase()) {
+    "read-only", "readonly" -> "只读"
+    "workspace-write" -> "工作区写入"
+    "auto" -> "自动"
+    "full-access", "danger-full-access" -> "完全访问"
+    else -> _permissionPresets.value.firstOrNull { it.id == id }?.label ?: id
+}

@@ -8,7 +8,7 @@ import ai.antigem.domain.model.AgentKind
 import kotlinx.serialization.json.JsonObject
 
 /** Synchronize the local Web Dev Preview MCP before a new Codex thread is created. */
-internal suspend fun CodexChatBackend.ensureWebPreviewMcpAttached(
+internal suspend fun CodexSessionFacade.ensureWebPreviewMcpAttached(
     binding: RustCodexRuntime.Binding?,
 ): Result<Boolean> = runCatching {
     if (AuthPreferences.isRemoteEndpoint()) return@runCatching false

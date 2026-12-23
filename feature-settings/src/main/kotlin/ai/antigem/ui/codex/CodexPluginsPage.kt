@@ -80,7 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexRpcException
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.preferences.AuthPreferences
@@ -130,7 +130,7 @@ private fun friendly(e: Throwable, oldCodexMessage: String, noResponse: String):
  * repository with a plugin catalog: Codex reads its own format and Claude Code's.
  */
 @Composable
-fun CodexPluginsPage(backend: CodexChatBackend, entry: CodexPluginEntry? = null) {
+fun CodexPluginsPage(backend: CodexSessionFacade, entry: CodexPluginEntry? = null) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
@@ -150,7 +150,7 @@ fun CodexPluginsPage(backend: CodexChatBackend, entry: CodexPluginEntry? = null)
 
 @Composable
 private fun CodexPluginsContent(
-    backend: CodexChatBackend, runtimeId: String, remote: Boolean, endpoint: String, entry: CodexPluginEntry?,
+    backend: CodexSessionFacade, runtimeId: String, remote: Boolean, endpoint: String, entry: CodexPluginEntry?,
 ) {
     val catalogText = AgentCatalogText.current()
     val context = LocalContext.current

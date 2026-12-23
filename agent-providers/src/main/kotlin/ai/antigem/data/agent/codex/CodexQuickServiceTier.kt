@@ -19,7 +19,7 @@ import kotlinx.serialization.json.put
 
 /** Reads only: a session/config default displayed here must never become a one-turn override. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal fun CodexChatBackend.observeQuickSpeed(model: String) = combine(
+internal fun CodexSessionFacade.observeQuickSpeed(model: String) = combine(
     currentConversation.map { it?.takeIf(::isFocusedNativeChat)?.let { c -> Triple(c.id, c.workingDirectory, c.workspaceUri) } }.distinctUntilChanged(),
     nativeServiceTiers.map { it[model].orEmpty() }.distinctUntilChanged(), RustCodexRuntime.bindingRevision
 ) { target, options, _ ->

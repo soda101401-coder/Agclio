@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexContextSettings
 import ai.antigem.data.agent.codex.readContextSettings
 import ai.antigem.data.agent.codex.writeContextSettings
@@ -23,13 +23,13 @@ import kotlinx.coroutines.launch
 private enum class CodexContextField { WINDOW, COMPACT }
 
 @Composable
-internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String = backend.mcpSettingsTarget()) {
+internal fun CodexFeaturesPage(backend: CodexSessionFacade, settingsTarget: String = backend.mcpSettingsTarget()) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var failureDetail by remember { mutableStateOf<String?>(null) }
     var contextDetail by remember { mutableStateOf<String?>(null) }
-    var features by remember { mutableStateOf<List<CodexChatBackend.NativeFeature>?>(null) }
-    var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
+    var features by remember { mutableStateOf<List<CodexSessionFacade.NativeFeature>?>(null) }
+    var policy by remember { mutableStateOf<CodexSessionFacade.NativePolicy?>(null) }
     var contextSettings by remember { mutableStateOf<CodexContextSettings?>(null) }
     var contextWindowInput by remember { mutableStateOf("") }
     var autoCompactInput by remember { mutableStateOf("") }
@@ -40,7 +40,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     val busy by operation.busy
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
-    var pending by remember { mutableStateOf<CodexChatBackend.NativeFeature?>(null) }
+    var pending by remember { mutableStateOf<CodexSessionFacade.NativeFeature?>(null) }
     fun showContextSettings(settings: CodexContextSettings) {
         contextSettings = settings
         contextWindowInput = settings.modelContextWindow?.toString().orEmpty()
@@ -337,11 +337,11 @@ private fun featureText(name: String): Pair<Int, Int>? = when (name) {
     else -> null
 }
 
-private fun Resources.featureTitle(feature: CodexChatBackend.NativeFeature): String =
+private fun Resources.featureTitle(feature: CodexSessionFacade.NativeFeature): String =
     featureText(feature.name)?.let { getString(it.first) }
         ?: feature.title.ifBlank { feature.name }
 
-private fun Resources.featureHelp(feature: CodexChatBackend.NativeFeature): String =
+private fun Resources.featureHelp(feature: CodexSessionFacade.NativeFeature): String =
     featureText(feature.name)?.let { getString(it.second) }
         ?: listOf(getString(R.string.codex_fx_unknown), feature.description)
             .filter { it.isNotBlank() }.joinToString("\n")

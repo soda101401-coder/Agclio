@@ -2,7 +2,7 @@ package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalResources
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 
 @Composable
-fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
+fun CodexPermissionProfilesPanel(backend: CodexSessionFacade) {
     val res = LocalResources.current
     val conversation by backend.currentConversation.collectAsState()
     val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
@@ -32,18 +32,18 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
 }
 
 @Composable
-private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversation) {
+private fun CodexPermissionContent(backend: CodexSessionFacade, active: Conversation) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)
     val effective by backend.effectivePermission.collectAsState()
-    var profiles by remember { mutableStateOf<List<CodexChatBackend.NativePermissionProfile>?>(null) }
+    var profiles by remember { mutableStateOf<List<CodexSessionFacade.NativePermissionProfile>?>(null) }
     var legacyModes by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var failureDetail by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<CodexChatBackend.NativePermissionProfile?>(null) }
+    var pending by remember { mutableStateOf<CodexSessionFacade.NativePermissionProfile?>(null) }
     var reviewRequired by remember { mutableStateOf(backend.nativePermissionNeedsReview()) }
     suspend fun reload() {
         busy = true

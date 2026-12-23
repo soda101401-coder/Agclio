@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
@@ -36,13 +36,13 @@ private fun nativeChildStatusLabel(status: String): String = when (status) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: String,
+internal fun CodexNativeChildrenSheet(backend: CodexSessionFacade, parentId: String,
     initialChildId: String? = null, onDismiss: () -> Unit) {
     val resources = LocalResources.current
     var childId by remember(parentId, initialChildId) { mutableStateOf(initialChildId) }
     var revision by remember(parentId) { mutableIntStateOf(0) }
-    var inventory by remember(parentId) { mutableStateOf<CodexChatBackend.NativeChildInventory?>(null) }
-    var history by remember(parentId, childId) { mutableStateOf<CodexChatBackend.NativeChildHistory?>(null) }
+    var inventory by remember(parentId) { mutableStateOf<CodexSessionFacade.NativeChildInventory?>(null) }
+    var history by remember(parentId, childId) { mutableStateOf<CodexSessionFacade.NativeChildHistory?>(null) }
     var loading by remember(parentId, childId) { mutableStateOf(true) }
     var failure by remember(parentId, childId) { mutableStateOf<String?>(null) }
     LaunchedEffect(backend, parentId, childId, revision) {

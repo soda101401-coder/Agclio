@@ -22,9 +22,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import ai.antigem.data.agent.codex.CodexChatBackend.*
+import ai.antigem.data.agent.codex.CodexSessionFacade.*
 
-internal fun CodexChatBackend.parseGoal(raw: JsonObject?) : NativeGoal? {
+internal fun CodexSessionFacade.parseGoal(raw: JsonObject?) : NativeGoal? {
     val id = raw.str("threadId") ?: return null
     val objective = raw.str("objective") ?: return null
     val status = raw.str("status") ?: return null
@@ -32,7 +32,7 @@ internal fun CodexChatBackend.parseGoal(raw: JsonObject?) : NativeGoal? {
         raw.long("tokensUsed") ?: return null, raw.long("timeUsedSeconds") ?: return null)
 }
 
-internal fun CodexChatBackend.publishGoal(id: String, value: NativeGoal?) {
+internal fun CodexSessionFacade.publishGoal(id: String, value: NativeGoal?) {
     if (attachedId == id && wantedId == id && (value == null || value.threadId == id)) {
         goalRevision.incrementAndGet()
         _goal.value = value
@@ -40,7 +40,7 @@ internal fun CodexChatBackend.publishGoal(id: String, value: NativeGoal?) {
     }
 }
 
-internal suspend fun CodexChatBackend.readGoal(id: String, binding: RustCodexRuntime.Binding? = null) : Result<NativeGoal?> {
+internal suspend fun CodexSessionFacade.readGoal(id: String, binding: RustCodexRuntime.Binding? = null) : Result<NativeGoal?> {
     val revision = goalRevision.get()
     return client.rpc("thread/goal/get", buildJsonObject { put("threadId", id) }, timeoutMs = 8_000, binding = binding)
         .mapCatching { response ->
@@ -59,7 +59,7 @@ internal suspend fun CodexChatBackend.readGoal(id: String, binding: RustCodexRun
 }
 
 /** The local goal sheet and slash command use the same native command and owner. */
-internal suspend fun CodexChatBackend.dispatchBoundGoal(
+internal suspend fun CodexSessionFacade.dispatchBoundGoal(
     id: String, argument: String, objective: Boolean, budget: Long?,
     supplied: RustCodexRuntime.Binding? = null,
 ): Result<NativeGoal?> = runCatching {
@@ -86,12 +86,12 @@ internal suspend fun CodexChatBackend.dispatchBoundGoal(
         ?: error("Invalid Codex goal")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal fun CodexChatBackend.goalActionImpl(argument: String, objective: Boolean, tokenBudget: Long?, quiet: Boolean) {
+internal fun CodexSessionFacade.goalActionImpl(argument: String, objective: Boolean, tokenBudget: Long?, quiet: Boolean) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     runGoalCommand(conv, argument.trim(), objective, tokenBudget, quiet)
 }
 
-internal fun CodexChatBackend.runGoalCommand(
+internal fun CodexSessionFacade.runGoalCommand(
         conv: Conversation, arg: String, forceObjective: Boolean = false,
         initialBudget: Long? = null, quiet: Boolean = false
     ) {
@@ -142,7 +142,7 @@ internal fun CodexChatBackend.runGoalCommand(
                     if (!quiet) _toasts.tryEmit("当前聊天没有目标。使用 /goal 目标 创建。")
                     return@launch
                 }
-                if (attachedId != id) switchTo(id)
+                if (attachedId != id) rustBackend.selectConversation(id)
                 id = createThread(conv, binding) ?: return@launch
             }
             if (wantedId != id || store.currentConversation.value?.id != id) return@launch
@@ -166,8 +166,7 @@ internal fun CodexChatBackend.runGoalCommand(
                     }.onFailure { fail("无法清除目标：${it.message}") }
                 return@launch
             }
-            if (isObjective || isResume) sentTo.add(id)
-            val revision = goalRevision.get()
+                        val revision = goalRevision.get()
             client.rpc("thread/goal/set", buildJsonObject {
                 put("threadId", id)
                 put("origin", "user")
@@ -189,7 +188,7 @@ internal fun CodexChatBackend.runGoalCommand(
     }
 }
 
-internal suspend fun CodexChatBackend.nativeHooksImpl(binding: RustCodexRuntime.Binding?) : Result<NativeHooks> = runCatching {
+internal suspend fun CodexSessionFacade.nativeHooksImpl(binding: RustCodexRuntime.Binding?) : Result<NativeHooks> = runCatching {
     val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
         ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val response = client.rpc("hooks/list", buildJsonObject {
@@ -222,7 +221,7 @@ internal suspend fun CodexChatBackend.nativeHooksImpl(binding: RustCodexRuntime.
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 /** Match official TUI hooks_rpc.rs: merge only the selected hook state, preserving all others. */
-internal suspend fun CodexChatBackend.writeNativeHookState(hook: NativeHook, field: String, value: JsonElement) : Result<Unit> = runCatching {
+internal suspend fun CodexSessionFacade.writeNativeHookState(hook: NativeHook, field: String, value: JsonElement) : Result<Unit> = runCatching {
     val binding = client.captureLocalBinding()
     val current = nativeHooks(binding).getOrThrow().hooks.singleOrNull { it.cwd == hook.cwd && it.key == hook.key }
         ?: error("Hook is no longer present in the selected workspace.")
@@ -244,7 +243,7 @@ internal suspend fun CodexChatBackend.writeNativeHookState(hook: NativeHook, fie
     Unit
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.trustNativeHookImpl(hook: NativeHook) : Result<Unit> {
+internal suspend fun CodexSessionFacade.trustNativeHookImpl(hook: NativeHook) : Result<Unit> {
     val hash = hook.currentHash
     if (hook.managed || hook.source == "plugin" || hook.handlerType != "command" ||
         hook.handler.isNullOrBlank() || hash.isNullOrBlank() ||
@@ -254,7 +253,7 @@ internal suspend fun CodexChatBackend.trustNativeHookImpl(hook: NativeHook) : Re
     return writeNativeHookState(hook, "trusted_hash", JsonPrimitive(hash))
 }
 
-internal suspend fun CodexChatBackend.nativeFeaturesImpl(binding: RustCodexRuntime.Binding?, settingsTarget: String?) : Result<List<NativeFeature>> = runCatching {
+internal suspend fun CodexSessionFacade.nativeFeaturesImpl(binding: RustCodexRuntime.Binding?, settingsTarget: String?) : Result<List<NativeFeature>> = runCatching {
     val pinned = if (settingsTarget != null) mcpBinding(null, settingsTarget) else binding ?: client.captureLocalBinding()
     val result = linkedMapOf<String, NativeFeature>()
     val seen = mutableSetOf<String>()
@@ -281,7 +280,7 @@ internal suspend fun CodexChatBackend.nativeFeaturesImpl(binding: RustCodexRunti
     error("Feature discovery exceeded 10 pages")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.setNativeFeatureImpl(name: String, enabled: Boolean, settingsTarget: String) : Result<NativeFeatureWrite> = runCatching {
+internal suspend fun CodexSessionFacade.setNativeFeatureImpl(name: String, enabled: Boolean, settingsTarget: String) : Result<NativeFeatureWrite> = runCatching {
     val binding = mcpBinding(null, settingsTarget)
     val feature = nativeFeatures(binding).getOrThrow().singleOrNull { it.name == name && it.stage == "beta" }
         ?: error("This feature is no longer advertised as beta.")
@@ -307,7 +306,7 @@ internal suspend fun CodexChatBackend.setNativeFeatureImpl(name: String, enabled
         features.none { it.name == name && it.enabled == enabled })
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.resolvePermissionCatalogImpl(policy: NativePolicy, mode: String, needsReview: Boolean) : RustPermissionManager.CatalogResult? {
+internal suspend fun CodexSessionFacade.resolvePermissionCatalogImpl(policy: NativePolicy, mode: String, needsReview: Boolean) : RustPermissionManager.CatalogResult? {
     val ctx = org.json.JSONObject().put("currentMode", mode).put("needsReview", needsReview)
         .put("diagnostics", org.json.JSONArray(policy.diagnostics))
         .put("restrictions", org.json.JSONObject().apply { policy.restrictions.forEach { (k, v) -> put(k, v) } })
@@ -328,7 +327,7 @@ internal suspend fun CodexChatBackend.resolvePermissionCatalogImpl(policy: Nativ
     } catch (_: Exception) { null }
 }
 
-internal suspend fun CodexChatBackend.nativePolicyImpl(
+internal suspend fun CodexSessionFacade.nativePolicyImpl(
     binding: RustCodexRuntime.Binding?, settingsTarget: String?, scope: PermissionScope? = null,
 ): Result<NativePolicy> = runCatching {
     val conversation = if (settingsTarget == null && scope == null) {
@@ -386,18 +385,18 @@ internal suspend fun CodexChatBackend.nativePolicyImpl(
     NativePolicy(profiles, restrictions, featureRequirements, diagnostics)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal fun CodexChatBackend.parseNativeRemoteStatus(raw: JsonElement) : NativeRemoteStatus {
+internal fun CodexSessionFacade.parseNativeRemoteStatus(raw: JsonElement) : NativeRemoteStatus {
     val status = raw.obj().str("status") ?: error("Invalid remote control status")
     return NativeRemoteStatus(status, raw.obj().str("serverName").orEmpty(), raw.obj().str("environmentId"))
 }
 
-internal suspend fun CodexChatBackend.setNativeRemoteEnabledImpl(enabled: Boolean) : Result<NativeRemoteStatus> =
+internal suspend fun CodexSessionFacade.setNativeRemoteEnabledImpl(enabled: Boolean) : Result<NativeRemoteStatus> =
     client.rpc(if (enabled) "remoteControl/enable" else "remoteControl/disable",
         buildJsonObject { put("ephemeral", false) })
         .mapCatching { parseNativeRemoteStatus(it) }
         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeRemotePairingImpl() : Result<NativeRemotePairing> = runCatching {
+internal suspend fun CodexSessionFacade.nativeRemotePairingImpl() : Result<NativeRemotePairing> = runCatching {
     val binding = client.captureLocalBinding()
     val status = nativeRemoteStatus(binding).getOrThrow()
     check(status.status == "connected" && !status.environmentId.isNullOrBlank()) { "Remote control is not connected." }
@@ -410,7 +409,7 @@ internal suspend fun CodexChatBackend.nativeRemotePairingImpl() : Result<NativeR
     NativeRemotePairing(code, id, expires)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeRemotePairingClaimedImpl(pairing: NativeRemotePairing) : Result<Boolean> = runCatching {
+internal suspend fun CodexSessionFacade.nativeRemotePairingClaimedImpl(pairing: NativeRemotePairing) : Result<Boolean> = runCatching {
     check(pairing.expiresAt > System.currentTimeMillis() / 1000) { "Pairing code has expired." }
     val binding = client.captureLocalBinding()
     val status = nativeRemoteStatus(binding).getOrThrow()
@@ -420,7 +419,7 @@ internal suspend fun CodexChatBackend.nativeRemotePairingClaimedImpl(pairing: Na
     }, binding = binding).getOrThrow().obj().str("claimed")?.toBooleanStrictOrNull() ?: error("Invalid pairing status")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeRemoteClientsImpl(environmentId: String) : Result<List<NativeRemoteClient>> = runCatching {
+internal suspend fun CodexSessionFacade.nativeRemoteClientsImpl(environmentId: String) : Result<List<NativeRemoteClient>> = runCatching {
     val binding = client.captureLocalBinding()
     val status = nativeRemoteStatus(binding).getOrThrow()
     check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
@@ -448,7 +447,7 @@ internal suspend fun CodexChatBackend.nativeRemoteClientsImpl(environmentId: Str
     error("Device discovery exceeded 10 pages")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.revokeNativeRemoteClientImpl(environmentId: String, clientId: String) : Result<Unit> = runCatching {
+internal suspend fun CodexSessionFacade.revokeNativeRemoteClientImpl(environmentId: String, clientId: String) : Result<Unit> = runCatching {
     val binding = client.captureLocalBinding()
     val status = nativeRemoteStatus(binding).getOrThrow()
     check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
@@ -459,7 +458,7 @@ internal suspend fun CodexChatBackend.revokeNativeRemoteClientImpl(environmentId
     Unit
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.promptInputSectionsImpl(target: String?) : Result<List<PromptSection>> =
+internal suspend fun CodexSessionFacade.promptInputSectionsImpl(target: String?) : Result<List<PromptSection>> =
     withContext(Dispatchers.IO) {
         runCatching {
             val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
@@ -479,7 +478,7 @@ internal suspend fun CodexChatBackend.promptInputSectionsImpl(target: String?) :
         }
     }
 
-internal fun CodexChatBackend.parsePromptSections(raw: String) : List<PromptSection> {
+internal fun CodexSessionFacade.parsePromptSections(raw: String) : List<PromptSection> {
     val start = raw.indexOf('[')
     val end = raw.lastIndexOf(']')
     require(start >= 0 && end > start) { "Codex 未返回可解析的指令内容" }
@@ -503,7 +502,7 @@ internal fun CodexChatBackend.parsePromptSections(raw: String) : List<PromptSect
     return sections
 }
 
-internal suspend fun CodexChatBackend.writeModelInstructionsImpl(text: String?, target: String) : Result<NativeInstructionWrite> = withContext(Dispatchers.IO) {
+internal suspend fun CodexSessionFacade.writeModelInstructionsImpl(text: String?, target: String) : Result<NativeInstructionWrite> = withContext(Dispatchers.IO) {
     runCatching {
         val settings = nativeInstructionSettings(target).getOrThrow()
         if (text == null) {
@@ -538,7 +537,7 @@ internal suspend fun CodexChatBackend.writeModelInstructionsImpl(text: String?, 
     }
 }
 
-internal suspend fun CodexChatBackend.readInstructionSettings(binding: RustCodexRuntime.Binding?, target: String) : NativeInstructionSettings {
+internal suspend fun CodexSessionFacade.readInstructionSettings(binding: RustCodexRuntime.Binding?, target: String) : NativeInstructionSettings {
     checkMcpSettingsBinding(binding, target)
     val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
         timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
@@ -569,7 +568,7 @@ internal suspend fun CodexChatBackend.readInstructionSettings(binding: RustCodex
     return NativeInstructionSettings(fields, file, version, binding?.generation, target)
 }
 
-internal suspend fun CodexChatBackend.writeNativeInstructionImpl(expected: NativeInstructionSettings, key: String, value: String?) :
+internal suspend fun CodexSessionFacade.writeNativeInstructionImpl(expected: NativeInstructionSettings, key: String, value: String?) :
         Result<NativeInstructionWrite> = runCatching {
     val flag = nativeInstructionKeys[key] ?: error("Unknown native instruction setting")
     val binding = mcpBinding(null, expected.settingsTarget)
@@ -600,13 +599,13 @@ internal suspend fun CodexChatBackend.writeNativeInstructionImpl(expected: Nativ
     NativeInstructionWrite(after, status == "okOverridden" || (value != null && updated.effective != value))
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.memoryAccount(binding: RustCodexRuntime.Binding) : CodexAccount? {
+internal suspend fun CodexSessionFacade.memoryAccount(binding: RustCodexRuntime.Binding) : CodexAccount? {
     val response = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
         binding = binding).getOrThrow().obj() ?: error("Invalid Codex account response")
     return response.o("account")?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
 }
 
-internal suspend fun CodexChatBackend.verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {
+internal suspend fun CodexSessionFacade.verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {
     check(!AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
         RustCodexRuntime.isActiveBinding(application, binding) &&
         memoryAccount(binding) == expectedAccount &&
@@ -615,7 +614,7 @@ internal suspend fun CodexChatBackend.verifyMemoryBinding(binding: RustCodexRunt
     }
 }
 
-internal suspend fun CodexChatBackend.readMemorySettings(binding: RustCodexRuntime.Binding) : NativeMemorySettings {
+internal suspend fun CodexSessionFacade.readMemorySettings(binding: RustCodexRuntime.Binding) : NativeMemorySettings {
     val expectedAccount = memoryAccount(binding)
     verifyMemoryBinding(binding, expectedAccount)
     val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
@@ -642,12 +641,12 @@ internal suspend fun CodexChatBackend.readMemorySettings(binding: RustCodexRunti
         file, version, binding.generation, expectedAccount)
 }
 
-internal suspend fun CodexChatBackend.nativeMemorySettingsImpl() : Result<NativeMemorySettings> = runCatching {
+internal suspend fun CodexSessionFacade.nativeMemorySettingsImpl() : Result<NativeMemorySettings> = runCatching {
     val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆设置需要本地 Codex 服务。" }
     readMemorySettings(binding)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.setNativeMemorySettingImpl(expected: NativeMemorySettings, generate: Boolean, enabled: Boolean) :
+internal suspend fun CodexSessionFacade.setNativeMemorySettingImpl(expected: NativeMemorySettings, generate: Boolean, enabled: Boolean) :
         Result<NativeMemorySettingsWrite> = runCatching {
     val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆设置需要本地 Codex 服务。" }
     check(binding.generation == expected.generation) { "Codex 服务已切换，请重新读取。" }
@@ -674,7 +673,7 @@ internal suspend fun CodexChatBackend.setNativeMemorySettingImpl(expected: Nativ
         (if (generate) after.generateMemories else after.useMemories) != enabled)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.shareNativeMemoryExcerptImpl(expected: NativeMemorySummary, excerpt: String) : Result<Boolean> = runCatching {
+internal suspend fun CodexSessionFacade.shareNativeMemoryExcerptImpl(expected: NativeMemorySummary, excerpt: String) : Result<Boolean> = runCatching {
     val memory = ai.antigem.data.memory.MemoryBridgeClient
     val text = excerpt.trim()
     require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
@@ -710,7 +709,7 @@ internal suspend fun CodexChatBackend.shareNativeMemoryExcerptImpl(expected: Nat
     true
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeMemoryStatusImpl() : Result<NativeMemoryStatus> = runCatching {
+internal suspend fun CodexSessionFacade.nativeMemoryStatusImpl() : Result<NativeMemoryStatus> = runCatching {
     val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
     val accountBefore = memoryAccount(binding)
     verifyMemoryBinding(binding, accountBefore)
@@ -723,11 +722,11 @@ internal suspend fun CodexChatBackend.nativeMemoryStatusImpl() : Result<NativeMe
     NativeMemoryStatus(count.toInt(), ready)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexChatBackend.nativeMemorySummaryImpl() : Result<NativeMemorySummary> = runCatching {
+internal suspend fun CodexSessionFacade.nativeMemorySummaryImpl() : Result<NativeMemorySummary> = runCatching {
     val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo }?.id
         ?: error("请先打开一个本地 Codex 会话。")
     requireCurrentCodexThread(id)
-    check(attachedId == id && id in created) { "请先连接当前原生会话。" }
+    check(attachedId == id) { "请先连接当前原生会话。" }
     val binding = requireNotNull(client.captureLocalBinding(id)) { "原生记忆查询需要本地 Codex 服务。" }
     val accountBefore = memoryAccount(binding)
     val storageScope = ai.antigem.data.local.RustPublicServices.memoryScope(binding.runtime.id)

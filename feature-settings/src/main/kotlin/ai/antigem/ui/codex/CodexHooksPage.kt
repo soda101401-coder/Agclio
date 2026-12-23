@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -23,15 +23,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CodexHooksPage(backend: CodexChatBackend) {
+internal fun CodexHooksPage(backend: CodexSessionFacade) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeHooks?>(null) }
+    var inventory by remember(backend) { mutableStateOf<CodexSessionFacade.NativeHooks?>(null) }
     val pageOperation = rememberSettingsOperation(backend)
     val busy by pageOperation.busy
     var error by remember(backend) { mutableStateOf<String?>(null) }
-    var review by remember(backend) { mutableStateOf<CodexChatBackend.NativeHook?>(null) }
-    var inspecting by remember(backend) { mutableStateOf<CodexChatBackend.NativeHook?>(null) }
+    var review by remember(backend) { mutableStateOf<CodexSessionFacade.NativeHook?>(null) }
+    var inspecting by remember(backend) { mutableStateOf<CodexSessionFacade.NativeHook?>(null) }
 
     suspend fun reload() {
         error = null

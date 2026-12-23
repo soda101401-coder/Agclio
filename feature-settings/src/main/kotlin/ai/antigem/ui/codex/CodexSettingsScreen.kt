@@ -76,7 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexLimitWindow
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.codex.CodexState
@@ -106,7 +106,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 
 /** Settings → Codex: one row per page, each with its current state. */
 @Composable
-fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (CodexSettingsPage) -> Unit) {
+fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (CodexSettingsPage) -> Unit) {
     val state by backend.state.collectAsStateWithLifecycle()
     val status by backend.status.collectAsStateWithLifecycle()
     val account by backend.account.collectAsStateWithLifecycle()
@@ -170,7 +170,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Compo
 /** One page of Settings → Codex. */
 @Composable
 fun CodexSettingsScreen(
-    backend: CodexChatBackend,
+    backend: CodexSessionFacade,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT,
     mcpThreadId: String? = null,
     pluginEntry: CodexPluginEntry? = null,
@@ -644,7 +644,7 @@ private fun codexSettingsMinutesLabel(minutes: Long, hoursOnlyUntil48: Boolean =
 }
 
 @Composable
-private fun codexSettingsTarget(backend: CodexChatBackend): String {
+private fun codexSettingsTarget(backend: CodexSessionFacade): String {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -656,11 +656,11 @@ private fun codexSettingsTarget(backend: CodexChatBackend): String {
 
 /** Official effective inventory; the shared panel handles file import/update/remove. */
 @Composable
-private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int, settingsTarget: String) {
+private fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevision: Int, settingsTarget: String) {
     val catalogText = AgentCatalogText.current()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
+    var skills by remember { mutableStateOf<List<CodexSessionFacade.NativeSkill>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun reload() {
@@ -720,19 +720,19 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
 
 /** Explicit inspection of native memory; content stays in this page and is not imported or sent. */
 @Composable
-private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
+private fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var initialReadPending by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
+    var settings by remember { mutableStateOf<CodexSessionFacade.NativeMemorySettings?>(null) }
     var settingsNotice by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf<CodexChatBackend.NativeMemoryStatus?>(null) }
+    var status by remember { mutableStateOf<CodexSessionFacade.NativeMemoryStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
-    var summary by remember { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var summary by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
     var summaryError by remember { mutableStateOf<String?>(null) }
     var pendingSetting by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
-    var shareSource by remember { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var shareSource by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
     var excerpt by remember { mutableStateOf("") }
     var shareNotice by remember { mutableStateOf<String?>(null) }
 
