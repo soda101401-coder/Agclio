@@ -483,3 +483,216 @@ async fn acp_user_cancel_answers_pending_own_permission_before_native_turn_finis
     assert_eq!(result.unwrap()["stopReason"], "cancelled");
     assert_eq!(store.snapshot(&active).unwrap().run_state.phase, RunPhase::Idle);
 }
+
+#[tokio::test]
+async fn acp_auth_status_notifications_and_err_auth_required_sync_auth_catalog() {
+    use crate::session_runtime::auth_catalog::{AuthCatalog, AuthPhase};
+
+    let store = SessionStore::new();
+    let catalog = AuthCatalog::new();
+    let (_shutdown, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    host.attach_auth_catalog(catalog.clone());
+    let mut wire = host.attach_test_channel("auth-exec", "work", Some("sess-auth"));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-auth").unwrap();
+
+    // 1. Standard ACP `auth/status_update` notification populates active account fields.
+    host.inject_stdout_for_test(
+        "auth-exec",
+        "work",
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "auth/status_update",
+            "params": {
+                "state": "authenticated",
+                "accounts": [
+                    { "label": "Personal", "email": "me@example.com", "active": false },
+                    { "label": "Acme Pro", "email": "dev@acme.io", "description": "Team Plan", "active": true }
+                ]
+            }
+        })
+        .to_string(),
+    );
+    let status = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(status.phase, AuthPhase::SignedIn);
+    assert_eq!(status.account_label.as_deref(), Some("Acme Pro"));
+    assert_eq!(status.email.as_deref(), Some("dev@acme.io"));
+    assert_eq!(status.plan.as_deref(), Some("Team Plan"));
+    assert_eq!(status.native_ext["acpAuthState"], "authenticated");
+
+    // 2. Spec compliance: unrecognized `state` maps to `Unknown` even if `accounts` is present.
+    host.inject_stdout_for_test(
+        "auth-exec",
+        "work",
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "_auth/status_update",
+            "params": {
+                "state": "pending_future_state",
+                "accounts": [{ "label": "Acme Pro", "active": true }]
+            }
+        })
+        .to_string(),
+    );
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().phase, AuthPhase::Unknown);
+
+    // 3. JSON-RPC -32000 (ERR_AUTH_REQUIRED) marks profile SignedOut with error message.
+    let err_host = host.clone();
+    let responder = tokio::spawn(async move {
+        let req1: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(req1["method"], "auth/status");
+        err_host.inject_stdout_for_test(
+            "auth-exec",
+            "work",
+            &json!({
+                "jsonrpc": "2.0",
+                "id": req1["id"],
+                "error": { "code": -32000, "message": "Sign in required" }
+            })
+            .to_string(),
+        );
+        let req2: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(req2["method"], "auth/status");
+        err_host.inject_stdout_for_test(
+            "auth-exec",
+            "work",
+            &json!({
+                "jsonrpc": "2.0",
+                "id": req2["id"],
+                "result": { "state": "not_required" }
+            })
+            .to_string(),
+        );
+        let req3: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(req3["method"], "logout");
+        err_host.inject_stdout_for_test(
+            "auth-exec",
+            "work",
+            &json!({ "jsonrpc": "2.0", "id": req3["id"], "result": {} }).to_string(),
+        );
+    });
+
+    assert!(driver.native_action(&ctx, &key, "auth_status", json!({})).await.is_err());
+    let after_err = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(after_err.phase, AuthPhase::SignedOut);
+    assert_eq!(after_err.error.as_deref(), Some("Sign in required"));
+    assert!(after_err.account_label.is_none());
+
+    // 4. `auth_status` RPC returning `not_required` marks SignedIn with auth_mode.
+    driver.native_action(&ctx, &key, "auth_status", json!({})).await.unwrap();
+    let after_ok = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(after_ok.phase, AuthPhase::SignedIn);
+    assert_eq!(after_ok.auth_mode.as_deref(), Some("not_required"));
+
+    // 5. `logout` RPC clears AuthCatalog to SignedOut.
+    driver.native_action(&ctx, &key, "logout", json!({})).await.unwrap();
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().phase, AuthPhase::SignedOut);
+    responder.await.unwrap();
+}
+
+#[tokio::test]
+async fn acp_quota_status_notifications_and_native_action_sync_quota_windows() {
+    use crate::session_runtime::auth_catalog::{AuthCatalog, AuthPhase};
+
+    let store = SessionStore::new();
+    let catalog = AuthCatalog::new();
+    let (_shutdown, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    host.attach_auth_catalog(catalog.clone());
+    let mut wire = host.attach_test_channel("quota-exec", "work", Some("sess-quota"));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-quota").unwrap();
+
+    // Seed SignedIn auth phase first and verify quota updates preserve it.
+    host.record_acp_auth_status("work", "quota-exec", &json!({ "state": "authenticated", "accounts": [{ "label": "Pro", "active": true }] }), None);
+
+    host.inject_stdout_for_test(
+        "quota-exec",
+        "work",
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "quota/status_update",
+            "params": {
+                "pools": [{
+                    "poolId": "default",
+                    "label": "Subscription",
+                    "meters": [
+                        {
+                            "meterId": "5h",
+                            "label": "5-hour window",
+                            "usedPercent": 42.5,
+                            "window": "PT5H",
+                            "resetsAt": "2026-12-23T12:00:00Z"
+                        },
+                        {
+                            "meterId": "7d",
+                            "used": 25.0,
+                            "limit": 100.0,
+                            "window": "P7D"
+                        }
+                    ]
+                }]
+            }
+        })
+        .to_string(),
+    );
+
+    let snap = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(snap.phase, AuthPhase::SignedIn);
+    assert_eq!(snap.quotas.len(), 2);
+    assert_eq!(snap.quotas[0].id, "default:5h");
+    assert_eq!(snap.quotas[0].label.as_deref(), Some("Subscription · 5-hour window"));
+    assert_eq!(snap.quotas[0].used_percent, Some(42.5));
+    assert_eq!(snap.quotas[0].remaining_percent, Some(57.5));
+    assert_eq!(snap.quotas[0].window_duration_mins, Some(300));
+    assert!(snap.quotas[0].resets_at_ms.is_some());
+    assert_eq!(snap.quotas[1].id, "default:7d");
+    assert_eq!(snap.quotas[1].used_percent, Some(25.0));
+    assert_eq!(snap.quotas[1].remaining_percent, Some(75.0));
+    assert_eq!(snap.quotas[1].window_duration_mins, Some(10_080));
+
+    // Empty `pools: []` via `native_action("quota_status")` clears stale quota windows.
+    let responder_host = host.clone();
+    let responder = tokio::spawn(async move {
+        let req: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(req["method"], "quota/status");
+        responder_host.inject_stdout_for_test(
+            "quota-exec",
+            "work",
+            &json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "pools": [] } }).to_string(),
+        );
+    });
+    driver.native_action(&ctx, &key, "quota_status", json!({})).await.unwrap();
+    responder.await.unwrap();
+
+    let cleared = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(cleared.phase, AuthPhase::SignedIn);
+    assert!(cleared.quotas.is_empty());
+}
+
+#[test]
+fn acp_usage_update_projects_context_window_and_cost() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Acp, "sess-usage").unwrap();
+    project_acp_update(
+        &store,
+        &key,
+        &json!({
+            "sessionUpdate": "usage_update",
+            "used": 50000,
+            "size": 200000,
+            "cost": { "amount": 0.045, "currency": "USD" }
+        }),
+    );
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.context_state.used_tokens, 50_000);
+    assert_eq!(snap.context_state.max_tokens, 200_000);
+    assert_eq!(snap.context_state.percent, Some(0.25));
+    assert_eq!(snap.native_ext["cost"]["amount"], 0.045);
+    assert_eq!(snap.native_ext["cost"]["currency"], "USD");
+}

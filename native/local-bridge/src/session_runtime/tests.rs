@@ -918,3 +918,54 @@ fn golden_provider_capabilities_fixture_round_trips() {
     let actual = serde_json::to_value(&parsed).expect("failed to re-serialize ProviderCapabilities");
     assert_eq!(actual, expected, "golden wire drift in provider_capabilities.json");
 }
+
+#[test]
+fn enrich_session_summary_surfaces_waiting_approval_and_pending_count() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Codex, "thr-approve").unwrap();
+    store.apply_delta(
+        &key,
+        SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: "req-1".to_owned(),
+                kind: "command".to_owned(),
+                title: "Run cargo test".to_owned(),
+                preview: Some("cargo test".to_owned()),
+                options: Vec::new(),
+                payload: json!({}),
+            },
+        },
+    );
+    let mut summary = SessionSummary {
+        key: key.clone(),
+        title: "Build fix".to_owned(),
+        cwd: Some("/repo".to_owned()),
+        updated_at_ms: 1000,
+        phase: RunPhase::Idle,
+        native_ext: json!({ "source": "disk" }),
+    };
+    super::enrich_session_summary(&store, &mut summary);
+    assert_eq!(summary.phase, RunPhase::WaitingApproval);
+    assert_eq!(summary.native_ext["pendingApprovalCount"], 1);
+    assert_eq!(summary.native_ext["source"], "disk");
+
+    // Once resolved while running, live Running phase is surfaced without pendingApprovalCount.
+    store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: "req-1".to_owned() });
+    store.apply_delta(
+        &key,
+        SessionDelta::RunStateChanged {
+            run_state: RunState { phase: RunPhase::Running, active_turn_id: Some("t1".into()), status_text: None, error: None },
+        },
+    );
+    let mut running_summary = SessionSummary {
+        key,
+        title: "Build fix".to_owned(),
+        cwd: Some("/repo".to_owned()),
+        updated_at_ms: 1001,
+        phase: RunPhase::Idle,
+        native_ext: Value::Null,
+    };
+    super::enrich_session_summary(&store, &mut running_summary);
+    assert_eq!(running_summary.phase, RunPhase::Running);
+    assert!(running_summary.native_ext.is_null());
+}

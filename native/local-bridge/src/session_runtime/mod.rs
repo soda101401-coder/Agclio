@@ -227,6 +227,22 @@ async fn list_provider_capabilities(
     .into_response()
 }
 
+pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
+    let Some(snap) = store.snapshot(&summary.key) else { return };
+    let pending = snap.pending_approvals.len();
+    if pending > 0 {
+        summary.phase = types::RunPhase::WaitingApproval;
+        if !summary.native_ext.is_object() {
+            summary.native_ext = json!({});
+        }
+        if let Some(obj) = summary.native_ext.as_object_mut() {
+            obj.insert("pendingApprovalCount".into(), json!(pending));
+        }
+    } else if summary.phase == types::RunPhase::Idle && snap.run_state.phase != types::RunPhase::Idle {
+        summary.phase = snap.run_state.phase;
+    }
+}
+
 async fn list_sessions(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -251,6 +267,9 @@ async fn list_sessions(
                 sessions.append(&mut rows);
             }
         }
+    }
+    for summary in &mut sessions {
+        enrich_session_summary(&runtime.store, summary);
     }
     sessions.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
     Json(json!({

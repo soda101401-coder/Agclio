@@ -1,0 +1,257 @@
+//! ACP authentication and account quota synchronization into `AuthCatalog`.
+
+use super::{Host, Value, json};
+use crate::session_runtime::{
+    auth_catalog::{AuthPhase, AuthStatusUpdate, QuotaWindow},
+    types::ProviderId,
+};
+
+impl Host {
+    fn publish_acp_auth_status(&self, profile: &str, execution_id: &str, update: Option<AuthStatusUpdate>) {
+        let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        if !channels.get(execution_id).is_some_and(|channel| channel.profile == profile) { return; }
+        // The shared catalog has one ACP row per profile, with no way to select one of several engines.
+        if channels.values().filter(|channel| channel.profile == profile).take(2).count() > 1 {
+            catalog.upsert(crate::session_runtime::auth_catalog::ProviderAuthStatus::unknown(profile, ProviderId::Acp));
+        } else if let Some(update) = update {
+            catalog.apply_update(profile, update);
+        }
+    }
+
+    /// Projects an ACP `auth/status` result or `auth/status_update` notification into `AuthCatalog`.
+    /// Follows ACP v1/v2 Authentication spec: `phase` derives strictly from `state`, never from `accounts`.
+    pub(crate) fn record_acp_auth_status(&self, profile: &str, execution_id: &str, payload: &Value, auth_methods: Option<&Value>) {
+        let raw_state = payload["state"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let phase = raw_state.map(|state| match state {
+            "authenticated" | "not_required" => AuthPhase::SignedIn,
+            "unauthenticated" => AuthPhase::SignedOut,
+            _ => AuthPhase::Unknown,
+        });
+        let accounts = payload["accounts"].as_array();
+        let active_account = if phase == Some(AuthPhase::SignedIn) {
+            accounts.and_then(|list| {
+                list.iter()
+                    .find(|a| a["active"].as_bool() == Some(true))
+                    .or_else(|| list.first())
+            })
+        } else {
+            None
+        };
+        let account_label = active_account
+            .and_then(|a| a["label"].as_str().or_else(|| a["name"].as_str()))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let email = active_account
+            .and_then(|a| a["email"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let plan = active_account
+            .and_then(|a| {
+                a["_meta"]["claudeCode"]["plan"]
+                    .as_str()
+                    .or_else(|| a["description"].as_str())
+                    .or_else(|| a["organization"].as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let mut ext = serde_json::Map::new();
+        if let Some(state) = raw_state {
+            ext.insert("acpState".to_owned(), Value::String(state.to_owned()));
+            ext.insert("acpAuthState".to_owned(), Value::String(state.to_owned()));
+            ext.insert("needsLogin".to_owned(), Value::Bool(state == "unauthenticated"));
+        }
+        if phase == Some(AuthPhase::SignedOut) {
+            ext.insert("quotaPools".to_owned(), Value::Null);
+        }
+        if let Some(list) = accounts {
+            ext.insert("accounts".to_owned(), Value::Array(list.clone()));
+        } else if phase == Some(AuthPhase::SignedOut) {
+            ext.insert("accounts".to_owned(), Value::Null);
+        }
+        if let Some(methods) = auth_methods.filter(|v| v.is_array()) {
+            ext.insert("authMethods".to_owned(), methods.clone());
+        }
+        let update = if phase.is_none() && ext.is_empty() { None } else {
+            Some(AuthStatusUpdate {
+                profile: Some(profile.to_owned()),
+                provider: ProviderId::Acp,
+                phase,
+                account_label,
+                email,
+                plan,
+                balance: None,
+                quotas: None,
+                auth_mode: raw_state.map(str::to_owned),
+                login_url: None,
+                error: None,
+                native_ext: (!ext.is_empty()).then_some(Value::Object(ext)),
+                probe_only: false,
+            })
+        };
+        self.publish_acp_auth_status(profile, execution_id, update);
+    }
+
+    pub(crate) fn record_acp_auth_required(&self, profile: &str, execution_id: &str, message: &str) {
+        self.publish_acp_auth_status(
+            profile, execution_id,
+            Some(AuthStatusUpdate {
+                profile: Some(profile.to_owned()),
+                provider: ProviderId::Acp,
+                phase: Some(AuthPhase::SignedOut),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: None,
+                auth_mode: Some("unauthenticated".to_owned()),
+                login_url: None,
+                error: Some(if message.trim().is_empty() { "Authentication required".to_owned() } else { message.trim().to_owned() }),
+                native_ext: Some(json!({ "acpState": "unauthenticated", "acpAuthState": "unauthenticated", "acpErrorCode": crate::protocols::acp::ERR_AUTH_REQUIRED, "needsLogin": true, "accounts": null, "quotaPools": null })),
+                probe_only: false,
+            }),
+        );
+    }
+
+    pub(crate) fn record_acp_quota_status(&self, profile: &str, execution_id: &str, payload: &Value) {
+        let Some(pools) = payload.get("pools").and_then(Value::as_array) else {
+            return;
+        };
+        // Passing `Some(windows)` (including empty `vec![]` when `pools: []`) replaces
+        // stale quota windows without altering the current authentication phase.
+        let windows = parse_quota_windows(pools);
+        self.publish_acp_auth_status(
+            profile,
+            execution_id,
+            Some(AuthStatusUpdate {
+                profile: Some(profile.to_owned()),
+                provider: ProviderId::Acp,
+                phase: None,
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: Some(windows),
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: Some(json!({ "quotaPools": pools })),
+                probe_only: false,
+            }),
+        );
+    }
+}
+
+fn parse_quota_windows(pools: &[Value]) -> Vec<QuotaWindow> {
+    let mut windows = Vec::new();
+    for (p_idx, pool) in pools.iter().enumerate() {
+        let pool_id = pool["poolId"].as_str().map(str::trim).unwrap_or("");
+        let pool_label = pool["label"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let Some(meters) = pool["meters"].as_array() else {
+            continue;
+        };
+        for (m_idx, meter) in meters.iter().enumerate() {
+            let meter_id = meter["meterId"].as_str().map(str::trim).unwrap_or("");
+            let id = match (pool_id.is_empty(), meter_id.is_empty()) {
+                (false, false) => format!("{pool_id}:{meter_id}"),
+                (false, true) => format!("{pool_id}:meter-{m_idx}"),
+                (true, false) => meter_id.to_owned(),
+                (true, true) => format!("pool-{p_idx}:meter-{m_idx}"),
+            };
+            let meter_label = meter["label"].as_str().map(str::trim).filter(|s| !s.is_empty());
+            let label = match (pool_label, meter_label) {
+                (Some(pl), Some(ml)) if ml != pl && !ml.contains(pl) => Some(format!("{pl} · {ml}")),
+                (_, Some(ml)) => Some(ml.to_owned()),
+                (Some(pl), None) => Some(pl.to_owned()),
+                (None, None) if !meter_id.is_empty() => Some(meter_id.to_owned()),
+                (None, None) => None,
+            };
+            let limit = meter["limit"].as_f64().filter(|v| v.is_finite() && *v > 0.0);
+            let used_percent = meter["usedPercent"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .or_else(|| {
+                    let used = meter["used"].as_f64().filter(|v| v.is_finite())?;
+                    limit.map(|l| (used / l) * 100.0)
+                });
+            let remaining_percent = used_percent
+                .map(|u| (100.0 - u).clamp(0.0, 100.0))
+                .or_else(|| {
+                    let rem = meter["remaining"].as_f64().filter(|v| v.is_finite())?;
+                    limit.map(|l| ((rem / l) * 100.0).clamp(0.0, 100.0))
+                });
+            let window_duration_mins = meter["window"]
+                .as_str()
+                .and_then(parse_iso8601_duration_mins);
+            let resets_at_ms = meter["resetsAt"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.timestamp_millis());
+            windows.push(QuotaWindow {
+                id,
+                label,
+                used_percent,
+                remaining_percent,
+                window_duration_mins,
+                resets_at_ms,
+            });
+        }
+    }
+    windows
+}
+
+/// Parses an ISO 8601 duration (e.g. `PT5H`, `P7D`, `P1W`, `P1M`, `P1DT12H`) into minutes.
+pub(crate) fn parse_iso8601_duration_mins(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    let rest = s.strip_prefix('P')?;
+    if rest.is_empty() {
+        return None;
+    }
+    let mut in_time = false;
+    let mut num_buf = String::new();
+    let mut total_secs: f64 = 0.0;
+    let mut matched_any = false;
+
+    for ch in rest.chars() {
+        if ch == 'T' {
+            if in_time || !num_buf.is_empty() {
+                return None;
+            }
+            in_time = true;
+            continue;
+        }
+        if ch.is_ascii_digit() || ch == '.' {
+            num_buf.push(ch);
+            continue;
+        }
+        if num_buf.is_empty() {
+            return None;
+        }
+        let val: f64 = num_buf.parse().ok()?;
+        if !val.is_finite() || val < 0.0 {
+            return None;
+        }
+        num_buf.clear();
+        matched_any = true;
+        let mult = match (in_time, ch) {
+            (false, 'Y') => 365.0 * 86_400.0,
+            (false, 'M') => 30.0 * 86_400.0,
+            (false, 'W') => 7.0 * 86_400.0,
+            (false, 'D') => 86_400.0,
+            (true, 'H') => 3_600.0,
+            (true, 'M') => 60.0,
+            (true, 'S') => 1.0,
+            _ => return None,
+        };
+        total_secs += val * mult;
+    }
+    if !num_buf.is_empty() || !matched_any {
+        return None;
+    }
+    Some((total_secs / 60.0).round() as i64)
+}

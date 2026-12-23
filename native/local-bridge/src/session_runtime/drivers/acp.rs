@@ -810,6 +810,14 @@ impl ProviderDriver for AcpDriver {
                     host.record_acp_auth_status(&ctx.profile, &auth_execution, &res, None);
                     Ok(res)
                 }
+                "quota_status" => {
+                    let host = self.require_host()?;
+                    let (auth_execution, res) = host
+                        .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "quota/status", json!({}), Duration::from_secs(5))
+                        .await.map_err(Self::map_io_err)?;
+                    host.record_acp_quota_status(&ctx.profile, &auth_execution, &res);
+                    Ok(res)
+                }
                 "session_options" => {
                     let cwd = params["cwd"].as_str().filter(|s| s.starts_with('/'))
                         .ok_or_else(|| DriverError::bad_request("session_options requires absolute cwd"))?;
@@ -941,6 +949,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
         Some("session_info_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "sessionInfo": update }) });
         }
+        Some("usage_update") => usage_projection::project_usage(store, key, update),
         Some("permission_request") => {
             if let Some(request_id) = update["requestId"].as_str().filter(|s| !s.is_empty()) {
                 store.apply_delta(key, SessionDelta::ApprovalAdded {
@@ -974,3 +983,6 @@ pub(crate) use approval_projection::{extract_acp_approval_preview, parse_acp_app
 #[cfg(test)]
 #[path = "acp_tests.rs"]
 mod tests;
+
+#[path = "acp_usage_projection.rs"]
+mod usage_projection;

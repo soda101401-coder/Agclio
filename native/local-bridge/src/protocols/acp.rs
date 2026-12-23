@@ -353,6 +353,12 @@ impl AcpCapabilities {
             .is_some_and(Value::is_object)
     }
 
+    pub fn can_quota_status(&self) -> bool {
+        self.agent_caps()
+            .and_then(|c| c.get("quota"))
+            .is_some_and(Value::is_object)
+    }
+
     pub fn supports_steering_extension(&self) -> bool {
         self.initialization
             .get("_meta")
@@ -392,6 +398,9 @@ impl AcpCapabilities {
             "logout" => self.can_logout(),
             _ => true,
         });
+        if self.can_quota_status() && !caps.native_actions.iter().any(|a| a == "quota_status") {
+            caps.native_actions.push("quota_status".to_owned());
+        }
         caps
     }
 
@@ -800,7 +809,9 @@ mod tests {
         assert!(!baseline_proj.supports_fork);
         assert!(!baseline_proj.supports_steer);
         assert!(baseline_proj.native_actions.contains(&"close_session".to_owned()));
+        assert!(!baseline.can_quota_status());
         assert!(!baseline_proj.native_actions.contains(&"session_options".to_owned()));
+        assert!(!baseline_proj.native_actions.contains(&"quota_status".to_owned()));
 
         let full_init: Map<String, Value> = serde_json::from_value(json!({
             "protocolVersion": 2,
@@ -814,7 +825,8 @@ mod tests {
                     "archive": {},
                     "mcp": { "http": {}, "stdio": {} }
                 },
-                "auth": { "status": {}, "logout": {} }
+                "auth": { "status": {}, "logout": {} },
+                "quota": {}
             },
             "_meta": { "steering": { "supported": true } }
         }))
@@ -839,7 +851,9 @@ mod tests {
         assert!(full_proj.supports_steer);
         assert!(full_proj.supports_mcp);
         assert!(full_proj.native_actions.contains(&"session_options".to_owned()));
+        assert!(full.can_quota_status());
         assert!(full_proj.native_actions.contains(&"auth_status".to_owned()));
         assert!(full_proj.native_actions.contains(&"logout".to_owned()));
+        assert!(full_proj.native_actions.contains(&"quota_status".to_owned()));
     }
 }

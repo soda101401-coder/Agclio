@@ -182,6 +182,14 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
     } else {
         host.record_acp_auth_status(&profile, &execution_id, &Value::Null, auth_methods);
     }
+    if caps.can_quota_status() {
+        if let Ok((auth_execution, quota)) = host
+            .rpc_request(&profile, None, Some(&execution_id), "quota/status", json!({}), Duration::from_secs(5))
+            .await
+        {
+            host.record_acp_quota_status(&profile, &auth_execution, &quota);
+        }
+    }
     cleanup.0 = None;
     Ok(execution_id)
 }

@@ -1,6 +1,8 @@
 //! Android ACP connections use Runtime Core's owned stdio supervisor.
 #[path = "acp_host_approval.rs"]
 mod approval;
+#[path = "acp_host_auth.rs"]
+mod auth;
 #[path = "acp_host_native.rs"]
 mod native;
 use crate::{
@@ -182,113 +184,6 @@ impl Host {
         *self.auth_catalog.write().unwrap_or_else(|e| e.into_inner()) = Some(catalog);
     }
 
-    fn publish_acp_auth_status(&self, profile: &str, execution_id: &str, update: Option<crate::session_runtime::auth_catalog::AuthStatusUpdate>) {
-        let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
-        if !channels.get(execution_id).is_some_and(|channel| channel.profile == profile) { return; }
-        // The shared catalog has one ACP row per profile, with no way to select one of several engines.
-        if channels.values().filter(|channel| channel.profile == profile).take(2).count() > 1 {
-            catalog.upsert(crate::session_runtime::auth_catalog::ProviderAuthStatus::unknown(profile, ProviderId::Acp));
-        } else if let Some(update) = update {
-            catalog.apply_update(profile, update);
-        }
-    }
-
-    /// Projects an ACP `auth/status` result or `auth/status_update` notification into `AuthCatalog`.
-    /// Follows ACP v1/v2 Authentication spec: `phase` derives strictly from `state`, never from `accounts`.
-    pub(crate) fn record_acp_auth_status(&self, profile: &str, execution_id: &str, payload: &Value, auth_methods: Option<&Value>) {
-        use crate::session_runtime::auth_catalog::{AuthPhase, AuthStatusUpdate};
-        let raw_state = payload["state"].as_str().map(str::trim).filter(|s| !s.is_empty());
-        let phase = raw_state.map(|state| match state {
-            "authenticated" | "not_required" => AuthPhase::SignedIn,
-            "unauthenticated" => AuthPhase::SignedOut,
-            _ => AuthPhase::Unknown,
-        });
-        let accounts = payload["accounts"].as_array();
-        let active_account = if phase == Some(AuthPhase::SignedIn) {
-            accounts.and_then(|list| {
-                list.iter()
-                    .find(|a| a["active"].as_bool() == Some(true))
-                    .or_else(|| list.first())
-            })
-        } else {
-            None
-        };
-        let account_label = active_account
-            .and_then(|a| a["label"].as_str().or_else(|| a["name"].as_str()))
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        let email = active_account
-            .and_then(|a| a["email"].as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        let plan = active_account
-            .and_then(|a| {
-                a["_meta"]["claudeCode"]["plan"]
-                    .as_str()
-                    .or_else(|| a["organization"].as_str())
-                    .or_else(|| a["description"].as_str())
-            })
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        let mut ext = serde_json::Map::new();
-        if let Some(state) = raw_state {
-            ext.insert("acpState".to_owned(), Value::String(state.to_owned()));
-            ext.insert("needsLogin".to_owned(), Value::Bool(state == "unauthenticated"));
-        }
-        if let Some(list) = accounts {
-            ext.insert("accounts".to_owned(), Value::Array(list.clone()));
-        } else if phase == Some(AuthPhase::SignedOut) {
-            ext.insert("accounts".to_owned(), Value::Null);
-        }
-        if let Some(methods) = auth_methods.filter(|v| v.is_array()) {
-            ext.insert("authMethods".to_owned(), methods.clone());
-        }
-        let update = if phase.is_none() && ext.is_empty() { None } else {
-            Some(AuthStatusUpdate {
-                profile: Some(profile.to_owned()),
-                provider: ProviderId::Acp,
-                phase,
-                account_label,
-                email,
-                plan,
-                balance: None,
-                quotas: None,
-                auth_mode: raw_state.map(str::to_owned),
-                login_url: None,
-                error: None,
-                native_ext: (!ext.is_empty()).then_some(Value::Object(ext)),
-                probe_only: false,
-            })
-        };
-        self.publish_acp_auth_status(profile, execution_id, update);
-    }
-
-    pub(crate) fn record_acp_auth_required(&self, profile: &str, execution_id: &str, message: &str) {
-        use crate::session_runtime::auth_catalog::{AuthPhase, AuthStatusUpdate};
-        self.publish_acp_auth_status(
-            profile, execution_id,
-            Some(AuthStatusUpdate {
-                profile: Some(profile.to_owned()),
-                provider: ProviderId::Acp,
-                phase: Some(AuthPhase::SignedOut),
-                account_label: None,
-                email: None,
-                plan: None,
-                balance: None,
-                quotas: None,
-                auth_mode: Some("unauthenticated".to_owned()),
-                login_url: None,
-                error: Some(message.to_owned()),
-                native_ext: Some(json!({ "acpState": "unauthenticated", "needsLogin": true, "accounts": null })),
-                probe_only: false,
-            }),
-        );
-    }
-
     pub(crate) fn register_session_route(&self, profile: &str, session_id: &str, execution_id: &str) -> bool {
         if session_id.is_empty() || execution_id.is_empty() { return false; }
         let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
@@ -429,6 +324,12 @@ impl Host {
             {
                 let params = raw.get("params").unwrap_or(&Value::Null);
                 self.record_acp_auth_status(profile, execution_id, params, None);
+                return true;
+            }
+            AcpInboundFrame::Notification { method, raw } if method == "quota/status_update" => {
+                if let Some(params) = raw.get("params") {
+                    self.record_acp_quota_status(profile, execution_id, params);
+                }
                 return true;
             }
             AcpInboundFrame::Request { id, method, raw }
