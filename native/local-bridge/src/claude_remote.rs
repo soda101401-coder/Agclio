@@ -112,6 +112,11 @@ impl Config {
             disallowed_tools:options.disallowed_tools,
             disable_slash_commands:options.disable_slash_commands,
             setting_sources:options.setting_sources,
+            fallback_model:None,
+            forward_subagent_text:false,
+            exclude_dynamic_system_prompt_sections:false,
+            hide_token_from_sandbox:false,
+            callback_port:None,
         })
     }
 }

@@ -118,7 +118,8 @@ impl Snapshot {
             let mut bytes = Vec::new();
             self.zip.by_index(index).map_err(io::Error::other)?.take(size + 1).read_to_end(&mut bytes)?;
             if bytes.len() as u64 != size { return Err(invalid("Invalid skill metadata size")); }
-            let (mut name, description) = frontmatter(&String::from_utf8(bytes).map_err(io::Error::other)?);
+            let fm = frontmatter(&String::from_utf8(bytes).map_err(io::Error::other)?);
+            let (mut name, description) = (fm.name, fm.description);
             let base = if path.is_empty() {
                 if name.is_empty() { repo.rsplit('/').next().unwrap_or("skill") } else { &name }
             } else { path.rsplit('/').next().unwrap_or("skill") };
