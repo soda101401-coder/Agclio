@@ -304,6 +304,11 @@ impl Host {
                     self.record_acp_quota_exceeded(profile, &channel.execution_id, msg, error.get("data"));
                 } else if code == crate::protocols::acp::ERR_OVERLOADED {
                     self.record_acp_overloaded(profile, &channel.execution_id, msg, error.get("data"));
+                } else if code == crate::protocols::acp::ERR_UNSUPPORTED_PROTOCOL_VERSION {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!("ACP unsupported protocol version ({code}): {msg}"),
+                    ));
                 }
                 Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
             }

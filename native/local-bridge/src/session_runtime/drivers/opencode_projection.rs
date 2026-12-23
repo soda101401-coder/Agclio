@@ -305,6 +305,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
             );
         }
         "session.execution.failed" | "session.error" => {
+            emit_error_code_patch(store, &key, props);
             let msg = props["error"]["message"]
                 .as_str()
                 .or_else(|| props["message"].as_str())
@@ -417,6 +418,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
             emit_usage_and_context(store, &key, &props["tokens"], props);
         }
         "session.step.failed" | "step.failed" => {
+            emit_error_code_patch(store, &key, props);
             if let Some(msg_id) = props["assistantMessageID"]
                 .as_str()
                 .or_else(|| props["messageID"].as_str())
@@ -582,6 +584,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
             }
         }
         "session.compaction.failed" | "compaction.failed" => {
+            emit_error_code_patch(store, &key, props);
             store.apply_delta(
                 &key,
                 SessionDelta::NativeExtPatched {
@@ -794,6 +797,24 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
 #[path = "opencode_message_parts.rs"]
 mod live;
 use live::*;
+
+
+fn emit_error_code_patch(store: &SessionStore, key: &SessionKey, props: &Value) {
+    if let Some(code) = props["error"]["code"]
+        .as_i64()
+        .or_else(|| props["code"].as_i64())
+    {
+        store.apply_delta(
+            key,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "lastErrorCode": code,
+                    "quotaExhausted": code == -32003,
+                }),
+            },
+        );
+    }
+}
 
 #[cfg(test)]
 #[path = "opencode_projection_tests.rs"]

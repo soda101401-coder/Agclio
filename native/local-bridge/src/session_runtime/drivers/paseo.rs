@@ -302,13 +302,14 @@ impl ProviderDriver for PaseoDriver {
                 &settings(&params, provider),
                 labels,
                 files,
-                false,
+                params["subscribe"].as_bool().unwrap_or(false),
             );
             for field in [
                 "clientMessageId",
                 "callerAgentId",
                 "idempotencyKey",
                 "background",
+                "detached",
             ] {
                 if let Some(value) = params.get(field) {
                     spec.fields.insert(field.into(), value.clone());
@@ -585,15 +586,37 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
                 info["status"].clone()
             }}),
         );
+        let mut status_patch = serde_json::Map::new();
         if let Some(settled) = info["lastSettledTurnId"].as_str().filter(|s| !s.is_empty()) {
+            status_patch.insert("lastSettledTurnId".into(), json!(settled));
+        }
+        if !info["waitingOn"].is_null() {
+            status_patch.insert("waitingOn".into(), info["waitingOn"].clone());
+        }
+        if !info["backgroundWork"].is_null() {
+            status_patch.insert("backgroundWork".into(), info["backgroundWork"].clone());
+        }
+        if !status_patch.is_empty() {
             store.apply_delta(
                 key,
                 SessionDelta::NativeExtPatched {
-                    patch: json!({ "lastSettledTurnId": settled }),
+                    patch: Value::Object(status_patch),
                 },
             );
         }
         project_usage(store, key, &info["lastUsage"]);
+        return;
+    }
+    if msg["type"] == "stored_agent_updated"
+        && (payload["agent"]["id"] == key.conversation_id
+            || payload["agentId"] == key.conversation_id)
+    {
+        let patch = payload
+            .get("agent")
+            .filter(|v| v.is_object())
+            .cloned()
+            .unwrap_or_else(|| payload.clone());
+        store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
         return;
     }
     if payload["agentId"] != key.conversation_id {

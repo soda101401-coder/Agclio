@@ -133,7 +133,7 @@ fn providers(cfg: &mut Value, table: &str) -> io::Result<usize> {
     for line in table.lines() {
         let fields: Vec<_> = line.split('\t').collect();
         if fields.len() != 3 || fields[2] != "found" { continue; }
-        if !matches!(fields[0], "claude" | "codex" | "opencode" | "antigravity")
+        if !matches!(fields[0], "claude" | "codex" | "opencode" | "antigravity" | "mistral-vibe" | "vibe")
             || !Path::new(fields[1]).is_absolute() || fields[1].contains('\0') {
             return Err(bad("Invalid provider path override"));
         }

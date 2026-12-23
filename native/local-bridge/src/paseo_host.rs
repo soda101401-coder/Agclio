@@ -127,16 +127,11 @@ impl Host {
             }
             let port = port.parse::<u16>().ok().filter(|port| *port != 0)
                 .ok_or_else(|| io::Error::other("Invalid Paseo daemon port"))?;
-            let mut credential = String::new();
-            open_private(&home.join("local-credential"))?.take(256).read_to_string(&mut credential)?;
-            let credential = credential.trim();
-            if credential.len() != 43 || !credential.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
-                return Err(io::Error::other("Invalid Paseo local credential"));
-            }
+            let auth = resolve_local_auth(&home)?;
             if before != read_owned_lock(owner, &home)? {
                 return Err(io::Error::other("Paseo daemon changed during credential lookup"));
             }
-            Ok(DaemonEndpoint { runtime_id, execution_id, url: format!("ws://127.0.0.1:{port}/ws"), auth: PaseoAuth::LocalCredential(credential.to_owned()) })
+            Ok(DaemonEndpoint { runtime_id, execution_id, url: format!("ws://127.0.0.1:{port}/ws"), auth })
         }).await.map_err(io::Error::other)?
     }
 
@@ -214,9 +209,48 @@ fn read_owned_lock(owner: Identity, home: &Path) -> io::Result<DaemonLock> {
     Ok(lock)
 }
 
+fn read_config_password(home: &Path) -> io::Result<Option<String>> {
+    let file = match open_private(&home.join("config.json")) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let mut raw = String::new();
+    file.take(64 * 1024).read_to_string(&mut raw)?;
+    let parsed: Value = serde_json::from_str(&raw).map_err(|_| io::Error::other("Invalid Paseo config.json"))?;
+    Ok(parsed
+        .pointer("/daemon/auth/password")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|pw| !pw.is_empty())
+        .map(str::to_owned))
+}
+
+fn resolve_local_auth(home: &Path) -> io::Result<PaseoAuth> {
+    match open_private(&home.join("local-credential")) {
+        Ok(file) => {
+            let mut credential = String::new();
+            file.take(256).read_to_string(&mut credential)?;
+            let credential = credential.trim();
+            if credential.len() != 43 || !credential.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+                return Err(io::Error::other("Invalid Paseo local credential"));
+            }
+            Ok(PaseoAuth::LocalCredential(credential.to_owned()))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            // Paseo v0.22.0+ replaced local-credential with daemon.auth.password in private config.json.
+            match read_config_password(home)? {
+                Some(password) => Ok(PaseoAuth::Password(password)),
+                None => Err(io::Error::other("Missing Paseo local credential or daemon password")),
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn daemon_ready(owner: Identity, home: &Path) -> bool {
     read_owned_lock(owner, home).is_ok_and(|lock| lock.listen.is_some_and(|listen| !listen.is_empty()))
-        && open_private(&home.join("local-credential")).is_ok()
+        && resolve_local_auth(home).is_ok()
 }
 
 fn response(result: io::Result<Value>) -> impl IntoResponse {
@@ -345,5 +379,32 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row["running"] == true
             && row.get("generation").is_none() && row.get("port").is_none()));
+    }
+
+    #[tokio::test]
+    async fn daemon_ready_and_endpoint_support_v022_config_password_without_local_credential() {
+        let home = std::env::temp_dir().join(format!("paseo-v022-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let pid = std::process::id();
+        let pid_path = home.join("paseo.pid");
+        let cfg_path = home.join("config.json");
+        fs::write(&pid_path, format!(r#"{{"pid":{pid},"listen":"127.0.0.1:6801"}}"#)).unwrap();
+        fs::write(&cfg_path, r#"{"daemon":{"auth":{"password":"v022-secret-password"}}}"#).unwrap();
+        fs::set_permissions(&pid_path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        fs::set_permissions(&cfg_path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+
+        let identity = Identity::capture(pid).unwrap();
+        assert!(daemon_ready(identity, &home));
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        let (_stopping, _done) = host.inner.insert_for_test(
+            "app:v022", "exec-v022", "gen-v022", 6801,
+            PaseoOwner { home: home.clone(), identity }, "Paseo"
+        );
+        let endpoint = host.endpoint(Some("app:v022")).await.unwrap();
+        assert_eq!(endpoint.auth, PaseoAuth::Password("v022-secret-password".to_owned()));
+        assert_eq!(endpoint.url, "ws://127.0.0.1:6801/ws");
+        fs::remove_dir_all(&home).unwrap();
     }
 }

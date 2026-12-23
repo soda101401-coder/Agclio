@@ -777,3 +777,43 @@ async fn notifications_cancelled_unblocks_pending_tool_call() {
     assert_eq!(body["result"]["isError"], true);
     assert_eq!(body["result"]["structuredContent"]["cancelled"], true);
 }
+
+#[tokio::test]
+async fn sep_2243_header_mismatch_returns_400_and_minus_32020() {
+    let state = TeamMcpState::new(ws_hub::WsHub::new());
+    register_session(&state, "sess-hdr", "tok-hdr", 0, true).await;
+
+    let mut bad_method = auth_headers("sess-hdr", "tok-hdr");
+    bad_method.insert("mcp-method", "tools/call".parse().unwrap());
+    let (status, body) = response_json(
+        team_mcp(
+            State(state.clone()),
+            bad_method,
+            Json(json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], -32020);
+
+    let mut bad_name = auth_headers("sess-hdr", "tok-hdr");
+    bad_name.insert("mcp-method", "tools/call".parse().unwrap());
+    bad_name.insert("mcp-name", "send_to_agent".parse().unwrap());
+    let (status, body) = response_json(
+        team_mcp(
+            State(state.clone()),
+            bad_name,
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": { "name": "list_profiles", "arguments": {} }
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], -32020);
+}

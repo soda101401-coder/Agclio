@@ -118,3 +118,54 @@
         assert!(resumed_json["argv"].as_array().unwrap().iter().any(|v|v=="--allow-account-switch"));
         assert_eq!(resumed_json["env"]["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"], "1");
     }
+    #[test]
+    fn sonnet_5_6_thinking_off_downgrades_to_effort_low() {
+        let id = "12345678-1234-1234-1234-123456789abc";
+        let argv = |plan: &Launch| -> Vec<String> {
+            let frame = plan.frame(id, None).unwrap();
+            serde_json::from_slice::<Value>(&frame).unwrap()["argv"]
+                .as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()
+        };
+        let sonnet_default: Launch = serde_json::from_value(json!({
+            "argv_prefix": ["/bin/claude"], "cwd": "/workspace", "env": {}, "resume": false,
+            "model": "sonnet", "thinking": "off"
+        })).unwrap();
+        let args = argv(&sonnet_default);
+        assert!(!args.iter().any(|v| v == "--thinking"));
+        assert!(args.windows(2).any(|w| w[0] == "--effort" && w[1] == "low"));
+
+        let sonnet_explicit: Launch = serde_json::from_value(json!({
+            "argv_prefix": ["/bin/claude"], "cwd": "/workspace", "env": {}, "resume": false,
+            "model": "claude-sonnet-5-6", "thinking": "off", "effort": "medium"
+        })).unwrap();
+        let args = argv(&sonnet_explicit);
+        assert!(!args.iter().any(|v| v == "--thinking"));
+        assert!(args.windows(2).any(|w| w[0] == "--effort" && w[1] == "medium"));
+        assert!(!args.windows(2).any(|w| w[0] == "--effort" && w[1] == "low"));
+
+        let opus: Launch = serde_json::from_value(json!({
+            "argv_prefix": ["/bin/claude"], "cwd": "/workspace", "env": {}, "resume": false,
+            "model": "claude-opus-4-6", "thinking": "off"
+        })).unwrap();
+        let args = argv(&opus);
+        assert!(args.windows(2).any(|w| w[0] == "--thinking" && w[1] == "disabled"));
+    }
+    #[test]
+    fn launch_frame_emits_v2_1_353_plus_optional_flags() {
+        let id = "12345678-1234-1234-1234-123456789abc";
+        let plan: Launch = serde_json::from_value(json!({
+            "argv_prefix": ["/bin/claude"], "cwd": "/workspace", "env": {}, "resume": false,
+            "fallback_model": "haiku",
+            "forward_subagent_text": true,
+            "exclude_dynamic_system_prompt_sections": true,
+            "hide_token_from_sandbox": true,
+            "callback_port": 49152
+        })).unwrap();
+        let args: Vec<String> = serde_json::from_slice::<Value>(&plan.frame(id, None).unwrap()).unwrap()["argv"]
+            .as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+        assert!(args.windows(2).any(|w| w[0] == "--fallback-model" && w[1] == "haiku"));
+        assert!(args.iter().any(|v| v == "--forward-subagent-text"));
+        assert!(args.iter().any(|v| v == "--exclude-dynamic-system-prompt-sections"));
+        assert!(args.iter().any(|v| v == "--hide-token-from-sandbox"));
+        assert!(args.windows(2).any(|w| w[0] == "--callback-port" && w[1] == "49152"));
+    }

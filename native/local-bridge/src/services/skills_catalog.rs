@@ -246,31 +246,99 @@ fn preview_shared(app: &Path, home: &Layout, agent: &str, id: &str, identity: &s
     read_bounded_text(file, 32 * 1024)
 }
 
-fn frontmatter(text: &str) -> (String, String) {
+#[derive(Default)]
+struct SkillFrontmatter {
+    name: String,
+    description: String,
+    license: Option<String>,
+    compatibility: Option<String>,
+    metadata: std::collections::BTreeMap<String, String>,
+    allowed_tools: Vec<String>,
+}
+
+fn unquote_yaml(raw: &str) -> String {
+    let value = raw.trim();
+    if value.len() >= 2
+        && ((value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\'')))
+    {
+        value[1..value.len() - 1].to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+fn frontmatter(text: &str) -> SkillFrontmatter {
+    let mut out = SkillFrontmatter::default();
     let mut lines = text.trim_start_matches('\u{feff}').lines().peekable();
-    if lines.next().map(str::trim) != Some("---") { return (String::new(), String::new()); }
-    let (mut name, mut description) = (String::new(), String::new());
+    if lines.next().map(str::trim) != Some("---") { return out; }
     while let Some(line) = lines.next() {
         if line.trim() == "---" { break; }
         if line.starts_with([' ', '\t', '#']) { continue; }
-        let Some((key, value)) = line.split_once(':') else { continue; };
+        let Some((key, raw_value)) = line.split_once(':') else { continue; };
         let key = key.trim();
-        if key != "name" && key != "description" { continue; }
-        let mut value = value.trim().to_owned();
-        if value.starts_with(['>', '|']) {
+        let trimmed = raw_value.trim();
+        if key == "metadata" && trimmed.is_empty() {
+            while lines.peek().is_some_and(|l| l.starts_with([' ', '\t']) || l.trim().is_empty()) {
+                let sub = lines.next().unwrap_or_default().trim();
+                if sub.is_empty() || sub.starts_with('#') { continue; }
+                if let Some((mk, mv)) = sub.split_once(':') {
+                    let mk = mk.trim();
+                    if !mk.is_empty() {
+                        out.metadata.insert(mk.to_owned(), unquote_yaml(mv));
+                    }
+                }
+            }
+            continue;
+        }
+        if !matches!(key, "name" | "description" | "license" | "compatibility" | "allowed-tools") {
+            continue;
+        }
+        let value = if trimmed.starts_with(['>', '|']) {
             let mut parts = Vec::new();
-            while lines.peek().is_some_and(|line| line.starts_with([' ', '\t']) || line.trim().is_empty()) {
+            while lines.peek().is_some_and(|l| l.starts_with([' ', '\t']) || l.trim().is_empty()) {
                 let part = lines.next().unwrap_or_default().trim();
                 if !part.is_empty() { parts.push(part); }
             }
-            value = parts.join(" ");
-        } else if value.len() >= 2 && ((value.starts_with('"') && value.ends_with('"'))
-            || (value.starts_with('\'') && value.ends_with('\''))) {
-            value = value[1..value.len()-1].to_owned();
+            parts.join(" ")
+        } else {
+            unquote_yaml(trimmed)
+        };
+        match key {
+            "name" => out.name = value,
+            "description" => out.description = value,
+            "license" if !value.is_empty() => out.license = Some(value),
+            "compatibility" if !value.is_empty() => out.compatibility = Some(value),
+            "allowed-tools" if !value.is_empty() => {
+                out.allowed_tools = value.split_whitespace().map(str::to_owned).collect();
+            }
+            _ => {}
         }
-        if key == "name" { name = value; } else { description = value; }
     }
-    (name, description)
+    out
+}
+
+fn validate_skill_frontmatter(id: &str, fm: &SkillFrontmatter) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if !fm.name.is_empty() {
+        let valid_name = fm.name.len() <= 64
+            && !fm.name.starts_with('-')
+            && !fm.name.ends_with('-')
+            && !fm.name.contains("--")
+            && fm.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !valid_name {
+            warnings.push("Skill frontmatter 'name' should be 1-64 lowercase alphanumeric/hyphen chars".to_owned());
+        } else if fm.name != id {
+            warnings.push(format!("Skill frontmatter 'name' ('{}') differs from directory '{id}'", fm.name));
+        }
+    }
+    if fm.description.len() > 1024 {
+        warnings.push("Skill frontmatter 'description' exceeds 1024 characters".to_owned());
+    }
+    if fm.compatibility.as_deref().is_some_and(|c| c.len() > 500) {
+        warnings.push("Skill frontmatter 'compatibility' exceeds 500 characters".to_owned());
+    }
+    warnings
 }
 
 fn list(home: &Layout, agent: &str) -> io::Result<Value> {
@@ -302,8 +370,15 @@ fn list(home: &Layout, agent: &str) -> io::Result<Value> {
             return Err(invalid("Native skill symlink requires guest-side inventory"));
         } else { continue; };
         if !fs::symlink_metadata(&path)?.is_dir() { return Err(invalid("Skill directory is missing")); }
+        let mut fm_meta: Option<SkillFrontmatter> = None;
         let (mut name, description, kind) = match read_small(&path.join("SKILL.md"), 64 * 1024) {
-            Ok(text) => { let (name, desc) = frontmatter(&text); (name, desc, "skill") },
+            Ok(text) => {
+                let parsed = frontmatter(&text);
+                let name = parsed.name.clone();
+                let desc = parsed.description.clone();
+                fm_meta = Some(parsed);
+                (name, desc, "skill")
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound && agent == "claude" => {
                 let plugin = checked_dir(&path, Path::new(".claude-plugin"), false)?;
                 let text = match read_small(&plugin.join("plugin.json"), 256 * 1024) {
@@ -331,17 +406,41 @@ fn list(home: &Layout, agent: &str) -> io::Result<Value> {
             }
         };
         if name.is_empty() { name = id.clone(); }
-        let source = read_small(&path.join(".antigem-source.json"), 64 * 1024).ok()
+        let raw_source = read_small(&path.join(".antigem-source.json"), 64 * 1024).ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(|value| value["repo"].as_str().is_some_and(|s| !s.is_empty()))
-            .map(|value| json!({"repo": value["repo"], "ref": value["ref"].as_str().unwrap_or_default(),
-                "path": value["path"].as_str().unwrap_or_default(), "installed_at": value["installed_at"].as_str().unwrap_or_default()}));
+            .filter(|value| value["repo"].as_str().is_some_and(|s| !s.is_empty()));
+        let trust = match raw_source.as_ref() {
+            None => "local",
+            Some(v) if v["trusted"].as_bool() == Some(true) => "trusted",
+            Some(_) => "untrusted",
+        };
+        let source = raw_source.map(|value| json!({"repo": value["repo"], "ref": value["ref"].as_str().unwrap_or_default(),
+            "path": value["path"].as_str().unwrap_or_default(), "installed_at": value["installed_at"].as_str().unwrap_or_default()}));
         let mut assigned = Vec::new();
         if agent == "shared" {
             for target in AGENTS { if owned_link(home, target, &id)? { assigned.push(target); } }
         }
-        out.push(json!({"id": id, "name": name, "description": description, "kind": kind,
-            "path": guest_path(home, agent)?.join(&id), "source": source, "assigned": assigned, "shared": linked}));
+        let mut row = json!({"id": id, "name": name, "description": description, "kind": kind,
+            "path": guest_path(home, agent)?.join(&id), "source": source, "trust": trust, "assigned": assigned, "shared": linked});
+        if let Some(fm) = fm_meta.as_ref() {
+            if let Some(license) = fm.license.as_deref() {
+                row["license"] = json!(license);
+            }
+            if let Some(compat) = fm.compatibility.as_deref() {
+                row["compatibility"] = json!(compat);
+            }
+            if !fm.metadata.is_empty() {
+                row["metadata"] = json!(fm.metadata);
+            }
+            if !fm.allowed_tools.is_empty() {
+                row["allowedTools"] = json!(fm.allowed_tools);
+            }
+            let warnings = validate_skill_frontmatter(&id, fm);
+            if !warnings.is_empty() {
+                row["validationWarnings"] = json!(warnings);
+            }
+        }
+        out.push(row);
     }
     out.sort_by_key(|item| item["name"].as_str().unwrap_or_default().to_lowercase());
     Ok(json!(out))
@@ -539,5 +638,36 @@ name: Shared Skill
         let listed = list(&layout, "agents").unwrap();
         assert_eq!(listed[0]["id"], "shared-skill");
         assert_eq!(listed[0]["shared"], true);
+    }
+
+    #[test]
+    fn agent_skills_six_field_frontmatter_and_trust_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let skill_dir = home.join(SHARED).join("pdf-helper");
+        let layout = Layout::independent(home);
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            r#"---
+name: pdf-helper
+description: Extract text from PDFs
+license: Apache-2.0
+compatibility: Requires poppler
+allowed-tools: Bash(pdftotext:*) Read
+metadata:
+  author: agclio
+  version: "1.0"
+---
+"#,
+        ).unwrap();
+        let listed = list(&layout, "shared").unwrap();
+        assert_eq!(listed[0]["license"], "Apache-2.0");
+        assert_eq!(listed[0]["compatibility"], "Requires poppler");
+        assert_eq!(listed[0]["allowedTools"], json!(["Bash(pdftotext:*)", "Read"]));
+        assert_eq!(listed[0]["metadata"]["author"], "agclio");
+        assert_eq!(listed[0]["metadata"]["version"], "1.0");
+        assert_eq!(listed[0]["trust"], "local");
+        assert!(listed[0].get("validationWarnings").is_none());
     }
 }

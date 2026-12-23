@@ -631,8 +631,27 @@ impl ProviderDriver for AcpDriver {
                 .or_else(|| patch["model"].as_str())
                 .filter(|s| !s.is_empty())
             {
-                let (_, res) = host
-                    .rpc_request(
+                let model_config_id = self.store.snapshot(key).and_then(|snap| {
+                    snap.config_options
+                        .iter()
+                        .find(|opt| opt.category == "model" || opt.id == "model")
+                        .map(|opt| opt.id.clone())
+                });
+                let (_, res) = if let Some(config_id) = model_config_id {
+                    let val = AcpConfigValue::String(model_id.to_owned());
+                    let frame = encode_set_config_option(1, &key.conversation_id, &config_id, &val);
+                    host.rpc_request(
+                        &ctx.profile,
+                        Some(&key.conversation_id),
+                        exec_hint,
+                        "session/set_config_option",
+                        frame["params"].clone(),
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await
+                    .map_err(Self::map_io_err)?
+                } else {
+                    host.rpc_request(
                         &ctx.profile,
                         Some(&key.conversation_id),
                         exec_hint,
@@ -641,7 +660,8 @@ impl ProviderDriver for AcpDriver {
                         DEFAULT_RPC_TIMEOUT,
                     )
                     .await
-                    .map_err(Self::map_io_err)?;
+                    .map_err(Self::map_io_err)?
+                };
                 let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(model_id);
                 self.apply_session_setup_response(key, &res);
                 self.store.apply_delta(key, SessionDelta::NativeExtPatched {
@@ -950,7 +970,11 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "currentMode": update["currentModeId"] }) });
         }
         Some("session_info_update") => {
-            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "sessionInfo": update }) });
+            let mut patch = json!({ "sessionInfo": update });
+            if let Some(title) = update["title"].as_str().filter(|s| !s.is_empty()) {
+                patch["title"] = json!(title);
+            }
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
         }
         Some("usage_update") => usage_projection::project_usage(store, key, update),
         Some("token_usage") => usage_projection::project_token_usage(store, key, update),

@@ -563,6 +563,9 @@ fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
         if category == "permission_denied" {
             ext["permissionDenied"] = json!(true);
         }
+        if let Some(earlier) = ev["earlier_results"].as_array().filter(|a| !a.is_empty()) {
+            ext["earlierResults"] = Value::Array(earlier.clone());
+        }
         store.apply_delta(key, SessionDelta::NativeExtPatched { patch: ext });
         RunState {
             phase: RunPhase::Error,
@@ -571,6 +574,14 @@ fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
             error: Some(msg),
         }
     } else {
+        if let Some(earlier) = ev["earlier_results"].as_array().filter(|a| !a.is_empty()) {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "earlierResults": earlier }),
+                },
+            );
+        }
         RunState::default()
     };
     store.apply_delta(key, SessionDelta::RunStateChanged { run_state });

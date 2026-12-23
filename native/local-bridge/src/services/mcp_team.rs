@@ -274,7 +274,40 @@ fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
 }
 
 const MCP_2026_PROTOCOL_VERSION: &str = "2026-07-28";
+const MCP_ERR_HEADER_MISMATCH: i64 = -32020;
 const MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+fn validate_mcp_sep2243_headers(headers: &HeaderMap, method: &str, req: &Value) -> Result<(), &'static str> {
+    if let Some(hdr_method) = headers
+        .get("mcp-method")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        if hdr_method != method {
+            return Err("Mcp-Method header does not match JSON-RPC method");
+        }
+    }
+    if method == "tools/call" {
+        if let Some(hdr_name) = headers
+            .get("mcp-name")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            let body_name = req
+                .get("params")
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if hdr_name != body_name {
+                return Err("Mcp-Name header does not match tool name");
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Legacy `initialize` negotiates up to `"2025-11-25"`. MCP `2026-07-28` removed
 /// `initialize` in favor of stateless `server/discover` + `_meta` version headers.
@@ -641,6 +674,9 @@ pub async fn team_mcp(
             "Unauthorized team MCP session",
         );
     };
+    if let Err(msg) = validate_mcp_sep2243_headers(&headers, method, &req) {
+        return mcp_http_err(StatusCode::BAD_REQUEST, id, MCP_ERR_HEADER_MISMATCH, msg);
+    }
     if validate_mcp_meta_version(&req).is_err() {
         return mcp_json_err(
             id,
