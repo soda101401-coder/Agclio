@@ -166,7 +166,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
                     val live = viewModel.currentConversation.value ?: return@pick
                     if (live.id != currentConv.id || live.acpProvider != currentConv.acpProvider ||
                         live.sessionId != currentConv.sessionId) return@pick
-                    val commands = viewModel.acpBackend.controls(live.id).liveAcpCommands(live.id)
+                    val commands = viewModel.acpControls(live.id).liveAcpCommands(live.id)
                     if (commands.singleOrNull { "/${it.id}" == item.command }?.argumentHint != item.argumentHint) return@pick
                 }
                 val before = inputState.text.substring(0, slashIndex)

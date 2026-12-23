@@ -126,7 +126,7 @@ internal fun rememberChatLinkHandlers(
             // ACP binds /workspace only for an untranslated host directory. Match its saved
             // session identity and runtime, not a generic project or a newly selected IDE tab.
             val binding by lazy {
-                val session = currentConv?.id?.let { viewModel.acpBackend.sessions.value[it]?.transcript }
+                val session = currentConv?.id?.let(viewModel::acpSessionTranscript)
                 directory?.takeIf { dir ->
                     currentConv?.acpProvider != null && session != null && session.runtimeId == linkRuntimeId &&
                         session.nativeSessionDirectory == dir && dir.startsWith("/") &&

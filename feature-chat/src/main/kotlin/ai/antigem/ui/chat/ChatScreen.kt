@@ -485,7 +485,7 @@ fun ChatScreen(
     fun openAcpSessionSettings(target: AcpSessionSettingsTarget) {
         val chat = viewModel.currentConversation.value ?: return
         if (!isVisible || isReadOnlyChat || chat.id != target.conversationId || chat.acpProvider != target.providerId) return
-        if (resolveAcpSessionSettingsTarget(chat, viewModel.acpBackend.controls(chat.id)) == target) {
+        if (resolveAcpSessionSettingsTarget(chat, viewModel.acpControls(chat.id)) == target) {
             acpSessionSettingsTarget = target
         }
     }
@@ -633,7 +633,7 @@ fun ChatScreen(
                     onDismissNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
                 )
                 ChatPaseoDialogsHost(
-                    paseoBackend = viewModel.paseoBackend,
+                    onCreatePaseoAgent = viewModel::createPaseoAgent,
                     paseoUiStateFlow = viewModel.paseoUiState,
                     currentConv = currentConv,
                     isPaseoChat = mode.isPaseo,

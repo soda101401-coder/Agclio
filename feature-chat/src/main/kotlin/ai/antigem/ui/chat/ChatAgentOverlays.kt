@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPaseoDialogsHost(
-    paseoBackend: PaseoV2Controller,
+    onCreatePaseoAgent: suspend (title: String, cwd: String, prompt: String, settings: PaseoAgentSettings, parentId: String, requestedWorkspaceId: String, idempotencyKey: String?, openConversation: Boolean) -> Conversation,
     paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
     currentConv: Conversation?,
     isPaseoChat: Boolean,
@@ -120,18 +120,18 @@ internal fun ChatPaseoDialogsHost(
                 val profile = draft.profileId?.let { selectedId ->
                     checkNotNull(paseoUiStateFlow.value.profiles.firstOrNull { it.id == selectedId }) { profileMissing }
                 }
-                paseoBackend.createAgent(
-                    title = draft.title.ifBlank { "Paseo 子任务" },
-                    cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
-                    prompt = draft.prompt.trim(),
-                    settings = profile?.toAgentSettings() ?: PaseoAgentSettings(
+                onCreatePaseoAgent(
+                    draft.title.ifBlank { "Paseo 子任务" },
+                    workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
+                    draft.prompt.trim(),
+                    profile?.toAgentSettings() ?: PaseoAgentSettings(
                         provider = draft.providerId,
                         model = draft.modelId.takeIf(String::isNotBlank)
                     ),
-                    parentId = delegationParent.id,
-                    requestedWorkspaceId = workspace.id,
-                    idempotencyKey = draft.idempotencyKey,
-                    openConversation = false
+                    delegationParent.id,
+                    workspace.id,
+                    draft.idempotencyKey,
+                    false,
                 )
             }
         )
@@ -223,7 +223,9 @@ internal fun ChatModelSheetsHost(
     codexBackend: CodexSessionFacade,
     openCodeBackend: OpenCodeSessionFacade,
     dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    paseoBackend: PaseoV2Controller,
+    onSelectPaseoProviderModel: (String, String?) -> Unit,
+    onSelectPaseoProfile: (String, String?, String?) -> Unit,
+    onRefreshPaseoProviders: () -> Unit,
     paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
     selectedModelId: String,
     enabledModels: List<AiModel>,
@@ -329,15 +331,16 @@ internal fun ChatModelSheetsHost(
             activeProviderId = providerId,
             activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { isPaseoDraftId(currentConv?.id) },
             draft = isPaseoDraftId(currentConv?.id),
-            onSelectProviderModel = { providerId, modelId ->
-                paseoBackend.selectPaseoProvider(providerId, modelId)
-            },
+            onSelectProviderModel = onSelectPaseoProviderModel,
             onSelectProfile = { profile ->
-                paseoBackend.setDefaultPaseoSelection(profile.provider,
+                onSelectPaseoProfile(
+                    profile.provider,
                     profile.model?.takeIf(String::isNotBlank) ?: selectedModelId.takeIf(String::isNotBlank)
-                        ?: paseoSelection.model.takeIf { paseoSelection.provider == profile.provider }, profile.id)
+                        ?: paseoSelection.model.takeIf { paseoSelection.provider == profile.provider },
+                    profile.id,
+                )
             },
-            onRefreshProviders = { paseoBackend.refreshProviders() },
+            onRefreshProviders = onRefreshPaseoProviders,
             onOpenSettings = onOpenPaseoSettings,
             onDismiss = onDismissModelSelector
         )

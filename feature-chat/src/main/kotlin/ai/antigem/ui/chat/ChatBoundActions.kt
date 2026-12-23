@@ -6,7 +6,6 @@ import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.cloud.CloudRunCommandDialog
@@ -27,7 +26,7 @@ import kotlinx.coroutines.flow.merge
 /** The Cloud prompt uses the selected AGY Hub, including when the hub itself is local. */
 internal fun agyCloudExecutionRoute(): String {
     val status = LocalServerManager.agyHubPreviewStatus.value
-    return "${status.runtimeId}:${status.hostGeneration}:${status.generation}:${status.accountRevision}:${AgyAccounts.executionGeneration}"
+    return "${status.runtimeId}:${status.hostGeneration}:${status.generation}:${status.accountRevision}:${ai.antigem.data.session.RustBridgeControlStore.lastUpdatedAtMs.value}"
 }
 
 private fun ChatViewModel.chatActionTarget(

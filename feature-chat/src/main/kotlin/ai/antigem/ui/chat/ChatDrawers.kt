@@ -351,17 +351,7 @@ internal fun ChatHistoryDrawerHost(
                 agyEnabled = ai.antigem.domain.model.AgentKind.AGY in enabledAgents,
                 claudeActions = remember(viewModel) {
                     ai.antigem.ui.drawer.ClaudeDrawerActions(
-                        loadMessages = { id ->
-                            if (viewModel.rustAcpBackend.conversations.value.any { it.id == id } || viewModel.acpBackend.sessions.value.containsKey(id)) {
-                                viewModel.loadAcpMessages(id)
-                            } else if (viewModel.rustPaseoBackend.conversations.value.any { it.id == id } || viewModel.paseoBackend.conversations.value.any { it.id == id }) {
-                                viewModel.loadPaseoMessages(id)
-                            }
-                            else if (viewModel.openCodeBackend.conversations.value.any { it.id == id }) viewModel.loadOpenCodeMessages(id)
-                            else if (viewModel.codexBackend.conversations.value.any { it.id == id }) viewModel.loadCodexMessages(id)
-                            else if (viewModel.dshBackend.conversations.value.any { it.id == id }) viewModel.loadDshMessages(id)
-                            else viewModel.loadClaudeMessages(id)
-                        },
+                        loadMessages = viewModel::loadConversationMessages,
                         rename = { id, title -> viewModel.renameConversation(id, title) },
                         archive = { id, archived -> viewModel.setConversationArchived(id, archived) },
                         restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) },

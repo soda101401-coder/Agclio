@@ -45,7 +45,7 @@ internal fun observeAgyAcpQuotaPresentation(
     val focus by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
     val owner = focus?.takeIf { it.first == id }?.third?.takeIf { it.verifiedSession } ?: return null
     return key(id, owner.runtimeId, owner.email) {
-        val quotaFlow = remember(viewModel, id) { viewModel.acpBackend.quotas(id) }
+        val quotaFlow = remember(viewModel, id) { viewModel.acpQuotas(id) }
         val quota by quotaFlow.collectAsStateWithLifecycle(initialValue = null)
         val overrides by ModelGroupPrefs.overrides(QuotaAgent.AGY).collectAsStateWithLifecycle()
         val window by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
@@ -58,7 +58,7 @@ internal fun observeAgyAcpQuotaPresentation(
             if ((observed == null || System.currentTimeMillis() - observed > AgentQuotaStatus.NATIVE_FRESHNESS_MS) &&
                 viewModel.currentConversation.value?.id == id &&
                 viewModel.focusedAgyAcpAccount.value?.third == owner) {
-                viewModel.acpBackend.refreshQuotas(id)
+                viewModel.refreshAcpQuotas(id)
             }
         }
         LaunchedEffect(quota, now) {
@@ -82,7 +82,7 @@ internal fun observeAgyAcpQuotaPresentation(
                         onPick = { chosen ->
                             if (viewModel.currentConversation.value?.id == id &&
                                 viewModel.focusedAgyAcpAccount.value?.third == owner &&
-                                viewModel.acpBackend.controls(id)?.modelId == modelId) {
+                                viewModel.acpControls(id)?.modelId == modelId) {
                                 ModelGroupPrefs.setGroup(QuotaAgent.AGY, preferenceKey, chosen)
                             }
                         },

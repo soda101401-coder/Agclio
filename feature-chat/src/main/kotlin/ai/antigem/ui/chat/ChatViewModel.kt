@@ -980,6 +980,48 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     internal val observedAgyAcpAccount get() = acpBackend.agyAcpAccount
     internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
+    internal val acpDraftModels get() = acpBackend.draftModels
+    internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
+    internal fun acpQuotas(conversationId: String) = acpBackend.quotas(conversationId)
+    internal fun refreshAcpQuotas(conversationId: String) = acpBackend.refreshQuotas(conversationId)
+    internal fun acpSessionTranscript(conversationId: String) = acpBackend.sessions.value[conversationId]?.transcript
+    internal fun acpModelsForProvider(providerId: String): List<AiModel> = acpBackend.sessions.value.values
+        .filter { it.transcript.provider.id == providerId }
+        .flatMap { state -> acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty() }
+        .distinctBy { it.id }
+        .map { AiModel(id = it.id, displayName = it.displayName) }
+    internal suspend fun loadConversationMessages(id: String) = when {
+        rustAcpBackend.conversations.value.any { it.id == id } || acpBackend.sessions.value.containsKey(id) -> loadAcpMessages(id)
+        rustPaseoBackend.conversations.value.any { it.id == id } || paseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
+        openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
+        codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)
+        dshBackend.conversations.value.any { it.id == id } -> loadDshMessages(id)
+        else -> loadClaudeMessages(id)
+    }
+    internal suspend fun createPaseoAgent(
+        title: String,
+        cwd: String,
+        prompt: String,
+        settings: ai.antigem.data.agent.paseo.PaseoAgentSettings,
+        parentId: String,
+        requestedWorkspaceId: String,
+        idempotencyKey: String?,
+        openConversation: Boolean,
+    ) = paseoBackend.createAgent(
+        title = title,
+        cwd = cwd,
+        prompt = prompt,
+        settings = settings,
+        parentId = parentId,
+        requestedWorkspaceId = requestedWorkspaceId,
+        idempotencyKey = idempotencyKey,
+        openConversation = openConversation,
+    )
+    internal fun selectPaseoProvider(providerId: String, modelId: String?) =
+        paseoBackend.selectPaseoProvider(providerId, modelId)
+    internal fun setDefaultPaseoSelection(provider: String, model: String?, profileId: String?) =
+        paseoBackend.setDefaultPaseoSelection(provider, model, profileId)
+    internal fun refreshPaseoProviders() = paseoBackend.refreshProviders()
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

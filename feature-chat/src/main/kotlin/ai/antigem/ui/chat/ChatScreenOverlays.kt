@@ -134,14 +134,8 @@ internal fun ChatSettingsOverlay(
             },
             onDismiss = onDismiss,
             teamModelCatalog = { kind, acpProviderId ->
-                val acpSessions = viewModel.acpBackend.sessions.value.values
-                fun acpModelsFor(providerId: String): List<AiModel> = acpSessions
-                    .filter { it.transcript.provider.id == providerId }
-                    .flatMap { state ->
-                        viewModel.acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty()
-                    }
-                    .distinctBy { it.id }
-                    .map { AiModel(id = it.id, displayName = it.displayName) }
+                fun acpModelsFor(providerId: String): List<AiModel> =
+                    viewModel.acpModelsForProvider(providerId)
 
                 if (!acpProviderId.isNullOrBlank()) {
                     acpModelsFor(acpProviderId)
