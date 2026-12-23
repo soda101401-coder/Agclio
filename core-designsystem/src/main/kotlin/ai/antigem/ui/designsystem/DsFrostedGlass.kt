@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
@@ -265,6 +266,31 @@ internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = i
     )
 }
 
+/**
+ * Resolves the active optical rim spec for frosted panels and fluid popup transitions:
+ * in [GlassMaterialStyle.LIQUID_GLASS], panels keep their frosted backdrop for legibility
+ * while adopting the exact same liquid-glass optical rim as glass buttons.
+ */
+internal fun dsActivePanelOpticalRimSpec(
+    isDark: Boolean,
+    style: GlassMaterialStyle = ThemeManager.glassMaterialStyle,
+): DsLiquidOpticalRimSpec = if (style == GlassMaterialStyle.LIQUID_GLASS) {
+    dsLiquidOpticalRimSpec(isDark)
+} else {
+    val frosted = dsFrostedOpticalSpec(isDark)
+    DsLiquidOpticalRimSpec(
+        chromaticRimWidth = frosted.chromaticRimWidth,
+        chromaticPrimaryAlpha = frosted.chromaticPrimaryAlpha,
+        chromaticMidAlpha = frosted.chromaticMidAlpha,
+        chromaticSecondaryAlpha = frosted.chromaticSecondaryAlpha,
+        specularRimWidth = frosted.specularRimWidth,
+        specularPrimaryAlpha = frosted.specularPrimaryAlpha,
+        specularShoulderAlpha = frosted.specularShoulderAlpha,
+        specularMidAlpha = frosted.specularMidAlpha,
+        specularSecondaryAlpha = frosted.specularSecondaryAlpha,
+    )
+}
+
 private fun dsFrostedTintAlpha(alpha: Float, isDark: Boolean): Float = alpha.coerceIn(
     DsMaterialPreset.frostedTintMin.resolve(isDark),
     DsMaterialPreset.frostedTintMax.resolve(isDark),
@@ -290,7 +316,12 @@ internal fun Modifier.dsFrostedSurface(
         isDark = isDark,
         fallback = fallback,
     )
-    return if (rim) surface.dsFrostedOpticalRim(shape = shape, isDark = isDark) else surface
+    if (!rim) return surface
+    return if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        surface.dsLiquidOpticalRim(shape = shape, isDark = isDark)
+    } else {
+        surface.dsFrostedOpticalRim(shape = shape, isDark = isDark)
+    }
 }
 
 /** Background for a text-heavy floating surface with caller-owned content and shadow. */
