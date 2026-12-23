@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -199,6 +201,33 @@ internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, a
             }
     }
 }
+
+suspend fun RustAgentChatBackend.editFocusedCodexUserMessage(id: String, messageId: String): Result<String> = runCatching {
+    val owner = focus?.takeIf { provider == ProviderId.CODEX && it.key.conversationId == id && isCurrentFocus(it) }
+        ?: error("Codex 会话已切换。")
+    fun current() = isCurrentFocus(owner) && currentConversation.value?.id == id
+    check(current()) { "Codex 会话已切换。" }
+    val headers = sessionCommandHeaders(id)
+    check(current()) { "Codex 会话已切换。" }
+
+    val reply = client.nativeAction(owner.key, "thread/history/edit",
+        buildJsonObject { put("messageId", messageId) }, headers).getOrThrow() as? JsonObject
+        ?: error("Codex 未返回原始消息。")
+    val key = reply["key"] as? JsonObject
+    fun field(name: String) = (key?.get(name) as? JsonPrimitive)?.contentOrNull
+    check(field("provider") == "codex" && field("profile") == owner.key.profile &&
+        field("conversationId") == id && current()) { "Codex 会话已切换。" }
+    val text = (reply["text"] as? JsonPrimitive)?.contentOrNull ?: error("Codex 未返回原始消息。")
+
+    // Reattach to the rewound transcript. A failed refresh does not undo a
+    // confirmed edit; the caller should still be able to recover the draft.
+    client.resumeSession(owner.key, extraHeaders = headers).exceptionOrNull()?.let {
+        if (it is CancellationException) throw it
+        if (current()) store.conversationError.value = it.message
+    }
+    check(current()) { "Codex 会话已切换。" }
+    text
+}.onFailure { if (it is CancellationException) throw it }
 
 internal suspend fun RustAgentChatBackend.revertFocusedOpenCodeNative(id: String, params: JsonElement): Result<JsonElement> = runCatching {
     val owner = focus?.takeIf { provider == ProviderId.OPENCODE && it.key.conversationId == id && isCurrentFocus(it) }

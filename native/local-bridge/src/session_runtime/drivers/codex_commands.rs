@@ -32,6 +32,7 @@ impl ProviderDriver for CodexDriver {
                 "mcpServer/oauth/login".to_owned(),
                 "thread/read".to_owned(),
                 history::EXPORT_ACTION.to_owned(),
+                history::EDIT_ACTION.to_owned(),
                 "thread/memory/read".to_owned(),
                 "thread/goal/get".to_owned(),
                 "thread/goal/set".to_owned(),
@@ -498,8 +499,10 @@ impl ProviderDriver for CodexDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            if action == history::EXPORT_ACTION {
-                return self.export_history(ctx, key).await;
+            match action {
+                history::EXPORT_ACTION => return self.export_history(ctx, key).await,
+                history::EDIT_ACTION => return self.edit_history_message(ctx, key, &params).await,
+                _ => {}
             }
             let (method, rpc_params, timeout) =
                 resolve_codex_native_action(action, &key.conversation_id, params)?;

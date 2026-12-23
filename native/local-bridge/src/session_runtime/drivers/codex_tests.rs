@@ -210,3 +210,51 @@ async fn codex_history_export_rejects_a_malformed_page_without_restoring_a_threa
     assert!(driver.native_action(&ctx, &key, history::EXPORT_ACTION, json!({})).await.is_err());
     assert!(store.snapshot(&key).is_none());
 }
+
+#[tokio::test]
+async fn codex_edit_reverts_only_the_validated_native_user_turn() {
+    let key = SessionKey::validated("profile-a", ProviderId::Codex, "thread").unwrap();
+    let store = SessionStore::new();
+    let records = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let calls = records.clone();
+    let state = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let busy = state.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        calls.lock().unwrap().push((method.to_owned(), params));
+        match method {
+            "thread/turns/list" => json!({"success":true,"result":{"data":[
+                {"id":"new","status":if busy.load(std::sync::atomic::Ordering::SeqCst) {"inProgress"} else {"completed"},
+                 "items":[{"id":"reply","type":"agentMessage","text":"done"}]},
+                {"id":"old","status":"completed","items":[{"id":"user","type":"userMessage",
+                 "content":[{"type":"text","text":"first line"},{"type":"localImage","path":"/img.png"},{"type":"text","text":"second line"}]}]},
+            ]}}),
+            "thread/revert" => json!({"success":true,"result":{"thread":{"id":"thread"}}}),
+            _ => panic!("Unexpected Codex RPC: {method}"),
+        }
+    }), None), store);
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+    let result = driver.native_action(&ctx, &key, history::EDIT_ACTION,
+        json!({"messageId":"user","beforeTurnId":"do-not-trust"})).await.unwrap();
+    assert_eq!(result["key"], json!(key));
+    assert_eq!(result["text"], "first line\nsecond line");
+    assert_eq!(records.lock().unwrap()[1], ("thread/revert".into(),json!({"threadId":"thread","beforeTurnId":"old"})));
+
+    assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"reply"})).await.is_err());
+    state.store(true,std::sync::atomic::Ordering::SeqCst);
+    assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"user"})).await.is_err());
+    assert_eq!(records.lock().unwrap().iter().filter(|(method,_)| method=="thread/revert").count(),1);
+}
+
+#[tokio::test]
+async fn codex_edit_does_not_fall_back_to_count_based_rollback() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "thread").unwrap();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, _| match method {
+        "thread/turns/list" => json!({"success":true,"result":{"data":[
+            {"id":"t","items":[{"id":"u","type":"userMessage","content":[{"type":"text","text":"one"}]}]}
+        ]}}),
+        "thread/revert" => json!({"success":false,"error":"method not found"}),
+        _ => panic!("Unsupported revert must not guess another native mutation: {method}"),
+    }), None), SessionStore::new());
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+    assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"u"})).await.is_err());
+}

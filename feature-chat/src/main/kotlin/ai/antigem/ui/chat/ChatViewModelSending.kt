@@ -780,7 +780,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
         }
     }
     when (agent) {
-        AgentKind.CODEX -> codexBackend.editMessage(targetMsg.id, restored)
+        AgentKind.CODEX -> editCodexUserMessage(conversation, targetMsg.id, restored)
         AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
         AgentKind.CLAUDE -> claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
         AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
