@@ -61,7 +61,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ).runtimeId
     }
 
-    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(
+    val rustSessionHub: ai.antigem.data.agent.RustSessionHub = ai.antigem.data.agent.RustSessionHub(
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
         prepareDshSession = { prepareDshChat(it, false) },
         dshRuntimeId = ::selectedDshRuntimeId,

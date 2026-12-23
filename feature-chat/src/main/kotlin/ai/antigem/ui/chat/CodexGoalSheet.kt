@@ -74,6 +74,7 @@ internal fun CodexGoalCardContent(
     conversationId: String,
     onDismiss: () -> Unit,
     onDispatch: (argument: String, forceObjective: Boolean, tokenBudget: Long?) -> Unit,
+    onRetryStatus: () -> Unit,
     onRequestClear: () -> Unit = {}
 ) {
     val goal = snapshot?.takeIf { it.threadId == conversationId }
@@ -209,7 +210,7 @@ internal fun CodexGoalCardContent(
             DsHintBanner(
                 text = stringResource(R.string.chat_codex_goal_unconfirmed),
                 actionLabel = stringResource(R.string.chat_screen_retry),
-                onAction = { backend.goalAction("status", quiet = true) }
+                onAction = onRetryStatus
             )
         }
 
@@ -313,6 +314,7 @@ internal fun CodexGoalSheet(v2Services: AgclioV2ServicesClient, conversationId: 
             conversationId = conversationId,
             onDismiss = onDismiss,
             onDispatch = { arg, forceObj, budget -> dispatch(arg, forceObj, budget) },
+            onRetryStatus = { dispatch("status", quiet = true) },
             onRequestClear = { confirmClear = true }
         )
     }

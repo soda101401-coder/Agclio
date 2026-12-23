@@ -159,7 +159,7 @@ internal fun rememberScreenshotAnnotationPicker(viewModel: ChatViewModel): () ->
             ScreenshotAnnotationDialog(
                 uri = uris.single(),
                 allowsMarkup = !viewModel.isAcpActive ||
-                    viewModel.acpBackend.supportsDirectAttachment(request.target.focus.first, "image/jpeg"),
+                    request.target.focus.first?.let { viewModel.acpBackend.supportsDirectAttachment(it, "image/jpeg") } == true,
                 onDismiss = ::clear,
                 onAddOriginal = {
                     if (matches()) viewModel.addAttachmentsFromUrisImpl(uris, context, ::matches)
@@ -199,7 +199,7 @@ private suspend fun ChatViewModel.addAnnotatedScreenshotToDraft(
     sameDestination: () -> Boolean,
 ) {
     prepareAttachments(focus) {
-        check(!isAcpActive || acpBackend.supportsDirectAttachment(focus.first, "image/jpeg"))
+        check(!isAcpActive || focus.first?.let { acpBackend.supportsDirectAttachment(it, "image/jpeg") } == true)
         val attachment = withContext(Dispatchers.IO) { ChatAttachment(
             id = newAttachmentId(),
             name = "annotated-screenshot.jpg",
