@@ -66,16 +66,17 @@ internal fun popupFluidAttachedDrop(
     val env = if (opening) {
         Ios27Motion.riseAndFall(seconds, 0.055f, 3.6f) * (1f - smooth(0.14f, duration * 0.82f, seconds))
     } else {
-        val hit = (seconds - duration * 0.34f).coerceAtLeast(0f)
-        Ios27Motion.riseAndFall(hit, 0.048f, 4.0f) * (1f - smooth(duration * 0.78f, duration, seconds))
+        // Align cushioned trigger recoil with actual droplet arrival (~325ms) rather than firing mid-air.
+        val hit = (seconds - duration * 0.52f).coerceAtLeast(0f)
+        Ios27Motion.riseAndFall(hit, 0.075f, 3.2f) * (1f - smooth(duration * 0.84f, duration, seconds))
     }
     val pullY = if (opening) {
         dirY * (4.5f * density) * env
     } else {
-        -dirY * (3.5f * density) * env
+        -dirY * (4.2f * density) * env
     }
-    val scaleX = if (opening) 1f - 0.025f * env else 1f + 0.04f * env
-    val scaleY = if (opening) 1f + 0.045f * env else 1f - 0.06f * env
+    val scaleX = if (opening) 1f - 0.025f * env else 1f + 0.045f * env
+    val scaleY = if (opening) 1f + 0.045f * env else 1f - 0.07f * env
     return box(
         anchor.center + Offset(0f, pullY),
         anchor.width * scaleX,
@@ -114,7 +115,8 @@ internal fun popupFluidOpen(
     val progress = springProgress(seconds, Ios27Motion.PopupOpenStiffness, Ios27Motion.PopupOpenDampingRatio)
     val t = progress.coerceIn(0f, 1f)
     val k = mix(PANE_IN_CONTROL * shortest / card.width.coerceAtLeast(1f), 1f, progress)
-    val height = mix(card.width, card.height, progress)
+    // Clamp aspect interpolation at t so tall cards overshoot proportionally with width instead of over-stretching vertically.
+    val height = mix(card.width, card.height, t)
     val direction = card.center.y - anchor.center.y
     val dip = sign(direction) * (min(1f, abs(direction) / (30f * density)) * 23f * density + .124f * abs(direction)) *
         Ios27Motion.riseAndFall(seconds, .098f, 3.3f)
@@ -143,7 +145,7 @@ internal fun popupFluidReturn(
     if (seconds <= 0f) return from
     val duration = POPUP_FLUID_CLOSE_MS / 1000f
     if (seconds >= duration) return popupFluidClosed(anchor)
-    val ringing = 1f - smooth(.4f, duration, seconds)
+    val ringing = 1f - smooth(.43f, duration, seconds)
     val progress = 1f + (springProgress(seconds, Ios27Motion.PopupDropletReturnStiffness,
         Ios27Motion.PopupDropletReturnDampingRatio) - 1f) * ringing
     val direction = from.platter.center.y - anchor.center.y
@@ -157,19 +159,19 @@ internal fun popupFluidReturn(
     val platter = box(
         mixOffset(from.platter.center, anchor.center, progress) + Offset(0f, dip),
         from.platter.width * k + (anchor.width - shortest) * t,
-        mix(from.platter.height, from.platter.width, progress) * k + (anchor.height - shortest) * t,
+        mix(from.platter.height, from.platter.width, t) * k + (anchor.height - shortest) * t,
     )
     val drop = box(
         mixOffset(from.drop.center, anchor.center, progress) - Offset(0f, lift),
         mix(from.drop.width, anchor.width, t),
         mix(from.drop.height, anchor.height, t),
     )
-    val absorption = smooth(.6f, .9f, seconds / duration)
+    val absorption = smooth(.52f, .76f, seconds / duration)
     val initial = smooth(0f, .05f, seconds)
-    val reveal = from.bodyAlpha * (1f - smooth(0f, .1f, seconds))
+    val reveal = from.bodyAlpha * (1f - smooth(0f, .21f, seconds))
     val round = (mix(from.platterRadius, from.platter.width / 2f, progress) * k).coerceAtLeast(0f)
     return PopupFluidPose(platter, round, drop, mix(from.blend, 28f * density, initial) * (1f - absorption),
-        reveal, mix(from.sourceAlpha, 1f, smooth(0f, .47f, seconds)), mix(from.bodyBlurDp, 8f, 1f - reveal))
+        reveal, mix(from.sourceAlpha, 1f, smooth(0f, .34f, seconds)), mix(from.bodyBlurDp, 6.5f, 1f - reveal))
 }
 
 // Same distance field as the AGSL renderer, allowing geometry to be checked without a GPU.

@@ -216,6 +216,8 @@ internal fun DsFluidPopupWindowBody(
     val lastDrawn = remember { arrayOfNulls<PopupFluidSample>(1) }
     val capturedBodySize = remember { arrayOfNulls<IntSize>(1) }
     val shadowSpec = dsSoftPopoverShadowSpec(isDark)
+    val frostedSpec = dsFrostedOpticalSpec(isDark)
+    val shadowElevationStrength = (DsMaterialPreset.popoverShadowElevation.resolve(isDark) / 16.dp).coerceIn(0.35f, 1f)
     var popupScreen by remember { mutableStateOf<Offset?>(null) }
     var popupHeight by remember { mutableStateOf(0) }
     val ready = placement != null && trigger.recorded
@@ -336,19 +338,38 @@ internal fun DsFluidPopupWindowBody(
             shader.setFloatUniform("tint", base.red, base.green, base.blue, if (frostedLayer == null) base.alpha else 0f)
             shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
             shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
+            shader.setFloatUniform(
+                "frostedSpecRim",
+                frostedSpec.specularPrimaryAlpha,
+                frostedSpec.specularShoulderAlpha,
+                frostedSpec.specularMidAlpha,
+                frostedSpec.specularSecondaryAlpha,
+            )
+            shader.setFloatUniform(
+                "frostedChromRim",
+                frostedSpec.chromaticPrimaryAlpha,
+                frostedSpec.chromaticMidAlpha,
+                frostedSpec.chromaticSecondaryAlpha,
+                if (frostedLayer != null) 1f else 0f,
+            )
+            shader.setFloatUniform(
+                "frostedRimWidth",
+                frostedSpec.chromaticRimWidth.toPx(),
+                frostedSpec.specularRimWidth.toPx(),
+            )
             val fluidAlpha = if (opening) fluidSmoothStep(0f, .035f, seconds) else 1f
             val shadowStrength = (pose.platter.width / p.body.width).coerceIn(0f, 1f)
             val shadowAlpha = shadowStrength * base.alpha
             shader.setFloatUniform(
                 "shadow",
-                shadowSpec.ambientBlur.toPx(),
-                shadowSpec.ambientOffsetY.toPx() * shadowStrength,
+                (shadowSpec.ambientBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
+                shadowSpec.ambientOffsetY.toPx() * shadowElevationStrength * shadowStrength,
                 shadowSpec.ambientAlpha * shadowAlpha,
             )
             shader.setFloatUniform(
                 "contactShadow",
-                shadowSpec.contactBlur.toPx(),
-                shadowSpec.contactOffsetY.toPx() * shadowStrength,
+                (shadowSpec.contactBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
+                shadowSpec.contactOffsetY.toPx() * shadowElevationStrength * shadowStrength,
                 shadowSpec.contactAlpha * shadowAlpha,
             )
             shader.setFloatUniform("masterAlpha", fluidAlpha)
@@ -360,24 +381,28 @@ internal fun DsFluidPopupWindowBody(
             if (fluidAlpha > .002f && right > left && bottomY > topY) {
                 val bounds = Rect(left, topY, right, bottomY)
                 if (frostedLayer != null) {
-                    // Mask the same capsule material with the moving silhouette before adding its rim and shadow.
+                    // Apply the exact 45-degree ColorDodge chromatic rim directly onto the frosted backdrop
+                    // before masking the moving silhouette so landing onto dsFrostedOpticalRim has zero highlight pop.
                     clipRect(left, topY, right, bottomY) {
                         val canvas = drawContext.canvas
                         canvas.saveLayer(bounds, maskPaint)
                         drawLayer(frostedLayer)
-                        shader.setFloatUniform("maskOnly", 1f)
+                        shader.setFloatUniform("renderMode", 2f)
+                        drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.ColorDodge)
+                        shader.setFloatUniform("renderMode", 1f)
                         drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.DstIn)
                         canvas.restore()
                     }
                 }
-                shader.setFloatUniform("maskOnly", 0f)
+                shader.setFloatUniform("renderMode", 0f)
                 drawRect(brush, bounds.topLeft, bounds.size)
             }
             if (pose.bodyAlpha > .002f) {
                 maskPath.reset()
                 maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
                 clipPath(maskPath) {
-                    val factor = (pose.platter.width / p.body.width).coerceAtLeast(.01f)
+                    val scaleX = (pose.platter.width / p.body.width).coerceAtLeast(.01f)
+                    val scaleY = (pose.platter.height / p.body.height).coerceAtLeast(.01f)
                     val old = p.body.topLeft
                     val target = pose.platter.topLeft
                     bodyLayer.alpha = pose.bodyAlpha
@@ -388,12 +413,12 @@ internal fun DsFluidPopupWindowBody(
                     )
                     if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
                     withTransform({
-                        translate(target.x - old.x * factor, target.y - old.y * factor)
-                        scale(factor, factor, Offset.Zero)
+                        translate(target.x - old.x * scaleX, target.y - old.y * scaleY)
+                        scale(scaleX, scaleY, Offset.Zero)
                     }) { drawLayer(bodyLayer) }
                 }
             }
-            if (dropAlpha > .002f) {
+            if (dropAlpha > .002f && trigger.takenOver) {
                 drawFluidSource(trigger, renderDrop, dropAlpha, sourceMask, sourcePaint)
             }
         },
@@ -495,10 +520,13 @@ uniform float3 rim;
 uniform float4 tint;
 uniform float4 outerRim;
 uniform float3 innerRim;
+uniform float4 frostedSpecRim;
+uniform float4 frostedChromRim;
+uniform float2 frostedRimWidth;
 uniform float3 shadow;
 uniform float3 contactShadow;
 uniform float masterAlpha;
-uniform float maskOnly;
+uniform float renderMode;
 
 float roundedDistance(float2 p, float4 b, float r) {
     float2 halfSize = (b.zw - b.xy) * .5;
@@ -513,33 +541,65 @@ float fluidDistance(float2 p) {
     float h = clamp(.5 + .5 * (b-a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0-h);
 }
+float erfcApprox(float x) {
+    float ax = abs(x);
+    float t = 1.0 / (1.0 + 0.3275911 * ax);
+    float poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    float res = poly * exp(-ax * ax);
+    return x >= 0.0 ? res : 2.0 - res;
+}
 half4 main(float2 p) {
     float d = fluidDistance(p);
     float mask = 1.0 - smoothstep(-.7, .7, d);
-    if (maskOnly > .5) return half4(0.0, 0.0, 0.0, half(mask * masterAlpha));
+    if (renderMode > 1.5) {
+        float2 lo = min(plate.xy, drop.xy);
+        float2 hi = max(plate.zw, drop.zw);
+        float2 span = max(hi - lo, float2(1.0));
+        float uDiag = clamp(dot(p - lo, span) / max(dot(span, span), 1.0), 0.0, 1.0);
+        float chromA = uDiag <= 0.48
+            ? mix(frostedChromRim.x, frostedChromRim.y, uDiag / 0.48)
+            : mix(frostedChromRim.y, frostedChromRim.z, (uDiag - 0.48) / 0.52);
+        float chromBand = mask * smoothstep(-frostedRimWidth.x - 0.55, -frostedRimWidth.x + 0.55, d);
+        float c = chromA * chromBand * masterAlpha;
+        return half4(half3(c), half(c));
+    }
+    if (renderMode > .5) return half4(0.0, 0.0, 0.0, half(mask * masterAlpha));
     float2 lo = min(plate.xy, drop.xy);
     float2 hi = max(plate.zw, drop.zw);
     float2 span = max(hi - lo, float2(1.0));
-    float across = clamp(min(span.x, span.y) * .5 / span.x, .08, .40);
-    float side = min(clamp((p.x - lo.x) / span.x, 0.0, 1.0), clamp((hi.x - p.x) / span.x, 0.0, 1.0));
-    float q = across * .25;
-    float edge = side <= q ? mix(outerRim.x, outerRim.y, side / q) :
-        mix(outerRim.y, outerRim.z, clamp((side-q) / (across-q), 0.0, 1.0));
-    float line = edge * mask * smoothstep(-innerRim.x - .6, -innerRim.x + .6, d);
-    float y = clamp((p.y-lo.y) / span.y, 0.0, 1.0);
-    float glint = y <= .38 ? mix(1.0, .12, y/.38) : mix(.12, .20, (y-.38)/.62);
-    float bevel = innerRim.z * glint * (1.0-smoothstep(-innerRim.x-.6,-innerRim.x+.6,d)) *
-        smoothstep(-innerRim.x-innerRim.y-.6,-innerRim.x-innerRim.y+.6,d);
     float alpha = mask * tint.a;
     float3 rgb = tint.rgb * alpha;
-    rgb = mix(rgb, float3(outerRim.w), line);
-    alpha += line * (1.0 - alpha);
-    rgb = mix(rgb, float3(1.0), bevel);
-    alpha += bevel * (1.0 - alpha);
-    float ambientDist = max(fluidDistance(p - float2(0.0, shadow.y)), 0.0) / max(1.0, shadow.x);
-    float ambientShade = exp(-3.0 * ambientDist * ambientDist) * shadow.z;
-    float contactDist = max(fluidDistance(p - float2(0.0, contactShadow.y)), 0.0) / max(1.0, contactShadow.x);
-    float contactShade = exp(-3.0 * contactDist * contactDist) * contactShadow.z;
+    if (frostedChromRim.w > 0.5) {
+        float uDiag = clamp(dot(p - lo, span) / max(dot(span, span), 1.0), 0.0, 1.0);
+        float specA = uDiag <= 0.30
+            ? mix(frostedSpecRim.x, frostedSpecRim.y, uDiag / 0.30)
+            : (uDiag <= 0.54
+                ? mix(frostedSpecRim.y, frostedSpecRim.z, (uDiag - 0.30) / 0.24)
+                : mix(frostedSpecRim.z, frostedSpecRim.w, (uDiag - 0.54) / 0.46));
+        float specBand = mask * smoothstep(-frostedRimWidth.y - 0.5, -frostedRimWidth.y + 0.5, d);
+        float spec = specA * specBand;
+        rgb = mix(rgb, float3(1.0), spec);
+        alpha += spec * (1.0 - alpha);
+    } else {
+        float across = clamp(min(span.x, span.y) * .5 / span.x, .08, .40);
+        float side = min(clamp((p.x - lo.x) / span.x, 0.0, 1.0), clamp((hi.x - p.x) / span.x, 0.0, 1.0));
+        float q = across * .25;
+        float edge = side <= q ? mix(outerRim.x, outerRim.y, side / q) :
+            mix(outerRim.y, outerRim.z, clamp((side-q) / (across-q), 0.0, 1.0));
+        float line = edge * mask * smoothstep(-innerRim.x - .6, -innerRim.x + .6, d);
+        float y = clamp((p.y-lo.y) / span.y, 0.0, 1.0);
+        float glint = y <= .38 ? mix(1.0, .12, y/.38) : mix(.12, .20, (y-.38)/.62);
+        float bevel = innerRim.z * glint * (1.0-smoothstep(-innerRim.x-.6,-innerRim.x+.6,d)) *
+            smoothstep(-innerRim.x-innerRim.y-.6,-innerRim.x-innerRim.y+.6,d);
+        rgb = mix(rgb, float3(outerRim.w), line);
+        alpha += line * (1.0 - alpha);
+        rgb = mix(rgb, float3(1.0), bevel);
+        alpha += bevel * (1.0 - alpha);
+    }
+    float ambSigma = 0.57735 * max(1.0, shadow.x) + 0.5;
+    float ambientShade = 0.5 * erfcApprox(fluidDistance(p - float2(0.0, shadow.y)) / (1.41421356 * ambSigma)) * shadow.z;
+    float conSigma = 0.57735 * max(1.0, contactShadow.x) + 0.5;
+    float contactShade = 0.5 * erfcApprox(fluidDistance(p - float2(0.0, contactShadow.y)) / (1.41421356 * conSigma)) * contactShadow.z;
     float shade = clamp(ambientShade + contactShade * (1.0 - ambientShade), 0.0, 1.0) * (1.0 - mask);
     return half4(half3(rgb), half(alpha + shade * (1.0 - alpha))) * half(masterAlpha);
 }
