@@ -11,8 +11,6 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.session.ApprovalItem
 import ai.antigem.data.session.editFocusedCodexUserMessage
-import ai.antigem.data.context.DotSessionProfileRegistry
-import ai.antigem.data.preferences.AuthPreferences
 import androidx.lifecycle.viewModelScope
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
@@ -78,9 +76,8 @@ internal fun ChatViewModel.editCodexUserMessage(
     messageId: String,
     onRestored: (String) -> Unit,
 ) {
-    if (AuthPreferences.isRemoteEndpoint() || conversation.isCloud ||
-        DotSessionProfileRegistry.resolve(conversation) != null) {
-        codexBackend.editMessage(messageId, onRestored)
+    if (conversation.isCloud) {
+        agentUiHooks.onErrorMessage("Codex 云端任务不能通过本机会话回退。")
         return
     }
     val backend = codexRequestBackend(conversation) ?: return

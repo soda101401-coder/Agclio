@@ -479,9 +479,6 @@ class CodexChatBackend(
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
     fun appCommand(text: String): AppCommand? = appCommandImpl(text)
 
-    suspend fun dispatchGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
-        dispatchBoundGoal(id, argument, objective, budget)
-
     data class NativeGoal(
         val threadId: String, val objective: String, val status: String,
         val tokenBudget: Long?, val tokensUsed: Long, val timeUsedSeconds: Long
@@ -734,8 +731,6 @@ class CodexChatBackend(
      * Edits a sent prompt: the chat goes back to right before its turn and the text returns to the input. Codex does not
      * undo file changes (only the chat history goes back).
      */
-    fun editMessage(userMessageId: String, onRestored: (String) -> Unit) = editMessageImpl(userMessageId, onRestored)
-
     // ------------------------------------------------------------------ MCP servers (Codex's config.toml)
 
     /** Native configuration, connection and authentication are separate observations. */

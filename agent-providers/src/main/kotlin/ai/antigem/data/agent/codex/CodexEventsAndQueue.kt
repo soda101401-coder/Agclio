@@ -105,24 +105,6 @@ internal fun CodexChatBackend.regenerateImpl(assistantMessageId: String) {
     }
 }
 
-internal fun CodexChatBackend.editMessageImpl(userMessageId: String, onRestored: (String) -> Unit) {
-    val sid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
-    backendScope.launch(worker) {
-        if (attachedId != sid || wantedId != sid) return@launch
-        if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
-        val turn = transcript.turnOfItem(userMessageId)
-        if (turn == null) { _toasts.tryEmit("此消息暂时无法编辑"); return@launch }
-        val text = turn.items[userMessageId]?.json?.a("content").orEmpty().mapNotNull { it.obj() }
-            .filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }
-            .ifBlank { transcript.promptOf(turn).orEmpty() }
-        if (!revertTo(sid, turn.id)) return@launch
-        reload(sid)
-        kotlinx.coroutines.withContext(Dispatchers.Main) {
-            if (store.currentConversation.value?.id == sid && attachedId == sid) onRestored(text)
-        }
-    }
-}
-
 internal suspend fun CodexChatBackend.revertTo(sid: String, turnId: String) : Boolean {
     val r = client.rpc("thread/revert", buildJsonObject { put("threadId", sid); put("beforeTurnId", turnId) })
     r.onFailure { _toasts.tryEmit("无法在聊天中回退：${it.message}") }
