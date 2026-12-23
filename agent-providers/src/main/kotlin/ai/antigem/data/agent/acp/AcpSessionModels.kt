@@ -96,11 +96,6 @@ sealed interface AcpNativeChildEntry {
     data class Directed(val message: AcpSessionMessage) : AcpNativeChildEntry
 }
 
-data class AcpUrlElicitation(
-    val url: String,
-    val message: String = "",
-)
-
 @Serializable
 data class AcpTranscript(
     val conversation: Conversation,
