@@ -41,11 +41,7 @@ pub(super) async fn reconcile(
                     let Ok(messages) = load_transcript(client, auth, base, &key).await else {
                         return Some(key);
                     };
-                    let projected = parse_opencode_messages(&key, &messages);
-                    snapshot.messages = projected.messages;
-                    snapshot.usage = projected.usage;
-                    snapshot.context_state.used_tokens = projected.context_state.used_tokens;
-                    snapshot.plans = projected.plans;
+                    project_transcript(&mut snapshot, &messages);
                     if let Some(active) = active {
                         if active.contains_key(&key.conversation_id) {
                             snapshot.run_state.phase = if snapshot.pending_approvals.is_empty() {
@@ -159,4 +155,12 @@ pub(super) async fn load_transcript(
     Err(DriverError::internal(
         "OpenCode session pagination did not complete",
     ))
+}
+
+pub(super) fn project_transcript(snapshot: &mut SessionSnapshot, items: &[Value]) {
+    let projected = parse_opencode_messages(&snapshot.key, items);
+    snapshot.messages = projected.messages;
+    snapshot.usage = projected.usage;
+    snapshot.context_state.used_tokens = projected.context_state.used_tokens;
+    snapshot.plans = projected.plans;
 }

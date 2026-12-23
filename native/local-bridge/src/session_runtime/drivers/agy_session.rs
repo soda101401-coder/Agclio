@@ -216,6 +216,7 @@ impl ProviderDriver for AgyDriver {
                 &cfg,
                 None,
             );
+            let before_send = self.store.inspect_snapshot(key, |snapshot| snapshot.revision);
             let timeout = timeout_ms
                 .map(Duration::from_millis)
                 .unwrap_or(DEFAULT_RPC_TIMEOUT);
@@ -224,7 +225,7 @@ impl ProviderDriver for AgyDriver {
                 .await?;
             let is_queued = req_body["deliveryStrategy"] == "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
             if !is_queued {
-                self.store.apply_delta(
+                self.store.apply_delta_if(
                     key,
                     SessionDelta::RunStateChanged {
                         run_state: RunState {
@@ -234,6 +235,7 @@ impl ProviderDriver for AgyDriver {
                             error: None,
                         },
                     },
+                    |snapshot| snapshot.map(|snapshot| snapshot.revision) == before_send,
                 );
             }
             if params["attachStream"].as_bool().unwrap_or(true) {

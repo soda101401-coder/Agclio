@@ -126,12 +126,15 @@ impl ProviderDriver for OpenCodeDriver {
         _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let mut snap = self.store.snapshot_or_empty(key);
+            let revision = snap.revision;
             let (base, auth, client) = self.upstream(ctx, Some(key))?;
             let items = recovery::load_transcript(&client, &auth, &base, key).await?;
             self.require_owner_claim(ctx, key)?;
-            let mut snap = parse_opencode_messages(key, &items);
+            recovery::project_transcript(&mut snap, &items);
             if let Some(runtime) = self.runtime_for(ctx, key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
-            Ok(self.store.replace_snapshot(snap))
+            Ok(self.store.replace_snapshot_at_revision(snap, Some(revision))
+                .unwrap_or_else(|| self.store.snapshot_or_empty(key)))
         })
     }
 
@@ -156,7 +159,7 @@ impl ProviderDriver for OpenCodeDriver {
                 .or_else(|| params["cwd"].as_str());
             let (tail, body) = Self::native_input(&base, &password, &client, dir, body).await?;
             let url = append_directory_query(&format!("{base}/session/{}/{tail}", encode_seg(&key.conversation_id)), dir);
-            self.store.apply_delta(
+            let started = self.store.apply_delta(
                 key,
                 SessionDelta::RunStateChanged {
                     run_state: RunState {
@@ -168,23 +171,15 @@ impl ProviderDriver for OpenCodeDriver {
                 },
             );
             let limit = Duration::from_millis(timeout_ms.unwrap_or(60_000).clamp(1, 600_000));
-            let (status, resp_body) =
-                Self::request_json(&client, Method::POST, url, &password, Some(&body), limit)
-                    .await?;
-            if !status.is_success() {
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState {
-                            phase: RunPhase::Error,
-                            active_turn_id: None,
-                            status_text: None,
-                            error: Some(format!("OpenCode prompt HTTP {status}")),
-                        },
-                    },
-                );
-                return Err(error_from_status(status, &resp_body, "prompt"));
-            }
+            let reply = Self::request_json(&client, Method::POST, url, &password, Some(&body), limit).await
+                .and_then(|(status, body)| {
+                    if status.is_success() { Ok(body) } else { Err(error_from_status(status, &body, "prompt")) }
+                });
+            let resp_body = reply.inspect_err(|error| {
+                self.store.apply_delta_if(key, SessionDelta::RunStateChanged {
+                    run_state: RunState { phase: RunPhase::Error, error: Some(error.message.clone()), ..RunState::default() },
+                }, |snapshot| snapshot.is_some_and(|snapshot| snapshot.revision == started.revision));
+            })?;
             Ok(if resp_body.is_null() {
                 json!({ "accepted": true })
             } else {

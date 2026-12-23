@@ -270,6 +270,13 @@ impl ProviderDriver for ClaudeDriver {
                     self.store.apply_delta(key, SessionDelta::NativeExtPatched {
                         patch: json!({ "queuedMessages": { &msg_uuid: Value::Null } }),
                     });
+                } else {
+                    self.store.apply_delta_if(key, SessionDelta::RunStateChanged {
+                        run_state: RunState { phase: RunPhase::Error, error: Some(error.to_string()), ..RunState::default() },
+                    }, |snapshot| snapshot.is_some_and(|snapshot| {
+                        snapshot.run_state.phase == RunPhase::Running
+                            && snapshot.run_state.active_turn_id.as_deref() == Some(msg_uuid.as_str())
+                    }));
                 }
                 return Err(map_io_err(error));
             }
