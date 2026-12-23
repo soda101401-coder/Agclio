@@ -395,9 +395,9 @@ private fun ArtifactMediaTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!fileSizeText.isNullOrBlank()) {
+                fileSizeText?.takeIf { it.isNotBlank() }?.let { sizeText ->
                     Text(
-                        text = fileSizeText,
+                        text = sizeText,
                         fontSize = 10.sp,
                         color = Color.White.copy(alpha = 0.78f),
                         maxLines = 1,
@@ -537,10 +537,11 @@ private fun ArtifactObjectRow(
         else -> rawFileName
     }
 
-    val subtitleText = remember(extension, fileSizeText, rawFileName, displayTitle) {
+    val sizeText = fileSizeText
+    val subtitleText = remember(extension, sizeText, rawFileName, displayTitle) {
         buildList {
             if (!extension.isNullOrBlank()) add(extension)
-            if (!fileSizeText.isNullOrBlank()) add(fileSizeText)
+            if (!sizeText.isNullOrBlank()) add(sizeText)
         }.joinToString(" · ").ifBlank {
             rawFileName.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }.orEmpty()
         }
