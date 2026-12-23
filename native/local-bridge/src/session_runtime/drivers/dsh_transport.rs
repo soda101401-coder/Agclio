@@ -73,10 +73,12 @@ impl DshDriver {
     pub(super) async fn ensure_mux(&self, ep: &DshEndpoint) -> Result<Arc<MuxHandle>, DriverError> {
         self.check_endpoint_live(ep).await?;
         let owner_key = ep.transport_key();
-        let mut pool = self.mux_pool.lock().await;
-        if let Some(existing) = pool.get(&owner_key) {
-            if !existing.tx.is_closed() {
-                return Ok(existing.clone());
+        {
+            let pool = self.mux_pool.lock().await;
+            if let Some(existing) = pool.get(&owner_key) {
+                if !existing.tx.is_closed() {
+                    return Ok(existing.clone());
+                }
             }
         }
         let socket = self.open_mux_socket(ep).await?;
@@ -106,7 +108,16 @@ impl DshDriver {
             stop,
             streams: streams.clone(),
         });
-        pool.insert(owner_key.clone(), handle.clone());
+        {
+            let mut pool = self.mux_pool.lock().await;
+            if let Some(existing) = pool.get(&owner_key) {
+                if !existing.tx.is_closed() {
+                    let _ = handle.stop.send(true);
+                    return Ok(existing.clone());
+                }
+            }
+            pool.insert(owner_key.clone(), handle.clone());
+        }
 
         let store = self.store.clone();
         let owner_commit = self.owner_commit.clone();
@@ -155,7 +166,6 @@ impl DshDriver {
             }
         });
 
-        drop(pool);
         let mut cid_wait = handle.client_id.clone();
         let _ = tokio::time::timeout(Duration::from_secs(5), cid_wait.wait_for(|v| v.is_some())).await;
         Ok(handle)

@@ -544,7 +544,7 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
 }
 
 fun SessionSnapshot.toContextWindowState(): ContextWindowState {
-    val compacting = key.provider == ProviderId.CODEX &&
+    val compacting = canonicalMeta.compacting ||
         (nativeExt.objOrNull()?.get("compacting") as? JsonPrimitive)?.booleanOrNull == true
     if (!compacting && contextState.usedTokens <= 0L && contextState.maxTokens <= 0L) return ContextWindowState.EMPTY
     return ContextWindowState(

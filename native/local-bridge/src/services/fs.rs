@@ -306,7 +306,11 @@ pub(super) fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.write_all(content)?;
         file.sync_all()?;
-        fs::rename(&temp, path)
+        fs::rename(&temp, path)?;
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
     })();
     if result.is_err() { let _ = fs::remove_file(&temp); }
     result
@@ -907,10 +911,10 @@ fn save_attachment(state: FsState, req: UploadReq) -> io::Result<serde_json::Val
         .map(|d| d.as_millis()).unwrap_or_default(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let safe_name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
     let saved_name = format!("{id}_{safe_name}");
-    let saved = c_name(OsStr::new(&saved_name))?;
-    rename_entry(&stage.dir, &c_name(OsStr::new("upload"))?, &attachments, &saved, false)?;
     let relative = project.strip_prefix(&root).map_err(|_| invalid("project outside shared root"))?
         .join(".agclio").join("attachments").join(&saved_name);
+    let saved = c_name(OsStr::new(&saved_name))?;
+    rename_entry(&stage.dir, &c_name(OsStr::new("upload"))?, &attachments, &saved, false)?;
     let encoded = relative.components().map(|c| {
         url::form_urlencoded::byte_serialize(c.as_os_str().as_bytes()).collect::<String>().replace('+', "%20")
     }).collect::<Vec<_>>().join("/");

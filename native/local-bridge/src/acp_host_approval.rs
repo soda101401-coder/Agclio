@@ -105,7 +105,20 @@ impl Host {
         &self, execution_id: &str, profile: &str, id: RpcId, method: &str, raw: &serde_json::Map<String, Value>,
     ) -> bool {
         let params = raw.get("params").cloned().unwrap_or(Value::Null);
-        let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
+        let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else {
+            if method.contains("elicitation") {
+                if let Ok(channel) = self.resolve_channel(profile, None, Some(execution_id)) {
+                    let error = encode_response_err(
+                        &id,
+                        -32602,
+                        "Request-scoped ACP elicitation without sessionId is not supported",
+                    );
+                    let _ = channel.try_send_stdin(error.to_string());
+                    return true;
+                }
+            }
+            return false;
+        };
         if !self.register_session_route(profile, session_id, execution_id) { return false; }
         let Ok(channel) = self.resolve_channel(profile, Some(session_id), Some(execution_id)) else { return false };
         let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) else { return false };

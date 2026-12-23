@@ -551,7 +551,8 @@ impl ProviderDriver for AgyDriver {
                 if step < 0 {
                     return Err(DriverError::bad_request("forkAtStepIndex must be >= 0"));
                 }
-                step as i32
+                i32::try_from(step)
+                    .map_err(|_| DriverError::bad_request("forkAtStepIndex out of range"))?
             } else {
                 let steps_resp = self
                     .rpc(
@@ -630,7 +631,8 @@ impl ProviderDriver for AgyDriver {
                 if idx < 0 {
                     return Err(DriverError::bad_request("stepIndex must be >= 0"));
                 }
-                idx as i32
+                i32::try_from(idx)
+                    .map_err(|_| DriverError::bad_request("stepIndex out of range"))?
             } else {
                 let steps_resp = self
                     .rpc(
@@ -665,6 +667,15 @@ impl ProviderDriver for AgyDriver {
                             DEFAULT_RPC_TIMEOUT,
                         )
                         .await?;
+                    stop_keyed_stream(&self.active_streams, key);
+                    self.session_configs
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(key);
+                    self.cached_annotations
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(key);
                     return Ok(json!({
                         "revertedToStep": -1,
                         "deleted": true,

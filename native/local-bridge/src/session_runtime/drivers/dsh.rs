@@ -269,10 +269,10 @@ impl DshDriver {
 
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
         let mux = self.ensure_mux(ep).await?;
-        let mut ready = {
+        let (mut ready, created_stream_id) = {
             let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(follow) = streams.values().find(|follow| follow.key == *key) {
-                follow.ready.subscribe()
+                (follow.ready.subscribe(), None)
             } else {
                 let stream_id = next_id("follow");
                 let args = json!({ "request": {
@@ -293,10 +293,15 @@ impl DshDriver {
                     streams.remove(&stream_id);
                     return Err(DriverError::unavailable("DSH mux stream channel closed"));
                 }
-                receiver
+                (receiver, Some(stream_id))
             }
         };
         if !matches!(tokio::time::timeout(Duration::from_secs(5), ready.wait_for(|ready| *ready)).await, Ok(Ok(_))) {
+            if let Some(stream_id) = created_stream_id {
+                mux.streams.lock().unwrap_or_else(|e| e.into_inner()).remove(&stream_id);
+                let _ = mux.tx.send(encode_mux_cancel(&stream_id));
+                let _ = mux.tx.send(encode_mux_cancel(&format!("{stream_id}-state")));
+            }
             return Err(DriverError::unavailable("DSH did not activate this session"));
         }
         self.check_endpoint_live(ep).await?;
@@ -396,7 +401,7 @@ fn handle_mux_frame(
             commands::project_control_frame(store, keys, &value);
         }
         DshMuxFrame::Item { stream_id, value } if stream_id.ends_with("-state") => {
-            let key = streams.lock().unwrap_or_else(|e| e.into_inner()).get(stream_id.trim_end_matches("-state"))
+            let key = streams.lock().unwrap_or_else(|e| e.into_inner()).get(stream_id.strip_suffix("-state").unwrap_or(&stream_id))
                 .map(|follow| follow.key.clone());
             if let Some(key) = key.filter(|key| owns(key)) {
                 if let Some(running) = value["running"].as_bool() {
@@ -614,7 +619,7 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
         (_, false) => cny_off,
     };
     let cache_hit = params["cachedTokens"].as_u64().unwrap_or(0) as f64;
-    let cache_miss = (params["promptTokens"].as_u64().unwrap_or(0) + params["cacheCreationTokens"].as_u64().unwrap_or(0)) as f64;
+    let cache_miss = params["promptTokens"].as_u64().unwrap_or(0).saturating_add(params["cacheCreationTokens"].as_u64().unwrap_or(0)) as f64;
     let output = params["outputTokens"].as_u64().unwrap_or(0) as f64;
     let cost = (cache_hit * hit_r + cache_miss * miss_r + output * out_r) / 1_000_000.0;
     Ok(json!({

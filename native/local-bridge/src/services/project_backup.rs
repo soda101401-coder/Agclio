@@ -592,6 +592,7 @@ fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str)
         if candidates.len() != 1 { return Err(invalid("Archive has no unique AGY data root")); }
         candidates.into_iter().next().unwrap()
     };
+    let source = source.canonicalize()?;
     validate_links(&source, &source)?;
     secure_chat_data(&source)?;
     let item = RestoreProject { name: ".gemini".into(), source, destination, covered_by_parent: false };

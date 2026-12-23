@@ -525,9 +525,9 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             category: "permission".to_owned(),
             label: "Approvals Reviewer".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("select".to_owned()),
             value: reviewer.clone(),
-            choices: Vec::new(),
+            choices: vec![json!("user"), json!("guardian_subagent")],
         });
     }
     if let Some(verbosity) = obj.get("verbosity").filter(|v| !v.is_null()) {
@@ -536,9 +536,9 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             category: "output".to_owned(),
             label: "Verbosity".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("select".to_owned()),
             value: verbosity.clone(),
-            choices: Vec::new(),
+            choices: vec![json!("low"), json!("medium"), json!("high")],
         });
     }
     if let Some(summary) = obj.get("reasoningSummary").filter(|v| !v.is_null()) {
@@ -547,9 +547,9 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             category: "thought_level".to_owned(),
             label: "Reasoning Summary".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("select".to_owned()),
             value: summary.clone(),
-            choices: Vec::new(),
+            choices: vec![json!("auto"), json!("concise"), json!("detailed"), json!("none")],
         });
     }
     if let Some(web_search) = obj.get("webSearch").filter(|v| !v.is_null()) {

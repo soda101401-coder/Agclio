@@ -237,7 +237,12 @@ pub(crate) mod ws_client {
             Some(q) => format!("{}?{q}", parsed.path()),
             None => parsed.path().to_owned(),
         };
-        let mut stream = TcpStream::connect((host, port)).await?;
+        let mut stream = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            TcpStream::connect((host, port)),
+        )
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket TCP connect timed out"))??;
         let _ = stream.set_nodelay(true);
 
         let now_ns = std::time::SystemTime::now()
@@ -262,19 +267,23 @@ pub(crate) mod ws_client {
 
         let mut hdr_buf = Vec::with_capacity(1024);
         let mut tmp = [0u8; 1024];
-        let hdr_end = loop {
-            if let Some(pos) = hdr_buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                break pos + 4;
+        let hdr_end = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if let Some(pos) = hdr_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    return Ok::<usize, io::Error>(pos + 4);
+                }
+                if hdr_buf.len() > 16_384 {
+                    return Err(io::Error::other("WebSocket upgrade response headers too large"));
+                }
+                let n = stream.read(&mut tmp).await?;
+                if n == 0 {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF during WebSocket handshake"));
+                }
+                hdr_buf.extend_from_slice(&tmp[..n]);
             }
-            if hdr_buf.len() > 16_384 {
-                return Err(io::Error::other("WebSocket upgrade response headers too large"));
-            }
-            let n = stream.read(&mut tmp).await?;
-            if n == 0 {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF during WebSocket handshake"));
-            }
-            hdr_buf.extend_from_slice(&tmp[..n]);
-        };
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket upgrade handshake timed out"))??;
 
         let header_str = String::from_utf8_lossy(&hdr_buf[..hdr_end]);
         let mut lines = header_str.split("\r\n");
@@ -378,7 +387,11 @@ pub(crate) mod ws_client {
                     }
                     127 => {
                         let b = self.read_exact_buffered(8).await?;
-                        u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as usize
+                        let len = u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+                        if len > MAX_FRAME_LEN as u64 {
+                            return Err(io::Error::other("WebSocket frame exceeds limit"));
+                        }
+                        len as usize
                     }
                     n => n as usize,
                 };
@@ -401,6 +414,9 @@ pub(crate) mod ws_client {
                     0x9 => return Ok(Some(WsMessage::Ping(payload))),
                     0xA => continue,
                     0x0 => {
+                        if frag_buf.len().saturating_add(payload.len()) > MAX_FRAME_LEN {
+                            return Err(io::Error::other("WebSocket fragmented message exceeds limit"));
+                        }
                         frag_buf.extend_from_slice(&payload);
                         if fin {
                             let op = frag_opcode.take().unwrap_or(0x1);

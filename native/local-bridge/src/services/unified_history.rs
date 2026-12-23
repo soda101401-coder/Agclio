@@ -260,14 +260,8 @@ fn thread_file_key(id: &str) -> io::Result<String> {
 }
 
 fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    super::fs::atomic_save(path, &bytes)
 }
 
 fn read_index(root: &Path) -> io::Result<ThreadIndex> {

@@ -180,7 +180,11 @@ fn normalize_workspace_uri(raw: Option<&str>, cloud_project_id: Option<&str>) ->
     }
 }
 
-async fn post_btw(Json(req): Json<AgyBtwRequest>) -> Response {
+async fn post_btw(headers: HeaderMap, Json(req): Json<AgyBtwRequest>) -> Response {
+    let profile = match resolve_profile(&headers) {
+        Ok(p) => p,
+        Err(err) => return reply_err(err),
+    };
     let parent_id = req.parent_conversation_id.trim();
     if parent_id.is_empty() {
         return reply_msg(
@@ -193,7 +197,7 @@ async fn post_btw(Json(req): Json<AgyBtwRequest>) -> Response {
         return reply_msg(StatusCode::BAD_REQUEST, "question must not be blank");
     }
 
-    let endpoint = match require_hub(req.runtime_id.as_deref(), req.generation).await {
+    let endpoint = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -603,7 +607,7 @@ async fn get_config(
         Ok(p) => p,
         Err(err) => return reply_err(err),
     };
-    let endpoint = match require_hub(query.runtime_id.as_deref(), query.generation).await {
+    let endpoint = match require_hub_for_profile(query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -652,7 +656,7 @@ async fn post_config(
         return reply_msg(StatusCode::BAD_REQUEST, msg);
     }
 
-    let endpoint = match require_hub(req.runtime_id.as_deref(), req.generation).await {
+    let endpoint = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -1059,8 +1063,12 @@ fn parse_cloud_project(id: String, raw: &Value) -> AgyCloudProjectDto {
     }
 }
 
-async fn get_cloud_projects(Query(query): Query<HubQuery>) -> Response {
-    let endpoint = match require_hub(query.runtime_id.as_deref(), query.generation).await {
+async fn get_cloud_projects(headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
+    let profile = match resolve_profile(&headers) {
+        Ok(p) => p,
+        Err(err) => return reply_err(err),
+    };
+    let endpoint = match require_hub_for_profile(query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };

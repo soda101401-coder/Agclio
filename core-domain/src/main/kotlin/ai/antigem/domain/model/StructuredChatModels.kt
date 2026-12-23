@@ -30,7 +30,7 @@ enum class ExecutionState {
             "QUEUED", "PENDING" -> QUEUED
             "RUNNING", "IN_PROGRESS", "INPROGRESS" -> RUNNING
             "PENDING_APPROVAL", "WAITING" -> WAITING_APPROVAL
-            "AWAITING_CHOICE", "WAITING_INPUT" -> WAITING_INPUT
+            "AWAITING_CHOICE", "WAITING_INPUT", "PAUSED" -> WAITING_INPUT
             "SUCCESS", "DONE", "COMPLETED" -> SUCCESS
             "FAILED", "ERROR" -> FAILED
             "REJECTED", "DECLINED" -> REJECTED

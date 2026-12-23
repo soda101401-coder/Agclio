@@ -412,7 +412,7 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
     ];
     for (k, v) in pairs {
         if let Some(val) = v {
-            let res = run_git(&req.project, &["config", scope, k, &val]).await;
+            let res = run_git(&req.project, &["config", scope, "--", k, &val]).await;
             match res {
                 Ok((true, _, _)) => {},
                 other => return action_response(other),
