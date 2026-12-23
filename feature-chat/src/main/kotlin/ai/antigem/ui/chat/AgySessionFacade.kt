@@ -394,12 +394,12 @@ class AgySessionFacade(
     fun setNewChatCloudProject(@Suppress("UNUSED_PARAMETER") projectId: String?) = Unit
     fun startPersistentStream(@Suppress("UNUSED_PARAMETER") conversationId: String) = Unit
 
-    fun requestContextCompaction(@Suppress("UNUSED_PARAMETER") hubScope: Any?, onDeclined: () -> Unit) {
-        val currentId = rustBackend.currentConversation.value?.id
-        if (currentId != null) {
-            rustBackend.compactConversation(currentId)
-        } else {
-            onDeclined()
-        }
+    fun requestContextCompaction(
+        @Suppress("UNUSED_PARAMETER") hubScope: Any?,
+        @Suppress("UNUSED_PARAMETER") onDeclined: () -> Unit,
+    ): Boolean {
+        val currentId = rustBackend.currentConversation.value?.id ?: return false
+        rustBackend.compactConversation(currentId)
+        return true
     }
 }
