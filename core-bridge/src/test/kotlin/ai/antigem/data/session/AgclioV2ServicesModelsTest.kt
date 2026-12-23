@@ -182,4 +182,41 @@ class AgclioV2ServicesModelsTest {
         assertEquals("codex", prep.providerId)
         assertEquals(1, prep.models.size)
     }
+
+    @Test
+    fun `decodes agy codex claude webpreview dsh and marketplace v2 schemas`() {
+        val agyCfg = SessionRuntimeJson.decodeFromString(
+            AgyConfigV2Response.serializer(),
+            """{"success":true,"runtimeId":"local","source":"hub","config":{"autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_OFF","enableTerminalSandbox":false,"planningMode":"PLANNING_MODE_ON"}}""",
+        )
+        assertTrue(agyCfg.success)
+        assertEquals("PLANNING_MODE_ON", agyCfg.config.planningMode)
+
+        val claudeQuota = SessionRuntimeJson.decodeFromString(
+            ClaudeQuotaGroupsV2Response.serializer(),
+            """{"success":true,"profile":"default","rateLimitsAvailable":true,"groups":[{"id":"all","title":"All models","fiveHour":{"label":"5h","remaining":0.8,"usedPercent":20.0}}]}""",
+        )
+        assertEquals(1, claudeQuota.groups.size)
+        assertEquals("all", claudeQuota.groups.single().id)
+
+        val claudeVoice = SessionRuntimeJson.decodeFromString(
+            ClaudeVoiceTokenV2Response.serializer(),
+            """{"success":true,"token":{"available":true,"status":"valid","accessToken":"tok","expiresAtMs":9999999,"needsRefresh":false}}""",
+        )
+        assertTrue(claudeVoice.token.available)
+        assertEquals("valid", claudeVoice.token.status)
+
+        val dshPricing = SessionRuntimeJson.decodeFromString(
+            DshPricingV2Response.serializer(),
+            """{"success":true,"window":{"timestampMs":1787020200000,"isPeak":true,"window":"peak","multiplier":1.0,"beijingDate":"2026-08-18","beijingHour":10},"estimate":{"modelCanonicalId":"deepseek-flash","currency":"CNY","ratesPerMillion":{"cacheHit":0.04,"cacheMiss":2.0,"output":8.0},"estimatedCost":0.012}}""",
+        )
+        assertTrue(dshPricing.window.isPeak)
+        assertEquals("deepseek-flash", dshPricing.estimate?.modelCanonicalId)
+
+        val preview = SessionRuntimeJson.decodeFromString(
+            WebPreviewSessionsV2Response.serializer(),
+            """{"success":true,"profile":"default","sessions":[{"id":"port-5173","url":"http://localhost:5173/","port":5173,"active":true}]}""",
+        )
+        assertEquals(5173, preview.sessions.single().port)
+    }
 }

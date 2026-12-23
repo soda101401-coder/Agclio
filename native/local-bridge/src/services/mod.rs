@@ -15,6 +15,9 @@ pub(crate) mod fs_archive;
 pub(crate) mod project_backup;
 pub(crate) mod paseo_config;
 pub(crate) mod paseo_connection;
+pub(crate) mod agy_extras;
+pub(crate) mod provider_extras;
+pub(crate) mod extensions_gateway;
 mod fs_guest;
 pub mod git;
 mod git_runtime;
@@ -203,6 +206,9 @@ impl PublicServices {
             .merge(shared_mcp::routes())
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
+            .merge(agy_extras::routes(self.home_dir.clone()))
+            .merge(provider_extras::routes(self.home_dir.clone()))
+            .merge(extensions_gateway::routes(self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)
     }

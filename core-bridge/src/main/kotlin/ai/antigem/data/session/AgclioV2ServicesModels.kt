@@ -306,3 +306,358 @@ data class PaseoV2OrchestrationResponse(
     val success: Boolean = false,
     val toolsInjected: Boolean = false,
 )
+
+// ── AGY P1 Extras (/api/v2/agy/btw, config, plugins, cloud/projects) ────────
+
+@Serializable
+data class AgyBtwV2Request(
+    val parentConversationId: String,
+    val question: String,
+    val cascadeId: String? = null,
+    val modelEnum: String? = null,
+    val workspaceUri: String? = null,
+    val cloudProjectId: String? = null,
+    val environmentId: String? = null,
+    val runtimeId: String? = null,
+    val generation: Long? = null,
+)
+
+@Serializable
+data class AgyBtwV2Response(
+    val success: Boolean = false,
+    val parentConversationId: String = "",
+    val sideCascadeId: String = "",
+    val runtimeId: String = "",
+    val accepted: Boolean = false,
+)
+
+@Serializable
+data class AgyPermissionGrantsV2(
+    val allow: List<String> = emptyList(),
+    val deny: List<String> = emptyList(),
+    val ask: List<String> = emptyList(),
+)
+
+@Serializable
+data class AgyGlobalConfigV2(
+    val autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED",
+    val nonWorkspaceFileAccessPolicy: String = "AGENT_SETTING_POLICY_ASK",
+    val artifactReviewMode: String = "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+    val enableTerminalSandbox: Boolean = false,
+    val secureModeEnabled: Boolean = false,
+    val permissionPreset: String = "AGENT_PERMISSION_PRESET_UNSPECIFIED",
+    val planningMode: String = "PLANNING_MODE_UNSPECIFIED",
+    val globalPermissionGrants: AgyPermissionGrantsV2 = AgyPermissionGrantsV2(),
+)
+
+@Serializable
+data class AgyConfigUpdateV2Request(
+    val autoExecutionPolicy: String? = null,
+    val nonWorkspaceFileAccessPolicy: String? = null,
+    val artifactReviewMode: String? = null,
+    val enableTerminalSandbox: Boolean? = null,
+    val planningMode: String? = null,
+    val globalPermissionGrants: AgyPermissionGrantsV2? = null,
+    val runtimeId: String? = null,
+    val generation: Long? = null,
+)
+
+@Serializable
+data class AgyConfigV2Response(
+    val success: Boolean = false,
+    val runtimeId: String = "",
+    val source: String = "hub",
+    val config: AgyGlobalConfigV2 = AgyGlobalConfigV2(),
+)
+
+@Serializable
+data class AgyNativePluginV2(
+    val name: String,
+    val version: String? = null,
+    val enabled: Boolean? = null,
+    val source: String? = null,
+    val components: Map<String, List<String>> = emptyMap(),
+    val path: String? = null,
+    val disabledByAdmin: Boolean = false,
+    val killSwitched: Boolean = false,
+    val disabledReason: String? = null,
+)
+
+@Serializable
+data class AgyPluginsV2Response(
+    val success: Boolean = false,
+    val runtimeId: String = "",
+    val plugins: List<AgyNativePluginV2> = emptyList(),
+)
+
+@Serializable
+data class AgyPluginActionV2Request(
+    val action: String,
+    val target: String,
+    val marketplace: String? = null,
+    val runtimeId: String? = null,
+)
+
+@Serializable
+data class AgyPluginActionV2Response(
+    val success: Boolean = false,
+    val action: String = "",
+    val target: String = "",
+    val output: String = "",
+    val plugins: List<AgyNativePluginV2> = emptyList(),
+)
+
+@Serializable
+data class AgyCloudProjectV2(
+    val id: String,
+    val name: String,
+    val repositoryUrl: String? = null,
+    val defaultBranch: String? = null,
+    val environmentIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class AgyCloudProjectsV2Response(
+    val success: Boolean = false,
+    val runtimeId: String = "",
+    val projects: List<AgyCloudProjectV2> = emptyList(),
+)
+
+// ── Codex & Claude P1 Extras (/api/v2/codex/..., /api/v2/claude/...) ────────
+
+@Serializable
+data class CodexCloudWorkspaceV2(
+    val id: String,
+    val label: String,
+    val threadId: String? = null,
+    val modelId: String? = null,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class CodexCloudWorkspaceMutationV2Request(
+    val action: String = "upsert",
+    val id: String? = null,
+    val label: String? = null,
+    val threadId: String? = null,
+    val modelId: String? = null,
+    val workspaces: List<CodexCloudWorkspaceV2>? = null,
+    val prompt: String? = null,
+)
+
+@Serializable
+data class CodexCloudWorkspacesV2Response(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val workspaces: List<CodexCloudWorkspaceV2> = emptyList(),
+    val argv: List<String>? = null,
+)
+
+@Serializable
+data class CodexGoalV2(
+    val threadId: String,
+    val objective: String = "",
+    val status: String = "active",
+    val tokenBudget: Long? = null,
+    val tokensUsed: Long = 0L,
+    val timeUsedSeconds: Long = 0L,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class CodexGoalV2Request(
+    val threadId: String,
+    val argument: String = "",
+    val forceObjective: Boolean = false,
+    val tokenBudget: Long? = null,
+)
+
+@Serializable
+data class CodexGoalV2Response(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val action: String = "",
+    val rpcMethod: String = "",
+    val rpcParams: JsonElement = JsonNull,
+    val goal: CodexGoalV2? = null,
+    val summary: String = "",
+)
+
+@Serializable
+data class ClaudeQuotaWindowV2(
+    val label: String,
+    val remaining: Float,
+    val usedPercent: Double,
+    val resetIso: String? = null,
+)
+
+@Serializable
+data class ClaudeQuotaGroupV2(
+    val id: String,
+    val title: String,
+    val fiveHour: ClaudeQuotaWindowV2? = null,
+    val weekly: List<ClaudeQuotaWindowV2> = emptyList(),
+)
+
+@Serializable
+data class ClaudeQuotaGroupsV2Response(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val subscriptionType: String? = null,
+    val rateLimitsAvailable: Boolean = false,
+    val groups: List<ClaudeQuotaGroupV2> = emptyList(),
+)
+
+@Serializable
+data class ClaudeVoiceTokenStatusV2(
+    val available: Boolean = false,
+    val status: String = "missing_credentials",
+    val accessToken: String? = null,
+    val expiresAtMs: Long? = null,
+    val needsRefresh: Boolean = false,
+    val subscriptionType: String? = null,
+)
+
+@Serializable
+data class ClaudeVoiceTokenV2Response(
+    val success: Boolean = false,
+    val token: ClaudeVoiceTokenStatusV2 = ClaudeVoiceTokenStatusV2(),
+)
+
+// ── WebPreview, DSH Pricing & Extensions Marketplace (/api/v2/...) ──────────
+
+@Serializable
+data class WebPreviewSessionV2(
+    val id: String,
+    val url: String,
+    val port: Int? = null,
+    val title: String = "",
+    val viewport: String = "mobile",
+    val active: Boolean = true,
+    val attached: Boolean = false,
+    val consoleErrors: Int = 0,
+    val networkErrors: Int = 0,
+    val hmrStatus: String = "",
+    val colorScheme: String = "system",
+    val networkSim: String = "normal",
+    val label: String? = null,
+    val runtimeId: String? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class WebPreviewUpsertV2Request(
+    val id: String? = null,
+    val url: String,
+    val port: Int? = null,
+    val title: String? = null,
+    val viewport: String? = null,
+    val active: Boolean? = null,
+    val attached: Boolean? = null,
+    val consoleErrors: Int? = null,
+    val networkErrors: Int? = null,
+    val hmrStatus: String? = null,
+    val colorScheme: String? = null,
+    val networkSim: String? = null,
+    val label: String? = null,
+    val runtimeId: String? = null,
+)
+
+@Serializable
+data class WebPreviewSessionsV2Response(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val session: WebPreviewSessionV2? = null,
+    val sessions: List<WebPreviewSessionV2> = emptyList(),
+    val removed: Int? = null,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class DshPerMillionRatesV2(
+    val cacheHit: Double = 0.0,
+    val cacheMiss: Double = 0.0,
+    val output: Double = 0.0,
+)
+
+@Serializable
+data class DshPricingWindowV2(
+    val timestampMs: Long = 0L,
+    val isPeak: Boolean = false,
+    val window: String = "off_peak",
+    val multiplier: Double = 0.5,
+    val isWeekend: Boolean = false,
+    val isHoliday: Boolean = false,
+    val beijingDate: String = "",
+    val beijingHour: Int = 0,
+    val peakWindowsBeijing: List<String> = emptyList(),
+    val peakWindowsUtc: List<String> = emptyList(),
+)
+
+@Serializable
+data class DshPricingEstimateV2(
+    val modelCanonicalId: String = "",
+    val currency: String = "CNY",
+    val ratesPerMillion: DshPerMillionRatesV2 = DshPerMillionRatesV2(),
+    val estimatedCost: Double? = null,
+)
+
+@Serializable
+data class DshModelPricingRowV2(
+    val canonicalId: String,
+    val cnyOffPeak: DshPerMillionRatesV2 = DshPerMillionRatesV2(),
+    val cnyPeak: DshPerMillionRatesV2 = DshPerMillionRatesV2(),
+    val usdOffPeak: DshPerMillionRatesV2 = DshPerMillionRatesV2(),
+    val usdPeak: DshPerMillionRatesV2 = DshPerMillionRatesV2(),
+)
+
+@Serializable
+data class DshPricingV2Response(
+    val success: Boolean = false,
+    val window: DshPricingWindowV2 = DshPricingWindowV2(),
+    val estimate: DshPricingEstimateV2? = null,
+    val models: List<DshModelPricingRowV2> = emptyList(),
+)
+
+@Serializable
+data class MarketplaceExtensionV2(
+    val id: String,
+    val name: String,
+    val source: String = "",
+    val description: String? = null,
+    val version: String? = null,
+    val author: String? = null,
+    val category: String? = null,
+    val homepage: String? = null,
+    val installed: Boolean = false,
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class InstalledExtensionRecordV2(
+    val id: String,
+    val source: String = "",
+    val version: String? = null,
+    val enabled: Boolean = true,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class MarketplaceV2Response(
+    val success: Boolean = false,
+    val profile: String = "default",
+    val fromCache: Boolean = false,
+    val entries: List<MarketplaceExtensionV2> = emptyList(),
+    val installed: List<InstalledExtensionRecordV2> = emptyList(),
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class MarketplaceMutationV2Request(
+    val action: String,
+    val id: String? = null,
+    val source: String? = null,
+    val version: String? = null,
+    val installed: List<InstalledExtensionRecordV2>? = null,
+)

@@ -541,6 +541,315 @@ class AgclioV2ServicesClient(
         }
     }
 
+    // ── AGY P1 Extras (/api/v2/agy/...) ──────────────────────────────────────
+
+    suspend fun agyBtw(
+        request: AgyBtwV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AgyBtwV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(AgyBtwV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/agy/btw")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyBtwV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun agyConfig(
+        runtimeId: String? = null,
+        generation: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AgyConfigV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/agy/config".toHttpUrl().newBuilder().apply {
+                runtimeId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("runtimeId", it) }
+                generation?.let { addQueryParameter("generation", it.toString()) }
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyConfigV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun updateAgyConfig(
+        request: AgyConfigUpdateV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AgyConfigV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(AgyConfigUpdateV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/agy/config")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyConfigV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun agyPlugins(
+        runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<AgyNativePluginV2>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/agy/plugins".toHttpUrl().newBuilder().apply {
+                runtimeId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("runtimeId", it) }
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyPluginsV2Response.serializer(), raw).plugins
+        }
+    }
+
+    suspend fun mutateAgyPlugin(
+        request: AgyPluginActionV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AgyPluginActionV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(AgyPluginActionV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/agy/plugins")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyPluginActionV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun agyCloudProjects(
+        runtimeId: String? = null,
+        generation: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<AgyCloudProjectV2>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/agy/cloud/projects".toHttpUrl().newBuilder().apply {
+                runtimeId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("runtimeId", it) }
+                generation?.let { addQueryParameter("generation", it.toString()) }
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(AgyCloudProjectsV2Response.serializer(), raw).projects
+        }
+    }
+
+    // ── Codex & Claude P1 Extras (/api/v2/codex/..., /api/v2/claude/...) ─────
+
+    suspend fun codexCloudWorkspaces(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<CodexCloudWorkspaceV2>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/codex/cloud/workspaces")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw).workspaces
+        }
+    }
+
+    suspend fun mutateCodexCloudWorkspaces(
+        request: CodexCloudWorkspaceMutationV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<CodexCloudWorkspacesV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(
+                CodexCloudWorkspaceMutationV2Request.serializer(),
+                request,
+            )
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/codex/cloud/workspaces")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun dispatchCodexGoal(
+        request: CodexGoalV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<CodexGoalV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(CodexGoalV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/codex/goal")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(CodexGoalV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun claudeQuotaGroups(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ClaudeQuotaGroupsV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/claude/quota-groups")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(ClaudeQuotaGroupsV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun claudeVoiceToken(
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<ClaudeVoiceTokenStatusV2> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/claude/voice-token")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(ClaudeVoiceTokenV2Response.serializer(), raw).token
+        }
+    }
+
+    // ── WebPreview, DSH Pricing & Extensions Marketplace ─────────────────────
+
+    suspend fun webPreviewSessions(
+        activeOnly: Boolean = false,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<List<WebPreviewSessionV2>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/webpreview/sessions".toHttpUrl().newBuilder().apply {
+                if (activeOnly) addQueryParameter("activeOnly", "true")
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw).sessions
+        }
+    }
+
+    suspend fun upsertWebPreviewSession(
+        request: WebPreviewUpsertV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<WebPreviewSessionsV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(WebPreviewUpsertV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/webpreview/sessions")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun deleteWebPreviewSession(
+        id: String? = null,
+        all: Boolean = false,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<WebPreviewSessionsV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/webpreview/sessions".toHttpUrl().newBuilder().apply {
+                id?.takeIf { it.isNotBlank() }?.let { addQueryParameter("id", it) }
+                if (all) addQueryParameter("all", "true")
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .delete()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun dshPricing(
+        modelId: String? = null,
+        currency: String = "CNY",
+        timestampMs: Long? = null,
+        promptTokens: Long? = null,
+        cachedTokens: Long? = null,
+        outputTokens: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<DshPricingV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/dsh/pricing".toHttpUrl().newBuilder().apply {
+                modelId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("modelId", it) }
+                addQueryParameter("currency", currency)
+                timestampMs?.let { addQueryParameter("timestampMs", it.toString()) }
+                promptTokens?.let { addQueryParameter("promptTokens", it.toString()) }
+                cachedTokens?.let { addQueryParameter("cachedTokens", it.toString()) }
+                outputTokens?.let { addQueryParameter("outputTokens", it.toString()) }
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(DshPricingV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun extensionsMarketplace(
+        source: String? = null,
+        query: String? = null,
+        refresh: Boolean = false,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<MarketplaceV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/v2/extensions/marketplace".toHttpUrl().newBuilder().apply {
+                source?.takeIf { it.isNotBlank() }?.let { addQueryParameter("source", it) }
+                query?.takeIf { it.isNotBlank() }?.let { addQueryParameter("query", it) }
+                if (refresh) addQueryParameter("refresh", "true")
+            }.build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(extraHeaders = extraHeaders)
+                .get()
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(MarketplaceV2Response.serializer(), raw)
+        }
+    }
+
+    suspend fun mutateExtensionsMarketplace(
+        request: MarketplaceMutationV2Request,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<MarketplaceV2Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = SessionRuntimeJson.encodeToString(MarketplaceMutationV2Request.serializer(), request)
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/v2/extensions/marketplace")
+                .applyHeaders(extraHeaders = extraHeaders)
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeCheckedEnvelope(req)
+            SessionRuntimeJson.decodeFromString(MarketplaceV2Response.serializer(), raw)
+        }
+    }
+
     private suspend fun executeRawSuccess(request: Request): String {
         val authorized = try {
             requestAuthorizer?.invoke(request) ?: request
