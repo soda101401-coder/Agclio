@@ -723,6 +723,33 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
         stdout.flush()?;
     }
+    if let Some(reap_secs) = env::var("AGCLIO_IDLE_REAP_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&secs| secs >= 30)
+    {
+        let codex_reaper = local_codex_cleanup.clone();
+        let opencode_reaper = local_opencode_cleanup.clone();
+        let reaper_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(reap_secs));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticker.tick().await;
+            loop {
+                tokio::select! {
+                    _ = wait_for_shutdown(reaper_shutdown.clone()) => break,
+                    _ = ticker.tick() => {
+                        if let Some(ref host) = codex_reaper {
+                            let _ = host.reap_idle().await;
+                        }
+                        if let Some(ref host) = opencode_reaper {
+                            let _ = host.reap_idle().await;
+                        }
+                    }
+                }
+            }
+        });
+    }
     let server = async {
         axum::serve(listener, app)
             .with_graceful_shutdown(wait_for_shutdown(shutdown.clone()))

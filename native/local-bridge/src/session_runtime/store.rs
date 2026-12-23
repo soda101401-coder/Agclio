@@ -645,6 +645,15 @@ fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
     }
 }
 
+fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
+    snapshot.canonical_meta.compacting = false;
+    if let Value::Object(map) = &mut snapshot.native_ext {
+        if map.get("compacting").and_then(Value::as_bool) == Some(true) {
+            map.insert("compacting".to_owned(), Value::Bool(false));
+        }
+    }
+}
+
 fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
     let was_non_terminal = matches!(
         snapshot.run_state.phase,
@@ -657,6 +666,7 @@ fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
         snapshot.pending_approvals.clear();
         seal_streaming_messages(snapshot, true);
     }
+    clear_compacting_flag(snapshot);
 }
 
 fn snapshot_file_path(dir: &Path, key: &SessionKey) -> PathBuf {
@@ -935,6 +945,7 @@ fn apply_delta_to_snapshot(
             {
                 snapshot.pending_approvals.clear();
                 seal_streaming_messages(snapshot, snapshot.run_state.phase == RunPhase::Error);
+                clear_compacting_flag(snapshot);
             }
         }
         SessionDelta::ApprovalAdded { approval } => {

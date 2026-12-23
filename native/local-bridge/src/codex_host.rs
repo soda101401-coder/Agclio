@@ -146,6 +146,24 @@ impl Host {
         Ok(())
     }
 
+    pub(crate) async fn reap_idle(&self) -> usize {
+        let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
+        let mut stopped = 0usize;
+        for instance in instances {
+            let Ok(_operation) = instance.operation.try_lock() else {
+                continue;
+            };
+            let Some(child) = instance.current() else {
+                continue;
+            };
+            if child.stop_if_idle().await.unwrap_or(false) {
+                instance.child.write().unwrap().take();
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         futures_util::future::join_all(instances.into_iter().map(|instance| async move {

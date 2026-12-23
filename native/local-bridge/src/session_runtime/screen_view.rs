@@ -7,10 +7,11 @@
 //! flow combination or provider-specific JSON probing.
 
 use super::types::{
-    ApprovalItem, ConfigOption, ContextWindowState, ProviderCapabilities, RunPhase, SessionKey,
-    SessionPlan, SessionSnapshot, SlashCommand, ToolRecord, UsageSummary,
+    ApprovalItem, ConfigOption, ContextWindowState, MessageBlock, ProviderCapabilities, RunPhase,
+    SessionKey, SessionPlan, SessionSnapshot, SlashCommand, ToolRecord, UsageSummary,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Atomic, render-ready view of a single session for any client UI shell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,6 +149,110 @@ pub fn build_screen_view(
             .unwrap_or(false);
         let stream_flag = flag_byte(msg.streaming);
         let abort_flag = flag_byte(aborted);
+        let rev_bytes = msg.content_rev.to_le_bytes();
+
+        if !msg.blocks.is_empty() {
+            let tools_by_id: HashMap<&str, &ToolRecord> = msg
+                .tool_calls
+                .iter()
+                .map(|t| (t.id.as_str(), t))
+                .collect();
+            let mut reasoning_ord = 0usize;
+            let mut text_ord = 0usize;
+            for block in &msg.blocks {
+                match block {
+                    MessageBlock::Reasoning { text } => {
+                        let item_id = if reasoning_ord == 0 {
+                            format!("{}:reasoning", msg.id)
+                        } else {
+                            format!("{}:reasoning:{}", msg.id, reasoning_ord)
+                        };
+                        reasoning_ord += 1;
+                        let content_hash = fnv1a_hash(&[
+                            b"reasoning",
+                            item_id.as_bytes(),
+                            text.as_bytes(),
+                            &rev_bytes,
+                            &stream_flag,
+                            &abort_flag,
+                        ]);
+                        timeline.push(TimelineItem {
+                            item_id,
+                            message_id: msg.id.clone(),
+                            role: msg.role.clone(),
+                            turn_id: msg.turn_id.clone(),
+                            content_hash,
+                            streaming: msg.streaming,
+                            aborted,
+                            updated_at_ms: msg.updated_at_ms,
+                            kind: TimelineItemKind::Reasoning { text: text.clone() },
+                        });
+                    }
+                    MessageBlock::ToolCall { tool_id } => {
+                        let Some(tool) = tools_by_id.get(tool_id.as_str()) else {
+                            continue;
+                        };
+                        let item_id = format!("{}:tool:{}", msg.id, tool.id);
+                        let exit_bytes = tool.exit_code.unwrap_or(i32::MIN).to_le_bytes();
+                        let content_hash = fnv1a_hash(&[
+                            b"tool",
+                            msg.id.as_bytes(),
+                            tool.id.as_bytes(),
+                            tool.kind.as_bytes(),
+                            tool.name.as_bytes(),
+                            tool.status.as_bytes(),
+                            tool.command.as_deref().unwrap_or("").as_bytes(),
+                            tool.output.as_bytes(),
+                            &exit_bytes,
+                            &rev_bytes,
+                            &stream_flag,
+                        ]);
+                        timeline.push(TimelineItem {
+                            item_id,
+                            message_id: msg.id.clone(),
+                            role: msg.role.clone(),
+                            turn_id: msg.turn_id.clone(),
+                            content_hash,
+                            streaming: msg.streaming && tool.status.eq_ignore_ascii_case("running"),
+                            aborted,
+                            updated_at_ms: msg.updated_at_ms,
+                            kind: TimelineItemKind::ToolCall {
+                                tool: (*tool).clone(),
+                            },
+                        });
+                    }
+                    MessageBlock::Text { text } => {
+                        let item_id = if text_ord == 0 {
+                            format!("{}:text", msg.id)
+                        } else {
+                            format!("{}:text:{}", msg.id, text_ord)
+                        };
+                        text_ord += 1;
+                        let content_hash = fnv1a_hash(&[
+                            b"text",
+                            item_id.as_bytes(),
+                            msg.role.as_bytes(),
+                            text.as_bytes(),
+                            &rev_bytes,
+                            &stream_flag,
+                            &abort_flag,
+                        ]);
+                        timeline.push(TimelineItem {
+                            item_id,
+                            message_id: msg.id.clone(),
+                            role: msg.role.clone(),
+                            turn_id: msg.turn_id.clone(),
+                            content_hash,
+                            streaming: msg.streaming,
+                            aborted,
+                            updated_at_ms: msg.updated_at_ms,
+                            kind: TimelineItemKind::Text { text: text.clone() },
+                        });
+                    }
+                }
+            }
+            continue;
+        }
 
         if let Some(thought) = msg.thought.as_deref().filter(|t| !t.is_empty()) {
             let item_id = format!("{}:reasoning", msg.id);
@@ -155,6 +260,7 @@ pub fn build_screen_view(
                 b"reasoning",
                 msg.id.as_bytes(),
                 thought.as_bytes(),
+                &rev_bytes,
                 &stream_flag,
                 &abort_flag,
             ]);
@@ -186,6 +292,7 @@ pub fn build_screen_view(
                 tool.command.as_deref().unwrap_or("").as_bytes(),
                 tool.output.as_bytes(),
                 &exit_bytes,
+                &rev_bytes,
                 &stream_flag,
             ]);
             timeline.push(TimelineItem {
@@ -210,6 +317,7 @@ pub fn build_screen_view(
                 msg.id.as_bytes(),
                 msg.role.as_bytes(),
                 msg.text.as_bytes(),
+                &rev_bytes,
                 &stream_flag,
                 &abort_flag,
             ]);
@@ -431,5 +539,66 @@ mod tests {
         assert!(approval_view
             .banners
             .contains(&SessionBanner::PendingApproval { count: 1 }));
+
+        // Terminal RunStateChanged clears compacting so sessions never wedge in compacting=true.
+        store.apply_delta(
+            &key,
+            SessionDelta::RunStateChanged {
+                run_state: RunState {
+                    phase: RunPhase::Idle,
+                    active_turn_id: None,
+                    status_text: None,
+                    error: None,
+                },
+            },
+        );
+        let idle_view = build_screen_view(&store.snapshot(&key).unwrap(), Some(&caps));
+        assert!(!idle_view.status_hud.compacting);
+        assert!(!idle_view.banners.contains(&SessionBanner::Compacting));
+    }
+
+    #[test]
+    fn screen_view_preserves_interleaved_message_blocks_order() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("work", ProviderId::Claude, "conv-interleaved").unwrap();
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m1".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                delta: "First step".to_owned(),
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::ToolRecordUpsert {
+                message_id: "m1".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                tool: ToolRecord {
+                    id: "t-1".to_owned(),
+                    kind: "bash".to_owned(),
+                    name: "shell".to_owned(),
+                    status: "completed".to_owned(),
+                    command: Some("ls".to_owned()),
+                    output: "ok".to_owned(),
+                    exit_code: Some(0),
+                    meta: serde_json::Value::Null,
+                },
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m1".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                delta: "Final answer".to_owned(),
+            },
+        );
+
+        let view = build_screen_view(&store.snapshot(&key).unwrap(), None);
+        let ids: Vec<&str> = view.timeline.iter().map(|i| i.item_id.as_str()).collect();
+        assert_eq!(ids, vec!["m1:text", "m1:tool:t-1", "m1:text:1"]);
     }
 }
