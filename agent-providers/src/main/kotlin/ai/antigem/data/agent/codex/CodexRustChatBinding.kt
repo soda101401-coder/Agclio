@@ -1,7 +1,15 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.context.DotSessionProfileRegistry
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.data.agent.team.TeamDeliveryMode
+import ai.antigem.data.agent.team.TeamRuntimeBinding
+import ai.antigem.data.agent.team.teamWorkspace
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
@@ -10,6 +18,10 @@ import ai.antigem.domain.model.AgentKind
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
 import java.io.IOException
 
 /**
@@ -80,8 +92,12 @@ internal suspend fun CodexChatBackend.prepareRustChatCommand(
         if (command == "create") mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
     }
 
+    val completeTeam = if ((command == "create" || command == "resume") && focused != null && current()) {
+        prepareTeamRoot(focused, binding, profile, mapped, ::current)
+    } else null
     return AgclioSessionClient.CodexCommandBinding(
         binding.generation, JsonObject(mapped), ::current,
+        finishTeamEnrollment = completeTeam,
         onCreated = { threadId ->
             // Only persist the existing host association after Rust confirms a native thread ID.
             client.rememberThreadBinding(threadId, binding)
@@ -95,4 +111,65 @@ internal suspend fun CodexChatBackend.prepareRustChatCommand(
             }
         },
     )
+}
+
+/** Only the Android host binding stays here. The checked MCP owner and queue live in Rust. */
+private suspend fun CodexChatBackend.prepareTeamRoot(
+    conversation: ai.antigem.domain.model.Conversation,
+    binding: RustCodexRuntime.Binding,
+    profile: String,
+    params: MutableMap<String, kotlinx.serialization.json.JsonElement>,
+    current: () -> Boolean,
+): (suspend (JsonObject?) -> Unit)? {
+    if (binding.sharedServerUrl != null || conversation.readOnly || !RustCodexRuntime.managesLocal(application)) return null
+    val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
+    val runtime = NativeTeamRuntime.get(application)
+    if ((AgentPreferences.hasChosenSync(application) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(application))) ||
+        runtime.sessions.value.any { it.sessionId == conversation.id && !it.status.isTerminal }
+    ) return null
+    val enrollment = runtime.enroll(binding.session) ?: return null
+    params["agclioTeamActor"] = JsonPrimitive(enrollment.actor)
+    val commands = AgclioSessionClient(
+        baseUrlProvider = { binding.session.baseUrl },
+        headersProvider = { mapOf(binding.session.authHeaderName to "1") },
+    )
+    val headers = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString())
+    return complete@{ snapshot ->
+        if (!current() || snapshot == null) {
+            runtime.revoke(enrollment)
+            return@complete
+        }
+        val root = (snapshot["nativeExt"] as? JsonObject)?.get("codexTeamRoot") as? JsonObject
+        val generated = (root?.get("generation") as? JsonPrimitive)?.contentOrNull
+        val actor = (root?.get("actor") as? JsonPrimitive)?.contentOrNull
+        val thread = ((snapshot["key"] as? JsonObject)?.get("conversationId") as? JsonPrimitive)?.contentOrNull
+        if (actor != enrollment.actor || generated != binding.generation.toString() || thread.isNullOrBlank()) {
+            runtime.revoke(enrollment)
+            return@complete
+        }
+        val key = SessionKey(profile, ProviderId.CODEX, thread)
+        val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull ?: workspace
+        fun live() = !AuthPreferences.isRemoteEndpoint() && RustCodexRuntime.isActiveBinding(application, binding) &&
+            AgentPersistentStorage.activeProfile(application) == profile
+        val owned = enrollment.copy(releaseNative = {
+            commands.nativeAction(key, "team_release", buildJsonObject { put("actor", actor) }, headers)
+        })
+        val starting = runCatching {
+            runtime.registerRoot(thread, AgentKind.CODEX, conversation.modelId, conversation.title, owned,
+                TeamRuntimeBinding(binding.runtime, workspace, cwd, profile, ::live), canDispatch = { true }) { text, mode ->
+                if (mode != TeamDeliveryMode.QUEUE || !live()) false
+                else {
+                    val receipt = commands.nativeAction(key, "team_deliver", buildJsonObject {
+                        put("actor", actor)
+                        put("text", text)
+                        put("receiptId", "agclio-team-${UUID.nameUUIDFromBytes((thread + ':' + text).toByteArray())}")
+                    }, headers, mayDispatch = ::live).getOrNull() as? JsonObject
+                    val wake = (receipt?.get("wakeConfirmed") as? JsonPrimitive)?.booleanOrNull
+                    if (wake != null && live()) runtime.setWakeUnconfirmed(thread, !wake)
+                    (receipt?.get("accepted") as? JsonPrimitive)?.booleanOrNull == true
+                }
+            }
+        }
+        if (starting.isFailure) runtime.revoke(owned)
+    }
 }

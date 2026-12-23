@@ -138,9 +138,7 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
             let params = if params.is_object() { params } else { json!({}) };
-            let reply = self
-                .rpc(ctx, "thread/start", params, Duration::from_secs(60))
-                .await?;
+            let (reply, team) = self.team_launch_rpc(ctx, "thread/start", params).await?;
             let result = extract_rpc_result(&reply)?;
             let thread_id = result["thread"]["id"]
                 .as_str()
@@ -152,6 +150,9 @@ impl ProviderDriver for CodexDriver {
             let mut snapshot = SessionSnapshot::empty(key);
             snapshot.config_options = extract_config_options(result);
             snapshot.native_ext = json!({ "thread": result["thread"] });
+            if let Some((codex, launch)) = team {
+                self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
+            }
             Ok(self.store.replace_snapshot(snapshot))
         })
     }
@@ -172,13 +173,14 @@ impl ProviderDriver for CodexDriver {
                 let reply = handler("thread/resume", params);
                 return Ok(self.store.replace_snapshot(build_codex_snapshot(key, extract_rpc_result(&reply)?)));
             }
-            let codex = self.resolve_codex(ctx)?;
-            let reply = codex.dispatch("thread/resume".to_owned(), params, Duration::from_secs(60)).await;
+            let (reply, team) = self.team_launch_rpc(ctx, "thread/resume", params).await?;
+            let (codex, launch) = team.ok_or_else(|| DriverError::internal("Missing Codex runtime"))?;
             let result = extract_rpc_result(&reply)?;
             if result["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
                 return Err(DriverError::internal("Codex resumed an unexpected thread"));
             }
-            let snapshot = build_codex_snapshot(key, result);
+            let mut snapshot = build_codex_snapshot(key, result);
+            self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
             publish_codex_resume(&self.store, &codex.native_requests(), snapshot).await
                 .ok_or_else(|| DriverError::unavailable("Codex app-server stopped during resume"))
         })
@@ -207,6 +209,7 @@ impl ProviderDriver for CodexDriver {
             params["threadId"] = json!(key.conversation_id);
             params["input"] = Value::Array(inputs);
             apply_permission_overrides(&mut params, true)?;
+            self.note_team_turn_policy(ctx, key, &params);
             // Only native turn notifications may change the run state; the RPC
             // can fail before dispatch or return after the native turn has ended.
             let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
@@ -291,6 +294,7 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let mut normalized = normalize_codex_config_patch(&patch)?;
+            if super::team::turn_denies_team(&normalized) { self.note_team_turn_policy(ctx, key, &normalized); }
             normalized["threadId"] = json!(key.conversation_id);
             let reply = self
                 .rpc(
@@ -482,6 +486,9 @@ impl ProviderDriver for CodexDriver {
                 history::EXPORT_ACTION => return self.export_history(ctx, key).await,
                 history::EDIT_ACTION => return self.edit_history_message(ctx, key, &params).await,
                 _ => {}
+            }
+            if matches!(action, "team_deliver" | "team_release") {
+                return self.team_action(ctx, key, action, &params).await;
             }
             let (method, rpc_params, timeout) =
                 resolve_codex_native_action(action, &key.conversation_id, params)?;

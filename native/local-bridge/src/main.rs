@@ -520,8 +520,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             .route("/api/status", any(status))
             .merge(auth_callback::routes());
         let services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
-        if host_core.is_some() && address.ip().is_loopback() && !server_managed {
-            let (model_routes, app_routes) = services.team_routes();
+        let native_team = if host_core.is_some() && address.ip().is_loopback() && !server_managed {
+            let (model_routes, app_routes, state) = services.team_routes();
             app = app.merge(model_routes);
             protected = protected.merge(app_routes);
             capabilities.push("mcp-team");
@@ -534,7 +534,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("team-control-v1");
             team_control_cleanup = Some(tc_handle);
             team_control_plane = Some(tc_plane);
-        }
+            Some((state, address))
+        } else { None };
         let managed_profiles = host_core.is_some() && address.ip().is_loopback() && !server_managed
             && env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some();
         protected = protected.merge(services.routes(managed_profiles));
@@ -637,7 +638,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                 session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
                 session_builder.store(),
-            ));
+            ).with_native_team(native_team));
             session_builder = session_builder.register_driver(codex_driver);
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());

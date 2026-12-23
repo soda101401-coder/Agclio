@@ -45,6 +45,7 @@ pub struct CodexDriver {
     source: CodexSource,
     store: SessionStore,
     attached_generations: Arc<Mutex<HashSet<u64>>>,
+    native_team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>,
 }
 
 impl CodexDriver {
@@ -53,7 +54,13 @@ impl CodexDriver {
             source,
             store,
             attached_generations: Arc::new(Mutex::new(HashSet::new())),
+            native_team: None,
         }
+    }
+
+    pub(crate) fn with_native_team(mut self, team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>) -> Self {
+        self.native_team = team;
+        self
     }
 
     fn resolve_codex(&self, ctx: &DriverContext) -> Result<Codex, DriverError> {
@@ -136,6 +143,8 @@ impl CodexDriver {
 
 #[path = "codex_commands.rs"]
 mod commands;
+#[path = "codex_team.rs"]
+mod team;
 #[path = "codex_history.rs"]
 mod history;
 

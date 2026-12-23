@@ -235,6 +235,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val actor: String,
         val host: RustLocalBridge.Session,
         val endpoint: RustPublicServices.TeamMcpEndpoint,
+        val releaseNative: (suspend () -> Unit)? = null,
     )
 
     private class Root(
@@ -408,7 +409,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     internal suspend fun revoke(enrollment: Enrollment) {
         aliases.remove(enrollment.actor)
-        RustPublicServices.revokeTeamMcpToken(app, enrollment.actor, expectedHost = enrollment.host)
+        try {
+            enrollment.releaseNative?.invoke()
+        } finally {
+            RustPublicServices.revokeTeamMcpToken(app, enrollment.actor, expectedHost = enrollment.host)
+        }
     }
 
     internal suspend fun registerRoot(

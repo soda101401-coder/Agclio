@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    net::SocketAddr,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -29,12 +30,111 @@ const DEFAULT_TOOL_TIMEOUT_SECS: u64 = 30;
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SessionTokenRecord {
     pub token: String,
     #[allow(dead_code)]
     pub depth: u32,
     pub allow_spawn: bool,
+    native_root: Option<Arc<NativeRootBinding>>,
+}
+
+type NativeRootGuard = Arc<dyn Fn(&crate::session_runtime::types::SessionKey, bool) -> bool + Send + Sync>;
+
+struct NativeRootBinding {
+    profile: String,
+    provider: crate::session_runtime::types::ProviderId,
+    generation: u64,
+    key: Mutex<Option<crate::session_runtime::types::SessionKey>>,
+    connected: std::sync::atomic::AtomicBool,
+    guard: NativeRootGuard,
+}
+
+impl NativeRootBinding {
+    fn bound_key(&self) -> Option<crate::session_runtime::types::SessionKey> {
+        self.key.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Only a locally admitted provider launch owns this in-memory credential.
+/// Do not persist its token in a snapshot, log, or bridge event.
+pub(crate) struct NativeTeamRootLease {
+    state: TeamMcpState,
+    actor: String,
+    token: String,
+    scope: Arc<NativeRootBinding>,
+}
+
+impl NativeTeamRootLease {
+    pub(crate) fn actor(&self) -> &str { &self.actor }
+    pub(crate) fn received_native_handshake(&self) -> bool { self.scope.connected.load(Ordering::Acquire) }
+    pub(crate) fn is_bound_to(&self, key: &crate::session_runtime::types::SessionKey, generation: u64) -> bool {
+        generation == self.scope.generation && self.scope.bound_key().as_ref() == Some(key)
+            && (self.scope.guard)(key, false)
+            && self.state.tokens.lock().unwrap_or_else(|e| e.into_inner())
+                .get(&self.actor).and_then(|entry| entry.native_root.as_ref())
+                .is_some_and(|scope| Arc::ptr_eq(scope, &self.scope))
+    }
+    pub(crate) fn token(&self) -> &str { &self.token }
+
+    /// Thread-scoped native Codex overrides. Never replace a caller's existing
+    /// Team config, and never write this transient credential to config.toml.
+    pub(crate) fn codex_thread_config(
+        &self,
+        params: &Value,
+        listener: SocketAddr,
+    ) -> Option<Value> {
+        if !listener.ip().is_loopback() || listener.port() == 0 { return None; }
+        let team_url = format!("http://{listener}/api/mcp/team");
+        let mut out = params.as_object().cloned()?;
+        let mut config = match out.remove("config") {
+            None | Some(Value::Null) => serde_json::Map::new(),
+            Some(Value::Object(config)) => config,
+            _ => return None,
+        };
+        if config.contains_key("mcp_servers.agclio_team") || config
+            .get("mcp_servers")
+            .and_then(Value::as_object)
+            .is_some_and(|servers| servers.contains_key("agclio_team"))
+        {
+            return None;
+        }
+        let mut headers = serde_json::Map::new();
+        headers.insert(TEAM_SESSION_HEADER.to_owned(), Value::String(self.actor().to_owned()));
+        headers.insert(TEAM_TOKEN_HEADER.to_owned(), Value::String(self.token().to_owned()));
+        config.insert("mcp_servers.agclio_team".to_owned(), json!({
+            "url": team_url,
+            "http_headers": headers,
+        }));
+        out.insert("config".to_owned(), Value::Object(config));
+        Some(Value::Object(out))
+    }
+
+    pub(crate) fn bind(&self, key: &crate::session_runtime::types::SessionKey, generation: u64) -> bool {
+        if key.profile != self.scope.profile || key.provider != self.scope.provider ||
+            key.conversation_id.is_empty() || generation != self.scope.generation || !(self.scope.guard)(key, false)
+        {
+            return false;
+        }
+        let mut current = self.scope.key.lock().unwrap_or_else(|e| e.into_inner());
+        match current.as_ref() {
+            Some(owned) => *owned == *key,
+            None => { *current = Some(key.clone()); true }
+        }
+    }
+}
+
+impl Drop for NativeTeamRootLease {
+    fn drop(&mut self) {
+        let mut tokens = self.state.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        let is_owner = tokens.get(&self.actor).and_then(|entry| entry.native_root.as_ref())
+            .is_some_and(|scope| Arc::ptr_eq(scope, &self.scope));
+        if is_owner {
+            tokens.remove(&self.actor);
+            let mut pending = self.state.pending.lock().unwrap_or_else(|e| e.into_inner());
+            pending.retain(|_, call| call.caller_session_id != self.actor);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +149,7 @@ struct PendingToolCall {
     caller_session_id: String,
     tool: String,
     arguments: Value,
+    native_root: Option<Value>,
     created_at_ms: u64,
     tx: Option<oneshot::Sender<TeamToolReply>>,
 }
@@ -64,6 +165,29 @@ pub struct TeamMcpState {
 impl TeamMcpState {
     pub fn new(ws_hub: ws_hub::WsHub) -> Self {
         Self::with_timeout(ws_hub, Duration::from_secs(DEFAULT_TOOL_TIMEOUT_SECS))
+    }
+
+    pub(crate) fn claim_native_root(
+        &self,
+        actor: &str,
+        profile: &str,
+        provider: crate::session_runtime::types::ProviderId,
+        generation: u64,
+        guard: NativeRootGuard,
+    ) -> Option<NativeTeamRootLease> {
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        let record = tokens.get_mut(actor)?;
+        if record.depth != 0 || !record.allow_spawn || record.native_root.is_some() {
+            return None;
+        }
+        let scope = Arc::new(NativeRootBinding {
+            profile: profile.to_owned(), provider, generation, key: Mutex::new(None), guard,
+            connected: std::sync::atomic::AtomicBool::new(false),
+        });
+        record.native_root = Some(scope.clone());
+        Some(NativeTeamRootLease {
+            state: self.clone(), actor: actor.to_owned(), token: record.token.clone(), scope,
+        })
     }
 
     pub fn with_timeout(ws_hub: ws_hub::WsHub, timeout: Duration) -> Self {
@@ -193,6 +317,10 @@ fn authenticate(
     };
 
     if constant_time_eq(record.token.as_bytes(), provided_token.as_bytes()) {
+        let retired = record.native_root.as_ref().is_some_and(|scope| {
+            scope.bound_key().is_some_and(|key| !(scope.guard)(&key, false))
+        });
+        if retired { return None; }
         Some((session_id.to_owned(), record))
     } else {
         None
@@ -438,6 +566,9 @@ pub async fn team_mcp(
     };
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
+    if method == "initialize" {
+        if let Some(scope) = &session.native_root { scope.connected.store(true, Ordering::Release); }
+    }
     match method {
         "initialize" => mcp_json_ok(
             id,
@@ -475,11 +606,28 @@ pub async fn team_mcp(
                 );
             }
 
+            let native_root = if let Some(scope) = session.native_root.as_ref() {
+                let requires_write = matches!(tool_name.as_str(), "create_child_agent" | "send_to_agent");
+                let Some(key) = scope.bound_key().filter(|key| (scope.guard)(key, requires_write)) else {
+                    return mcp_tool_result(id, "The native team caller is not bound or permitted for this operation.".to_owned(), None, true);
+                };
+                Some(json!({ "key": key, "generation": scope.generation }))
+            } else { None };
+
             let request_id = next_request_id();
             let created_at_ms = now_ms();
             let (tx, rx) = oneshot::channel::<TeamToolReply>();
 
             {
+                // Drop/revoke uses the same locks in this order. A request authenticated just
+                // before a native owner retires cannot enter the queue afterward.
+                let tokens = state.tokens.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(scope) = session.native_root.as_ref()
+                    && !tokens.get(&caller_session_id).and_then(|r| r.native_root.as_ref())
+                        .is_some_and(|owned| Arc::ptr_eq(owned, scope))
+                {
+                    return mcp_tool_result(id, "The native team caller has retired.".to_owned(), None, true);
+                }
                 let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
                 pending.insert(
                     request_id.clone(),
@@ -488,6 +636,7 @@ pub async fn team_mcp(
                         caller_session_id: caller_session_id.clone(),
                         tool: tool_name.clone(),
                         arguments: arguments.clone(),
+                        native_root: native_root.clone(),
                         created_at_ms,
                         tx: Some(tx),
                     },
@@ -499,13 +648,17 @@ pub async fn team_mcp(
                 request_id: request_id.clone(),
             };
 
-            state.ws_hub.broadcast(&json!({
+            let mut event = json!({
                 "type": "team_mcp_request",
                 "request_id": request_id,
                 "caller_session_id": caller_session_id,
                 "tool": tool_name,
                 "arguments": arguments,
-            }));
+            });
+            if let Some(owner) = native_root {
+                event["native_root"] = owner;
+            }
+            state.ws_hub.broadcast(&event);
 
             let awaited = tokio::time::timeout(state.timeout, rx).await;
             drop(cleanup);
@@ -577,12 +730,16 @@ async fn manage_tokens(
                     .into_response();
             };
             let mut tokens = state.tokens.lock().unwrap_or_else(|e| e.into_inner());
+            if tokens.get(session_id).is_some_and(|record| record.native_root.is_some()) {
+                return (StatusCode::CONFLICT, Json(json!({ "ok": false, "error": "Native team root is owned by SessionRuntime" }))).into_response();
+            }
             tokens.insert(
                 session_id.to_owned(),
                 SessionTokenRecord {
                     token: token.to_owned(),
                     depth: req.depth,
                     allow_spawn: req.allow_spawn,
+                    native_root: None,
                 },
             );
             (
@@ -597,7 +754,10 @@ async fn manage_tokens(
         }
         "revoke" => {
             let mut tokens = state.tokens.lock().unwrap_or_else(|e| e.into_inner());
-            tokens.remove(session_id);
+            if tokens.remove(session_id).is_some() {
+                let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+                pending.retain(|_, call| call.caller_session_id != session_id);
+            }
             (
                 StatusCode::OK,
                 Json(json!({
@@ -625,17 +785,17 @@ async fn list_pending(State(state): State<TeamMcpState>) -> Response {
         pending
             .values()
             .map(|entry| {
-                (
-                    entry.created_at_ms,
-                    entry.request_id.clone(),
-                    json!({
-                        "request_id": entry.request_id,
-                        "caller_session_id": entry.caller_session_id,
-                        "tool": entry.tool,
-                        "arguments": entry.arguments,
-                        "created_at_ms": entry.created_at_ms,
-                    }),
-                )
+                let mut pending = json!({
+                    "request_id": entry.request_id,
+                    "caller_session_id": entry.caller_session_id,
+                    "tool": entry.tool,
+                    "arguments": entry.arguments,
+                    "created_at_ms": entry.created_at_ms,
+                });
+                if let Some(owner) = entry.native_root.as_ref() {
+                    pending["native_root"] = owner.clone();
+                }
+                (entry.created_at_ms, entry.request_id.clone(), pending)
             })
             .collect()
     };
@@ -705,3 +865,4 @@ async fn respond_pending(
 #[cfg(test)]
 #[path = "mcp_team_tests.rs"]
 mod tests;
+

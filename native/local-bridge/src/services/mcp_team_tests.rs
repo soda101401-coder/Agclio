@@ -558,3 +558,128 @@ async fn tool_call_timeout_cleans_up_pending_entry() {
     let (_, pending_body) = response_json(list_pending(State(state)).await).await;
     assert_eq!(pending_body["requests"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn native_team_root_admission_requires_exact_owner_and_revokes_on_lease_end() {
+    use crate::session_runtime::types::{ProviderId, SessionKey};
+    use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+    let current = Arc::new(AtomicBool::new(true));
+    let writable = Arc::new(AtomicBool::new(true));
+    let state = TeamMcpState::with_timeout(ws_hub::WsHub::new(), Duration::from_millis(50));
+    register_session(&state, "native-actor", "fixture-native-credential", 0, true).await;
+    let lease = state.claim_native_root("native-actor", "profile-blue", ProviderId::Codex, 42, {
+        let current = current.clone();
+        let writable = writable.clone();
+        Arc::new(move |_, write| {
+            current.load(AtomicOrdering::Acquire) &&
+                (!write || writable.load(AtomicOrdering::Acquire))
+        })
+    }).unwrap();
+    let root = SessionKey::validated("profile-blue", ProviderId::Codex, "thread-a").unwrap();
+    let foreign = SessionKey::validated("profile-red", ProviderId::Codex, "thread-a").unwrap();
+    let tool = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"create_child_agent","arguments":{}}});
+    let (_, pending) = response_json(team_mcp(State(state.clone()), auth_headers(lease.actor(), lease.token()), Json(tool.clone())).await).await;
+    assert_eq!(pending["result"]["isError"], true);
+    assert!(state.pending.lock().unwrap().is_empty());
+    assert!(!lease.bind(&foreign, 42));
+    assert!(!lease.bind(&root, 41));
+    assert!(lease.bind(&root, 42));
+    assert!(lease.bind(&root, 42));
+    let replacement = SessionKey::validated("profile-blue", ProviderId::Codex, "thread-b").unwrap();
+    assert!(!lease.bind(&replacement, 42));
+
+    writable.store(false, AtomicOrdering::Release);
+    let (_, refused) = response_json(team_mcp(State(state.clone()), auth_headers(lease.actor(), lease.token()), Json(tool)).await).await;
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(state.pending.lock().unwrap().is_empty());
+    current.store(false, AtomicOrdering::Release);
+    let headers = auth_headers(lease.actor(), lease.token());
+    let (_, stale) = response_json(team_mcp(State(state.clone()), headers.clone(), Json(json!({"jsonrpc":"2.0","id":3,"method":"ping"}))).await).await;
+    assert_eq!(stale["error"]["code"], -32001);
+    drop(lease);
+    assert!(authenticate(&state, &headers).is_none());
+}
+
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_native_team_root_during_authorization_does_not_add_a_late_request() {
+    use crate::session_runtime::types::{ProviderId, SessionKey};
+    use std::sync::Barrier;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(Barrier::new(2));
+    let state = TeamMcpState::with_timeout(ws_hub::WsHub::new(), Duration::from_millis(50));
+    register_session(&state, "native-actor", "fixture-native-credential", 0, true).await;
+    let lease = state.claim_native_root("native-actor", "profile-blue", ProviderId::Codex, 42, {
+        let entered = entered.clone();
+        let release = release.clone();
+        Arc::new(move |_, write| {
+            if write {
+                entered.notify_one();
+                release.wait();
+            }
+            true
+        })
+    }).unwrap();
+    let key = SessionKey::validated("profile-blue", ProviderId::Codex, "thread-a").unwrap();
+    assert!(lease.bind(&key, 42));
+    let headers = auth_headers(lease.actor(), lease.token());
+    let req = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"create_child_agent","arguments":{}}});
+    let result = tokio::spawn(team_mcp(State(state.clone()), headers, Json(req)));
+    tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.unwrap();
+    drop(lease);
+    release.wait();
+    let (_, reply) = response_json(result.await.unwrap()).await;
+    assert_eq!(reply["result"]["isError"], true);
+    assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("retired"));
+    assert!(state.pending.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn codex_thread_mcp_uses_transient_config_and_publishes_only_owner_identity() {
+    use crate::session_runtime::types::{ProviderId, SessionKey};
+    let state = TeamMcpState::with_timeout(ws_hub::WsHub::new(), Duration::from_secs(2));
+    register_session(&state, "native-actor", "fixture-native-credential", 0, true).await;
+    let lease = state.claim_native_root("native-actor", "profile-blue", ProviderId::Codex, 42, Arc::new(|_, _| true)).unwrap();
+    let root = SessionKey::validated("profile-blue", ProviderId::Codex, "thread-a").unwrap();
+    let listener = "127.0.0.1:9011".parse().unwrap();
+    let uri = "http://127.0.0.1:9011/api/mcp/team";
+    let source = json!({"cwd":"/project","config":{"model_context_window":64000}});
+    assert!(!lease.received_native_handshake());
+    let init = json!({"jsonrpc":"2.0","id":9,"method":"initialize","params":{"protocolVersion":"2025-03-26"}});
+    let _ = team_mcp(State(state.clone()), auth_headers(lease.actor(), "wrong"), Json(init.clone())).await;
+    assert!(!lease.received_native_handshake());
+    let (_, confirmed) = response_json(team_mcp(State(state.clone()), auth_headers(lease.actor(), lease.token()), Json(init)).await).await;
+    assert_eq!(confirmed["result"]["serverInfo"]["name"], "agclio-team");
+    assert!(lease.received_native_handshake());
+    let patched = lease.codex_thread_config(&source, listener).unwrap();
+    assert_eq!(patched["config"]["model_context_window"], 64000);
+    let team = &patched["config"]["mcp_servers.agclio_team"];
+    assert_eq!(team["url"], uri);
+    assert_eq!(team["http_headers"][TEAM_SESSION_HEADER], lease.actor());
+    assert_eq!(team["http_headers"][TEAM_TOKEN_HEADER], lease.token());
+    assert!(source["config"].get("mcp_servers.agclio_team").is_none());
+    assert!(lease.codex_thread_config(&source, "0.0.0.0:9011".parse().unwrap()).is_none());
+    assert!(lease.codex_thread_config(&source, "127.0.0.1:0".parse().unwrap()).is_none());
+    assert!(lease.codex_thread_config(&json!({"config":{"mcp_servers.agclio_team":{}}}), listener).is_none());
+    assert!(lease.codex_thread_config(&json!({"config":{"mcp_servers":{"agclio_team":{}}}}), listener).is_none());
+
+    assert!(lease.bind(&root, 42));
+    let args = json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_profiles","arguments":{}}});
+    let _dispatch = tokio::spawn(team_mcp(State(state.clone()), auth_headers(lease.actor(), lease.token()), Json(args)));
+    let observed = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let (_, body) = response_json(list_pending(State(state.clone())).await).await;
+            if let Some(entry) = body["requests"].as_array().and_then(|items| items.first()) {
+                break entry.clone();
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(observed["native_root"]["key"]["conversationId"], "thread-a");
+    assert_eq!(observed["native_root"]["key"]["profile"], "profile-blue");
+    assert_eq!(observed["native_root"]["generation"], 42);
+    assert!(!observed.to_string().contains(lease.token()));
+}

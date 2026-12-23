@@ -54,9 +54,9 @@ impl PublicServices {
         }
     }
 
-    pub fn team_routes<S: Clone + Send + Sync + 'static>(&self) -> (Router<S>, Router<S>) {
+    pub fn team_routes<S: Clone + Send + Sync + 'static>(&self) -> (Router<S>, Router<S>, mcp_team::TeamMcpState) {
         let state = mcp_team::TeamMcpState::new(self.ws_hub.clone());
-        (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state))
+        (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state.clone()), state)
     }
 
     pub fn routes<S>(self, managed_profiles: bool) -> Router<S>

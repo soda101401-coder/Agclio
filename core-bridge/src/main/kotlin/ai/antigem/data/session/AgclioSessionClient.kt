@@ -2,6 +2,7 @@ package ai.antigem.data.session
 
 import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,7 @@ class AgclioSessionClient(
         val params: JsonObject,
         val isCurrent: () -> Boolean,
         val onCreated: (String) -> Unit = {},
+        val finishTeamEnrollment: (suspend (JsonObject?) -> Unit)? = null,
     )
 
     companion object {
@@ -443,17 +445,30 @@ class AgclioSessionClient(
             .apply { codex?.let { header(CODEX_GENERATION_HEADER, it.generation.toString()) } }
             .post(raw.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val response = executeJson(req) {
-            destination == baseUrl() && (codex?.isCurrent?.invoke() != false) && mayDispatch()
-        }
-        if (codex != null && command == "create" && codex.isCurrent()) {
-            val key = (response["snapshot"] as? JsonObject)?.get("key") as? JsonObject
-            if ((key?.get("profile") as? JsonPrimitive)?.contentOrNull == profile &&
-                (key?.get("provider") as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire) {
-                (key?.get("conversationId") as? JsonPrimitive)?.contentOrNull?.let(codex.onCreated)
+        var ownedSnapshot: JsonObject? = null
+        try {
+            val response = executeJson(req) {
+                destination == baseUrl() && (codex?.isCurrent?.invoke() != false) && mayDispatch()
+            }
+            if (codex != null && codex.isCurrent() && destination == baseUrl() && (command == "create" || command == "resume")) {
+                val snapshot = response["snapshot"] as? JsonObject
+                val key = snapshot?.get("key") as? JsonObject
+                val returnedId = (key?.get("conversationId") as? JsonPrimitive)?.contentOrNull
+                val requestedId = (body["conversationId"] as? JsonPrimitive)?.contentOrNull
+                if ((key?.get("profile") as? JsonPrimitive)?.contentOrNull == profile &&
+                    (key.get("provider") as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
+                    !returnedId.isNullOrBlank() && (command == "create" || requestedId == returnedId)
+                ) {
+                    if (command == "create") codex.onCreated(returnedId)
+                    ownedSnapshot = snapshot
+                }
+            }
+            return response
+        } finally {
+            codex?.finishTeamEnrollment?.let { complete ->
+                withContext(NonCancellable) { complete(ownedSnapshot) }
             }
         }
-        return response
     }
 
     private suspend fun executeJson(request: Request, isCurrent: () -> Boolean = { true }): JsonObject {

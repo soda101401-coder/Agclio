@@ -1,0 +1,146 @@
+use super::*;
+use crate::services::mcp_team::NativeTeamRootLease;
+
+pub(super) struct TeamLaunch {
+    pub(super) params: Value,
+    lease: Option<NativeTeamRootLease>,
+}
+
+pub(super) fn turn_denies_team(params: &Value) -> bool {
+    let sandbox = params["sandboxPolicy"]["type"].as_str().or_else(|| params["sandbox"].as_str());
+    matches!(sandbox, Some("readOnly" | "read-only" | "externalSandbox"))
+        || params["permissions"].as_str().is_some_and(|name| name == ":read-only")
+        || params["collaborationMode"]["mode"].as_str() == Some("plan")
+}
+
+impl CodexDriver {
+    pub(super) async fn team_launch_rpc(
+        &self, ctx: &DriverContext, method: &str, params: Value,
+    ) -> Result<(Value, Option<(Codex, TeamLaunch)>), DriverError> {
+        #[cfg(test)]
+        if let CodexSource::Mock(handler, _) = &self.source {
+            return Ok((handler(method, params), None));
+        }
+        let codex = self.resolve_codex(ctx)?;
+        let mut launch = self.prepare_team_root(&codex, ctx, params);
+        let reply = codex.dispatch(method.to_owned(), std::mem::take(&mut launch.params), Duration::from_secs(60)).await;
+        Ok((reply, Some((codex, launch))))
+    }
+
+    pub(super) async fn attach_team_projection(
+        &self, codex: &Codex, snapshot: &mut SessionSnapshot, receipt: &Value, launch: TeamLaunch,
+    ) {
+        let marker = self.admit_team_root(codex, &snapshot.key, receipt, launch).await;
+        if marker.is_null() { return; }
+        let (denied, settings) = self.store.inspect_snapshot(&snapshot.key, |old| {
+            if old.native_ext["codexTeamRoot"]["actor"] != marker["actor"] {
+                return (Value::Bool(true), Value::Null);
+            }
+            (old.native_ext["codexTeamTurnDenied"].clone(), old.native_ext["thread/settings/updated"].clone())
+        }).unwrap_or((Value::Bool(true), Value::Null));
+        if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
+        snapshot.native_ext["codexTeamRoot"] = marker;
+        snapshot.native_ext["codexTeamTurnDenied"] = denied;
+        if !settings.is_null() { snapshot.native_ext["thread/settings/updated"] = settings; }
+    }
+
+    pub(super) fn note_team_turn_policy(&self, ctx: &DriverContext, key: &SessionKey, params: &Value) {
+        if ctx.codex_generation.is_some_and(|g| self.store.inspect_snapshot(key, |snapshot|
+            snapshot.native_ext["codexTeamRoot"]["generation"].as_u64() == Some(g)).unwrap_or(false))
+        {
+            self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                patch: json!({ "codexTeamTurnDenied": turn_denies_team(params) }),
+            });
+        }
+    }
+
+    pub(super) fn prepare_team_root(&self, codex: &Codex, ctx: &DriverContext, mut params: Value) -> TeamLaunch {
+        let actor = params.as_object_mut().and_then(|v| v.remove("agclioTeamActor"));
+        let mut pending = TeamLaunch { params, lease: None };
+        let (Some((team, addr)), Some(actor), Some(live)) =
+            (&self.native_team, actor.as_ref().and_then(Value::as_str), codex.native_team_liveness())
+        else { return pending; };
+        if turn_denies_team(&pending.params) { return pending; }
+        let store = self.store.clone();
+        let actor_id = actor.to_owned();
+        let generation = codex.generation();
+        let lease = team.claim_native_root(actor, &ctx.profile, ProviderId::Codex, generation,
+            Arc::new(move |key, write| {
+                if !live() { return false; }
+                if !write { return true; }
+                store.inspect_snapshot(key, |s| {
+                    let root = &s.native_ext["codexTeamRoot"];
+                    let settings = &s.native_ext["thread/settings/updated"]["threadSettings"];
+                    let sandbox = settings["sandboxPolicy"]["type"].as_str().or_else(|| root["sandbox"].as_str());
+                    root["actor"].as_str() == Some(actor_id.as_str())
+                        && root["generation"].as_u64() == Some(generation)
+                        && matches!(sandbox, Some("workspaceWrite" | "dangerFullAccess"))
+                        && settings["collaborationMode"]["mode"].as_str() != Some("plan")
+                        && s.native_ext["codexTeamTurnDenied"] == false
+                }).unwrap_or(false)
+            }));
+        let Some(lease) = lease else { return pending; };
+        if let Some(configured) = lease.codex_thread_config(&pending.params, *addr) {
+            pending.lease = Some(lease);
+            pending.params = configured;
+        }
+        pending
+    }
+
+    pub(super) async fn admit_team_root(
+        &self, codex: &Codex, key: &SessionKey, receipt: &Value, launch: TeamLaunch,
+    ) -> Value {
+        let sandbox = receipt["sandbox"]["type"].as_str();
+        if let Some(actor) = codex.team_actor(key).await {
+            return json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox });
+        }
+        let Some(lease) = launch.lease else { return Value::Null; };
+        let id = &key.conversation_id;
+        if !lease.received_native_handshake() {
+            let _ = codex.dispatch("mcpServerStatus/list".to_owned(), json!({
+                "threadId": id, "serverName": "agclio_team", "detail": "toolsAndAuthOnly",
+            }), Duration::from_secs(5)).await;
+        }
+        if !lease.received_native_handshake() || !lease.bind(key, codex.generation()) {
+            return Value::Null;
+        }
+        let queue = codex.dispatch("thread/queue/list".to_owned(), json!({ "threadId": id }), Duration::from_secs(5)).await;
+        if extract_rpc_result(&queue).is_err() { return Value::Null; }
+        let actor = lease.actor().to_owned();
+        if !codex.attach_team_root(key, lease).await { return Value::Null; }
+        json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox })
+    }
+
+    pub(super) async fn team_action(
+        &self, ctx: &DriverContext, key: &SessionKey, action: &str, params: &Value,
+    ) -> Result<Value, DriverError> {
+        let codex = self.resolve_codex(ctx)?;
+        let actor = params["actor"].as_str().filter(|a| !a.is_empty())
+            .ok_or_else(|| DriverError::bad_request("Missing native Team actor"))?;
+        if ctx.codex_generation != Some(codex.generation()) ||
+            codex.team_actor(key).await.as_deref() != Some(actor)
+        {
+            return Err(DriverError::conflict("The native Codex Team owner has changed"));
+        }
+        if action == "team_release" {
+            let released = codex.release_team_root(key, actor).await;
+            return Ok(json!({ "released": released }));
+        }
+        let text = params["text"].as_str().filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| DriverError::bad_request("Missing Team result text"))?;
+        let id = params["receiptId"].as_str().filter(|id| !id.is_empty())
+            .ok_or_else(|| DriverError::bad_request("Missing Team result receipt"))?;
+        let added = codex.dispatch("thread/queue/add".to_owned(), json!({
+            "threadId": key.conversation_id, "clientUserMessageId": id,
+            "input": [{ "type":"text", "text":text, "textElements":[] }],
+        }), Duration::from_secs(30)).await;
+        extract_rpc_result(&added)?;
+        let wake = if codex.team_queue_can_wake(key, actor).await {
+            let result = codex.dispatch("thread/queue/start".to_owned(), json!({ "threadId": key.conversation_id }),
+                Duration::from_secs(30)).await;
+            Some(extract_rpc_result(&result).is_ok())
+        } else { None };
+        // Acceptance and wake are distinct. Never send again via another API.
+        Ok(json!({ "accepted": true, "wakeConfirmed": wake }))
+    }
+}

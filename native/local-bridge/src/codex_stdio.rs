@@ -71,6 +71,7 @@ struct Session {
     reply_writes: usize,
     turns: idle::TurnGate,
     subscribed: BTreeSet<String>,
+    team_roots: BTreeMap<String, crate::services::mcp_team::NativeTeamRootLease>,
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
     login_start: Option<Value>,
     login_completion: Option<Value>,
@@ -255,6 +256,9 @@ fn unknown_outcome(message: &str) -> Value {
     json!({"success": false, "error": message, "outcome": "unknown"})
 }
 
+#[path = "codex_stdio/team.rs"]
+mod team;
+
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
     pub(crate) fn profile(&self) -> &str { &self.binding.profile }
@@ -363,6 +367,7 @@ impl Codex {
                 session.calls.clear();
                 session.pending.clear();
                 session.subscribed.clear();
+                session.team_roots.clear();
                 session.login_start = None;
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
@@ -642,8 +647,11 @@ impl Codex {
             if let Some(id) = thread_id(&value["params"]) {
                 session.subscribed.insert(id.to_owned());
             }
-        } else if matches!(method, "thread/closed" | "thread/deleted") {
-            if let Some(id) = thread_id(&value["params"]) { session.subscribed.remove(id); }
+        } else if matches!(method, "thread/closed" | "thread/deleted" | "thread/archived") {
+            if let Some(id) = thread_id(&value["params"]) {
+                session.subscribed.remove(id);
+                session.team_roots.remove(id);
+            }
         }
         frame["data"] = value;
         session.next_seq += 1;
