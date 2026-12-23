@@ -444,6 +444,10 @@ fn merge_native_ext(target: &mut Value, patch: Value) {
                 }
             }
         }
+        (slot, Value::Object(src)) => {
+            let filtered = src.into_iter().filter(|(_, v)| !v.is_null()).collect();
+            *slot = Value::Object(filtered);
+        }
         (slot, other) => *slot = other,
     }
 }
