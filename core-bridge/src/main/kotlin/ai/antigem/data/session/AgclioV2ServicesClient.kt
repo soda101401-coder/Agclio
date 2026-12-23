@@ -499,6 +499,31 @@ class AgclioV2ServicesClient(
         }
     }
 
+    suspend fun paseoDirectory(runtimeId: String? = null): Result<JsonObject> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl()}/api/v2/paseo/directory".toHttpUrl().newBuilder().apply {
+                    runtimeId?.takeIf(String::isNotBlank)?.let { addQueryParameter("runtimeId", it) }
+                }.build()
+                val req = Request.Builder().url(url).applyHeaders().get().build()
+                SessionRuntimeJson.parseToJsonElement(executeCheckedEnvelope(req)).jsonObject
+            }
+        }
+
+    suspend fun paseoMutateHost(body: JsonObject, runtimeId: String? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = buildJsonObject {
+                    body.forEach { (key, value) -> put(key, value) }
+                    runtimeId?.takeIf(String::isNotBlank)?.let { put("runtimeId", it) }
+                }.toString()
+                val req = Request.Builder().url("${baseUrl()}/api/v2/paseo/hosts").applyHeaders()
+                    .post(request.toRequestBody(JSON_MEDIA_TYPE)).build()
+                executeCheckedEnvelope(req)
+                Unit
+            }
+        }
+
     suspend fun paseoPrepareTeam(
         providerId: String,
         runtimeId: String? = null,

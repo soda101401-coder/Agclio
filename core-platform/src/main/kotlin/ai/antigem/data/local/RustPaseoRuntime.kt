@@ -10,16 +10,105 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.io.RandomAccessFile
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.concurrent.ConcurrentHashMap
 
 /** Android supplies the selected environment's launch plan and lease for the Rust owned daemon. */
 object RustPaseoRuntime {
     private const val TAG = "RustPaseoRuntime"
+
+    private val startLocks = ConcurrentHashMap<String, Mutex>()
+
+    /** Supply the Android environment only. The authenticated Rust host owns readiness and lifetime. */
+    suspend fun ensureStarted(context: Context, runtime: RuntimeEnvironment): Unit = withContext(Dispatchers.IO) {
+        startLocks.computeIfAbsent(runtime.id) { Mutex() }.withLock {
+            val owned = LocalServerManager.ensureRustHost(context)
+            val instances = checkNotNull(owned.serviceInventory().optJSONObject("paseo")?.optJSONArray("instances")) {
+                "Paseo native service inventory is unavailable"
+            }
+            if ((0 until instances.length()).any { index ->
+                    val instance = instances.optJSONObject(index)
+                    instance != null && instance.optString("runtimeId") == runtime.id && instance.optBoolean("running")
+                }) return@withLock
+
+            RuntimeEnvironments.withUse(runtime) {
+                check(runtime.isInstalled && runtime.supportsStdio) { "Paseo runtime is unavailable" }
+                val distro = RuntimeEnvironments.independentDistro(runtime)
+                val managedRoot: File
+                val managedGuestRoot: String
+                val logLabel: String
+                val port: Int
+                if (runtime.id == "app:termux") {
+                    managedRoot = File(context.filesDir.canonicalFile, "components/services/paseo")
+                    managedGuestRoot = managedRoot.path
+                    logLabel = "host"
+                    port = 6799
+                } else {
+                    check(distro != null && distro.libc == RuntimeLibc.GLIBC) {
+                        "Paseo requires the app runtime or an installed glibc Linux environment"
+                    }
+                    val name = "paseo-${distro.container}"
+                    managedRoot = checkNotNull(LinuxEnvironmentManager.serviceDirectory(context, distro, name)) {
+                        "Paseo service directory is unavailable"
+                    }
+                    managedGuestRoot = "/opt/agclio/services/$name"
+                    logLabel = "guest-${distro.container}"
+                    port = when (distro) {
+                        LinuxTerminalRuntime.UBUNTU -> 6800
+                        LinuxTerminalRuntime.DEBIAN -> 6801
+                        LinuxTerminalRuntime.ALPINE -> 6802
+                        LinuxTerminalRuntime.FEDORA -> 6803
+                        LinuxTerminalRuntime.ROCKY -> 6804
+                    }
+                }
+                val managedEntry = installedEntry(managedRoot)
+                val (home, guestHome) = if (distro != null) {
+                    val profile = AgentPersistentStorage.activeProfile(context)
+                    AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.PASEO, profile) to
+                        AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.PASEO, profile)
+                } else {
+                    val path = if (managedEntry != null) File(context.filesDir, "service-data/paseo")
+                        else File(runtime.homePath, ".paseo")
+                    path to path.absolutePath
+                }
+                require(home.canonicalFile == home.absoluteFile) { "Paseo home is not a direct application path" }
+                val launch = if (managedEntry != null) listOf("node", "$managedGuestRoot/$managedEntry") else {
+                    val cli = RuntimeEnvironments.resolveManagedCli(runtime, "paseo")
+                        ?: runtime.resolveExecutable("paseo", runtime.homePath)
+                    GuestNodeLauncher.resolveDirectNodeLaunch(context, runtime, cli, "paseo")
+                        ?.let { (node, entry) -> listOf(node, entry) } ?: listOf(cli)
+                }
+                val log = File(context.cacheDir, "paseo-$logLabel-startup.log")
+                // Paseo's PID/credential files are created by the official daemon using its inherited umask.
+                val argv = listOf("bash", "-c", "umask 077; exec \"\$@\"", "paseo-daemon") +
+                    launch + listOf("daemon", "run", "--home", guestHome)
+                start(context, runtime, argv, home, guestHome, log, port) { Unit }
+            }
+        }
+    }
+
+    private fun installedEntry(root: File): String? {
+        val selected = File(root, "current")
+        if (!Files.exists(selected.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+        val release = selected.canonicalFile
+        val entry = File(release, "node_modules/@getpaseo/cli/bin/paseo")
+        check(root.canonicalFile == root.absoluteFile && Files.isSymbolicLink(selected.toPath()) &&
+            release.parentFile == File(root, "runtimes") &&
+            Files.isRegularFile(File(release, ".verified-install").toPath(), LinkOption.NOFOLLOW_LINKS) &&
+            entry.isFile && entry.canonicalPath.startsWith(release.path + File.separator)) {
+            "The selected Paseo installation is incomplete"
+        }
+        return entry.relativeTo(root).invariantSeparatorsPath
+    }
 
     suspend fun <T> start(
         context: Context,

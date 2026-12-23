@@ -1,6 +1,8 @@
 //! Paseo agent operations on the owned daemon's native WebSocket.
 #[path = "paseo_connection.rs"]
 pub(crate) mod connection;
+#[path = "paseo_workspace.rs"]
+mod workspace;
 
 use crate::{
     protocols::paseo::{self, PaseoAgentSettings, PaseoRequestSpec},
@@ -9,7 +11,7 @@ use crate::{
         driver::{BoxFuture, DriverContext, DriverError, ProviderDriver},
         store::SessionStore,
         types::{
-            ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta, SessionKey,
+            ApprovalItem, ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta, SessionKey,
             SessionMessage, SessionSnapshot, SessionSummary, now_ms,
         },
     },
@@ -17,11 +19,12 @@ use crate::{
 use connection::{Connection, REQUEST_TIMEOUT};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
 use tokio::sync::Mutex;
+use workspace::workspace_target;
 
 type Connections = HashMap<(String, String, Option<SessionKey>), Arc<Connection>>;
 
@@ -225,8 +228,8 @@ impl ProviderDriver for PaseoDriver {
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
             let provider = required(&params, "provider")?;
-            let cwd = required(&params, "cwd")?;
-            let workspace = required(&params, "workspaceId")?;
+            let requested_cwd = params["cwd"].as_str().filter(|value| !value.trim().is_empty());
+            let requested_workspace = params["workspaceId"].as_str().filter(|value| !value.trim().is_empty());
             let prompt = params["initialPrompt"].as_str().unwrap_or("");
             let attachments: Vec<SessionAttachment> = params
                 .get("attachments")
@@ -241,6 +244,19 @@ impl ProviderDriver for PaseoDriver {
                 ));
             }
             let conn = self.connection(ctx, None).await?;
+            if let Some(expected) = params["expectedServerId"].as_str() {
+                if conn.server_info.server_id.as_deref() != Some(expected) {
+                    return Err(DriverError::conflict("Paseo daemon changed; refresh its workspace directory"));
+                }
+            }
+            let native_directory;
+            let (cwd, workspace) = if let Some(cwd) = requested_cwd {
+                (cwd, requested_workspace)
+            } else {
+                native_directory = conn.call(paseo::workspace_list(false), REQUEST_TIMEOUT).await?;
+                let (cwd, id) = workspace_target(&native_directory, requested_workspace)?;
+                (cwd, Some(id))
+            };
             let files = self.uploads(&conn, &attachments).await?;
             let labels = params
                 .get("labels")
@@ -386,10 +402,9 @@ impl ProviderDriver for PaseoDriver {
                     ));
                 }
             };
-            self.connection(ctx, Some(key))
-                .await?
-                .permission(&key.conversation_id, request_id, response)
-                .await
+            let conn = self.connection(ctx, Some(key)).await?;
+            self.subscribe(&conn, key).await?;
+            conn.permission(&key.conversation_id, request_id, response).await
         })
     }
 
@@ -522,7 +537,14 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
         project_usage(store, key, &info["lastUsage"]);
         return;
     }
-    if msg["type"] != "agent_stream" || payload["agentId"] != key.conversation_id {
+    if payload["agentId"] != key.conversation_id {
+        return;
+    }
+    if msg["type"] == "agent_permission_resolved" {
+        resolve_pending_approval(store, key, payload);
+        return;
+    }
+    if msg["type"] != "agent_stream" {
         return;
     }
     let event = &payload["event"];
@@ -540,16 +562,7 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
                 project_paseo_event(store, key, &request);
             }
         }
-        Some("permission_resolved") => {
-            if let Some(id) = event["requestId"].as_str() {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalResolved {
-                        request_id: id.into(),
-                    },
-                );
-            }
-        }
+        Some("permission_resolved") => resolve_pending_approval(store, key, event),
         Some("turn_started" | "turn_completed" | "turn_failed" | "turn_canceled") => {
             let phase = match event["type"].as_str() {
                 Some("turn_started") => RunPhase::Running,
@@ -572,6 +585,52 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
             }
         }
         _ => {}
+    }
+}
+
+fn resolve_pending_approval(store: &SessionStore, key: &SessionKey, event: &Value) {
+    let Some(id) = event["requestId"].as_str() else { return; };
+    if store.snapshot(key).is_some_and(|snapshot| {
+        snapshot.pending_approvals.iter().any(|item| item.request_id == id)
+    }) {
+        store.apply_delta(key, SessionDelta::ApprovalResolved { request_id: id.to_owned() });
+    }
+}
+
+fn paseo_approval(request: &Value) -> Option<ApprovalItem> {
+    let request_id = request["id"].as_str().or_else(|| request["requestId"].as_str())?;
+    if request_id.is_empty() { return None; }
+    let mut payload = request.as_object()?.clone();
+    payload.insert("type".into(), json!("permission_request"));
+    Some(ApprovalItem {
+        request_id: request_id.to_owned(),
+        kind: "paseo_permission".into(),
+        title: request["title"].as_str().unwrap_or("Paseo Permission").to_owned(),
+        payload: Value::Object(payload),
+    })
+}
+
+fn reconcile_paseo_approvals(
+    store: &SessionStore,
+    key: &SessionKey,
+    agent: &Value,
+    touched: &HashSet<String>,
+) {
+    if agent["id"] != key.conversation_id { return; }
+    let Some(requests) = agent["pendingPermissions"].as_array() else { return; };
+    let Some(native) = requests.iter().map(paseo_approval).collect::<Option<Vec<_>>>() else { return; };
+    let previous = store.snapshot_or_empty(key).pending_approvals;
+    for old in &previous {
+        if old.kind == "paseo_permission" && !touched.contains(&old.request_id)
+            && !native.iter().any(|new| new.request_id == old.request_id)
+        {
+            store.apply_delta(key, SessionDelta::ApprovalResolved { request_id: old.request_id.clone() });
+        }
+    }
+    for approval in native {
+        if !touched.contains(&approval.request_id) && !previous.contains(&approval) {
+            store.apply_delta(key, SessionDelta::ApprovalAdded { approval });
+        }
     }
 }
 
@@ -724,21 +783,8 @@ pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &V
             );
         }
         Some("permission_request") => {
-            if let Some(request_id) = ev["requestId"].as_str().or_else(|| ev["id"].as_str()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ApprovalAdded {
-                        approval: crate::session_runtime::types::ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: "paseo_permission".to_owned(),
-                            title: ev["title"]
-                                .as_str()
-                                .unwrap_or("Paseo Permission")
-                                .to_owned(),
-                            payload: ev.clone(),
-                        },
-                    },
-                );
+            if let Some(approval) = paseo_approval(ev) {
+                store.apply_delta(key, SessionDelta::ApprovalAdded { approval });
             }
         }
         Some("status") | Some("agent_status") => {

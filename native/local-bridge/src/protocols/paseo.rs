@@ -194,7 +194,7 @@ pub fn agent_create(
     provider: &str,
     cwd: &str,
     title: &str,
-    workspace_id: &str,
+    workspace_id: Option<&str>,
     initial_prompt: &str,
     settings: &PaseoAgentSettings,
     labels: BTreeMap<String, String>,
@@ -221,7 +221,7 @@ pub fn agent_create(
 
     let mut fields = Map::new();
     fields.insert("config".into(), Value::Object(config));
-    fields.insert("workspaceId".into(), Value::String(workspace_id.to_owned()));
+    insert_non_blank(&mut fields, "workspaceId", workspace_id);
     fields.insert(
         "initialPrompt".into(),
         Value::String(initial_prompt.to_owned()),
@@ -440,13 +440,19 @@ mod tests {
             "codex",
             "/ws",
             "Test",
-            "ws-1",
+            Some("ws-1"),
             "hi",
             &settings,
             BTreeMap::new(),
             vec![],
             true,
         );
+        assert_eq!(create.fields["workspaceId"], "ws-1");
+        let cwd_only = agent_create(
+            "codex", "/ws", "Test", None, "hi", &settings, BTreeMap::new(), vec![], false,
+        );
+        assert!(!cwd_only.fields.contains_key("workspaceId"));
+        assert_eq!(cwd_only.fields["config"]["cwd"], "/ws");
         assert_eq!(create.fields["config"]["model"], "gpt-5");
         assert_eq!(create.fields["config"]["providerOptions"]["fast"], true);
 

@@ -53,6 +53,7 @@ class RustAgentChatBackend(
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
+    private val preparePaseoSession: (suspend () -> String?)? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     private val scope = CoroutineScope(
@@ -129,6 +130,12 @@ class RustAgentChatBackend(
 
     private fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
 
+    private suspend fun sessionCommandHeaders(): Map<String, String> {
+        val runtimeId = preparePaseoSession?.invoke()
+        val headers = extraHeadersProvider()
+        return if (runtimeId == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
+    }
+
     private fun selectFocus(key: SessionKey, route: Route): Focus {
         if (focus?.key != key || focus?.route?.let(::isCurrentRoute) != true) clearProjection()
         return Focus(key, route).also { focus = it }
@@ -185,6 +192,7 @@ class RustAgentChatBackend(
         acpProvider: String? = null,
         paseoProvider: String? = null,
         modelId: String? = null,
+        paseoWorkspaceId: String? = null,
     ) {
         detach()
         if (!modelId.isNullOrBlank()) _selectedModelId.value = modelId
@@ -201,6 +209,7 @@ class RustAgentChatBackend(
             workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
             paseo = provider == ProviderId.PASEO,
             paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
+            paseoWorkspaceId = if (provider == ProviderId.PASEO) paseoWorkspaceId else null,
             acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
         )
         store.currentConversation.value = draft
@@ -214,7 +223,12 @@ class RustAgentChatBackend(
     fun selectDraftWorkspace(id: String, workspace: String): Boolean {
         if (!isDraft(id) || currentConversation.value?.id != id) return false
         store.currentConversation.updateFocusedConversation(id) {
-            it.copy(workspaceUri = workspace, workingDirectory = workspace.removePrefix("file://"))
+            val cwd = workspace.removePrefix("file://")
+            it.copy(
+                workspaceUri = workspace,
+                workingDirectory = cwd,
+                paseoWorkspaceId = if (it.workingDirectory == cwd) it.paseoWorkspaceId else null,
+            )
         }
         return true
     }
@@ -239,7 +253,19 @@ class RustAgentChatBackend(
         attachStream(owner)
         scope.launch {
             if (!isCurrentFocus(owner)) return@launch
-            client.resumeSession(key, extraHeaders = extraHeadersProvider())
+            val headers = try {
+                sessionCommandHeaders()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (isCurrentFocus(owner)) {
+                    store.conversationError.value = failure.message
+                    _isLoadingConversation.value = false
+                }
+                return@launch
+            }
+            if (!isCurrentFocus(owner)) return@launch
+            client.resumeSession(key, extraHeaders = headers)
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key &&
                         (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.let {
@@ -287,7 +313,19 @@ class RustAgentChatBackend(
                 onNotSent("The active storage profile changed")
                 return@launch
             }
-            val headers = extraHeadersProvider()
+            val headers = try {
+                sessionCommandHeaders()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (isCurrentRoute(route)) onNotSent(failure.message ?: "Paseo local service could not start")
+                return@launch
+            }
+            if (!isCurrentRoute(route) || (preparePaseoSession != null && conversationId.isNullOrBlank() &&
+                    (focus !== originalFocus || currentConversation.value?.id != focused?.id))) {
+                onNotSent("The active conversation changed before sending")
+                return@launch
+            }
             val explicitKey = conversationId?.takeIf { it.isNotBlank() }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
@@ -307,7 +345,7 @@ class RustAgentChatBackend(
                         }
                         if (provider == ProviderId.PASEO) {
                             focused?.paseoProvider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
-                            put("workspaceId", resolvedCwd ?: "default")
+                            focused?.paseoWorkspaceId?.takeIf(String::isNotBlank)?.let { put("workspaceId", it) }
                             if (text.isNotEmpty()) put("initialPrompt", text)
                             if (sessionAttachments.isNotEmpty()) {
                                 put("attachments", SessionRuntimeJson.encodeToJsonElement(sessionAttachments))
@@ -330,16 +368,20 @@ class RustAgentChatBackend(
                 if (created.key.profile != route.profile || created.key.provider != provider) return@launch
                 draftId = null
                 val owner = selectFocus(created.key, route)
+                val paseoMetadata = (created.nativeExt as? JsonObject)?.takeIf { provider == ProviderId.PASEO }
+                val createdCwd = (paseoMetadata?.get("cwd") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+                val createdWorkspace = (paseoMetadata?.get("workspaceId") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
                 store.currentConversation.value = Conversation(
                     id = created.key.conversationId,
                     title = text.ifEmpty { attachments.firstOrNull()?.name ?: provider.wire }.take(40),
                     modelId = _selectedModelId.value,
                     sessionId = created.key.conversationId,
                     agent = kind,
-                    workspaceUri = focused?.workspaceUri.orEmpty(),
-                    workingDirectory = focused?.workingDirectory,
+                    workspaceUri = focused?.workspaceUri?.takeIf(String::isNotBlank) ?: createdCwd.orEmpty(),
+                    workingDirectory = createdCwd ?: focused?.workingDirectory,
                     paseo = provider == ProviderId.PASEO,
                     paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
+                    paseoWorkspaceId = if (provider == ProviderId.PASEO) createdWorkspace ?: focused?.paseoWorkspaceId else null,
                     acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
                 )
                 attachStream(owner)
@@ -374,6 +416,22 @@ class RustAgentChatBackend(
             }
         }
         return true
+    }
+
+    suspend fun createPaseoSession(parentId: String, params: JsonObject): Result<SessionSnapshot> {
+        val parent = currentConversation.value
+        val owner = focus?.takeIf {
+            parent?.id == parentId && parent.toProviderId() == ProviderId.PASEO &&
+                it.key.provider == ProviderId.PASEO && it.key.conversationId == parentId && isCurrentFocus(it)
+        } ?: return Result.failure(SessionCommandFailure("The active Paseo parent changed", "notDispatched"))
+        val request = JsonObject(params + ("callerAgentId" to JsonPrimitive(owner.key.conversationId)))
+        return client.createSession(owner.key.profile, owner.key.provider, request, extraHeadersProvider())
+            .mapCatching { created ->
+                check(created.key.profile == owner.key.profile && created.key.provider == owner.key.provider) {
+                    "Paseo returned a child outside its parent routing scope"
+                }
+                created
+            }
     }
 
     override fun stopStreaming() {

@@ -12,7 +12,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -25,8 +25,24 @@ static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-type PendingRequests =
-    Arc<Mutex<HashMap<String, (String, Option<oneshot::Sender<Result<Value, DriverError>>>)>>>;
+type PendingRequests = Arc<Mutex<HashMap<String, PendingRequest>>>;
+
+struct PendingRequest {
+    expected: String,
+    reply: Option<oneshot::Sender<Result<Value, DriverError>>>,
+    // A live permission event wins over a timeline snapshot already in flight.
+    touched_approvals: Option<HashSet<String>>,
+}
+
+impl PendingRequest {
+    fn new(expected: String, reply: oneshot::Sender<Result<Value, DriverError>>) -> Self {
+        Self {
+            touched_approvals: (expected == "fetch_agent_timeline_response").then(HashSet::new),
+            expected,
+            reply: Some(reply),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,7 +170,7 @@ impl Connection {
                     if let (Some(store), Some(key)) = (&store, &key) {
                         super::project_daemon_message(store, key, msg);
                     }
-                    complete_request(&reader_pending, msg);
+                    complete_request(&reader_pending, msg, store.as_ref().zip(key.as_ref()));
                 }
                 reader_pending.lock().unwrap().clear();
             });
@@ -253,7 +269,7 @@ impl Connection {
             if pending.contains_key(&id) {
                 return Err(DriverError::conflict("Paseo request is already pending"));
             }
-            pending.insert(id.clone(), (spec.expected_response_type, Some(reply)));
+            pending.insert(id.clone(), PendingRequest::new(spec.expected_response_type, reply));
         }
         let _guard = PendingGuard(pending, &id);
         tokio::time::timeout(timeout, async {
@@ -309,28 +325,42 @@ fn protocol_frame(opcode: u8, id: &str, bytes: &[u8]) -> Result<Vec<u8>, DriverE
         .map_err(|error| DriverError::bad_request(error.to_string()))
 }
 
-fn complete_request(pending: &PendingRequests, msg: &Value) {
-    let payload = msg.get("payload").unwrap_or(msg);
-    let kind = msg["type"].as_str().unwrap_or("");
-    let event = &payload["event"];
-    let (kind, payload) = if kind == "agent_stream" && event["type"] == "permission_resolved" {
-        ("permission_resolved", event)
-    } else {
-        (kind, payload)
+fn complete_request(
+    pending: &PendingRequests,
+    msg: &Value,
+    session: Option<(&SessionStore, &SessionKey)>,
+) {
+    let envelope = msg.get("payload").unwrap_or(msg);
+    let event = &envelope["event"];
+    let owner_matches = session.is_some_and(|(_, key)| envelope["agentId"] == key.conversation_id);
+    let wire_kind = msg["type"].as_str().unwrap_or("");
+    let (kind, payload, touched_id) = match (wire_kind, event["type"].as_str()) {
+        ("agent_stream", Some("permission_requested")) => {
+            ("", event, event["request"]["id"].as_str())
+        }
+        ("agent_stream", Some("permission_resolved")) => {
+            ("permission_resolved", event, event["requestId"].as_str())
+        }
+        ("agent_permission_resolved", _) => {
+            ("permission_resolved", envelope, envelope["requestId"].as_str())
+        }
+        _ => (wire_kind, envelope, None),
     };
-    let Some(id) = payload["requestId"].as_str() else {
-        return;
-    };
-    let mut pending = pending.lock().unwrap();
-    if !pending
-        .get(id)
-        .is_some_and(|(expected, _)| kind == expected || kind == "rpc_error")
-    {
+    if (touched_id.is_some() || kind == "fetch_agent_timeline_response") && !owner_matches {
         return;
     }
-    let Some(sender) = pending.get_mut(id).and_then(|(_, sender)| sender.take()) else {
-        return;
-    };
+    let mut guard = pending.lock().unwrap();
+    if let Some(touched_id) = touched_id {
+        for entry in guard.values_mut().filter_map(|request| request.touched_approvals.as_mut()) {
+            entry.insert(touched_id.to_owned());
+        }
+    }
+    let Some(id) = payload["requestId"].as_str() else { return; };
+    let Some(request) = guard.get_mut(id) else { return; };
+    if kind != request.expected && kind != "rpc_error" { return; }
+    let Some(sender) = request.reply.take() else { return; };
+    let touched = request.touched_approvals.take();
+    drop(guard);
     let result = if kind == "rpc_error"
         || !payload["error"].is_null()
         || payload["success"] == false
@@ -343,6 +373,11 @@ fn complete_request(pending: &PendingRequests, msg: &Value) {
     } else {
         Ok(payload.clone())
     };
+    if let (Ok(reply), Some(touched), Some((store, key))) = (&result, touched, session) {
+        // Still on this socket's reader, so newer live permission events cannot
+        // interleave with the recovered snapshot.
+        super::reconcile_paseo_approvals(store, key, &reply["agent"], &touched);
+    }
     let _ = sender.send(result);
 }
 
@@ -354,13 +389,22 @@ mod tests {
     fn paseo_permission_is_confirmed_by_the_native_resolution_event() {
         let pending: PendingRequests = Arc::default();
         let (reply, mut response) = oneshot::channel();
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", crate::session_runtime::types::ProviderId::Paseo, "agent").unwrap();
+        let session = Some((&store, &key));
         pending.lock().unwrap().insert(
             "permission-1".into(),
-            ("permission_resolved".into(), Some(reply)),
+            PendingRequest::new("permission_resolved".into(), reply),
         );
         complete_request(
             &pending,
             &json!({"type":"unknown", "payload":{"requestId":"permission-1"}}),
+            session,
+        );
+        complete_request(
+            &pending,
+            &json!({"type":"agent_permission_resolved","payload":{"agentId":"other","requestId":"permission-1"}}),
+            session,
         );
         assert!(matches!(
             response.try_recv(),
@@ -368,7 +412,8 @@ mod tests {
         ));
         complete_request(
             &pending,
-            &json!({"type":"agent_stream","payload":{"event":{"type":"permission_resolved","requestId":"permission-1"}}}),
+            &json!({"type":"agent_stream","payload":{"agentId":"agent","event":{"type":"permission_resolved","requestId":"permission-1"}}}),
+            session,
         );
         assert_eq!(
             response.try_recv().unwrap().unwrap()["requestId"],
@@ -377,16 +422,53 @@ mod tests {
     }
 
     #[test]
+    fn paseo_reconnect_restores_pending_without_resurrecting_a_live_resolution() {
+        use crate::session_runtime::types::ProviderId;
+        let pending: PendingRequests = Arc::default();
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Paseo, "agent").unwrap();
+        let session = Some((&store, &key));
+        let (reply, mut response) = oneshot::channel();
+        pending.lock().unwrap().insert(
+            "fetch".into(),
+            PendingRequest::new("fetch_agent_timeline_response".into(), reply),
+        );
+        for id in ["stale", "racing"] {
+            super::super::project_daemon_message(&store, &key, &json!({
+                "type":"agent_stream","payload":{"agentId":"agent","event":{
+                    "type":"permission_requested","request":{"id":id,"kind":"tool"}
+                }}
+            }));
+        }
+        let resolved = json!({
+            "type":"agent_permission_resolved","payload":{"agentId":"agent","requestId":"racing"}
+        });
+        super::super::project_daemon_message(&store, &key, &resolved);
+        complete_request(&pending, &resolved, session);
+        complete_request(&pending, &json!({
+            "type":"fetch_agent_timeline_response","payload":{"agentId":"agent","requestId":"fetch","agent":{
+                "id":"agent","pendingPermissions":[{"id":"racing"},{"id":"fresh","kind":"question","input":{"x":1}}]
+            }}
+        }), session);
+        assert!(response.try_recv().unwrap().is_ok());
+        let snap = store.snapshot(&key).unwrap();
+        assert_eq!(snap.pending_approvals.len(), 1);
+        assert_eq!(snap.pending_approvals[0].request_id, "fresh");
+        assert_eq!(snap.pending_approvals[0].payload["input"], json!({"x":1}));
+    }
+
+    #[test]
     fn paseo_remote_rejection_is_not_a_successful_dispatch() {
         let pending: PendingRequests = Arc::default();
         let (reply, mut response) = oneshot::channel();
         pending.lock().unwrap().insert(
             "send-1".into(),
-            ("send_agent_message_response".into(), Some(reply)),
+            PendingRequest::new("send_agent_message_response".into(), reply),
         );
         complete_request(
             &pending,
             &json!({"type":"rpc_error","payload":{"requestId":"send-1","error":{"message":"denied"}}}),
+            None,
         );
         assert_eq!(
             response.try_recv().unwrap().unwrap_err().outcome,

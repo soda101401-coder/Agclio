@@ -295,7 +295,7 @@ internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
         backendRegistry.detachAllExceptProvider(ProviderId.PASEO)
         paseoBackend.detach()
         restoreAttachmentsFor(null)
-        rustPaseo.startNewDraft(workspace = workspace, paseoProvider = providerId, modelId = matchingModel)
+        paseoBackend.startNewChat(workspace, providerId, matchingModel)
     } else {
         backendRegistry.detachAllExcept(keep = null)
         restoreAttachmentsFor(null)

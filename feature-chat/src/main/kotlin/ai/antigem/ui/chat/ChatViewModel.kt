@@ -46,7 +46,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     internal val store = ai.antigem.data.agent.ChatSessionStore()
-    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(store, viewModelScope) {
+    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(
+        store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
+    ) {
         if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(application)
     }
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {

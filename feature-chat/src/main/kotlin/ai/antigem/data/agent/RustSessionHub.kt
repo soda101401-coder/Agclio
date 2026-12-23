@@ -26,6 +26,7 @@ import java.util.EnumMap
 class RustSessionHub(
     private val store: ChatSessionStore,
     private val scope: CoroutineScope,
+    private val preparePaseoSession: (suspend () -> String?)? = null,
     private val profileProvider: () -> String = { "default" },
 ) {
     val client: AgclioSessionClient = AgclioSessionClient(
@@ -68,6 +69,7 @@ class RustSessionHub(
         backends.getOrPut(provider) {
             RustAgentChatBackend(
                 provider = provider,
+                preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
                 client = client,
                 store = store,
                 profileProvider = profileProvider,

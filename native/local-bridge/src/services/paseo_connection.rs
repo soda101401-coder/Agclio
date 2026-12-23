@@ -2,6 +2,9 @@
 //! Supports both AUTO (local owned `paseo_host::Host`) and MANUAL (`ws://` remote daemon with
 //! localCredential / password / loopback-only none auth) in local and remote bridge modes.
 
+#[path = "paseo_directory.rs"]
+mod directory;
+
 use crate::{
     paseo_host::{self, DaemonEndpoint, PaseoAuth},
     protocols::paseo as paseo_proto,
@@ -230,6 +233,8 @@ impl PaseoConnectionManager {
             .route("/api/v2/paseo/connect", post(connect))
             .route("/api/v2/paseo/disconnect", post(disconnect))
             .route("/api/v2/paseo/providers", get(get_providers))
+            .route("/api/v2/paseo/directory", get(directory::get))
+            .route("/api/v2/paseo/hosts", post(directory::change_host))
             .route("/api/v2/paseo/prepare-team", post(prepare_team))
             .route("/api/v2/paseo/orchestration", post(set_orchestration))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
@@ -476,7 +481,7 @@ async fn fetch_providers(
             .call(paseo_proto::get_providers_snapshot(cwd), REQUEST_TIMEOUT)
             .await
             .map_err(|err| err.message)?;
-        let entries = resp["payload"]["entries"]
+        let entries = resp["entries"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -487,7 +492,7 @@ async fn fetch_providers(
         .call(paseo_proto::list_available_providers(), REQUEST_TIMEOUT)
         .await
         .map_err(|err| err.message)?;
-    let raw_providers = list_resp["payload"]["providers"]
+    let raw_providers = list_resp["providers"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -504,7 +509,7 @@ async fn fetch_providers(
                 .call(paseo_proto::list_provider_models(&id), REQUEST_TIMEOUT)
                 .await
             {
-                if let Some(models) = models_resp["payload"]["models"].as_array() {
+                if let Some(models) = models_resp["models"].as_array() {
                     if let Some(obj) = provider.as_object_mut() {
                         obj.insert("models".into(), Value::Array(models.clone()));
                     }
@@ -521,7 +526,7 @@ async fn fetch_tools_injected(conn: &Connection) -> Result<bool, String> {
         .call(paseo_proto::get_daemon_config(), REQUEST_TIMEOUT)
         .await
         .map_err(|err| err.message)?;
-    Ok(resp["payload"]["config"]["mcp"]["injectIntoAgents"]
+    Ok(resp["config"]["mcp"]["injectIntoAgents"]
         .as_bool()
         .unwrap_or(false))
 }
