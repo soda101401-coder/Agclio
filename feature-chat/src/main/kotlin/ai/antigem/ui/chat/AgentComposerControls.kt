@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.ui.designsystem.DsExpandableContent
 import androidx.compose.ui.Modifier
@@ -25,6 +26,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.AgentApproval
 import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.codex.CodexPending
+import ai.antigem.data.agent.codex.codexApprovalReply
+import ai.antigem.data.agent.codex.codexElicitationResponse
+import kotlinx.serialization.json.JsonObject
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.agents.ApprovalChoice
@@ -285,11 +290,34 @@ internal fun AgentComposerRequests(
     val locales = LocalConfiguration.current.locales
     val currentConv = state.currentConv
     val paseoQuestion = state.paseoPermission?.takeIf { state.isPaseoChat && it.isQuestion }
-    val codexElicitation = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
-        state.codexPending.firstOrNull { it.isElicitation } else null
-    val codexApprovals = state.codexPending.filterNot { it.isElicitation }
-    val codexAnswering = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
-        viewModel.codexBackend.answeringRequests.collectAsStateWithLifecycle().value else emptySet()
+    val codex = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
+        viewModel.codexRequestBackend(currentConv) else null
+    val codexThread = currentConv?.id?.takeIf { codex != null }
+    val codexPending = remember(codexThread, state.codexPending) {
+        codexThread?.let { thread -> state.codexPending.mapNotNull { it.forCodexThread(thread) } }.orEmpty()
+    }
+    val codexElicitation = codexPending.firstOrNull { it.isElicitation }
+    val codexQuestion = codexPending.firstOrNull { it.isQuestion }
+    val codexApprovals = codexPending.filterNot { it.isElicitation || it.isQuestion }
+    var codexAnswering by remember(state.activeConversationKey, codex) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(codexPending) { codexAnswering = codexAnswering.intersect(codexPending.map { it.key }.toSet()) }
+    fun submitCodex(request: CodexPending, result: JsonObject, feedback: String? = null): Boolean {
+        val backend = codex ?: return false
+        val thread = codexThread ?: return false
+        val approval = state.codexPending.firstOrNull { it.requestId == request.key && it.forCodexThread(thread) == request }
+            ?: return false
+        if (request.key in codexAnswering) return false
+        codexAnswering += request.key
+        val note = request.denialNote(feedback)
+        return backend.respondCurrentApproval(thread, approval, result,
+            onAccepted = { if (note != null) backend.dispatchNativeAction(thread, "turn/steer", note) },
+            onFailure = { error ->
+                codexAnswering -= request.key
+                viewModel.agentUiHooks.onErrorMessage(error)
+            },
+        ).also { if (!it) codexAnswering -= request.key }
+    }
+    val currentCodexReply by rememberUpdatedState<(CodexPending, JsonObject, String?) -> Boolean>(::submitCodex)
     val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
         viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val approvalItems = when {
@@ -308,8 +336,10 @@ internal fun AgentComposerRequests(
             }
         state.isCodexChat -> {
             val approvalMessages = if (codexApprovals.isNotEmpty()) state.messages else emptyList()
-            remember(state.activeConversationKey, codexApprovals, approvalMessages, context, viewModel, locales) {
-                ai.antigem.ui.codex.codexApprovalItems(context, codexApprovals, viewModel.codexBackend, approvalMessages)
+            remember(state.activeConversationKey, state.codexPending, codexApprovals, approvalMessages, context, viewModel, locales) {
+                ai.antigem.ui.codex.codexApprovalItems(context, codexApprovals, approvalMessages) { request, result, feedback ->
+                    currentCodexReply(request, result, feedback)
+                }
             }
         }
         state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel, locales) {
@@ -354,7 +384,7 @@ internal fun AgentComposerRequests(
                 else -> null
             },
             onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
-                { codexApprovals.forEach { viewModel.codexBackend.approve(it.key) } }
+                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = true)?.let { submitCodex(request, it) } } }
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
             } else if (state.isClaudeChat) {
@@ -370,7 +400,7 @@ internal fun AgentComposerRequests(
                 { viewModel.approveAllPendingTools(pendingApprovals) }
             },
             onDenyAll = if (!canBatch) null else if (state.isCodexChat) {
-                { codexApprovals.forEach { viewModel.codexBackend.deny(it.key) } }
+                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = false)?.let { submitCodex(request, it) } } }
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
             } else if (state.isClaudeChat) {
@@ -388,7 +418,8 @@ internal fun AgentComposerRequests(
         )
     }
 
-    val pendingQuestion = remember(state.activeConversationKey, state.messages, currentConv?.agent) {
+    val pendingQuestion = if (codex != null) remember(codexQuestion) { codexQuestion?.dockedQuestion() }
+    else remember(state.activeConversationKey, state.messages, currentConv?.agent) {
         ai.antigem.ui.agents.findPendingQuestion(
             currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
             state.messages
@@ -415,9 +446,18 @@ internal fun AgentComposerRequests(
         dockedQuestion?.let { q ->
             ai.antigem.ui.agents.AgentQuestionPanel(
                 question = q,
-                onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
-                onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
-                onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) },
+                onSubmit = { responses, summary ->
+                    if (codexQuestion != null) codexQuestion.questionReply(responses)?.let { submitCodex(codexQuestion, it) }
+                    else viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary)
+                },
+                onSkip = { responses ->
+                    if (codexQuestion != null) codexQuestion.questionReply(responses)?.let { submitCodex(codexQuestion, it) }
+                    else viewModel.skipUserChoices(q.toolCall, q.messageId, responses)
+                },
+                onCancel = {
+                    if (codexQuestion != null) codexQuestion.questionReply(null)?.let { submitCodex(codexQuestion, it) }
+                    else viewModel.cancelUserChoices(q.toolCall, q.messageId)
+                },
                 submissionPending = when {
                     state.isOpenCodeChat -> currentConv?.id?.let { (it to q.toolCall.id) in openCodeSubmittingForms } == true
                     state.isCodexChat -> codexAnswering.any { ai.antigem.data.agent.codex.CodexTranscript.questionToolId(it) == q.toolCall.id }
@@ -483,8 +523,7 @@ internal fun AgentComposerRequests(
             val source = request.params["serverName"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
             if (form != null) {
                 NativeElicitationFormPanel(request.key, form, attribution = source, submissionPending = submitting) { action, content ->
-                    viewModel.codexBackend.replyElicitation(request.key, action, content)
-                    true
+                    codexElicitationResponse(request.params, action, content)?.let { submitCodex(request, it) } == true
                 }
             } else {
                 // Do not send an empty acceptance for an unsupported native request schema.
@@ -494,8 +533,8 @@ internal fun AgentComposerRequests(
                     actions = {
                         ai.antigem.ui.designsystem.DsActionPair(
                             secondaryLabel = stringResource(R.string.accounts_ui_cancel), primaryLabel = stringResource(R.string.agclio_chat_approval_decline),
-                            onSecondary = { viewModel.codexBackend.replyElicitation(request.key, "cancel", null) },
-                            onPrimary = { viewModel.codexBackend.replyElicitation(request.key, "decline", null) },
+                            onSecondary = { codexElicitationResponse(request.params, "cancel", null)?.let { submitCodex(request, it) } },
+                            onPrimary = { codexElicitationResponse(request.params, "decline", null)?.let { submitCodex(request, it) } },
                             secondaryEnabled = !submitting, primaryEnabled = !submitting,
                         )
                     }

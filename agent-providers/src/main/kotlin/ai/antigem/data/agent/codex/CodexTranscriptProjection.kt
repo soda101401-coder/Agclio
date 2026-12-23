@@ -348,7 +348,7 @@ private fun CodexTranscript.assistantMessage(conversationId: String, t: Turn, it
         )
     }
     if (hasTrailingQuestion) {
-        questionnaireOf(question!!)?.let { q ->
+        codexQuestionnaire(question!!)?.let { q ->
             val id = questionToolId(question.key)
             val qCall = ToolCall(
                 id = id, name = "question", toolType = ToolType.ASK_CHOICE, command = q.title,
@@ -424,7 +424,7 @@ private fun CodexTranscript.assistantMessage(conversationId: String, t: Turn, it
     )
 }
 
-private fun questionnaireOf(q: Question): ChoiceQuestionnaire? {
+fun codexQuestionnaire(q: Question): ChoiceQuestionnaire? {
     val questions = q.questions.mapNotNull { o ->
         val qid = o.str("id") ?: return@mapNotNull null
         val opts = o.a("options").orEmpty().mapNotNull { it.obj() }

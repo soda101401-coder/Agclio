@@ -4,6 +4,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPending
+import ai.antigem.data.agent.codex.codexApprovalDecision
+import ai.antigem.data.agent.codex.codexApprovalReply
+import ai.antigem.data.agent.codex.codexApprovalRuleReply
 import ai.antigem.data.agent.codex.CodexTranscript
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
@@ -56,12 +59,20 @@ import kotlinx.serialization.json.contentOrNull
  * the command prefix Codex suggests), or deny with an optional note that Codex gets right away. [messages]: the chat,
  * where a file change's diff is (its request does not carry it).
  */
-fun codexApprovalItems(context: android.content.Context, pending: List<CodexPending>, backend: CodexChatBackend, messages: List<ChatMessage>): List<ApprovalItem> =
-    pending.filterNot { it.isElicitation }.map { p ->
+internal fun codexApprovalItems(
+    context: android.content.Context,
+    pending: List<CodexPending>,
+    messages: List<ChatMessage>,
+    onReply: (CodexPending, JsonObject, String?) -> Unit,
+): List<ApprovalItem> =
+    pending.filterNot { it.isQuestion || it.isElicitation }.map { p ->
         val prm = p.params
-        val tool = p.itemId?.let { id -> CodexTranscript.safeId(id) }?.let { id -> messages.asReversed().firstNotNullOfOrNull { m -> m.toolCalls.firstOrNull { it.id == id } } }
+        val tool = p.itemId?.let { id ->
+            messages.asReversed().firstNotNullOfOrNull { m -> m.toolCalls.firstOrNull { it.id == id } }
+        }
         val reason = prm.str("reason")
-        val deny: (String?) -> Unit = { backend.deny(p.key, it) }
+        fun reply(result: JsonObject?, note: String? = null) { result?.let { onReply(p, it, note) } }
+        val deny: (String?) -> Unit = { reply(codexApprovalReply(p, allow = false), it) }
         when (p.method) {
             "item/commandExecution/requestApproval", "execCommandApproval" -> {
                 val network = prm.o("networkApprovalContext")
@@ -90,7 +101,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                         scalar == "decline" || scalar == "cancel" || networkRule?.str("action") == "deny" -> DsButtonKind.DANGER
                         else -> DsButtonKind.SECONDARY
                     }
-                    ApprovalChoice(label) { backend.replyCommandDecision(p.key, decision) } to kind
+                    ApprovalChoice(label) { reply(codexApprovalDecision(p, decision)) } to kind
                 }
                 ApprovalItem(
                     key = p.key,
@@ -100,11 +111,11 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
                     reason = reason,
-                    primary = nativeActions?.firstOrNull()?.first ?: ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { backend.approve(p.key) },
+                    primary = nativeActions?.firstOrNull()?.first ?: ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) },
                     nativeActions = nativeActions,
                     always = if (nativeActions != null) emptyList() else buildList {
-                        add(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { backend.approve(p.key, always = true) })
-                        if (rule.isNotEmpty()) add(ApprovalChoice(context.getString(R.string.codex_chat_ui_always_allow_rule, rule.joinToString(" ")), context.getString(R.string.codex_chat_ui_saves_this_rule)) { backend.approveRule(p.key) })
+                        add(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(codexApprovalReply(p, allow = true, forSession = true)) })
+                        if (rule.isNotEmpty()) add(ApprovalChoice(context.getString(R.string.codex_chat_ui_always_allow_rule, rule.joinToString(" ")), context.getString(R.string.codex_chat_ui_saves_this_rule)) { reply(codexApprovalRuleReply(p)) })
                     },
                     denyPlaceholder = context.getString(R.string.codex_chat_ui_deny_placeholder),
                     onDeny = deny
@@ -126,8 +137,8 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                     }
                 },
                 reason = reason,
-                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { backend.approve(p.key) },
-                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_edits_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { backend.approve(p.key, always = true) }),
+                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) },
+                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_edits_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(codexApprovalReply(p, allow = true, forSession = true)) }),
                 denyPlaceholder = context.getString(R.string.codex_chat_ui_deny_placeholder),
                 onDeny = deny
             )
@@ -139,8 +150,8 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                 subtitle = prm.str("cwd"),
                 preview = prm.o("permissions")?.toString(),
                 reason = reason,
-                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_turn)) { backend.approve(p.key) },
-                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session)) { backend.approve(p.key, always = true) }),
+                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_turn)) { reply(codexApprovalReply(p, allow = true)) },
+                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session)) { reply(codexApprovalReply(p, allow = true, forSession = true)) }),
                 onDeny = deny
             )
             else -> ApprovalItem(
@@ -150,7 +161,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                 title = context.getString(R.string.codex_chat_ui_allow_this),
                 subtitle = p.method,
                 reason = reason,
-                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { backend.approve(p.key) },
+                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) },
                 onDeny = deny
             )
         }

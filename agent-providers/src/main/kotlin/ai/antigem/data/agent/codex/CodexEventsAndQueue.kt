@@ -133,24 +133,21 @@ internal fun CodexChatBackend.replyCommandDecisionImpl(key: String, decision: Js
     backendScope.launch(worker) {
         val p = pendingAll[key] ?: return@launch
         if (p.commandDecisions == null) return@launch
-        answer(p, buildJsonObject { put("decision", decision) })
+        val result = codexApprovalDecision(p, decision) ?: run {
+            _toasts.tryEmit("Codex 未提供此审批操作，请使用原生请求中的选项。")
+            return@launch
+        }
+        answer(p, result)
     }
 }
 
 internal fun CodexChatBackend.approveImpl(key: String, always: Boolean) {
     backendScope.launch(worker) {
         val p = pendingAll[key] ?: return@launch
-        val result: JsonElement = when (p.method) {
-            "item/permissions/requestApproval" -> buildJsonObject {
-                put("permissions", p.params.o("permissions") ?: JsonObject(emptyMap()))
-                put("scope", if (always) "session" else "turn")
-            }
-            "mcpServer/elicitation/request" -> {
-                _toasts.tryEmit("请在原生表单中完成回答。")
-                return@launch
-            }
-            "applyPatchApproval", "execCommandApproval" -> buildJsonObject { put("decision", if (always) "approved_for_session" else "approved") }
-            else -> buildJsonObject { put("decision", if (always) "acceptForSession" else "accept") }
+        val result = codexApprovalReply(p, allow = true, forSession = always) ?: run {
+            _toasts.tryEmit(if (p.isElicitation) "请在原生表单中完成回答。"
+                else "Codex 未提供此审批操作，请使用原生请求中的选项。")
+            return@launch
         }
         answer(p, result)
     }
@@ -159,22 +156,15 @@ internal fun CodexChatBackend.approveImpl(key: String, always: Boolean) {
 internal fun CodexChatBackend.approveRuleImpl(key: String) {
     backendScope.launch(worker) {
         val p = pendingAll[key] ?: return@launch
-        val rule = p.params.a("proposedExecpolicyAmendment") ?: return@launch
-        answer(p, buildJsonObject {
-            put("decision", buildJsonObject { put("acceptWithExecpolicyAmendment", buildJsonObject { put("execpolicy_amendment", rule) }) })
-        })
+        val result = codexApprovalRuleReply(p) ?: return@launch
+        answer(p, result)
     }
 }
 
 internal fun CodexChatBackend.denyImpl(key: String, feedback: String?) {
     backendScope.launch(worker) {
         val p = pendingAll[key] ?: return@launch
-        val result: JsonElement = when (p.method) {
-            "item/permissions/requestApproval" -> buildJsonObject { put("permissions", JsonObject(emptyMap())); put("scope", "turn") }
-            "mcpServer/elicitation/request" -> buildJsonObject { put("action", "decline"); put("content", JsonNull); put("_meta", JsonNull) }
-            "applyPatchApproval", "execCommandApproval" -> buildJsonObject { put("decision", "denied") }
-            else -> buildJsonObject { put("decision", "decline") }
-        }
+        val result = codexApprovalReply(p, allow = false) ?: return@launch
         if (!answer(p, result) || p.isElicitation) return@launch
         val note = feedback?.trim().orEmpty()
         val tid = p.threadId ?: return@launch
@@ -843,7 +833,7 @@ internal fun CodexChatBackend.emitNowImpl(forceSlowTelemetry: Boolean = true) {
 }
 
 /** The common questionnaire preserves Codex's native IDs and response order. */
-internal fun codexQuestionAnswers(
+fun codexQuestionAnswers(
     questions: List<ai.antigem.domain.model.ChoiceQuestion>,
     responses: List<AskQuestionResponseItemDto>,
 ): JsonObject? {
@@ -863,7 +853,7 @@ internal fun codexQuestionAnswers(
 }
 
 /** Standard MCP form mode uses the same flat typed schema as ACP. */
-internal fun codexElicitationResponse(params: JsonObject, action: String, content: JsonObject?): JsonObject? {
+fun codexElicitationResponse(params: JsonObject, action: String, content: JsonObject?): JsonObject? {
     if (action !in setOf("accept", "decline", "cancel")) return null
     if (action == "accept" && (content == null || AcpElicitationForm.parse(params)?.accepts(content) != true)) return null
     return buildJsonObject {

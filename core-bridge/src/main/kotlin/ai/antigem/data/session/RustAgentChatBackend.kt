@@ -466,6 +466,7 @@ class RustAgentChatBackend(
         approval: ApprovalItem,
         result: JsonElement? = null,
         error: JsonElement? = null,
+        onAccepted: () -> Unit = {},
         onFailure: (String) -> Unit = {},
     ): Boolean = respondApproval(
         requestId = approval.requestId,
@@ -474,14 +475,11 @@ class RustAgentChatBackend(
         expectedConversationId = conversationId,
         onFailure = onFailure,
         expectedApproval = approval,
+        onAccepted = onAccepted,
     )
 
-    fun respondApproval(
-        requestId: String,
-        result: JsonElement? = null,
-        error: JsonElement? = null,
-        expectedConversationId: String? = null,
-        onFailure: (String) -> Unit = {},
+    fun respondApproval(requestId: String, result: JsonElement? = null, error: JsonElement? = null,
+        expectedConversationId: String? = null, onFailure: (String) -> Unit = {},
     ): Boolean = respondApproval(requestId, result, error, expectedConversationId, onFailure, null)
 
     private fun respondApproval(
@@ -491,9 +489,13 @@ class RustAgentChatBackend(
         expectedConversationId: String?,
         onFailure: (String) -> Unit,
         expectedApproval: ApprovalItem?,
+        onAccepted: () -> Unit = {},
     ): Boolean {
         val owner = focus ?: return false
-        fun stillCurrent(): Boolean = isCurrentFocus(owner) &&
+        val epoch = expectedApproval?.let { lastSnapshot?.takeIf { it.key == owner.key }?.bridgeEpoch }
+        fun responseScopeCurrent(): Boolean = isCurrentFocus(owner) &&
+            (epoch == null || lastSnapshot?.takeIf { it.key == owner.key }?.bridgeEpoch == epoch)
+        fun stillCurrent(): Boolean = responseScopeCurrent() &&
             (expectedConversationId == null || owner.key.conversationId == expectedConversationId) &&
             (expectedApproval == null ||
                 lastSnapshot?.takeIf { it.key == owner.key }?.pendingApprovals?.any { it === expectedApproval } == true)
@@ -506,9 +508,9 @@ class RustAgentChatBackend(
                 result = result,
                 error = error,
                 extraHeaders = extraHeadersProvider(),
-            ).onFailure { err ->
+            ).onSuccess { if (responseScopeCurrent()) onAccepted() }.onFailure { err ->
                 if (err is CancellationException) throw err
-                if (isCurrentFocus(owner)) onFailure(err.message ?: "Failed to respond to approval")
+                if (responseScopeCurrent()) onFailure(err.message ?: "Failed to respond to approval")
             }
         }
         return true
@@ -827,10 +829,13 @@ class RustAgentChatBackend(
         }
     }
 
-    private fun applySnapshot(snap: SessionSnapshot) {
+    private fun applySnapshot(incoming: SessionSnapshot) {
         val previous = lastSnapshot
-        if (previous?.key == snap.key && previous.bridgeEpoch == snap.bridgeEpoch &&
-            previous.revision > snap.revision) return
+        val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
+        if (sameApprovalScope && previous.revision > incoming.revision) return
+        // Equal StateFlow values retain their published DTOs; reply admission tests identity.
+        val published = _pendingApprovals.value
+        val snap = if (sameApprovalScope && published !== incoming.pendingApprovals && published == incoming.pendingApprovals) incoming.copy(pendingApprovals = published) else incoming
         lastSnapshot = snap
         val agyApprovals = if (snap.key.provider == ProviderId.AGY) {
             snap.pendingApprovals.associateBy(ApprovalItem::requestId)
@@ -841,6 +846,7 @@ class RustAgentChatBackend(
         _isStreaming.value = run.phase.isActive
         _contextState.value = snap.toContextWindowState()
         _sessionUsage.value = snap.toSessionUsageSummary()
+        if (!sameApprovalScope) _pendingApprovals.value = emptyList()
         _pendingApprovals.value = snap.pendingApprovals
         _configOptions.value = snap.configOptions
         _nativeExt.value = snap.nativeExt
