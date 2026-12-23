@@ -194,7 +194,7 @@ class RustAgentChatBackend(
     private fun capabilityRoute(): CapabilityRoute =
         currentRoute().let { CapabilityRoute(it.profile, it.scope, it.generation) }
 
-    internal fun currentCapabilities(): ProviderCapabilities? =
+    fun currentCapabilities(): ProviderCapabilities? =
         capabilityObservation.value?.takeIf { it.route == capabilityRoute() }?.value
 
     fun refreshCapabilities() {

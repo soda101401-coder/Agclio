@@ -105,6 +105,9 @@ internal fun ChatHistoryItemRow(
     onForkConversation: (String) -> Unit,
     onHandoffConversation: (Conversation) -> Unit = {},
     canFork: Boolean,
+    canRename: Boolean = true,
+    canArchive: Boolean = true,
+    canDelete: Boolean = true,
     onRequestDelete: (Conversation) -> Unit,
     onTerminateInstance: (ai.antigem.data.remote.AgyActiveInstance, String) -> Unit,
     /** Pinned to the top of the list: a small pin shows next to the time. */
@@ -384,7 +387,7 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
-                if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
+                if (claudeActions != null && canRename) {  // every agent: AGY renames go to the daemon annotations
                     DsActionItem(
                         text = { Text(if (conv.acpProvider != null) stringResource(R.string.agclio_chat_shell_rename_local) else stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
@@ -550,7 +553,7 @@ internal fun ChatHistoryItemRow(
                         AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
                     }
                 )
-                if (claudeActions != null) {
+                if (claudeActions != null && canArchive) {
                     DsActionItem(
                         text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
                         leadingIcon = {
@@ -577,7 +580,7 @@ internal fun ChatHistoryItemRow(
                         }
                     )
                 }
-                DsActionItem(
+                if (canDelete) DsActionItem(
                     destructive = true,
                     text = {
                         Text(

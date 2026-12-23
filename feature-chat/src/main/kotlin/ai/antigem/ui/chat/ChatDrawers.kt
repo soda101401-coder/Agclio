@@ -210,11 +210,16 @@ internal fun ChatHistoryDrawerHost(
             onDismiss = { showUnifiedHistory = false },
         )
     }
+            val providerCapabilities by remember(viewModel) {
+                viewModel.backendRegistry.capabilitiesByProvider()
+            }.collectAsState(initial = emptyMap())
             ChatHistoryDrawer(
                 modifier = navigationBarReporter,
                 drawerState = drawerState,
                 conversations = conversations,
                 canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },
+                providerCapabilities = providerCapabilities,
+                currentProviderCapabilities = viewModel.backendRegistry::capabilitiesFor,
                 paseoEnabled = paseoConfig.enabled,
                 paseoAgents = paseoAgents,
                 paseoConnected = paseoConnected,

@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.agent.acp.AcpSessionFacade
+import ai.antigem.data.session.ProviderCapabilities
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.toProviderId
@@ -46,6 +47,24 @@ class AgentBackendRegistry(
 
     fun rustBackendFor(conversation: Conversation?): RustAgentChatBackend? =
         conversation?.let { rustBackend(it.toProviderId()) }
+
+    fun capabilitiesFor(conversation: Conversation?): ProviderCapabilities? =
+        rustBackendFor(conversation)?.currentCapabilities()
+
+    /** Live capability map across all registered Rust providers for capability-driven UI gating. */
+    fun capabilitiesByProvider(): Flow<Map<ProviderId, ProviderCapabilities>> {
+        val entries = ProviderId.entries.mapNotNull { provider ->
+            rustBackend(provider)?.let { backend -> provider to backend }
+        }
+        if (entries.isEmpty()) return flowOf(emptyMap())
+        return combine(entries.map { it.second.capabilities }) {
+            buildMap {
+                entries.forEach { (provider, backend) ->
+                    backend.currentCapabilities()?.let { put(provider, it) }
+                }
+            }
+        }
+    }
 
     /** Combines run states across every active backend without hardcoding agent kinds. */
     fun nativeRunStates(): Flow<List<AgentRunSnapshot>> {

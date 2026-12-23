@@ -5,6 +5,7 @@ import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.Conversation
 import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.theme.AgclioDesign
@@ -95,6 +96,8 @@ fun ChatHistoryDrawer(
     onHandoffConversation: (Conversation) -> Unit = {},
     onOpenUnifiedHistory: (() -> Unit)? = null,
     canForkAcp: (String) -> Boolean = { false },
+    providerCapabilities: Map<ai.antigem.data.session.ProviderId, ai.antigem.data.session.ProviderCapabilities> = emptyMap(),
+    currentProviderCapabilities: ((Conversation) -> ai.antigem.data.session.ProviderCapabilities?)? = null,
     onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -280,6 +283,13 @@ fun ChatHistoryDrawer(
         val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
             !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
         val effectivePinned = conv.isPinnedEffective(pinnedIds)
+        val menuCaps = resolveConversationMenuCapabilities(
+            conv = conv,
+            capabilities = if (currentProviderCapabilities != null) {
+                currentProviderCapabilities(conv)
+            } else providerCapabilities[conv.toProviderId()],
+            canForkAcp = canForkAcp,
+        )
 
         ChatHistoryItemRow(
             conv = conv,
@@ -297,7 +307,10 @@ fun ChatHistoryDrawer(
             },
             onForkConversation = onForkConversation,
             onHandoffConversation = onHandoffConversation,
-            canFork = conv.acpProvider == null || canForkAcp(conv.id),
+            canFork = menuCaps.canFork,
+            canRename = menuCaps.canRename,
+            canArchive = menuCaps.canArchive,
+            canDelete = menuCaps.canDelete,
             onRequestDelete = { conversationToDelete = it },
             isPinned = item.depth == 0 && effectivePinned,
             onTogglePin = if (item.depth == 0) {
