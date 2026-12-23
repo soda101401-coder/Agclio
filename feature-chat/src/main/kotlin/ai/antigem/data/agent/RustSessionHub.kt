@@ -1,5 +1,6 @@
 package ai.antigem.data.agent
 
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
@@ -71,6 +72,10 @@ class RustSessionHub(
                 store = store,
                 profileProvider = profileProvider,
                 parentScope = scope,
+                connectionIdentity = {
+                    RustPublicServices.sharedBridgeScope() to
+                        if (AuthPreferences.isRemoteEndpoint()) null else LocalServerManager.rustHostConnection().generation
+                },
             )
         }
 

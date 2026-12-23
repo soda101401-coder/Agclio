@@ -354,8 +354,15 @@ object RustPublicServices {
         if (sessionV2) {
             if (AuthPreferences.isRemoteEndpoint()) return null
             val context = app ?: throw IOException("本地服务尚未初始化。")
-            val session = LocalServerManager.activeRustHost() ?: host(context)
             val profile = AgentPersistentStorage.activeProfile(context)
+            val path = request.url.encodedPath
+            if (path == "/api/v2/sessions" || path.startsWith("/api/v2/sessions/")) {
+                val requestedProfile = request.header("X-Agclio-Persistence-Environment")?.removePrefix("shared:")
+                if (requestedProfile != null && requestedProfile != profile) {
+                    throw IOException("会话存储配置已切换，请重试。")
+                }
+            }
+            val session = LocalServerManager.activeRustHost() ?: host(context)
             val address = session.baseUrl.toHttpUrl()
             val target = request.url.newBuilder()
                 .scheme(address.scheme)

@@ -11,6 +11,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,7 +31,6 @@ import java.io.Closeable
 import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Thin Kotlin gateway for Rust `session-runtime-v2`.
@@ -423,8 +423,10 @@ internal class SessionCommandFailure(message: String, outcome: String?, cause: T
  * Live WebSocket subscription holder exposing a single [StateFlow] for the active [SessionKey].
  */
 class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
-    private val activeKeyRef = AtomicReference(initialKey)
-    private val socketRef = AtomicReference<WebSocket?>(null)
+    private val lock = Any()
+    private var selectedKey = initialKey
+    private var socket: WebSocket? = null
+    private var closed = false
     private val _snapshot = MutableStateFlow<SessionSnapshot?>(null)
     private val _connected = MutableStateFlow(false)
     private val _lastError = MutableStateFlow<String?>(null)
@@ -433,10 +435,16 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
-    val activeKey: SessionKey get() = activeKeyRef.get()
+    val activeKey: SessionKey get() = synchronized(lock) { selectedKey }
 
     internal fun attach(socket: WebSocket) {
-        socketRef.set(socket)
+        val attached = synchronized(lock) {
+            if (closed) false else {
+                this.socket = socket
+                true
+            }
+        }
+        if (!attached) socket.close(1000, "closed")
     }
 
     /**
@@ -444,10 +452,6 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
      * Immediately clears stale UI state if the key changed so old frames can never paint.
      */
     fun switch(nextKey: SessionKey, sinceRevision: Long? = null, sinceEpoch: Long? = null): Boolean {
-        val previous = activeKeyRef.getAndSet(nextKey)
-        if (previous != nextKey) {
-            _snapshot.value = null
-        }
         val frame = buildJsonObject {
             put("type", "switch")
             put("profile", nextKey.profile)
@@ -457,58 +461,87 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
             sinceEpoch?.let { put("sinceEpoch", it) }
         }
         val text = SessionRuntimeJson.encodeToString(JsonObject.serializer(), frame)
-        return socketRef.get()?.send(text) == true
+        return synchronized(lock) {
+            if (closed) return@synchronized false
+            if (selectedKey != nextKey) {
+                selectedKey = nextKey
+                _snapshot.value = null
+            }
+            socket?.send(text) == true
+        }
     }
 
     internal val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            _connected.value = true
-            _lastError.value = null
+            synchronized(lock) {
+                if (!closed) {
+                    _connected.value = true
+                    _lastError.value = null
+                }
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val frame = runCatching {
                 SessionRuntimeJson.decodeFromString(WsServerFrame.serializer(), text)
             }.getOrNull() ?: return
-            val expectedKey = activeKeyRef.get()
-            when (frame) {
-                is WsServerFrame.Snapshot -> {
-                    if (frame.snapshot.key != expectedKey) return
-                    val cur = _snapshot.value
-                    val epochChanged = cur != null &&
-                        frame.snapshot.bridgeEpoch != 0L &&
-                        cur.bridgeEpoch != 0L &&
-                        frame.snapshot.bridgeEpoch != cur.bridgeEpoch
-                    if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
-                    _snapshot.value = frame.snapshot
+            synchronized(lock) {
+                if (closed) return
+                val expectedKey = selectedKey
+                when (frame) {
+                    is WsServerFrame.Snapshot -> {
+                        if (frame.snapshot.key != expectedKey) return
+                        val cur = _snapshot.value
+                        val epochChanged = cur != null &&
+                            frame.snapshot.bridgeEpoch != 0L &&
+                            cur.bridgeEpoch != 0L &&
+                            frame.snapshot.bridgeEpoch != cur.bridgeEpoch
+                        if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
+                        _snapshot.value = frame.snapshot
+                    }
+                    is WsServerFrame.Resync -> {
+                        if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
+                        _snapshot.value = frame.snapshot
+                    }
+                    is WsServerFrame.Delta -> {
+                        if (frame.event.key != expectedKey) return
+                        val base = _snapshot.value?.takeIf { it.key == expectedKey }
+                            ?: SessionSnapshot(key = expectedKey)
+                        _snapshot.value = base.applyEnvelope(frame.event)
+                    }
+                    is WsServerFrame.Error -> _lastError.value = frame.message
+                    is WsServerFrame.Pong -> Unit
                 }
-                is WsServerFrame.Resync -> {
-                    if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
-                    _snapshot.value = frame.snapshot
-                }
-                is WsServerFrame.Delta -> {
-                    if (frame.event.key != expectedKey) return
-                    val base = _snapshot.value?.takeIf { it.key == expectedKey }
-                        ?: SessionSnapshot(key = expectedKey)
-                    _snapshot.value = base.applyEnvelope(frame.event)
-                }
-                is WsServerFrame.Error -> _lastError.value = frame.message
-                is WsServerFrame.Pong -> Unit
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            _connected.value = false
-            _lastError.value = t.message ?: "WebSocket failure"
+            synchronized(lock) {
+                if (closed) return
+                closed = true
+                socket = null
+                _connected.value = false
+                _lastError.value = t.message ?: "WebSocket failure"
+            }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            _connected.value = false
+            synchronized(lock) {
+                if (closed) return
+                closed = true
+                socket = null
+                _connected.value = false
+            }
         }
     }
 
     override fun close() {
-        _connected.value = false
-        socketRef.getAndSet(null)?.close(1000, "closed")
+        val detached = synchronized(lock) {
+            if (closed) return
+            closed = true
+            _connected.value = false
+            socket.also { socket = null }
+        }
+        detached?.close(1000, "closed")
     }
 }

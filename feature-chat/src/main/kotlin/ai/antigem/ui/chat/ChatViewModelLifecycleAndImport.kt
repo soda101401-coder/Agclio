@@ -116,6 +116,10 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
 
 internal fun ChatViewModel.retryConnectionsImpl() {
     val conversation = store.currentConversation.value
+    backendRegistry.rustBackendFor(conversation)?.let {
+        it.retryConnections()
+        return
+    }
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
         AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::reconnectByUser)
@@ -442,20 +446,21 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             previousGeneration = generation
             // The initial local Agent connection is requested by the focused
             // backend. A later host replacement only reconnects the open chat.
-            val focused = store.currentConversation.value?.takeIf {
-                backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE && !it.isCloud
-            }
-            if (recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
+            val conversation = store.currentConversation.value?.takeUnless { it.isCloud }
+            val rust = backendRegistry.rustBackendFor(conversation)
+            if (recovering) rust?.retryConnections()
+            val focused = conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE }
+            if (rust == null && recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
                 (openCodeBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(getApplication())))
                 openCodeBackend.retryConnections()
-            if (recovering && isCodexEnabled && focused?.agent == AgentKind.CODEX &&
+            if (rust == null && recovering && isCodexEnabled && focused?.agent == AgentKind.CODEX &&
                 (codexBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustCodexRuntime.canRun(getApplication())))
                 codexBackend.retryConnections()
             if (isClaudeEnabled) {
                 val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
                 if (defaultAvailable && focused?.agent == AgentKind.CLAUDE) claudeAccount.refreshStatus()
                 // Keep cold startup lightweight: only connect Claude automatically when Claude is focused or recovering.
-                if (focused?.agent == AgentKind.CLAUDE && (defaultAvailable || claudeBackend.nativeRuntimeId(focused.id) != null))
+                if (rust == null && focused?.agent == AgentKind.CLAUDE && (defaultAvailable || claudeBackend.nativeRuntimeId(focused.id) != null))
                     claudeBackend.retryConnections()
             }
         }

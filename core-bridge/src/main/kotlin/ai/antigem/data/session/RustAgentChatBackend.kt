@@ -52,6 +52,7 @@ class RustAgentChatBackend(
     private val profileProvider: () -> String = { "default" },
     private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
+    private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     private val scope = CoroutineScope(
@@ -100,16 +101,53 @@ class RustAgentChatBackend(
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
-    private var activeKey: SessionKey? = null
+    private class Route(val profile: String, val scope: String, @Volatile var generation: String?)
+    private class Focus(val key: SessionKey, val route: Route)
+
+    private var focus: Focus? = null
+    private var streamRoute: Route? = null
+    private var streamAttempt: Any? = null
+    private var catalogRoute: Route? = null
+    private var catalogAttempt: Any? = null
+    private val activeKey: SessionKey? get() = focus?.takeIf(::isCurrentFocus)?.key
+
+    private fun currentRoute(): Route {
+        val (scope, generation) = connectionIdentity()
+        return Route(profileProvider(), scope, generation)
+    }
+
+    private fun isCurrentRoute(route: Route): Boolean {
+        val (scope, generation) = connectionIdentity()
+        if (route.scope != scope || route.profile != profileProvider()) return false
+        // Before first host startup no generation exists. Bind once, rather than
+        // treating the initial on-demand startup as a connection replacement.
+        return synchronized(route) {
+            if (route.generation == null) route.generation = generation
+            route.generation == generation
+        }
+    }
+
+    private fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
+
+    private fun selectFocus(key: SessionKey, route: Route): Focus {
+        if (focus?.key != key || focus?.route?.let(::isCurrentRoute) != true) clearProjection()
+        return Focus(key, route).also { focus = it }
+    }
     private var draftId: String? = null
     private var lastSnapshot: SessionSnapshot? = null
 
     fun refreshSessions() {
+        val route = currentRoute()
+        val attempt = Any().also { catalogAttempt = it }
+        if (catalogRoute?.let(::isCurrentRoute) != true) _conversations.value = emptyList()
         scope.launch {
-            val profile = profileProvider()
-            client.listSessions(profile = profile, provider = provider, extraHeaders = extraHeadersProvider())
+            if (!isCurrentRoute(route)) return@launch
+            client.listSessions(profile = route.profile, provider = provider, extraHeaders = extraHeadersProvider())
                 .onSuccess { rows ->
-                    if (profile == profileProvider()) _conversations.value = rows.map { it.toConversation() }
+                    if (isCurrentRoute(route) && catalogAttempt === attempt) {
+                        catalogRoute = route
+                        _conversations.value = rows.map { it.toConversation() }
+                    }
                 }
         }
     }
@@ -165,7 +203,6 @@ class RustAgentChatBackend(
             paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
             acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
         )
-        activeKey = null
         store.currentConversation.value = draft
         clearProjection()
         _isLoadingConversation.value = false
@@ -183,13 +220,13 @@ class RustAgentChatBackend(
     }
 
     override fun selectConversation(id: String) {
-        val profile = profileProvider()
-        val key = SessionKey(profile = profile, provider = provider, conversationId = id)
-        if (activeKey != key) clearProjection()
-        activeKey = key
+        val route = currentRoute()
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
+        val owner = selectFocus(key, route)
         _isLoadingConversation.value = true
         store.conversationError.value = null
-        store.currentConversation.value = conversations.value.firstOrNull { it.id == id }
+        store.currentConversation.value = conversations.value
+            .takeIf { catalogRoute?.let(::isCurrentRoute) == true }?.firstOrNull { it.id == id }
             ?: Conversation(
                 id = id,
                 title = provider.wire,
@@ -199,16 +236,21 @@ class RustAgentChatBackend(
                 acpProvider = if (provider == ProviderId.ACP) "acp" else null,
             )
 
-        attachStream(key)
+        attachStream(owner)
         scope.launch {
+            if (!isCurrentFocus(owner)) return@launch
             client.resumeSession(key, extraHeaders = extraHeadersProvider())
                 .onSuccess { snap ->
-                    if (activeKey == key) applySnapshot(snap)
+                    if (isCurrentFocus(owner) && snap.key == owner.key &&
+                        (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.let {
+                            it.bridgeEpoch != snap.bridgeEpoch
+                        } != true)) applySnapshot(snap)
                 }
                 .onFailure { err ->
-                    if (activeKey == key) store.conversationError.value = err.message
+                    if (err is CancellationException) throw err
+                    if (isCurrentFocus(owner)) store.conversationError.value = err.message
                 }
-            if (activeKey == key) _isLoadingConversation.value = false
+            if (isCurrentFocus(owner)) _isLoadingConversation.value = false
         }
     }
 
@@ -232,13 +274,15 @@ class RustAgentChatBackend(
     ): Boolean {
         val text = content.trim()
         if (text.isEmpty() && attachments.isEmpty()) return false
-        val profile = profileProvider()
+        val route = currentRoute()
+        val profile = route.profile
+        val originalFocus = focus
         val focused = currentConversation.value?.takeIf { it.toProviderId() == provider }
         val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
         if (conversationId.isNullOrBlank() && currentKey == null &&
             focused?.id?.let(::isDraft) != true) return false
         scope.launch {
-            if (profile != profileProvider()) {
+            if (!isCurrentRoute(route)) {
                 onNotSent("The active storage profile changed")
                 return@launch
             }
@@ -272,15 +316,19 @@ class RustAgentChatBackend(
                     },
                     extraHeaders = headers,
                 ).getOrElse { err ->
-                    onNotSent(err.message ?: "Failed to create session")
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route)) onNotSent(err.message ?: "Failed to create session")
                     return@launch
                 }
-                if (currentConversation.value?.id != focused?.id || profile != profileProvider()) {
-                    onNotSent("The active conversation changed before sending")
+                if (!isCurrentRoute(route)) return@launch
+                if (currentConversation.value?.id != focused?.id || focus !== originalFocus) {
+                    if (!initialTurnDispatched) onNotSent("The active conversation changed before sending")
+                    else onAccepted(created.key.conversationId)
                     return@launch
                 }
+                if (created.key.profile != route.profile || created.key.provider != provider) return@launch
                 draftId = null
-                activeKey = created.key
+                val owner = selectFocus(created.key, route)
                 store.currentConversation.value = Conversation(
                     id = created.key.conversationId,
                     title = text.ifEmpty { attachments.firstOrNull()?.name ?: provider.wire }.take(40),
@@ -293,7 +341,7 @@ class RustAgentChatBackend(
                     paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
                     acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
                 )
-                attachStream(created.key)
+                attachStream(owner)
                 applySnapshot(created)
                 created.key
             }
@@ -312,11 +360,12 @@ class RustAgentChatBackend(
                 },
                 extraHeaders = headers,
             ).onSuccess {
-                onAccepted(key.conversationId)
+                if (isCurrentRoute(route)) onAccepted(key.conversationId)
             }.onFailure { err ->
                 if (err is CancellationException) throw err
+                if (!isCurrentRoute(route)) return@onFailure
                 val msg = err.message ?: "Failed to send message"
-                if (activeKey == key) store.conversationError.value = msg
+                if (focus?.let { it === originalFocus && it.key == key } == true) store.conversationError.value = msg
                 if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg)
             }
         }
@@ -362,120 +411,157 @@ class RustAgentChatBackend(
     }
 
     override fun detach() {
-        activeKey = null
+        focus = null
         draftId = null
         lastSnapshot = null
-        collectorJob?.cancel()
-        collectorJob = null
-        stream?.close()
-        stream = null
+        closeStream()
     }
 
     override fun deleteConversation(id: String) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.deleteSession(key, extraHeaders = extraHeadersProvider())
                 .onSuccess {
+                    if (!isCurrentRoute(route)) return@onSuccess
                     _conversations.value = _conversations.value.filterNot { it.id == id }
-                    if (activeKey?.conversationId == id) startNewChat()
+                    if (focus === owner && activeKey == key) startNewChat()
                 }
                 .onFailure { err ->
-                    store.conversationError.value = err.message
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
                 }
         }
     }
 
     override fun forkConversation(id: String) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val originalDraft = draftId
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.forkSession(key, extraHeaders = extraHeadersProvider())
                 .onSuccess { forked ->
-                    activeKey = forked.key
-                    attachStream(forked.key)
-                    applySnapshot(forked)
+                    if (!isCurrentRoute(route)) return@onSuccess
+                    if (focus === owner && draftId == originalDraft &&
+                        forked.key.profile == route.profile && forked.key.provider == provider) {
+                        val next = selectFocus(forked.key, route)
+                        attachStream(next)
+                        applySnapshot(forked)
+                    }
                     refreshSessions()
                 }
                 .onFailure { err ->
-                    store.conversationError.value = err.message
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
                 }
         }
     }
 
     override fun renameConversation(id: String, title: String) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.renameSession(key, title = title, extraHeaders = extraHeadersProvider())
                 .onSuccess {
+                    if (!isCurrentRoute(route)) return@onSuccess
                     _conversations.value = _conversations.value.map { row ->
                         if (row.id == id) row.copy(title = title) else row
                     }
-                    if (store.currentConversation.value?.id == id) {
+                    if (focus === owner && activeKey == key) {
                         store.currentConversation.value = store.currentConversation.value?.copy(title = title)
                     }
                 }
                 .onFailure { err ->
-                    store.conversationError.value = err.message
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
                 }
         }
     }
 
     override fun setArchived(id: String, archived: Boolean) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.archiveSession(key, archived = archived, extraHeaders = extraHeadersProvider())
                 .onSuccess {
+                    if (!isCurrentRoute(route)) return@onSuccess
                     _conversations.value = _conversations.value.map { row ->
                         if (row.id == id) row.copy(archived = archived) else row
                     }
                 }
                 .onFailure { err ->
-                    store.conversationError.value = err.message
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
                 }
         }
     }
 
     fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.compactSession(key, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err -> store.conversationError.value = err.message }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                }
         }
     }
 
     fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.revertSession(key, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err -> store.conversationError.value = err.message }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                }
         }
     }
 
     fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) {
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = id)
+        val route = currentRoute()
+        val owner = focus
+        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         scope.launch {
+            if (!isCurrentRoute(route)) return@launch
             client.nativeAction(key, action = action, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err -> store.conversationError.value = err.message }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                }
         }
     }
 
     override fun retryConnections() {
-        val key = activeKey ?: return
-        stream?.close()
-        attachStream(key)
+        val owner = reconnectFocus() ?: return
+        closeStream()
+        attachStream(owner)
     }
 
     override fun onAppForegrounded() {
         refreshSessions()
-        val key = activeKey ?: return
-        if (stream?.connected?.value != true) {
-            attachStream(key)
-        }
+        val owner = reconnectFocus() ?: return
+        if (stream?.connected?.value != true || streamRoute?.let(::isCurrentRoute) != true) attachStream(owner)
     }
 
     // --- AgentChatControlBackend ---
 
     override fun controls(conversationId: String): AgentChatControls? {
-        val snap = lastSnapshot?.takeIf { it.key.conversationId == conversationId } ?: return null
+        val snap = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId } ?: return null
         val connection = when {
             stream?.connected?.value == true -> AgentConnection.READY
             _isLoadingConversation.value -> AgentConnection.CONNECTING
@@ -566,32 +652,58 @@ class RustAgentChatBackend(
         scope.cancel()
     }
 
-    private fun attachStream(key: SessionKey) {
-        val existing = stream
-        if (existing != null && existing.connected.value && existing.activeKey.profile == key.profile &&
-            existing.switch(key)) return
+    private fun reconnectFocus(): Focus? {
+        val owner = focus ?: return null
+        if (isCurrentFocus(owner)) return owner
+        val route = currentRoute()
+        // A new local Host can replay the same profile's persisted session.
+        // A changed account/endpoint/profile must be selected explicitly instead.
+        if (route.profile != owner.route.profile || route.scope != owner.route.scope ||
+            owner.route.generation == null || route.generation == null) return null
+        return selectFocus(owner.key, route)
+    }
+
+    private fun closeStream() {
+        streamAttempt = null
+        streamRoute = null
         collectorJob?.cancel()
-        existing?.close()
+        collectorJob = null
+        stream?.close()
         stream = null
+    }
+
+    private fun attachStream(owner: Focus) {
+        val existing = stream
+        // A → B → A must not reuse a subscription that can still deliver the
+        // first A's late frames. Reuse only while the selected key is unchanged.
+        if (existing != null && streamRoute?.let(::isCurrentRoute) == true &&
+            existing.activeKey == owner.key && existing.connected.value) return
+
+        closeStream()
+        val attempt = Any().also { streamAttempt = it }
         collectorJob = scope.launch {
+            if (!isCurrentFocus(owner)) return@launch
             val next = try {
                 client.openStream(
-                    initialKey = key,
+                    initialKey = owner.key,
                     extraHeaders = extraHeadersProvider(),
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (activeKey == key) store.conversationError.value = error.message
+                if (isCurrentFocus(owner) && streamAttempt === attempt) store.conversationError.value = error.message
                 return@launch
             }
-            if (activeKey != key) {
+            if (!isCurrentFocus(owner) || streamAttempt !== attempt) {
                 next.close()
                 return@launch
             }
             stream = next
+            streamRoute = owner.route
             next.snapshot.collect { snap ->
-                if (snap != null && snap.key == activeKey) {
+                val current = focus
+                if (snap != null && current != null && snap.key == current.key && isCurrentRoute(owner.route) &&
+                    isCurrentFocus(current) && streamAttempt === attempt && stream === next) {
                     applySnapshot(snap)
                 }
             }
