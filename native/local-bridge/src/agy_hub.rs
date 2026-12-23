@@ -530,7 +530,7 @@ impl HubManager {
     }
 }
 
-const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
+pub(crate) const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
 
 pub(crate) fn framed_header(token: &str) -> io::Result<[u8; 20]> {
     if token.len() != 12 || !token.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()) {
@@ -541,7 +541,7 @@ pub(crate) fn framed_header(token: &str) -> io::Result<[u8; 20]> {
     Ok(header)
 }
 
-fn is_framed_header(value: &[u8]) -> bool {
+pub(crate) fn is_framed_header(value: &[u8]) -> bool {
     value.len() == 20 && value.starts_with(b"x-ag") && value.ends_with(b"_9qx")
         && value[4..16].iter().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }

@@ -224,7 +224,7 @@ struct UpsertWebPreviewRequest {
     runtime_id: Option<String>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WebPreviewStore {
     #[serde(default)]
@@ -308,7 +308,12 @@ async fn list_webpreview_sessions(
     };
     let lock = state.locks.for_profile(&profile);
     let _guard = lock.read().await;
-    match read_webpreview_store(&state.webpreview_path(&profile)) {
+    let path = state.webpreview_path(&profile);
+    let loaded = match tokio::task::spawn_blocking(move || read_webpreview_store(&path)).await {
+        Ok(res) => res,
+        Err(err) => return reply_err(io::Error::other(err)),
+    };
+    match loaded {
         Ok(store) => {
             let sessions: Vec<WebPreviewSession> = if query.active_only {
                 store.sessions.into_iter().filter(|s| s.active).collect()
@@ -346,9 +351,11 @@ async fn upsert_webpreview_session(
     let lock = state.locks.for_profile(&profile);
     let _guard = lock.write().await;
     let path = state.webpreview_path(&profile);
-    let mut store = match read_webpreview_store(&path) {
-        Ok(s) => s,
-        Err(err) => return reply_err(err),
+    let read_path = path.clone();
+    let mut store = match tokio::task::spawn_blocking(move || read_webpreview_store(&read_path)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(err)) => return reply_err(err),
+        Err(err) => return reply_err(io::Error::other(err)),
     };
 
     let session = if let Some(existing) = store.sessions.iter_mut().find(|s| s.id == session_id) {
@@ -414,8 +421,12 @@ async fn upsert_webpreview_session(
     };
 
     store.updated_at_ms = now;
-    if let Err(err) = write_json_atomic(&path, &store) {
-        return reply_err(err);
+    let write_path = path.clone();
+    let store_to_save = store.clone();
+    match tokio::task::spawn_blocking(move || write_json_atomic(&write_path, &store_to_save)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => return reply_err(err),
+        Err(err) => return reply_err(io::Error::other(err)),
     }
     Json(json!({
         "success": true,
@@ -444,9 +455,11 @@ async fn delete_webpreview_session(
     let lock = state.locks.for_profile(&profile);
     let _guard = lock.write().await;
     let path = state.webpreview_path(&profile);
-    let mut store = match read_webpreview_store(&path) {
-        Ok(s) => s,
-        Err(err) => return reply_err(err),
+    let read_path = path.clone();
+    let mut store = match tokio::task::spawn_blocking(move || read_webpreview_store(&read_path)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(err)) => return reply_err(err),
+        Err(err) => return reply_err(io::Error::other(err)),
     };
 
     let before = store.sessions.len();
@@ -457,8 +470,12 @@ async fn delete_webpreview_session(
     }
     let removed = before.saturating_sub(store.sessions.len());
     store.updated_at_ms = now_ms();
-    if let Err(err) = write_json_atomic(&path, &store) {
-        return reply_err(err);
+    let write_path = path.clone();
+    let store_to_save = store.clone();
+    match tokio::task::spawn_blocking(move || write_json_atomic(&write_path, &store_to_save)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => return reply_err(err),
+        Err(err) => return reply_err(io::Error::other(err)),
     }
     Json(json!({
         "success": true,

@@ -23,8 +23,18 @@ fn validate_loopback_callback(raw: &str) -> Result<Url, String> {
     if !matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]") {
         return Err("Callback URL must target localhost/127.0.0.1".to_owned());
     }
-    if parsed.port().is_none() {
-        return Err("Callback URL must include a port".to_owned());
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Callback URL must not include credentials".to_owned());
+    }
+    let Some(port) = parsed.port().filter(|&p| p > 0) else {
+        return Err("Callback URL must include a valid port".to_owned());
+    };
+    if std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .is_some_and(|bridge_port| bridge_port == port)
+    {
+        return Err("Callback URL cannot target the local bridge port".to_owned());
     }
     let _ = parsed.set_host(Some("127.0.0.1"));
     Ok(parsed)
@@ -35,15 +45,11 @@ async fn handle_forward_callback(Json(body): Json<ForwardCallbackRequest>) -> Js
         Ok(url) => url,
         Err(err) => return Json(json!({ "success": false, "error": err })),
     };
-    let client = match reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(15))
-        .build()
-    {
+    let client = match crate::loopback_proxy::loopback_client() {
         Ok(c) => c,
         Err(err) => return Json(json!({ "success": false, "error": format!("HTTP client error: {err}") })),
     };
-    match client.get(target).send().await {
+    match client.get(target).timeout(Duration::from_secs(15)).send().await {
         Ok(resp) => {
             let status = resp.status().as_u16();
             if resp.status().is_success() || resp.status().is_redirection() {
@@ -72,5 +78,7 @@ mod tests {
         assert!(validate_loopback_callback("https://example.com:443/cb").is_err());
         assert!(validate_loopback_callback("http://192.168.1.2:8080/cb").is_err());
         assert!(validate_loopback_callback("http://localhost/no-port").is_err());
+        assert!(validate_loopback_callback("http://localhost:0/cb").is_err());
+        assert!(validate_loopback_callback("http://user:pass@localhost:54321/cb").is_err());
     }
 }

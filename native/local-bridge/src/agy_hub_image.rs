@@ -1,7 +1,7 @@
 //! Stage a verified, private Hub executable without rewriting the shared CLI.
 //! Only direct ELF binaries are supported by this preparation. Runtime launch
 //! adapters must resolve and validate their own launcher/loader companion.
-use crate::agy_hub::prepare_framed_header;
+use crate::agy_hub::{framed_header, is_framed_header, DEFAULT_CSRF_HEADER};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,6 +15,8 @@ use std::{
 };
 
 const MAX_IMAGE: u64 = 512 * 1024 * 1024;
+const STREAM_CHUNK: usize = 256 * 1024;
+const HEADER_LEN: usize = 20;
 const ACTIVE_MARKER: &str = "hub-active.marker";
 const IMAGE_META: &str = "agy-hub.meta";
 
@@ -173,16 +175,9 @@ impl PrivateHubImage {
                 source_sha256,
             });
         }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        (&mut input).take(MAX_IMAGE + 1).read_to_end(&mut bytes)?;
-        let source_sha256 = hex::encode(Sha256::digest(&bytes));
-        if bytes.len() as u64 != meta.len() || !bytes.starts_with(b"\x7fELF")
-            || (!expected_sha256.is_empty() && !source_sha256.eq_ignore_ascii_case(expected_sha256)) {
-            return Err(io::Error::other("Hub binary content or digest changed"));
-        }
-        prepare_framed_header(&mut bytes, token)?;
+        let desired = framed_header(token)?;
         // HubLease already guarantees exclusive ownership across processes.
-        // Atomically stage into a temp file, chmod 0700, sync once, then rename.
+        // Stream-hash, patch CSRF header anchors in fixed chunks, chmod 0700, sync once, then rename.
         let path = destination.join("agy-hub");
         let tmp_path = destination.join(".agy-hub.tmp");
         let meta_path = destination.join(IMAGE_META);
@@ -198,7 +193,86 @@ impl PrivateHubImage {
         let mut output = OpenOptions::new().write(true).create_new(true)
             .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&tmp_path)?;
         let result = (|| {
-            output.write_all(&bytes)?;
+            let mut hasher = Sha256::new();
+            let mut buf = vec![0u8; STREAM_CHUNK + (HEADER_LEN - 1)];
+            let mut carry = 0usize;
+            let mut scan_from = 0usize;
+            let mut total_read = 0u64;
+            let mut magic = [0u8; 4];
+            let mut magic_len = 0usize;
+            let mut old_anchor: Option<[u8; HEADER_LEN]> = None;
+
+            loop {
+                let n = input.read(&mut buf[carry..carry + STREAM_CHUNK])?;
+                let eof = n == 0;
+                if n > 0 {
+                    total_read = total_read.saturating_add(n as u64);
+                    if total_read > MAX_IMAGE {
+                        return Err(io::Error::other("Hub binary content or digest changed"));
+                    }
+                    let chunk = &buf[carry..carry + n];
+                    hasher.update(chunk);
+                    if magic_len < 4 {
+                        let take = (4 - magic_len).min(chunk.len());
+                        magic[magic_len..magic_len + take].copy_from_slice(&chunk[..take]);
+                        magic_len += take;
+                    }
+                }
+                let total = carry + n;
+                let flush_len = if eof { total } else { total.saturating_sub(HEADER_LEN - 1) };
+                let mut pos = scan_from;
+                let mut last_match_end = scan_from;
+                while pos < flush_len && pos + HEADER_LEN <= total {
+                    if let Some(rel) = memchr::memmem::find(&buf[pos..total], b"x-") {
+                        let start = pos + rel;
+                        if start >= flush_len || start + HEADER_LEN > total {
+                            break;
+                        }
+                        let candidate = &buf[start..start + HEADER_LEN];
+                        if candidate == DEFAULT_CSRF_HEADER || is_framed_header(candidate) {
+                            let current: [u8; HEADER_LEN] = candidate.try_into().expect("fixed-size header");
+                            match old_anchor {
+                                Some(previous) if previous != current => {
+                                    return Err(io::Error::other("Ambiguous Hub CSRF header anchors"));
+                                }
+                                None => old_anchor = Some(current),
+                                _ => {}
+                            }
+                            if current != desired {
+                                buf[start..start + HEADER_LEN].copy_from_slice(&desired);
+                            }
+                            pos = start + HEADER_LEN;
+                            last_match_end = pos;
+                        } else {
+                            pos = start + 1;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if flush_len > 0 {
+                    output.write_all(&buf[..flush_len])?;
+                }
+                if eof {
+                    break;
+                }
+                let rem = total - flush_len;
+                buf.copy_within(flush_len..total, 0);
+                carry = rem;
+                scan_from = last_match_end.saturating_sub(flush_len);
+            }
+
+            let source_sha256 = hex::encode(hasher.finalize());
+            if total_read != meta.len()
+                || magic_len < 4
+                || &magic != b"\x7fELF"
+                || (!expected_sha256.is_empty() && !source_sha256.eq_ignore_ascii_case(expected_sha256))
+            {
+                return Err(io::Error::other("Hub binary content or digest changed"));
+            }
+            if old_anchor.is_none() {
+                return Err(io::Error::other("Hub CSRF header anchor not found"));
+            }
             output.set_permissions(fs::Permissions::from_mode(0o700))?;
             output.sync_all()?;
             let img_meta = output.metadata()?;
@@ -228,14 +302,17 @@ impl PrivateHubImage {
             fs::rename(&meta_tmp_path, &meta_path)?;
             write_active_marker(&active_marker, b"active")?;
             File::open(destination)?.sync_all()?;
-            Ok::<(), io::Error>(())
+            Ok::<String, io::Error>(source_sha256)
         })();
-        if let Err(error) = result {
-            let _ = fs::remove_file(&tmp_path);
-            let _ = fs::remove_file(&meta_tmp_path);
-            let _ = fs::remove_file(&active_marker);
-            return Err(error);
-        }
+        let source_sha256 = match result {
+            Ok(digest) => digest,
+            Err(error) => {
+                let _ = fs::remove_file(&tmp_path);
+                let _ = fs::remove_file(&meta_tmp_path);
+                let _ = fs::remove_file(&active_marker);
+                return Err(error);
+            }
+        };
         Ok(Self { path, active_marker, remove_on_drop: true, owner_marker: None, reused: false, source_sha256 })
     }
 
@@ -333,5 +410,24 @@ mod tests {
             .any(|v| v == b"x-ag123456789abc_9qx"));
         drop(rotated);
         assert!(!PrivateHubImage::has_active_marker(dir.path()).unwrap());
+    }
+
+    #[test]
+    fn streaming_patch_handles_anchor_across_chunk_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let source = dir.path().join("boundary-agy");
+        let mut original = vec![b'A'; STREAM_CHUNK + 64];
+        original[..4].copy_from_slice(b"\x7fELF");
+        let split = STREAM_CHUNK - 10;
+        original[split..split + HEADER_LEN].copy_from_slice(DEFAULT_CSRF_HEADER);
+        fs::write(&source, &original).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
+        let lease = HubLease::acquire(dir.path()).unwrap();
+        let expected_digest = hex::encode(Sha256::digest(&original));
+        let image = PrivateHubImage::prepare(&source, &expected_digest, dir.path(), "abcdefghijkl", &lease).unwrap();
+        let patched = fs::read(image.path()).unwrap();
+        assert_eq!(patched.len(), original.len());
+        assert_eq!(&patched[split..split + HEADER_LEN], b"x-agabcdefghijkl_9qx");
     }
 }

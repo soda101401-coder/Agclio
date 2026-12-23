@@ -50,6 +50,7 @@ const MESSAGE_LIMIT: usize = 64 * 1024 * 1024;
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const READY_ACK: &str = "AGCLIO_ACP_READY";
+pub(super) const STDIN_CHANNEL_CAPACITY: usize = 256;
 
 #[derive(Clone)]
 pub(crate) struct Host {
@@ -69,15 +70,26 @@ pub(crate) struct Host {
 struct LiveChannel {
     execution_id: String,
     profile: String,
-    stdin_tx: mpsc::UnboundedSender<String>,
+    stdin_tx: mpsc::Sender<String>,
     native: Option<native::Owner>,
     approval_flow: std::sync::Mutex<()>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
 }
 
 impl LiveChannel {
-    fn new(execution_id: String, profile: String, stdin_tx: mpsc::UnboundedSender<String>) -> Self {
+    fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<String>) -> Self {
         Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), pending: std::sync::Mutex::new(HashMap::new()) }
+    }
+
+    pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
+        self.stdin_tx.try_send(line).map_err(|err| match err {
+            mpsc::error::TrySendError::Full(_) => {
+                io::Error::new(io::ErrorKind::WouldBlock, "ACP stdio input queue is full")
+            }
+            mpsc::error::TrySendError::Closed(_) => {
+                io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed")
+            }
+        })
     }
 
     fn resolve_pending(&self, id: &RpcId, outcome: Result<Value, Value>) -> bool {
@@ -267,9 +279,7 @@ impl Host {
         let (tx, rx) = oneshot::channel();
         channel.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rpc_id.clone(), tx);
         let _pending = PendingRpc { channel: &channel, id: rpc_id };
-        if channel.stdin_tx.send(line).is_err() {
-            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"));
-        }
+        channel.try_send_stdin(line)?;
         let outcome = match timeout(timeout_dur, rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => return Err(io::Error::new(io::ErrorKind::BrokenPipe, format!("ACP stdio closed while waiting for {method}"))),
@@ -568,7 +578,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
         return;
     }
 
-    let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<String>();
+    let (stdin_tx, mut stdin_rx) = mpsc::channel::<String>(STDIN_CHANNEL_CAPACITY);
     host.channels
         .lock()
         .unwrap_or_else(|e| e.into_inner())

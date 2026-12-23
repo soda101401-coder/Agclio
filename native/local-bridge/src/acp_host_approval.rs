@@ -45,8 +45,7 @@ impl Host {
         if !owned {
             return Err(io::Error::new(io::ErrorKind::NotFound, "ACP approval is no longer pending for this session"));
         }
-        channel.stdin_tx.send(line)
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
+        channel.try_send_stdin(line)?;
         approvals.remove(&key);
         Ok(())
     }
@@ -159,8 +158,7 @@ impl Host {
 }
 
 fn send(channel: &LiveChannel, frame: Value) -> io::Result<()> {
-    channel.stdin_tx.send(frame.to_string())
-        .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))
+    channel.try_send_stdin(frame.to_string())
 }
 
 fn cancel_permission(channel: &LiveChannel, id: &RpcId) -> io::Result<()> {

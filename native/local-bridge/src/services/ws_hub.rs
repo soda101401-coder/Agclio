@@ -3,7 +3,8 @@ use axum::{
         ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
         State,
     },
-    response::IntoResponse,
+    http::{header::ORIGIN, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
 };
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
@@ -85,7 +86,15 @@ fn build_v1_envelope<T: Serialize>(
     })
 }
 
-pub async fn serve_ws(State(hub): State<WsHub>, ws: WebSocketUpgrade) -> impl IntoResponse {
+pub async fn serve_ws(
+    State(hub): State<WsHub>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if headers.contains_key(ORIGIN) {
+        return (StatusCode::FORBIDDEN, "Cross-origin WebSocket upgrades are not allowed")
+            .into_response();
+    }
     ws.max_message_size(WS_MAX_MESSAGE)
         .max_frame_size(WS_MAX_MESSAGE)
         .on_upgrade(move |socket| handle_socket(hub, socket))

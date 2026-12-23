@@ -155,7 +155,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
                 return;
             }
         };
-        let (stdin_tx, stdin_rx) = mpsc::unbounded_channel();
+        let (stdin_tx, stdin_rx) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
         let mut channel = LiveChannel::new(task_id.clone(), task_profile.clone(), stdin_tx);
         channel.native = Some(Owner {
             runtime_id,
@@ -339,7 +339,7 @@ async fn serve_native(
     id: String,
     profile: String,
     pipes: Pipes,
-    mut incoming: mpsc::UnboundedReceiver<String>,
+    mut incoming: mpsc::Receiver<String>,
     stop: watch::Receiver<bool>,
 ) {
     let (mut child, mut stdin, stdout, mut stderr) = pipes;
@@ -355,8 +355,7 @@ async fn serve_native(
                     if method != "session/request_permission" && !method.contains("elicitation") {
                         let channel = host.resolve_channel(&profile, None, Some(&id))?;
                         let error = encode_response_err(&rpc_id, -32601, "ACP client method not advertised");
-                        channel.stdin_tx.send(error.to_string())
-                            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
+                        channel.try_send_stdin(error.to_string())?;
                     }
                 }
             }

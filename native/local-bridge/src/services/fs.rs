@@ -14,7 +14,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     sync::atomic::{AtomicU64, Ordering},
-    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::PermissionsExt}},
+    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{OpenOptionsExt, PermissionsExt}}},
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -298,10 +298,10 @@ fn digest(bytes: &[u8]) -> String {
 pub(super) fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("missing parent"))?;
     fs::create_dir_all(parent)?;
-    let mode = fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o644);
+    let mode = fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
     let temp = parent.join(format!(".agclio-save-{}-{}", std::process::id(),
         TEMP_ID.fetch_add(1, Ordering::Relaxed)));
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&temp)?;
     let result = (|| {
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.write_all(content)?;

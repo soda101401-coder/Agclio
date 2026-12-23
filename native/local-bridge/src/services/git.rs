@@ -39,6 +39,82 @@ struct GitCommitLog {
     is_unpushed: bool,
 }
 
+fn is_allowed_git_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(char::is_control)
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return false;
+    }
+    if trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("ssh://")
+    {
+        return true;
+    }
+    // SCP-like SSH syntax: git@host:owner/repo.git
+    if let Some(rest) = trimmed.strip_prefix("git@") {
+        if let Some((host, path)) = rest.split_once(':') {
+            return !host.is_empty()
+                && !host.contains('/')
+                && !path.is_empty()
+                && !path.starts_with('-');
+        }
+    }
+    false
+}
+
+fn validate_standalone_path(raw: &str, allow_nonexistent_leaf: bool) -> Result<(), String> {
+    let Some(root) = super::git_runtime::standalone_root() else {
+        return Ok(());
+    };
+    let canon_root = std::fs::canonicalize(&root)
+        .map_err(|e| format!("projects root unavailable: {e}"))?;
+    let target = Path::new(raw);
+    if !target.is_absolute() {
+        return Err("project path must be absolute".to_owned());
+    }
+    let resolved = if target.exists() {
+        std::fs::canonicalize(target)
+            .map_err(|e| format!("invalid project path: {e}"))?
+    } else if allow_nonexistent_leaf {
+        let mut ancestor = target.parent();
+        let mut suffix = Vec::new();
+        if let Some(name) = target.file_name() {
+            suffix.push(name.to_os_string());
+        }
+        let base = loop {
+            let Some(cur) = ancestor else {
+                return Err("destination parent directory does not exist".to_owned());
+            };
+            if cur.exists() {
+                break std::fs::canonicalize(cur)
+                    .map_err(|e| format!("invalid destination parent: {e}"))?;
+            }
+            if let Some(name) = cur.file_name() {
+                suffix.push(name.to_os_string());
+            }
+            ancestor = cur.parent();
+        };
+        let mut combined = base;
+        for part in suffix.into_iter().rev() {
+            if part == ".." || part == "." {
+                return Err("destination path cannot contain relative segments".to_owned());
+            }
+            combined.push(part);
+        }
+        combined
+    } else {
+        return Err("project directory not found".to_owned());
+    };
+    if !resolved.starts_with(&canon_root) {
+        return Err("project path must reside inside projects root".to_owned());
+    }
+    Ok(())
+}
+
 async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
     let mut literal_args = vec!["--no-optional-locks", "--literal-pathspecs"];
     literal_args.extend_from_slice(args);
@@ -46,6 +122,7 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
     if let Some(result) = super::git_runtime::run_bound(dir, args).await {
         return result;
     }
+    validate_standalone_path(dir, false)?;
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -252,8 +329,22 @@ pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
         return (StatusCode::NOT_IMPLEMENTED, Json(json!({"success": false, "error": "Clone is not yet migrated to the selected runtime"}))).into_response();
     }
+    if !is_allowed_git_url(&req.url) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "Unsupported or invalid git repository URL"})),
+        )
+            .into_response();
+    }
+    if let Err(err) = validate_standalone_path(&req.destination, true) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"success": false, "error": err})),
+        )
+            .into_response();
+    }
     let output = Command::new("git")
-        .args(["clone", "--", &req.url, &req.destination])
+        .args(["clone", "--", req.url.trim(), &req.destination])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .await;
@@ -306,7 +397,14 @@ pub struct GitSetConfigReq {
 }
 
 pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
-    let scope = if req.is_global { "--global" } else { "--local" };
+    if req.is_global {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"success": false, "error": "Modifying global git config is not allowed"})),
+        )
+            .into_response();
+    }
+    let scope = "--local";
     let pairs = [
         ("user.name", req.user_name),
         ("user.email", req.user_email),
@@ -322,8 +420,12 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
         }
     }
     if let Some(url) = req.remote_url.filter(|url| !url.trim().is_empty()) {
-        if url.starts_with('-') || url.chars().any(char::is_control) {
-            return action_response(Err("invalid remote URL".into()));
+        if !is_allowed_git_url(&url) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"success": false, "error": "invalid remote URL"})),
+            )
+                .into_response();
         }
         let remotes = match run_git(&req.project, &["remote"]).await {
             Ok((true, out, _)) => out,
@@ -686,5 +788,20 @@ pub async fn git_commit_content(Query(q): Query<GitCommitQuery>) -> Response {
         Ok((false,_,error)) if error.contains("does not exist in") =>
             (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error}))).into_response(),
         other=>action_response(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_only_safe_git_url_schemes() {
+        assert!(is_allowed_git_url("https://github.com/org/repo.git"));
+        assert!(is_allowed_git_url("ssh://git@github.com/org/repo.git"));
+        assert!(is_allowed_git_url("git@github.com:org/repo.git"));
+        assert!(!is_allowed_git_url("file:///etc/passwd"));
+        assert!(!is_allowed_git_url("ext::sh -c id"));
+        assert!(!is_allowed_git_url("--upload-pack=evil"));
     }
 }

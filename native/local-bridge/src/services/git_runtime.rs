@@ -60,6 +60,7 @@ pub struct GitRuntime {
 
 tokio::task_local! {
     static BINDING: Arc<Binding>;
+    static STANDALONE_ROOT: PathBuf;
 }
 
 impl GitRuntime {
@@ -147,7 +148,9 @@ impl GitRuntime {
     pub async fn route(State(state): State<Self>, request: Request, next: Next) -> Response {
         if state.core.is_none() {
             // Standalone bridge running directly in a Linux environment.
-            return next.run(request).await;
+            return STANDALONE_ROOT
+                .scope(state.root.clone(), next.run(request))
+                .await;
         }
         let generation = request.headers().get("x-agclio-git-generation")
             .and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
@@ -199,6 +202,10 @@ impl Binding{
 
 fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"success": false, "error": message}))).into_response()
+}
+
+pub(super) fn standalone_root() -> Option<PathBuf> {
+    STANDALONE_ROOT.try_with(Clone::clone).ok()
 }
 
 pub async fn run_bound(dir: &str, args: &[&str]) -> Option<Result<(bool, String, String), String>> {

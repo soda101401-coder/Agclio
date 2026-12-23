@@ -1,6 +1,6 @@
 use axum::{
     extract::{Request, State},
-    http::{header::RETRY_AFTER, HeaderMap, HeaderName, StatusCode},
+    http::{header::{ORIGIN, RETRY_AFTER}, HeaderMap, HeaderName, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -91,6 +91,16 @@ pub(crate) async fn require_auth(
     request: Request,
     next: Next,
 ) -> Response {
+    if request.headers().contains_key(ORIGIN) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "forbidden_origin",
+                "message": "Cross-origin browser requests are not allowed on the local bridge"
+            })),
+        )
+            .into_response();
+    }
     if auth.accepts(request.headers()) {
         return next.run(request).await;
     }

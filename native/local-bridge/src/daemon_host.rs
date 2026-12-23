@@ -680,11 +680,119 @@ pub(crate) fn strip_ansi(input: &str) -> String {
     out
 }
 
+fn is_secret_delim(b: u8) -> bool {
+    b.is_ascii_whitespace()
+        || matches!(b, b'&' | b'"' | b'\'' | b')' | b']' | b'}' | b',' | b';' | b'>' | b'#')
+}
+
+fn redact_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for line in input.split_inclusive('\n') {
+        let trimmed_start = line.trim_start();
+        let lower_head = trimmed_start.to_ascii_lowercase();
+        if ["authorization:", "cookie:", "set-cookie:", "x-api-key:"]
+            .iter()
+            .any(|prefix| lower_head.starts_with(prefix))
+        {
+            if let Some(colon) = line.find(':') {
+                out.push_str(&line[..=colon]);
+                out.push_str(" [REDACTED]");
+                if line.ends_with("\r\n") {
+                    out.push_str("\r\n");
+                } else if line.ends_with('\n') {
+                    out.push('\n');
+                }
+                continue;
+            }
+        }
+        let bytes = line.as_bytes();
+        let lower = line.to_ascii_lowercase();
+        let lower_bytes = lower.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if lower_bytes[i..].starts_with(b"bearer ") {
+                let mut val_start = i + 7;
+                while val_start < bytes.len() && bytes[val_start] == b' ' {
+                    val_start += 1;
+                }
+                let mut val_end = val_start;
+                while val_end < bytes.len() && !is_secret_delim(bytes[val_end]) {
+                    val_end += 1;
+                }
+                if val_end > val_start {
+                    out.push_str(&line[i..val_start]);
+                    out.push_str("[REDACTED]");
+                    i = val_end;
+                    continue;
+                }
+            }
+            if bytes[i..].starts_with(b"sk-")
+                && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            {
+                let mut end = i + 3;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-' || bytes[end] == b'_')
+                {
+                    end += 1;
+                }
+                if end - i >= 16 {
+                    out.push_str("sk-[REDACTED]");
+                    i = end;
+                    continue;
+                }
+            }
+            let mut matched_key = None;
+            for key in [
+                "access_token=",
+                "refresh_token=",
+                "api_key=",
+                "apikey=",
+                "token=",
+                "secret=",
+                "password=",
+                "code=",
+            ] {
+                if lower_bytes[i..].starts_with(key.as_bytes())
+                    && (i == 0
+                        || matches!(
+                            bytes[i - 1],
+                            b'?' | b'&' | b';' | b' ' | b'\t' | b'"' | b'\'' | b'(' | b'[' | b','
+                        ))
+                {
+                    matched_key = Some(key.len());
+                    break;
+                }
+            }
+            if let Some(klen) = matched_key {
+                let val_start = i + klen;
+                let mut val_end = val_start;
+                while val_end < bytes.len() && !is_secret_delim(bytes[val_end]) {
+                    val_end += 1;
+                }
+                if val_end > val_start {
+                    out.push_str(&line[i..val_start]);
+                    out.push_str("[REDACTED]");
+                    i = val_end;
+                    continue;
+                }
+            }
+            let ch = line[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 fn with_tail_lines(error: io::Error, tail: &VecDeque<String>) -> io::Error {
     if tail.is_empty() {
         return error;
     }
-    let summary = tail.iter().cloned().collect::<Vec<_>>().join("\n");
+    let summary = tail
+        .iter()
+        .map(|line| redact_secrets(line))
+        .collect::<Vec<_>>()
+        .join("\n");
     io::Error::new(error.kind(), format!("{error}; recent output:\n{summary}"))
 }
 
@@ -789,12 +897,14 @@ async fn capture_output<P: ReadinessProbe>(
             &err[..count]
         };
         if remaining > 0 {
-            let retained = remaining.min(data.len());
+            let redacted = redact_secrets(&String::from_utf8_lossy(data));
+            let redacted_bytes = redacted.as_bytes();
+            let retained = remaining.min(redacted_bytes.len());
             remaining -= retained;
-            if log.write_all(&data[..retained]).await.is_err() {
+            if log.write_all(&redacted_bytes[..retained]).await.is_err() {
                 remaining = 0;
             }
-            if remaining == 0 && retained < data.len() {
+            if remaining == 0 && retained < redacted_bytes.len() {
                 let notice = if log_max_bytes == DEFAULT_LOG_MAX_BYTES {
                     "\n[Agclio: startup output truncated at 2 MiB]\n".to_owned()
                 } else {
@@ -824,6 +934,22 @@ mod tests {
 
         let osc_st = "\x1b]0;Window Title\x1b\\Body";
         assert_eq!(strip_ansi(osc_st), "Body");
+    }
+
+    #[test]
+    fn redacts_tokens_and_auth_headers_in_output() {
+        assert_eq!(
+            redact_secrets("Ready: http://127.0.0.1:41234/?token=abc123&mode=dev"),
+            "Ready: http://127.0.0.1:41234/?token=[REDACTED]&mode=dev"
+        );
+        assert_eq!(
+            redact_secrets("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\n"),
+            "Authorization: [REDACTED]\n"
+        );
+        assert_eq!(
+            redact_secrets("used Bearer secret-tok and sk-1234567890abcdef1234"),
+            "used Bearer [REDACTED] and sk-[REDACTED]"
+        );
     }
 
     #[test]
