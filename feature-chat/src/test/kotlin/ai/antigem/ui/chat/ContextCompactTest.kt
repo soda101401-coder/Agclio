@@ -3,7 +3,8 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionState
+import ai.antigem.data.agent.acp.AcpTranscript
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
@@ -62,8 +63,8 @@ class ContextCompactTest {
             commands = listOf(AgentControlChoice("compact", "/compact")))
         for (agent in AgentKind.entries) {
             val owner = chat.copy(agent = agent, acpProvider = provider.id)
-            val session = AcpChatBackend.SessionState(AcpChatBackend.Transcript(owner, provider, history), connected = true)
-            fun action(c: AgentChatControls = controls, s: AcpChatBackend.SessionState = session) =
+            val session = AcpSessionState(AcpTranscript(owner, provider, history), connected = true)
+            fun action(c: AgentChatControls = controls, s: AcpSessionState = session) =
                 contextCompact(owner, history, listOf(compact), false, c, s)!!
             assertTrue(action().enabled)
             assertFalse(action().openCodeSnapshot)

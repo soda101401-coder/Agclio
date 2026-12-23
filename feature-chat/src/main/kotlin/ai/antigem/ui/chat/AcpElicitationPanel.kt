@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpElicitation
 import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.ui.draw.clip
@@ -40,7 +40,7 @@ import androidx.compose.animation.expandHorizontally
 
 @Composable
 internal fun AcpElicitationPanel(
-    request: AcpChatBackend.Elicitation,
+    request: AcpElicitation,
     attributedSessionId: String? = null,
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {

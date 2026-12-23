@@ -137,7 +137,7 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
         ai.antigem.domain.model.ModelGroupPrefs.pillWindow(ai.antigem.domain.model.QuotaAgent.CLAUDE)
     ) { modelId, live, usage, overrides, pill ->
         // plan limits belong to Claude's own models; a custom provider's model has none
-        if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(modelId).isNotEmpty()) return@combine emptyList()
+        if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine emptyList()
         val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, live)
         val group = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
         listOfNotNull(group?.toModelQuota(modelId, pill))
@@ -174,7 +174,7 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
     val application = getApplication<Application>()
     ModelGroupPrefs.init(application)
     return when (backend) {
-        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(model.id).isNotEmpty()) {
+        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
         } else combine(claudeBackend.rateLimits, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { limits, usage, overrides ->
             val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
@@ -302,7 +302,7 @@ internal fun ChatViewModel.isFocusedNativeOptionsBackendImpl(backend: AgentChatO
 internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
     if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
     when (backend) {
-        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
+        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
         codexBackend -> {
             if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
             if (conversationId != null && codexBackend.nativeRuntimeId(conversationId) != null)

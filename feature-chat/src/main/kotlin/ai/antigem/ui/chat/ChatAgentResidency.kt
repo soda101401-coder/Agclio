@@ -4,8 +4,6 @@ import ai.antigem.data.agent.BackgroundChatTurn
 import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpRuntimeIdleCandidate
-import ai.antigem.data.agent.acp.reclaimRuntimeIdle
-import ai.antigem.data.agent.acp.runtimeIdleCandidates
 import ai.antigem.data.agent.dsh.ensureLocalRpcReady
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamSessionStatus

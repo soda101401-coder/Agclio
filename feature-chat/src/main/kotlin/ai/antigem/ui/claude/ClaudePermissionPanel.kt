@@ -1,7 +1,7 @@
 package ai.antigem.ui.claude
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.ClaudeTranscript
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.agents.ApprovalChoice
@@ -20,7 +20,7 @@ import kotlinx.serialization.json.contentOrNull
  * suggestions / deny with feedback) and plan approval (ExitPlanMode). Questions (AskUserQuestion) go to the
  * question panel instead.
  */
-fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.PendingPermission>, backend: ClaudeChatBackend): List<ApprovalItem> =
+fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.PendingPermission>, backend: ClaudeSessionFacade): List<ApprovalItem> =
     pending.map { p ->
         if (p.toolName == "ExitPlanMode") {
             ApprovalItem(

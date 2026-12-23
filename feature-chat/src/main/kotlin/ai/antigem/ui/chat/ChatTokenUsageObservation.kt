@@ -6,7 +6,6 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
-import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
@@ -104,7 +103,6 @@ private fun boundTokenObservations(
 
 private fun AgentChatBackend.boundUsageRuntime(context: Context, id: String): String? = when (this) {
     is RustAgentChatBackend -> if (provider == ProviderId.AGY) LocalServerManager.agyHubCascadeRuntimeId(context, id) else null
-    is ClaudeChatBackend -> nativeRuntimeId(id)
     is CodexChatBackend -> nativeRuntimeId(id)
     is DshChatBackend -> nativeRuntimeId(id)
     is OpenCodeChatBackend -> nativeRuntimeId(id)

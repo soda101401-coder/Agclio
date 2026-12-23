@@ -3,7 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionState
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.SlashCommandsCache
@@ -49,7 +49,7 @@ internal fun AgentChatControls?.liveAcpCommands(id: String?) =
 // Both entry points use the actual owner. An ACP conversation may carry a native agent badge.
 internal fun contextCompact(
     conv: Conversation?, messages: List<ChatMessage>, commands: List<SlashCommandItem>,
-    busy: Boolean, controls: AgentChatControls? = null, acp: AcpChatBackend.SessionState? = null,
+    busy: Boolean, controls: AgentChatControls? = null, acp: AcpSessionState? = null,
     hubScope: SlashCommandsCache.Scope? = null,
 ): ContextCompact? {
     if (conv == null || conv.readOnly || conv.paseo || conv.id.isBlank() ||

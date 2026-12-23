@@ -4,7 +4,7 @@ import android.app.Application
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
@@ -119,7 +119,7 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val preferences = remember(context) { AcpPreferences.get(context) }
-    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val builtIn = AcpPreferences.builtIn(agent)
     val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
     val options = buildList {
@@ -185,7 +185,7 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
 internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = true) {
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
-    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val allProviders by preferences.providers.collectAsState()
     val sessions by backend.sessions.collectAsState()
     val installStates by AcpAgentInstaller.states.collectAsState()
@@ -594,7 +594,7 @@ fun AgyAcpPermissionControl() {
     if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
-    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val fullAccess by preferences.agyFullAccessState.collectAsState()
     val sessions by backend.sessions.collectAsState()
     val canChange = sessions.let { backend.canReloadAgyPermissions() }

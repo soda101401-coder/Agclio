@@ -28,9 +28,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -466,4 +469,16 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             return true
         }
     }
+}
+
+private fun buildTeamMcpConfig(endpoint: ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint): JsonObject = buildJsonObject {
+    put("mcpServers", buildJsonObject {
+        put("agclio_team", buildJsonObject {
+            put("type", "http")
+            put("url", endpoint.url)
+            put("headers", buildJsonObject {
+                endpoint.headers.forEach { (name, value) -> put(name, value) }
+            })
+        })
+    })
 }

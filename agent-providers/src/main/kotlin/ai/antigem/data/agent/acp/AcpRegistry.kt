@@ -52,7 +52,7 @@ data class AcpCatalogEntry(
         }
 }
 
-internal object AcpRegistry {
+object AcpRegistry {
     private const val ENDPOINT = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val CACHE_FILE_NAME = "acp_registry_v1.json"

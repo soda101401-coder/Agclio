@@ -276,7 +276,7 @@ internal fun AgentComposerRequests(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
     activeControls: ai.antigem.data.agent.AgentChatControls?,
-    acpQuestion: ai.antigem.data.agent.acp.AcpChatBackend.Elicitation?,
+    acpQuestion: ai.antigem.data.agent.acp.AcpElicitation?,
     acpSessionId: String?,
     onDockedQuestionChanged: (String?) -> Unit,
 ): ai.antigem.domain.model.AgentRunPhase? {

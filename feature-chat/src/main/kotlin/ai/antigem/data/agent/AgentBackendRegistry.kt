@@ -1,6 +1,6 @@
 package ai.antigem.data.agent
 
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.toProviderId
@@ -24,7 +24,7 @@ class AgentBackendRegistry(
     private val claude: AgentChatBackend,
     private val openCode: AgentChatBackend,
     private val codex: AgentChatBackend,
-    val acp: AcpChatBackend,
+    val acp: AcpSessionFacade,
     private val dsh: AgentChatBackend? = null,
     val rustHub: RustSessionHub? = null,
     private val rustProviders: Set<ProviderId> = ProviderId.entries.toSet(),

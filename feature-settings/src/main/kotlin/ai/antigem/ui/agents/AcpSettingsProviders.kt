@@ -3,7 +3,9 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpProbe
+import ai.antigem.data.agent.acp.AcpSessionFacade
+import ai.antigem.data.agent.acp.AcpSessionState
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
@@ -73,7 +75,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 internal fun AcpBuiltInModesCard(
     enabledList: List<AgentKind>,
     preferences: AcpPreferences,
-    backend: AcpChatBackend,
+    backend: AcpSessionFacade,
     discovered: List<AcpProvider>,
     registryLoaded: Boolean,
     checking: Boolean,
@@ -202,12 +204,12 @@ internal fun AcpBuiltInModesCard(
 internal fun AcpInstalledProvidersSection(
     providers: List<AcpProvider>,
     catalogById: Map<String, AcpCatalogEntry>,
-    sessions: Map<String, AcpChatBackend.SessionState>,
+    sessions: Map<String, AcpSessionState>,
     installStates: Map<String, AcpInstallState>,
-    providerProbes: Map<String, AcpChatBackend.Probe>,
+    providerProbes: Map<String, AcpProbe>,
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
-    backend: AcpChatBackend,
+    backend: AcpSessionFacade,
     checking: Boolean,
     onRunAction: (suspend () -> String) -> Unit,
     onOpenDetail: (AcpProvider) -> Unit,

@@ -5,7 +5,6 @@ import ai.antigem.data.agent.BackgroundChatTurn
 import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.agent.BackgroundTurnReceipt
 import ai.antigem.data.agent.LiveBackgroundTurn
-import ai.antigem.data.agent.acp.captureBackgroundTurn as captureAcpTurn
 import ai.antigem.data.agent.codex.captureBackgroundTurn as captureCodexTurn
 import ai.antigem.data.agent.codex.readBackgroundTurn
 import ai.antigem.data.local.RustCodexRuntime
@@ -95,7 +94,7 @@ internal fun rememberChatBackgroundMenuAction(
     var offered by remember(chat.id, chat.sessionId, chat.workspaceUri, modelId, generation,
         snapshot.startedAtMs, nativeForeground, worthChecking) { mutableStateOf<LiveBackgroundTurn?>(null) }
 
-    suspend fun capture(): LiveBackgroundTurn? = if (isAcp) viewModel.acpBackend.captureAcpTurn(chat, modelId)
+    suspend fun capture(): LiveBackgroundTurn? = if (isAcp) viewModel.acpBackend.captureBackgroundTurn(chat, modelId)
         else viewModel.codexBackend.captureCodexTurn(chat, modelId)
 
     fun stillFocused(): Boolean {

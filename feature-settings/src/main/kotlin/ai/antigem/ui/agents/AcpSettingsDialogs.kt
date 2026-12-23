@@ -1,7 +1,8 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpAuthMethod
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LinuxBrowserBridge
 import ai.antigem.data.local.LocalPtySession
@@ -194,7 +195,7 @@ internal fun AcpEditProviderDialog(
 @Composable
 internal fun AcpAccountDialog(
     provider: AcpProvider,
-    backend: AcpChatBackend,
+    backend: AcpSessionFacade,
     onDismiss: () -> Unit,
     onConfigureEnv: () -> Unit,
 ) {
@@ -273,7 +274,7 @@ internal fun AcpAccountDialog(
         }
     }
 
-    fun openTerminalLogin(method: AcpChatBackend.AuthMethod?) = launchAction(R.string.agclio_acp_dialog_terminal_start) {
+    fun openTerminalLogin(method: AcpAuthMethod?) = launchAction(R.string.agclio_acp_dialog_terminal_start) {
         val selected = RuntimeEnvironments.current(context)
         val cmd = backend.buildTerminalLoginCommand(selected, provider, method)
         val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"

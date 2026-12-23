@@ -83,7 +83,7 @@ private fun AgyMcpReadOnlyDialog(title: String, onDismiss: () -> Unit, content: 
 internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: String?,
     configuredServers: Set<String> = emptySet()) {
     val context = LocalContext.current
-    val backend = remember(context) { ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application) }
+    val backend = remember(context) { ai.antigem.data.agent.acp.AcpSessionFacade.get(context.applicationContext as android.app.Application) }
     val sessions by backend.sessions.collectAsState()
     val account by backend.agyAcpAccount.collectAsState()
     val records = remember(sessions, account, snapshot, server, configuredServers) {

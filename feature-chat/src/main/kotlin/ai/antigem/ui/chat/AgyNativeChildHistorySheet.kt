@@ -12,7 +12,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AgyNativeChildSnapshot
 import ai.antigem.data.agent.acp.AcpNativeChildEntry
 import ai.antigem.data.agent.acp.AcpNativeChildSession
@@ -62,7 +62,7 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
-internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
+internal fun AgyNativeChildHistorySheet(backend: AcpSessionFacade, conversationId: String,
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val resources = LocalResources.current
     val sessions by backend.sessions.collectAsStateWithLifecycle()

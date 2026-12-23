@@ -2,7 +2,7 @@ package ai.antigem.ui.agents
 
 import android.app.Application
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalServerManager
@@ -55,7 +55,7 @@ private data class AgyAccountRowItem(
 @Composable
 internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {}) {
     val context = LocalContext.current
-    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))

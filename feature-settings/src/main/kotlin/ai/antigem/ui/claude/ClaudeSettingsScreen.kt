@@ -2,7 +2,7 @@ package ai.antigem.ui.claude
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeAccountManager
-import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudePreferences
 import ai.antigem.data.agent.claude.ClaudeStatus
@@ -44,7 +44,7 @@ enum class ClaudeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 class ClaudeSettingsDeps(
     val account: ClaudeAccountManager,
     val config: ClaudeConfigManager,
-    val backend: ClaudeChatBackend,
+    val backend: ClaudeSessionFacade,
     val prefs: ClaudePreferences
 )
 

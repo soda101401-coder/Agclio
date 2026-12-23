@@ -1,7 +1,7 @@
 package ai.antigem.ui.claude
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.ClaudeFetchRaw
 import ai.antigem.data.agent.claude.ClaudeModelsMapping
 import ai.antigem.data.agent.claude.ClaudeProvider
@@ -85,7 +85,7 @@ private fun parsePairs(text: String, separator: Char, invalidMessage: String): P
 @Composable
 internal fun ProviderEditor(
     initial: ClaudeProvider,
-    backend: ClaudeChatBackend,
+    backend: ClaudeSessionFacade,
     note: String?,
     onDismiss: () -> Unit,
     onSave: (ClaudeProvider, (String?) -> Unit) -> Unit

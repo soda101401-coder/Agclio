@@ -3,7 +3,8 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpProbe
+import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
@@ -72,10 +73,10 @@ internal fun AcpProviderDetailPage(
     catalogEntry: AcpCatalogEntry?,
     runningSessions: Int,
     installState: AcpInstallState?,
-    cachedProbe: AcpChatBackend.Probe?,
+    cachedProbe: AcpProbe?,
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
-    backend: AcpChatBackend,
+    backend: AcpSessionFacade,
     onBack: () -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
     onEdit: (AcpProvider) -> Unit,

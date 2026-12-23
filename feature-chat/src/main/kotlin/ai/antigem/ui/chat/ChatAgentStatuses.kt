@@ -47,7 +47,7 @@ internal data class ChatSettingsRequest(
 
 @Composable
 internal fun agyAcpStatusEntry(
-    account: ai.antigem.data.agent.acp.AcpChatBackend.AgyAcpAccount?,
+    account: ai.antigem.data.agent.acp.AgyAcpAccount?,
     overview: Boolean,
     signingIn: Boolean = false,
     onSignIn: (() -> Unit)? = null,
@@ -106,9 +106,9 @@ internal data class ChatAgentStatuses(
     val isAgyAcpChat: Boolean,
     val agyNotInstalled: Boolean,
     val agyAuthInfo: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo,
-    val observedAgyAcpAccount: ai.antigem.data.agent.acp.AcpChatBackend.AgyAcpAccount?,
+    val observedAgyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyAcpSessionRuntimeId: String?,
-    val agyAcpAccount: ai.antigem.data.agent.acp.AcpChatBackend.AgyAcpAccount?,
+    val agyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyHubEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val agyEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val claudeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
@@ -268,7 +268,7 @@ internal fun rememberChatAgentStatuses(
         ?: if (claudeSessionOwner == null) ai.antigem.data.agent.claude.ClaudeStatus.ERROR else ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
         else claudeState
     val claudeChatState = if (
-        ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selectedModelId).isNotEmpty() &&
+        ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(selectedModelId).isNotEmpty() &&
         (claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
     ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeOwnerState
     val claudeForeignRuntime = claudeBound && claudeSessionOwner != runtimeSelection.id

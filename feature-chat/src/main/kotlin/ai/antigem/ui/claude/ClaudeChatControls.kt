@@ -70,7 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudeAccountManager
-import ai.antigem.data.agent.claude.ClaudeChatBackend
+import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.contextLabel
 import ai.antigem.data.agent.claude.thinkingLabel
 import ai.antigem.data.agent.claude.ClaudeQuotaGroups
@@ -89,7 +89,7 @@ private fun compactTokens(n: Long): String = when {
 /** Model picker for Claude chats: CLI models, provider models and plan quota groups. */
 @Composable
 fun ClaudeModelSheet(
-    backend: ClaudeChatBackend,
+    backend: ClaudeSessionFacade,
     account: ClaudeAccountManager,
     onDismiss: () -> Unit
 ) {
@@ -121,7 +121,7 @@ fun ClaudeModelSheet(
 
     val signedOut = accountState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
     val rows = remember(signedOut, models) {
-        if (signedOut) emptyList() else models.filter { ClaudeChatBackend.providerOf(it.id).isEmpty() }
+        if (signedOut) emptyList() else models.filter { ClaudeSessionFacade.providerOf(it.id).isEmpty() }
             .map { Triple(it.id, it.displayName, it.description) }
     }
     val customSections = remember(providers) { providers.filter { it.models.isNotEmpty() } }
@@ -239,7 +239,7 @@ fun ClaudeModelSheet(
 /** Plan limits and this chat's cost (the `/usage` command). */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend, onDismiss: () -> Unit) {
+fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacade, onDismiss: () -> Unit) {
     val conversation by backend.currentConversation.collectAsState()
     val defaultUsage by account.usage.collectAsState()
     val defaultStatus by account.status.collectAsState()
@@ -259,7 +259,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
     val cost by backend.sessionCost.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
-    if (ClaudeChatBackend.providerOf(selected).isNotEmpty()) {
+    if (ClaudeSessionFacade.providerOf(selected).isNotEmpty()) {
         DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
             Column(
                 modifier = Modifier
@@ -346,7 +346,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
  * sent again without cache. A new chat is the recommended way; switching anyway unlocks after a short delay.
  */
 @Composable
-fun ClaudeProviderSwitchDialog(backend: ClaudeChatBackend) {
+fun ClaudeProviderSwitchDialog(backend: ClaudeSessionFacade) {
     val sw by backend.pendingProviderSwitch.collectAsState()
     val pending = sw ?: return
     val running by backend.isCurrentChatActivelyRunning.collectAsState()

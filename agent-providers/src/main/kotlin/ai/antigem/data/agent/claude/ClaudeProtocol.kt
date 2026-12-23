@@ -728,7 +728,7 @@ data class ClaudeExportResult(
 
 // ---------------------------------------------------------------- app-handled slash commands
 
-/** A slash command the app answers itself instead of sending it to Claude (see ClaudeChatBackend.appCommand). */
+/** A slash command the app answers itself instead of sending it to Claude (see ClaudeSessionFacade.appCommand). */
 sealed interface ClaudeAppCommand {
     data object Usage : ClaudeAppCommand
     data object Context : ClaudeAppCommand
@@ -914,3 +914,26 @@ fun ClaudeProvider.limitsOf(modelId: String): ClaudeModelLimits = limitsOf(model
 
 @Serializable
 data class ClaudeRestartProviderResponse(val success: Boolean = false, val restarted: Int = 0, val busy: Int = 0, val error: String? = null)
+
+fun ClaudeProviderModel.contextLabel(provider: ClaudeProvider? = null): String? {
+    val limits = provider?.limitsOf(this)
+    val ctx = limits?.context ?: context_length
+    val out = limits?.maxOutput ?: max_output_tokens
+    if (ctx <= 0) return null
+    return "${tokenLabel(ctx)} context" + if (out > 0) " · ${tokenLabel(out)} output" else ""
+}
+
+fun ClaudeProviderModel.thinkingLabel(provider: ClaudeProvider): String? {
+    val budget = provider.limitsOf(this).thinkingBudget
+    return when {
+        budget > 0 -> "thinking ${tokenLabel(budget.toLong())}"
+        thinking_mode == "off" -> "no thinking"
+        else -> null
+    }
+}
+
+fun tokenLabel(n: Long): String = when {
+    n >= 1_000_000 -> (n / 1_000_000.0).let { if (it % 1.0 == 0.0) "${it.toLong()}M" else String.format(java.util.Locale.US, "%.1fM", it) }
+    n >= 1000 -> "${(n + 500) / 1000}K"
+    else -> n.toString()
+}

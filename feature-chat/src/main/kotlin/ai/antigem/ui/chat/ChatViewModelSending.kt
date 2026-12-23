@@ -11,7 +11,6 @@ import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpFirstPrompt
 import ai.antigem.data.agent.acp.AcpOpeningSession
-import ai.antigem.data.agent.acp.openingSessionForFirstSend
 import ai.antigem.data.context.DotSessionProfile
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal

@@ -84,7 +84,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     val claudePrefs = ai.antigem.data.agent.claude.ClaudePreferences(application)
     internal val claudeClient = ai.antigem.data.agent.claude.ClaudeBridgeClient(context = application)
-    val claudeBackend = ai.antigem.data.agent.claude.ClaudeChatBackend(application, viewModelScope, store, claudePrefs, claudeClient, agentUiHooks)
+    val claudeBackend = ai.antigem.data.agent.claude.ClaudeSessionFacade(application, viewModelScope, claudePrefs, rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE), claudeClient)
     /** Claude account: sign-in state, plan usage, login / logout. */
     val claudeAccount = ai.antigem.data.agent.claude.ClaudeAccountManager(viewModelScope, claudeClient)
     /** Claude configuration: settings.json, permission rules, MCP, plugins, memory, CLI install. */
@@ -106,11 +106,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         providers.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
         acpPrefs.providers.value.filter { it.detectedRuntimeId == null })
-    val acpBackend = ai.antigem.data.agent.acp.AcpChatBackend.get(application)
+    val acpBackend = ai.antigem.data.agent.acp.AcpSessionFacade.get(application).also { it.bindRustBackend { rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP) } }
     val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
     internal val backendRegistry = AgentBackendRegistry(
         agy = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
-        claude = claudeBackend,
+        claude = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE),
         openCode = openCodeBackend,
         codex = codexBackend,
         acp = acpBackend,
@@ -209,7 +209,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpFallback: T,
         paseoFallback: T = acpFallback,
         acpControls: ((AgentChatControls) -> T)? = null,
-        acp: ((ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T)? = null,
+        acp: ((ai.antigem.data.agent.acp.AcpSessionState) -> T)? = null,
         started: SharingStarted = SharingStarted.Eagerly,
     ): StateFlow<T> {
         return displayRoute.flatMapLatest { (owner, agent, id) ->

@@ -95,7 +95,7 @@ internal fun AgyNativeConfigScreen(
         SettingsPageBody {
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
-                    ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
+                    ai.antigem.data.agent.acp.AcpSessionFacade.get(context.applicationContext as android.app.Application)
                 }
                 DsGroupedCard {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {

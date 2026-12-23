@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.team
 
 import android.app.Application
-import ai.antigem.data.agent.acp.AcpTeamAdapter
 import ai.antigem.data.agent.agy.AgyHubTeamProvider
 import ai.antigem.data.agent.claude.ClaudeTeamProvider
 import ai.antigem.data.agent.codex.CodexTeamProvider
@@ -160,7 +159,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val children = ConcurrentHashMap<String, Child>()
     private val inFlightRequests = ConcurrentHashMap.newKeySet<String>()
     private val providers = listOf<NativeTeamProvider>(
-        AcpTeamAdapter(app),
         CodexTeamProvider(app),
         ClaudeTeamProvider(app),
         OpenCodeTeamProvider(app),
