@@ -23,6 +23,7 @@ mod fs_guest;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
+mod mcp_protocol;
 pub mod mcp_team;
 pub mod team_control;
 pub(crate) mod shared_mcp;

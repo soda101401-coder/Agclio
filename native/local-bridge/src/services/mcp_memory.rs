@@ -1,3 +1,4 @@
+use super::mcp_protocol::negotiate_mcp_protocol_version;
 use axum::{
     extract::{Path as AxumPath, Query, State},
     http::{Method, StatusCode},
@@ -588,21 +589,6 @@ fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
 }
 
-fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) -> &'static str {
-    let requested = req
-        .get("params")
-        .and_then(|p| p.get("protocolVersion"))
-        .and_then(Value::as_str)
-        .or_else(|| headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()))
-        .map(str::trim);
-    match requested {
-        Some("2025-03-26") | None => "2025-03-26",
-        Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") => "2025-11-25",
-        Some("2026-07-28") | Some(_) => "2026-07-28",
-    }
-}
-
 fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
     mcp_json_ok(id, json!({
         "content": [{ "type": "text", "text": text }],
@@ -922,7 +908,7 @@ mod tests {
         );
         assert_eq!(
             negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2026-07-28"}}), &headers),
-            "2026-07-28"
+            "2025-11-25"
         );
     }
 }

@@ -230,7 +230,7 @@ async fn allow_spawn_false_hides_and_blocks_create_child_agent() {
         .await,
     )
     .await;
-    assert_eq!(init_2026["result"]["protocolVersion"], "2026-07-28");
+    assert_eq!(init_2026["result"]["protocolVersion"], "2025-11-25");
 
     let (_, list_body) = response_json(
         team_mcp(

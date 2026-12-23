@@ -2,6 +2,7 @@
 //! Bridges team orchestration tool calls from agent sessions to the host controller via `WsHub`
 //! and local token/pending/respond endpoints.
 
+use super::mcp_protocol::negotiate_mcp_protocol_version;
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -271,21 +272,6 @@ fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Resp
 
 fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
-}
-
-fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static str {
-    let requested = req
-        .get("params")
-        .and_then(|p| p.get("protocolVersion"))
-        .and_then(Value::as_str)
-        .or_else(|| headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()))
-        .map(str::trim);
-    match requested {
-        Some("2025-03-26") | None => "2025-03-26",
-        Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") => "2025-11-25",
-        Some("2026-07-28") | Some(_) => "2026-07-28",
-    }
 }
 
 fn mcp_tool_result(
