@@ -658,7 +658,7 @@ internal fun ChatWorkspacePicker(
                 selectedId = chatCloudId,
                 error = cloudError,
                 onSelect = { id ->
-                    viewModel.agyBackend.setNewChatCloudProject(id)
+                    viewModel.setNewAgyChatCloudProject(id)
                     onDismissProjectPicker()
                 }
             )

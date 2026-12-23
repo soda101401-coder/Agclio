@@ -1022,6 +1022,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun setDefaultPaseoSelection(provider: String, model: String?, profileId: String?) =
         paseoBackend.setDefaultPaseoSelection(provider, model, profileId)
     internal fun refreshPaseoProviders() = paseoBackend.refreshProviders()
+    internal val agyIsServerOnline get() = agyBackend.isServerOnline
+    internal val agyIsBridgeOnline get() = agyBackend.isBridgeOnline
+    internal val agyHubAuthInfo get() = agyBackend.agyAuthInfo
+    internal val agyEnabledModels get() = agyBackend.enabledModels
+    internal val agyAvailableModels get() = agyBackend.availableModels
+    internal fun forkAgyConversation(hubConversationId: String, targetStepIndex: Int) =
+        agyBackend.forkConversation(hubConversationId, targetStepIndex)
+    internal fun setNewAgyChatCloudProject(projectId: String?) =
+        agyBackend.setNewChatCloudProject(projectId)
+    internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
+    internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
+    internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
+    internal fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
+    internal suspend fun ensureAgyHubReadyForDictation(conversationId: String) =
+        agyBackend.ensureAgyHubReadyForDictation(conversationId)
+    internal suspend fun ensureAgyCascadeStartedForVoice(conversationId: String) =
+        agyBackend.ensureCascadeStartedForVoice(conversationId)
+    internal fun agyModelOfChat(conversationId: String) = agyBackend.modelOfChat(conversationId)
+    internal fun startAgyPersistentStream(cascadeId: String) = agyBackend.startPersistentStream(cascadeId)
+    internal suspend fun resolveReadyAgyHubForPrewarm(conversationId: String) =
+        agyBackend.resolveReadyAgyHubForPrewarm(conversationId)
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

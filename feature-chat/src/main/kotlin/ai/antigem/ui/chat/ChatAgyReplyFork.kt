@@ -36,7 +36,7 @@ internal fun rememberAgyReplyFork(
         { replyId ->
             if (hubConversationId != null) {
                 resolveAgyHubReplyStepIndex(messages, replyId)?.let { targetStepIndex ->
-                    { viewModel.agyBackend.forkConversation(hubConversationId, targetStepIndex) }
+                    { viewModel.forkAgyConversation(hubConversationId, targetStepIndex) }
                 }
             } else null
         }

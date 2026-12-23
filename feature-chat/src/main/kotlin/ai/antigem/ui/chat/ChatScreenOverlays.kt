@@ -94,12 +94,12 @@ internal fun ChatSettingsOverlay(
         SettingsDialog(
             isActive = isVisible && visible,
             authPreferences = viewModel.authPreferences,
-            agyIsServerOnline = viewModel.agyBackend.isServerOnline,
-            agyIsBridgeOnline = viewModel.agyBackend.isBridgeOnline,
-            agyAuthInfo = viewModel.agyBackend.agyAuthInfo,
+            agyIsServerOnline = viewModel.agyIsServerOnline,
+            agyIsBridgeOnline = viewModel.agyIsBridgeOnline,
+            agyAuthInfo = viewModel.agyHubAuthInfo,
             onClearAgyCsrfToken = { viewModel.agyHubClient.clearCsrfToken() },
-            onCancelAgyLogin = { viewModel.agyBackend.cancelAgyLogin() },
-            onLogoutAgyHub = { viewModel.agyBackend.logoutFromAgyHub() },
+            onCancelAgyLogin = { viewModel.cancelAgyLogin() },
+            onLogoutAgyHub = { viewModel.logoutFromAgyHub() },
             mcpManager = viewModel.mcpManager,
             pluginsManager = viewModel.pluginsManager,
             securityManager = viewModel.securityManager,
@@ -150,8 +150,8 @@ internal fun ChatSettingsOverlay(
                             AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
                             AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
                             AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
-                            AgentKind.AGY -> viewModel.agyBackend.enabledModels.value
-                                .ifEmpty { viewModel.agyBackend.availableModels.value }
+                            AgentKind.AGY -> viewModel.agyEnabledModels.value
+                                .ifEmpty { viewModel.agyAvailableModels.value }
                                 .ifEmpty { acpModelsFor("agy") }
                             AgentKind.DSH -> viewModel.dshBackend.availableModels.value
                         }

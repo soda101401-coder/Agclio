@@ -73,7 +73,7 @@ internal object TeamDotModelRouter {
         val options = mutableListOf<TeamDotModelOption>()
         enabled.forEach { kind ->
             val models = when (kind) {
-                AgentKind.AGY -> viewModel.agyBackend.availableModels.value
+                AgentKind.AGY -> viewModel.agyAvailableModels.value
                 AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
                 AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
                 AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
@@ -125,7 +125,7 @@ internal object TeamDotModelRouter {
     }
 
     private fun whenever(agentKind: AgentKind, viewModel: ChatViewModel): String = when (agentKind) {
-        AgentKind.AGY -> viewModel.agyBackend.availableModels.value.firstOrNull()?.id.orEmpty()
+        AgentKind.AGY -> viewModel.agyAvailableModels.value.firstOrNull()?.id.orEmpty()
         AgentKind.CODEX -> viewModel.codexBackend.availableModels.value.firstOrNull()?.id.orEmpty()
         AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value.firstOrNull()?.id.orEmpty()
         AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value.firstOrNull()?.id.orEmpty()

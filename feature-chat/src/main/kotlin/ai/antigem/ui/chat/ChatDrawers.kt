@@ -271,7 +271,7 @@ internal fun ChatHistoryDrawerHost(
                         onResult(false)
                     } else {
                         scope.launch {
-                            val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
+                            val hubUrl = viewModel.activeAgyHubUrl(conv.id)
                             val result = ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
                                 cascadeId = conv.id,
                                 stepIndex = stepIndex,
@@ -294,7 +294,7 @@ internal fun ChatHistoryDrawerHost(
                         onResult(false)
                     } else {
                         scope.launch {
-                            val hubUrl = viewModel.agyBackend.activeHubUrl(conv.id)
+                            val hubUrl = viewModel.activeAgyHubUrl(conv.id)
                             val result = ai.antigem.data.remote.services.AgyChatService.instance.handleCascadeUserInteraction(
                                 cascadeId = conv.id,
                                 stepIndex = stepIndex,
@@ -323,7 +323,7 @@ internal fun ChatHistoryDrawerHost(
                     ai.antigem.data.preferences.PinnedChats.setPinned(id, pinned)
                     val target = conversations.firstOrNull { it.id == id }
                     if (target != null && target.agent == AgentKind.AGY && !target.paseo && target.acpProvider == null) {
-                        viewModel.agyBackend.setPinned(id, pinned)
+                        viewModel.setAgyConversationPinned(id, pinned)
                     }
                 },
                 onClose = { scope.launch { drawerState.close() } },

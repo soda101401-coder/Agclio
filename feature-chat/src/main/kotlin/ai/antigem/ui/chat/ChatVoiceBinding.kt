@@ -175,11 +175,11 @@ internal fun rememberChatVoiceBinding(
     val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
         { wavBytes, _ ->
             withContext(Dispatchers.IO) {
-                val target = viewModel.agyBackend.ensureAgyHubReadyForDictation(currentConversationId.orEmpty())
+                val target = viewModel.ensureAgyHubReadyForDictation(currentConversationId.orEmpty())
                     .getOrElse { return@withContext Result.failure(it) }
                 val auth = viewModel.agyAuthInfo.value
-                val enabled = viewModel.agyBackend.enabledModels.value
-                val available = viewModel.agyBackend.availableModels.value
+                val enabled = viewModel.agyEnabledModels.value
+                val available = viewModel.agyAvailableModels.value
                 val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
                 val modelIds = (enabled.ifEmpty { available }).map { it.id }
                 val ready = AgyVoiceClient.isAgyDictationAvailable(
@@ -408,14 +408,14 @@ internal fun rememberChatVoiceBinding(
                     Result.failure(IllegalStateException("AGY native voice requires an active AGY Hub chat."))
                 } else {
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
-                    val started = viewModel.agyBackend.ensureCascadeStartedForVoice(cid)
+                    val started = viewModel.ensureAgyCascadeStartedForVoice(cid)
                         .getOrElse { return@VoiceModeSessionController Result.failure(it) }
                     if (!isOriginConversation() || !started.isCurrent()) {
                         return@VoiceModeSessionController Result.failure(
                             IllegalStateException("The original AGY voice connection is no longer active.")
                         )
                     }
-                    val modelId = viewModel.agyBackend.modelOfChat(started.conversationId)
+                    val modelId = viewModel.agyModelOfChat(started.conversationId)
                     val target = buildAgyVoiceTarget(
                         started.conversationId, modelId, started.hubUrl, started.localBinding,
                         isCurrent = { isOriginConversation() && started.isCurrent() },
@@ -426,7 +426,7 @@ internal fun rememberChatVoiceBinding(
             },
             onAgyConversationBound = { cascadeId ->
                 if (cascadeId.isNotBlank() && isOriginConversation()) {
-                    viewModel.agyBackend.startPersistentStream(cascadeId)
+                    viewModel.startAgyPersistentStream(cascadeId)
                 }
             },
             prepareCodexTransport = {
@@ -605,9 +605,9 @@ internal fun rememberChatVoiceBinding(
         withContext(Dispatchers.IO) {
             runCatching {
                 val cid = currentConversationId.orEmpty()
-                val (hubUrl, localBinding) = viewModel.agyBackend.resolveReadyAgyHubForPrewarm(cid)
+                val (hubUrl, localBinding) = viewModel.resolveReadyAgyHubForPrewarm(cid)
                     ?: return@runCatching
-                val modelId = viewModel.agyBackend.modelOfChat(cid)
+                val modelId = viewModel.agyModelOfChat(cid)
                 val target = buildAgyVoiceTarget(
                     cid = cid,
                     modelId = modelId,
