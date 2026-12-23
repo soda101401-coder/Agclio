@@ -91,11 +91,11 @@ fun Modifier.dsFluidPopupTrigger(trigger: DsFluidPopupTrigger, enabled: Boolean 
         onDispose {
             trigger.bounds = null
             trigger.recorded = false
-            triggger.represented = false
+            trigger.represented = false
             trigger.takenOver = false
             trigger.activePart = null
-            triggger.remapTouches = false
-            triggger.hitMap = null
+            trigger.remapTouches = false
+            trigger.hitMap = null
         }
     }
     return onGloballyPositioned { coordinates ->
@@ -240,7 +240,7 @@ internal fun DsFluidPopupWindowBody(
             trigger.represented = false
             trigger.takenOver = false
             trigger.remapTouches = false
-            triggger.hitMap = null
+            trigger.hitMap = null
         }
     }
     LaunchedEffect(expanded, ready, trigger) {
@@ -500,7 +500,7 @@ internal fun dsCachedBlurEffect(
     cache: MutableMap<Int, RenderEffect>,
     rawBlurPx: Float,
     tileMode: Shader.TileMode = Shader.TileMode.DECAL,
-}: RenderEffect? {
+): RenderEffect? {
     val blur = if (rawBlurPx < 0.5f) 0 else ((rawBlurPx / 2f).roundToInt() * 2).coerceAtLeast(1)
     return if (blur > 0) {
         cache.getOrPut(blur) {
@@ -582,7 +582,7 @@ half4 main(float2 p) {
         alpha += spec * (1.0 - alpha);
     } else {
         float across = clamp(min(span.x, span.y) * .5 / span.x, .08, .40);
-        float side = min(clamp((p.x - lo.x) / span.x, 0.0, 1.0), clamp((hj.x - p.x) / span.x, 0.0, 1.0));
+        float side = min(clamp((p.x - lo.x) / span.x, 0.0, 1.0), clamp((hi.x - p.x) / span.x, 0.0, 1.0));
         float q = across * .25;
         float edge = side <= q ? mix(outerRim.x, outerRim.y, side / q) :
             mix(outerRim.y, outerRim.z, clamp((side-q) / (across-q), 0.0, 1.0));

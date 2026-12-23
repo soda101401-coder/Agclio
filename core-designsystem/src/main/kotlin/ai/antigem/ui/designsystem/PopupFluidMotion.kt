@@ -186,7 +186,7 @@ internal fun popupFluidDistance(pose: PopupFluidPose, point: Offset): Float {
 private fun rectDistance(rect: Rect, r: Float, p: Offset): Float {
     val round = min(r, min(rect.width, rect.height) / 2f)
     val dx = abs(p.x - rect.center.x) - rect.width / 2f + round
-    val dy = abs(p.y - rect.center.y) - rect.height - 2f + round
+    val dy = abs(p.y - rect.center.y) - rect.height / 2f + round
     return hypot(max(dx, 0f), max(dy, 0f)) + min(max(dx, dy), 0f) - round
 }
 
