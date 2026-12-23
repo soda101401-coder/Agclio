@@ -24,14 +24,18 @@ import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
-import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.domain.chat.ProtoStepTranscriptMapper
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
 import android.app.Application
+import exa.language_server_pb.CascadeRunStatus
+import exa.language_server_pb.CortexStepStatus
 import exa.language_server_pb.MessageDeliveryStrategy
+import exa.language_server_pb.Step
+import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -195,7 +199,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
     ) : NativeTeamChild {
         override val id: String = cascadeId
         private val hubClient = AgyHubClient()
-        private val engine = TrajectoryEngine(app)
+        private val stepsByIndex = TreeMap<Int, Step>()
         private val hubUrl = AuthPreferences.currentHubUrl
         private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
 
@@ -231,7 +235,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 check(binding.isLive()) { "The original runtime is unavailable." }
                 pinned.verify()
                 started = true
-                engine.reset(id, force = true)
+                stepsByIndex.clear()
 
                 if (teamMcpEndpoint != null && mcpServerName == null) {
                     val plannedName = teamMcpEndpoint.headers["X-Agclio-Team-Session"]
@@ -355,7 +359,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
         ): NativeTeamOutcome? {
-            val initialUserCount = engine.toChatMessages(id).count { it.role == MessageRole.USER }
+            val initialUserCount = stepsByIndex.values.count(ProtoStepTranscriptMapper::isUserStep)
             var sawActivity = false
             var lastEmitted = ""
             var backoffMs = 500L
@@ -367,11 +371,37 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                     hubClient.streamAgentStateUpdates(id, hubUrl).collect { resp ->
                         backoffMs = 500L
                         val stateUpdate = resp.update ?: return@collect
-                        engine.ingestAgentStateUpdate(stateUpdate)
+                        val stepsUpdate = stateUpdate.main_trajectory_update?.steps_update
+                        if (stepsUpdate != null && stepsUpdate.steps.isNotEmpty()) {
+                            val indices = stepsUpdate.indices
+                            if (indices.isEmpty() || indices.firstOrNull() == 0) {
+                                stepsByIndex.clear()
+                            }
+                            stepsUpdate.steps.forEachIndexed { pos, step ->
+                                val idx = indices.getOrNull(pos) ?: pos
+                                stepsByIndex[idx] = step
+                            }
+                        }
 
-                        val phase = engine.runState.value.phase
-                        val active = engine.isRunning || engine.isWaitingInteraction || !engine.fullyIdle
-                        val messages = engine.toChatMessages(id)
+                        val orderedSteps = stepsByIndex.values.toList()
+                        val waitingStep = orderedSteps.lastOrNull(ProtoStepTranscriptMapper::isWaitingInteraction)
+                        val daemonActive = stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING ||
+                            stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_BUSY ||
+                            stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_CANCELING
+                        val hasErrorStep = orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
+                            stateUpdate.main_trajectory_update?.last_step_error != null
+                        val hasCanceledStep = orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED ||
+                            orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_INTERRUPTED
+                        val phase = when {
+                            waitingStep != null && ProtoStepTranscriptMapper.isAskInputStep(waitingStep) -> AgentRunPhase.WAITING_INPUT
+                            waitingStep != null -> AgentRunPhase.WAITING_APPROVAL
+                            daemonActive -> AgentRunPhase.RUNNING
+                            canceled || hasCanceledStep -> AgentRunPhase.CANCELED
+                            hasErrorStep -> AgentRunPhase.FAILED
+                            else -> AgentRunPhase.IDLE
+                        }
+                        val active = daemonActive || waitingStep != null || !stateUpdate.fully_idle
+                        val messages = ProtoStepTranscriptMapper.projectSteps(orderedSteps, id)
                         val userCount = messages.count { it.role == MessageRole.USER }
 
                         if (active || (waitForNewActivity && userCount > initialUserCount)) {

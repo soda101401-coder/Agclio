@@ -3,17 +3,12 @@ package ai.antigem.data.remote
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.services.*
-import ai.antigem.domain.chat.TrajectoryParser
 import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.domain.model.QuotaSummaryResponse
-import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -31,8 +26,22 @@ class AgyHubClient {
             coerceInputValues = true
         }
 
-        fun normalizeToolName(name: String): String =
-            TrajectoryParser.normalizeToolName(name)
+        fun normalizeToolName(name: String): String = when (name.lowercase().trim()) {
+            "web_search", "search_web", "search" -> "web_search"
+            "read_url", "read_url_content", "web_reader",
+            "open_browser_url", "read_browser_page", "capture_browser_screenshot",
+            "browser_get_dom", "list_browser_pages", "browser_refresh_page" -> "read_url"
+            "run_command", "terminal", "bash",
+            "shell_exec", "command_status", "send_command_input", "read_terminal", "execute_notebook" -> "bash"
+            "view_file", "viewfile", "view_code_item", "view_file_outline", "read_notebook" -> "view_file"
+            "edit_file", "modifyfile", "write_to_file", "replace_file_content", "codeaction",
+            "filechange", "file_change", "move", "delete_directory", "write_blob", "edit_notebook" -> "edit_file"
+            "list_dir", "listdirectory" -> "list_dir"
+            "find", "find_by_name", "tool_search" -> "find"
+            "grep_search", "code_search", "find_all_references" -> "grep_search"
+            "generate_image", "generateimage" -> "generate_image"
+            else -> name.lowercase().trim()
+        }
 
         fun updateModelRegistry(models: List<AiModel>) =
             AgyModelService.updateModelRegistry(models)
@@ -367,33 +376,7 @@ class AgyHubClient {
     ): Result<Unit> =
         projectService.updateProjectSettings(projectId, projectName, folderUris, autoExecutionPolicy, fileAccessPolicy, artifactReviewMode, sandboxMode, inheritGlobal, hubUrl)
 
-    // ==================== DOMAIN PARSERS ====================
-
-    fun findLastUserStepIndex(steps: JSONArray): Int =
-        TrajectoryParser.findLastUserStepIndex(steps)
-
-    fun parseStepsToChatMessages(stepsJson: String, conversationId: String): List<ChatMessage> =
-        TrajectoryParser.parseStepsToChatMessages(stepsJson, conversationId)
-
-    fun parseStepsArrayToChatMessages(
-        steps: JSONArray,
-        conversationId: String,
-        cascadeStatus: String = ""
-    ): List<ChatMessage> =
-        TrajectoryParser.parseStepsArrayToChatMessages(steps, conversationId, cascadeStatus)
-
-    fun extractToolCallFromStep(
-        step: JSONObject,
-        stepIndex: Int,
-        conversationId: String,
-        cascadeStatus: String = ""
-    ): ToolCall? =
-        TrajectoryParser.extractToolCallFromStep(step, stepIndex, conversationId, cascadeStatus)
-
-    fun extractStepError(step: JSONObject): String? =
-        TrajectoryParser.extractStepError(step)
-
-    // ==================== MCP MANAGEMENT ====================
+    // ==================== MCP MANAGEMENT =====================
 
     suspend fun getMcpServerStates(
         hubUrl: String = AuthPreferences.currentHubUrl

@@ -9,7 +9,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.core.content.FileProvider
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.domain.chat.ProtoStepTranscriptMapper
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import exa.language_server_pb.Step
@@ -50,7 +50,7 @@ internal suspend fun resolveConversationExportContent(
         return null
     }
     val steps = stepsRes.getOrThrow()
-    return steps to TrajectoryEngine().ingestStepsDirect(steps, conversationId)
+    return steps to ProtoStepTranscriptMapper.projectSteps(steps, conversationId)
 }
 
 data class SharedConversationData(
@@ -273,8 +273,7 @@ object ConversationShareHelper {
         }
 
         val messages = if (steps.isNotEmpty()) {
-            val engine = TrajectoryEngine()
-            engine.ingestStepsDirect(steps, conversationId)
+            ProtoStepTranscriptMapper.projectSteps(steps, conversationId)
         } else {
             fallbackMessages
         }
