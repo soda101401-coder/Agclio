@@ -46,7 +46,8 @@ private val pythonBuildVersion = Regex("""\d+\.\d+\.\d+\+\d{8}""")
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
     val downloadedBytes: Long? = null, val totalBytes: Long? = null, val extracting: Boolean = false,
-    val inventoryRevision: Long = 0, val retryInstall: Boolean = false, val requestedVersion: String? = null)
+    val inventoryRevision: Long = 0, val retryInstall: Boolean = false, val requestedVersion: String? = null,
+    val repositoryJobId: String? = null)
 
 data class SharedToolRelease(val version: String, val bytes: Long)
 data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>, val cacheBytes: Long = 0) {
@@ -119,7 +120,9 @@ object SharedTools {
 
     fun remove(context: Context, tool: SharedTool) = removeImpl(context, tool)
 
-    fun cancel(tool: SharedTool) { ComponentTasks.cancel(tool.id) }
+    fun cancel(tool: SharedTool) = cancelRepositoryInstall(tool)
+
+    suspend fun restoreRepositoryJobs(context: Context) = restoreRepositoryJobsImpl(context)
 
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 

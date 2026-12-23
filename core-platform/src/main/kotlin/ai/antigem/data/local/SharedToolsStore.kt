@@ -234,46 +234,7 @@ internal fun SharedTools.installImpl(context: Context, tool: SharedTool, accepte
     }
     if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
     if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
-    val failureState = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
-    startJob(tool, failureState) {
-        val args = listOf(tool.id) + when {
-            tool.sdkData -> listOf("--accept-android-sdk-license")
-            requestedVersion != null -> listOf("--version=$requestedVersion")
-            else -> emptyList()
-        }
-        var progress = SharedToolState(running = true)
-        val result = ComponentTasks.execute(app, args, 1800) { line ->
-            val dl = ComponentTasks.downloadProgress(line)
-            progress = when {
-                dl != null -> progress.copy(
-                    downloadedBytes = dl.downloadedBytes,
-                    totalBytes = dl.totalBytes ?: progress.totalBytes,
-                    extracting = false
-                )
-                line.contains("extracting", ignoreCase = true) ->
-                    progress.copy(extracting = true, message = line.take(512))
-                else -> progress.copy(message = line.take(512))
-            }
-            update(tool, progress)
-        }
-        // The worker returns success only after validating and activating the requested release.
-        val ok = result.exitCode == 0
-        val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
-            .joinToString("\n").takeLast(512)
-        if (ok) {
-            update(tool, SharedToolState(running = true, extracting = true, message = "正在导入到当前 Linux 环境…"))
-            val importNote = runCatching { autoImportToCurrentEnvironment(app, tool) }
-                .getOrElse { err -> "已下载到仓库，自动导入当前环境失败：${err.message ?: err.javaClass.simpleName}" }
-            val finalMessage = listOfNotNull(importNote?.takeIf { it.isNotBlank() }, message.takeIf { it.isNotBlank() })
-                .firstOrNull().orEmpty()
-            SharedToolState(message = finalMessage)
-        } else {
-            failureState.copy(
-                failed = true,
-                message = message.ifBlank { "Component installation failed (exit ${result.exitCode})" }
-            )
-        }
-    }
+    installFromRepository(app, tool, acceptedSdkLicense, requestedVersion)
 }
 
 internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, cachedOnly: Boolean,

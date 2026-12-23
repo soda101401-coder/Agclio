@@ -1,0 +1,429 @@
+//! Built-in component install ownership and durable last-result receipts.
+use super::{ComponentsState, install_tool_version, is_sdk_package, is_valid_segment, known_tool, versioned_tool};
+use super::{http::invalid_body, store::Store};
+use crate::services::storage::write_json_atomic;
+use axum::{
+    extract::{rejection::JsonRejection, Path as AxumPath, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, io, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use tokio::sync::watch;
+
+const JOB_LOG_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ComponentJob {
+    id: String,
+    tool: String,
+    action: String,
+    running: bool,
+    exit_code: Option<i32>,
+    downloaded_bytes: Option<u64>,
+    total_bytes: Option<u64>,
+    version: Option<String>,
+    requested_version: Option<String>,
+    extracting: bool,
+    log: String,
+}
+
+impl ComponentJob {
+    fn append_log(&mut self, line: &str) {
+        if !self.log.is_empty() { self.log.push('\n'); }
+        self.log.push_str(line);
+        if self.log.len() > JOB_LOG_BYTES {
+            let mut start = self.log.len() - JOB_LOG_BYTES;
+            while !self.log.is_char_boundary(start) { start += 1; }
+            self.log.drain(..start);
+        }
+    }
+
+    fn output(&mut self, line: &str) {
+        if let Some(data) = line.strip_prefix("AGCLIO_DOWNLOAD_BYTES ") {
+            let mut parts = data.split_whitespace();
+            if let Some(bytes) = parts.next().and_then(|value| value.parse().ok()) {
+                self.downloaded_bytes = Some(bytes);
+                if let Some(total) = parts.next().and_then(|value| value.parse().ok()).filter(|&total| total > 0) {
+                    self.total_bytes = Some(total);
+                }
+                self.extracting = false;
+                return;
+            }
+        }
+        if line.to_ascii_lowercase().contains("extracting") { self.extracting = true; }
+        self.append_log(line);
+    }
+}
+
+pub(super) struct JobEntry {
+    state: watch::Sender<ComponentJob>,
+    stop: watch::Sender<bool>,
+}
+
+impl JobEntry {
+    fn new(job: ComponentJob) -> Self {
+        Self { state: watch::channel(job).0, stop: watch::channel(false).0 }
+    }
+}
+
+fn receipt_path(store: &Store, tool: &str) -> PathBuf {
+    store.root.join("install-jobs-v1").join(format!("{tool}.json"))
+}
+
+fn persist(store: &Store, job: &ComponentJob) -> io::Result<()> {
+    write_json_atomic(&receipt_path(store, &job.tool), job)
+}
+
+pub(super) fn restore(store: &Store) -> HashMap<String, JobEntry> {
+    let directory = store.root.join("install-jobs-v1");
+    let Ok(entries) = fs::read_dir(directory) else { return HashMap::new(); };
+    entries.filter_map(|entry| {
+        let entry = entry.ok()?;
+        let name = entry.file_name().into_string().ok()?;
+        let tool = name.strip_suffix(".json")?;
+        let metadata = entry.metadata().ok()?;
+        if !known_tool(tool) || !entry.file_type().ok()?.is_file() || metadata.len() > 512 * 1024 {
+            return None;
+        }
+        let mut job: ComponentJob = serde_json::from_slice(&fs::read(entry.path()).ok()?).ok()?;
+        if job.tool != tool { return None; }
+        if job.running {
+            job.running = false;
+            job.exit_code = Some(1);
+            job.extracting = false;
+            job.append_log("Component installation was interrupted by Rust host shutdown. Retry explicitly.");
+            let _ = persist(store, &job);
+        }
+        Some((tool.to_owned(), JobEntry::new(job)))
+    }).collect()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct InstallRequest {
+    tool: String,
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    accept_sdk_license: bool,
+}
+
+pub(super) async fn install(
+    State(state): State<ComponentsState>,
+    body: Result<Json<InstallRequest>, JsonRejection>,
+) -> Response {
+    let Json(req) = match body {
+        Ok(body) => body,
+        Err(error) => return invalid_body(error),
+    };
+    if !known_tool(&req.tool) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "unknown tool"})),
+        )
+            .into_response();
+    }
+    let action = req.action.as_deref().unwrap_or("install");
+    if !matches!(action, "install" | "update") {
+        return (StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "invalid component action"}))).into_response();
+    }
+    if is_sdk_package(&req.tool) && !req.accept_sdk_license {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "success": false,
+                "error": "explicit Android SDK license acceptance required for Google packages",
+            })),
+        )
+            .into_response();
+    }
+    if let Some(ref v) = req.version {
+        if !versioned_tool(&req.tool) || !is_valid_segment(v) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "success": false,
+                    "error": "invalid or unsupported tool version",
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    let (initial, job_state, mut stop) = {
+        let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.get(&req.tool).is_some_and(|j| j.state.borrow().running) {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "success": false, "error": "component operation already running",
+            }))).into_response();
+        }
+        let job = ComponentJob {
+            id: format!("{}-{}", std::process::id(), SystemTime::now()
+                .duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()),
+            tool: req.tool.clone(), action: action.to_owned(),
+            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None,
+            version: req.version.clone(), requested_version: req.version, extracting: false, log: String::new(),
+        };
+        if let Err(error) = persist(&state.store, &job) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "success": false, "error": format!("Unable to record component installation: {error}"),
+            }))).into_response();
+        }
+        let entry = JobEntry::new(job.clone());
+        let worker = entry.state.clone();
+        let stop = entry.stop.subscribe();
+        jobs.insert(req.tool, entry);
+        (job, worker, stop)
+    };
+
+    let store = state.store;
+    let tool = initial.tool.clone();
+    let requested = initial.requested_version.clone().unwrap_or_default();
+    tokio::spawn(async move {
+        // An observer is not the owner. Only the exact explicit cancel request can stop this job.
+        let (exit, result) = tokio::select! {
+            result = install_tool_version(&store, &tool, &requested, |line| {
+                job_state.send_modify(|job| job.output(line));
+            }) => (1, result),
+            _ = async {
+                if stop.wait_for(|requested| *requested).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            } => (130, Err("Component installation cancelled.".to_owned())),
+        };
+        let mut terminal = job_state.borrow().clone();
+        terminal.running = false;
+        terminal.extracting = false;
+        match result {
+            Ok(version) => { terminal.exit_code = Some(0); terminal.version = Some(version); }
+            Err(error) => { terminal.exit_code = Some(exit); terminal.append_log(&error); }
+        }
+        if let Err(error) = persist(&store, &terminal) {
+            terminal.append_log(&format!("Unable to save component installation receipt: {error}"));
+        }
+        job_state.send_replace(terminal);
+    });
+
+    Json(serde_json::json!({
+        "success": true,
+        "job": initial,
+    }))
+    .into_response()
+}
+
+pub(super) async fn list(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
+    let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+    let list: Vec<ComponentJob> = jobs.values().map(|job| job.state.borrow().clone()).collect();
+    Json(serde_json::json!({
+        "success": true,
+        "jobs": list,
+    }))
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct JobQuery {
+    #[serde(default)]
+    wait_ms: u64,
+    id: Option<String>,
+}
+
+pub(super) async fn observe(
+    State(state): State<ComponentsState>,
+    AxumPath(tool): AxumPath<String>,
+    Query(query): Query<JobQuery>,
+) -> Json<serde_json::Value> {
+    let receiver = state.jobs.lock().unwrap_or_else(|e| e.into_inner())
+        .get(&tool).map(|job| job.state.subscribe());
+    let job = if let Some(mut receiver) = receiver {
+        let initial = receiver.borrow_and_update().clone();
+        if query.id.as_ref().is_some_and(|id| id != &initial.id) {
+            None
+        } else {
+            if initial.running && query.wait_ms > 0 {
+                let _ = tokio::time::timeout(Duration::from_millis(query.wait_ms.min(25_000)), receiver.changed()).await;
+            }
+            let snapshot = receiver.borrow().clone();
+            Some(snapshot)
+        }
+    } else { None };
+    Json(serde_json::json!({"success": true, "job": job}))
+}
+
+
+
+#[derive(Deserialize)]
+pub(super) struct CancelRequest {
+    id: String,
+}
+
+pub(super) async fn cancel(
+    State(state): State<ComponentsState>,
+    AxumPath(tool): AxumPath<String>,
+    body: Result<Json<CancelRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match body {
+        Ok(request) => request,
+        Err(error) => return invalid_body(error),
+    };
+    let jobs = state.jobs.lock().unwrap_or_else(|error| error.into_inner());
+    let requested = jobs.get(&tool).is_some_and(|entry| {
+        let job = entry.state.borrow();
+        if !job.running || job.id != request.id { return false; }
+        entry.stop.send_replace(true);
+        true
+    });
+    Json(serde_json::json!({"success": true, "requested": requested})).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn job_watch_returns_native_completion_and_never_follows_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = ComponentsState::new(temp.path().to_path_buf(), true);
+        let initial = ComponentJob {
+            id: "original".into(), tool: "codex".into(), action: "install".into(),
+            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None,
+            version: None, requested_version: None, extracting: false, log: String::new(),
+        };
+        let entry = JobEntry::new(initial.clone());
+        let sender = entry.state.clone();
+        state.jobs.lock().unwrap().insert("codex".into(), entry);
+        let follow = observe(State(state.clone()), AxumPath("codex".into()),
+            Query(JobQuery { wait_ms: 1000, id: Some(initial.id.clone()) }));
+        tokio::pin!(follow);
+        tokio::select! {
+            biased;
+            _ = &mut follow => panic!("running job did not wait"),
+            _ = tokio::task::yield_now() => {},
+        }
+        sender.send_modify(|job| {
+            job.running = false;
+            job.exit_code = Some(0);
+            job.version = Some("1.2.3".into());
+        });
+        let mut replacement = initial;
+        replacement.id = "replacement".into();
+        state.jobs.lock().unwrap().insert("codex".into(), JobEntry::new(replacement));
+        let completed = follow.await.0;
+        assert_eq!(completed["job"]["id"], "original");
+        assert_eq!(completed["job"]["exitCode"], 0);
+        let missing = observe(State(state), AxumPath("codex".into()),
+            Query(JobQuery { wait_ms: 1000, id: Some("original".into()) })).await.0;
+        assert!(missing["job"].is_null());
+    }
+
+
+    fn fake_job(tool: &str, id: &str) -> ComponentJob {
+        ComponentJob {
+            id: id.to_owned(), tool: tool.to_owned(), action: "install".to_owned(), running: true,
+            exit_code: None, downloaded_bytes: None, total_bytes: None, version: None,
+            requested_version: Some("1.2.3".to_owned()), extracting: false, log: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn component_receipts_restore_interrupted_and_terminal_jobs_without_relaunch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path());
+        let running = fake_job("node", "running");
+        persist(&store, &running).unwrap();
+        let mut done = fake_job("go", "done");
+        done.running = false;
+        done.exit_code = Some(0);
+        done.version = Some("1.2.3".to_owned());
+        persist(&store, &done).unwrap();
+
+        let state = ComponentsState::new(tmp.path().to_owned(), false);
+        let json = list(State(state.clone())).await.0;
+        let rows = json["jobs"].as_array().unwrap();
+        let interrupted = rows.iter().find(|row| row["id"] == "running").unwrap();
+        assert_eq!(interrupted["running"], false);
+        assert_eq!(interrupted["exitCode"], 1);
+        assert_eq!(interrupted["requestedVersion"], "1.2.3");
+        assert!(interrupted["log"].as_str().unwrap().contains("interrupted"));
+        assert!(rows.iter().any(|row| row["id"] == "done" && row["exitCode"] == 0));
+        let specific = observe(State(state), AxumPath("node".to_owned()),
+            Query(JobQuery { id: Some("running".to_owned()), wait_ms: 500 })).await.0;
+        assert_eq!(specific["job"]["id"], "running");
+        let readback: ComponentJob = serde_json::from_slice(&fs::read(receipt_path(&store, "node")).unwrap()).unwrap();
+        assert!(!readback.running);
+    }
+
+    #[tokio::test]
+    async fn component_cancellation_targets_only_the_running_job_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = ComponentsState::new(tmp.path().to_owned(), false);
+        let job = JobEntry::new(fake_job("node", "running"));
+        let stop = job.stop.subscribe();
+        state.jobs.lock().unwrap().insert("node".to_owned(), job);
+        cancel(State(state.clone()), AxumPath("node".to_owned()),
+            Ok(Json(CancelRequest { id: "stale".to_owned() }))).await;
+        assert!(!*stop.borrow());
+        cancel(State(state), AxumPath("node".to_owned()),
+            Ok(Json(CancelRequest { id: "running".to_owned() }))).await;
+        assert!(*stop.borrow());
+    }
+
+    #[tokio::test]
+    async fn http_component_install_is_observable_after_submit_client_disconnects() {
+        use super::super::{store::Key, workspace::ToolWorkspace};
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path());
+        let work = ToolWorkspace::open(&store, "node").unwrap();
+        let stage = work.create_stage_dir().unwrap();
+        fs::create_dir(stage.join("bin")).unwrap();
+        let executable = stage.join("bin/node");
+        fs::write(&executable, b"fixture is never executed").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(stage.join(".agclio-source-sha256"), "a".repeat(64)).unwrap();
+        let key = Key {
+            name: "node".to_owned(),
+            target: store.target_for("node").to_owned(),
+            version: "1.2.3".to_owned(),
+        };
+        store.publish(&key, &stage).unwrap();
+        drop(work);
+
+        let app: axum::Router = ComponentsState::new(tmp.path().to_owned(), false).routes();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let serve = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let admitted: serde_json::Value = {
+            let first = reqwest::Client::new();
+            first.post(format!("{base}/api/components/install"))
+                .json(&serde_json::json!({"tool": "node", "version": "1.2.3"}))
+                .send().await.unwrap().error_for_status().unwrap().json().await.unwrap()
+        };
+        let id = admitted["job"]["id"].as_str().unwrap();
+        assert_eq!(admitted["job"]["running"], true);
+        let next = reqwest::Client::new();
+        let recovered = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let response: serde_json::Value = next.get(format!("{base}/api/components/jobs/node"))
+                    .query(&[("id", id), ("waitMs", "1000")])
+                    .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+                if response["job"]["running"] == false { break response; }
+            }
+        }).await.unwrap();
+        assert_eq!(recovered["job"]["id"], id);
+        assert_eq!(recovered["job"]["exitCode"], 0);
+        assert_eq!(recovered["job"]["version"], "1.2.3");
+        let persisted = ComponentsState::new(tmp.path().to_owned(), false);
+        let receipts = list(State(persisted)).await.0;
+        assert_eq!(receipts["jobs"][0]["id"], id);
+        assert_eq!(receipts["jobs"][0]["exitCode"], 0);
+        serve.abort();
+    }
+
+}
