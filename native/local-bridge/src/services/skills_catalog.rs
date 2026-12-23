@@ -10,14 +10,16 @@ use std::{
     os::unix::fs::{symlink, MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 #[path = "skills_archive.rs"]
 mod archive;
 
-const AGENTS: [&str; 4] = ["claude", "codex", "agy", "opencode"];
+const AGENTS: [&str; 5] = ["claude", "codex", "agy", "opencode", "agents"];
 const SHARED: &str = ".agclio/skills";
 const MAX_ENTRIES: usize = 4096;
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct Store { home: PathBuf, lock: Arc<Mutex<()>> }
@@ -72,6 +74,7 @@ fn relative_dir(agent: &str) -> io::Result<&'static str> {
         "codex" => Ok(".codex/skills"),
         "agy" => Ok(".gemini/antigravity/skills"),
         "opencode" => Ok(".config/opencode/skills"),
+        "agents" => Ok(".agents/skills"),
         _ => Err(invalid("Unknown Agent")),
     }
 }
@@ -277,9 +280,13 @@ fn list(home: &Layout, agent: &str) -> io::Result<Value> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(json!([])),
         Err(e) => return Err(e),
     };
+    let started = Instant::now();
     let mut out = Vec::new();
     for (index, entry) in entries.enumerate() {
         if index >= MAX_ENTRIES { return Err(invalid("Too many skill directory entries")); }
+        if started.elapsed() > DISCOVERY_TIMEOUT {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "Skill discovery timed out"));
+        }
         let entry = entry?;
         let id = entry.file_name().to_string_lossy().into_owned();
         if id.starts_with('.') { continue; }
@@ -511,5 +518,26 @@ mod tests {
         assert_eq!(list(&layout, "codex").unwrap()[0]["shared"], true);
         assign(&layout, "codex", "one", false).unwrap();
         assert!(shared.is_dir());
+    }
+
+    #[test]
+    fn cross_client_agents_skills_dir_is_supported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let shared = home.join(SHARED).join("shared-skill");
+        let layout = Layout::independent(home);
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("SKILL.md"), "---
+name: Shared Skill
+---
+").unwrap();
+        assign(&layout, "agents", "shared-skill", true).unwrap();
+        assert_eq!(
+            fs::read_link(home.join(".agents/skills/shared-skill")).unwrap(),
+            Path::new("/root/.agclio/skills/shared-skill")
+        );
+        let listed = list(&layout, "agents").unwrap();
+        assert_eq!(listed[0]["id"], "shared-skill");
+        assert_eq!(listed[0]["shared"], true);
     }
 }

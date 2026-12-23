@@ -107,6 +107,21 @@ async fn token_auth_enforces_constant_time_and_revocation() {
     assert_eq!(origin_status, StatusCode::FORBIDDEN);
     assert_eq!(origin_body["error"]["code"], -32001);
 
+    // DNS-rebinding non-loopback Host header -> HTTP 403 + -32001
+    let mut bad_host_headers = auth_headers("sess-1", "tok-abc-123");
+    bad_host_headers.insert(axum::http::header::HOST, "evil.example:8080".parse().unwrap());
+    let (host_status, host_body) = response_json(
+        team_mcp(
+            State(state.clone()),
+            bad_host_headers,
+            Json(json!({ "jsonrpc": "2.0", "id": 100, "method": "ping" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(host_status, StatusCode::FORBIDDEN);
+    assert_eq!(host_body["error"]["code"], -32001);
+
     // Wrong token -> -32001
     let (_, body) = response_json(
         team_mcp(
@@ -215,7 +230,7 @@ async fn allow_spawn_false_hides_and_blocks_create_child_agent() {
         .await,
     )
     .await;
-    assert_eq!(init_2026["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(init_2026["result"]["protocolVersion"], "2026-07-28");
 
     let (_, list_body) = response_json(
         team_mcp(
@@ -682,4 +697,50 @@ async fn codex_thread_mcp_uses_transient_config_and_publishes_only_owner_identit
     assert_eq!(observed["native_root"]["key"]["profile"], "profile-blue");
     assert_eq!(observed["native_root"]["generation"], 42);
     assert!(!observed.to_string().contains(lease.token()));
+}
+
+#[tokio::test]
+async fn notifications_cancelled_unblocks_pending_tool_call() {
+    let state = TeamMcpState::with_timeout(ws_hub::WsHub::new(), Duration::from_secs(10));
+    register_session(&state, "sess-cancel", "tok-cancel", 0, true).await;
+
+    let call_state = state.clone();
+    let call_handle = tokio::spawn(async move {
+        team_mcp(
+            State(call_state),
+            auth_headers("sess-cancel", "tok-cancel"),
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": "call-cancel-1",
+                "method": "tools/call",
+                "params": { "name": "list_profiles", "arguments": {} }
+            })),
+        )
+        .await
+    });
+
+    // Wait briefly until the pending call is registered
+    for _ in 0..50 {
+        if !state.pending.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let cancel_resp = team_mcp(
+        State(state.clone()),
+        auth_headers("sess-cancel", "tok-cancel"),
+        Json(json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": { "requestId": "call-cancel-1", "reason": "client timeout" }
+        })),
+    )
+    .await;
+    assert_eq!(cancel_resp.status(), StatusCode::ACCEPTED);
+
+    let (status, body) = response_json(call_handle.await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["result"]["isError"], true);
+    assert_eq!(body["result"]["structuredContent"]["cancelled"], true);
 }

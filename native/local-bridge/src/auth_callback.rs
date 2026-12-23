@@ -229,10 +229,33 @@ fn verify_and_consume_pending(target: &Url, attempt_id: Option<&str>) -> Result<
 }
 
 fn no_store_json(status: StatusCode, body: Value) -> Response {
-    (status, [(header::CACHE_CONTROL, "no-store, private")], Json(body)).into_response()
+    (
+        status,
+        [
+            (header::CACHE_CONTROL, "no-store, private"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; frame-ancestors 'none'",
+            ),
+        ],
+        Json(body),
+    )
+        .into_response()
 }
 
-async fn handle_forward_callback(Json(body): Json<ForwardCallbackRequest>) -> Response {
+async fn handle_forward_callback(
+    headers: axum::http::HeaderMap,
+    Json(body): Json<ForwardCallbackRequest>,
+) -> Response {
+    if let Some(host_val) = headers.get(header::HOST) {
+        if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
+            return no_store_json(
+                StatusCode::FORBIDDEN,
+                json!({ "success": false, "error": "Non-loopback Host header is not allowed" }),
+            );
+        }
+    }
     let target = match validate_loopback_callback(&body.url) {
         Ok(url) => url,
         Err(err) => return no_store_json(StatusCode::OK, json!({ "success": false, "error": err })),

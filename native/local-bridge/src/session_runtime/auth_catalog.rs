@@ -15,11 +15,13 @@ use axum::{
 };
 
 const SIGNING_IN_TTL_MS: i64 = 5 * 60 * 1000;
+const SIGNING_IN_TTL: Duration = Duration::from_secs(5 * 60);
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     sync::{Arc, RwLock},
+    time::{Duration, Instant},
 };
 
 /// Normalized authentication lifecycle phase shared across all providers.
@@ -165,6 +167,7 @@ type AuthKey = (String, ProviderId);
 #[derive(Clone, Default)]
 pub struct AuthCatalog {
     entries: Arc<RwLock<HashMap<AuthKey, ProviderAuthStatus>>>,
+    signing_in_started: Arc<RwLock<HashMap<AuthKey, Instant>>>,
 }
 
 impl AuthCatalog {
@@ -173,11 +176,18 @@ impl AuthCatalog {
     }
 
     pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
+        let key = (profile.to_owned(), provider);
+        let started = self
+            .signing_in_started
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .copied();
         let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
         guard
-            .get(&(profile.to_owned(), provider))
+            .get(&key)
             .cloned()
-            .map(normalize_signing_in_timeout)
+            .map(|status| normalize_signing_in_timeout(status, started))
     }
 
     pub fn get_or_unknown(&self, profile: &str, provider: ProviderId) -> ProviderAuthStatus {
@@ -193,11 +203,21 @@ impl AuthCatalog {
         if let Some(provider) = provider {
             return vec![self.get_or_unknown(profile, provider)];
         }
-        let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
-        let mut items: Vec<ProviderAuthStatus> = guard
-            .iter()
-            .filter(|((p, _), _)| p == profile)
-            .map(|(_, v)| normalize_signing_in_timeout(v.clone()))
+        let raw_items: Vec<(AuthKey, ProviderAuthStatus)> = {
+            let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
+            guard
+                .iter()
+                .filter(|((p, _), _)| p == profile)
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        };
+        let timers = self
+            .signing_in_started
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut items: Vec<ProviderAuthStatus> = raw_items
+            .into_iter()
+            .map(|(k, v)| normalize_signing_in_timeout(v, timers.get(&k).copied()))
             .collect();
         items.sort_by(|a, b| a.provider.as_str().cmp(b.provider.as_str()));
         items
@@ -209,6 +229,17 @@ impl AuthCatalog {
         }
         status.native_ext = scrub_native_ext(status.native_ext);
         let key = (status.profile.clone(), status.provider);
+        {
+            let mut timers = self
+                .signing_in_started
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            if status.phase == AuthPhase::SigningIn {
+                timers.entry(key.clone()).or_insert_with(Instant::now);
+            } else {
+                timers.remove(&key);
+            }
+        }
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.insert(key, status.clone());
         status
@@ -253,8 +284,32 @@ impl AuthCatalog {
         if let Some(v) = update.login_url { entry.login_url = non_empty(v); }
         if let Some(v) = update.error { entry.error = non_empty(v); }
         if let Some(ext) = update.native_ext { merge_native_ext(&mut entry.native_ext, ext); }
+        if let Some(err_msg) = entry.error.as_deref() {
+            if is_revoked_auth_error(err_msg) {
+                let already_set = entry
+                    .native_ext
+                    .as_object()
+                    .and_then(|m| m.get("retryable"))
+                    .is_some();
+                if !already_set {
+                    merge_native_ext(&mut entry.native_ext, json!({ "retryable": false }));
+                }
+            }
+        }
         entry.updated_at_ms = now_ms();
-        entry.clone()
+        let result = entry.clone();
+        drop(guard);
+        let key = (profile.to_owned(), update.provider);
+        let mut timers = self
+            .signing_in_started
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        if result.phase == AuthPhase::SigningIn {
+            timers.entry(key).or_insert_with(Instant::now);
+        } else {
+            timers.remove(&key);
+        }
+        result
     }
 
     pub fn begin_login(&self, profile: &str, req: AuthLoginRequest) -> ProviderAuthStatus {
@@ -269,7 +324,13 @@ impl AuthCatalog {
         if let Some(label) = req.account_label { entry.account_label = non_empty(label); }
         if let Some(ext) = req.native_ext { merge_native_ext(&mut entry.native_ext, ext); }
         entry.updated_at_ms = now_ms();
-        entry.clone()
+        let result = entry.clone();
+        drop(guard);
+        self.signing_in_started
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((profile.to_owned(), req.provider), Instant::now());
+        result
     }
 
     pub fn logout(
@@ -282,6 +343,10 @@ impl AuthCatalog {
         next.phase = AuthPhase::SignedOut;
         next.native_ext = native_ext.map(scrub_native_ext).unwrap_or(Value::Null);
         next.updated_at_ms = now_ms();
+        self.signing_in_started
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(profile.to_owned(), provider));
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.insert((profile.to_owned(), provider), next.clone());
         next
@@ -304,13 +369,34 @@ fn non_empty(raw: String) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-fn normalize_signing_in_timeout(mut status: ProviderAuthStatus) -> ProviderAuthStatus {
-    if status.phase == AuthPhase::SigningIn
-        && now_ms().saturating_sub(status.updated_at_ms) > SIGNING_IN_TTL_MS
-    {
-        status.phase = AuthPhase::Error;
-        status.login_url = None;
-        status.error = Some("Sign-in timed out".to_owned());
+fn is_revoked_auth_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "invalid_grant",
+        "token_revoked",
+        "revoked",
+        "unauthorized_client",
+        "access_denied",
+        "account_suspended",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn normalize_signing_in_timeout(
+    mut status: ProviderAuthStatus,
+    monotonic_started: Option<Instant>,
+) -> ProviderAuthStatus {
+    if status.phase == AuthPhase::SigningIn {
+        let timed_out = match monotonic_started {
+            Some(started) => started.elapsed() > SIGNING_IN_TTL,
+            None => now_ms().saturating_sub(status.updated_at_ms) > SIGNING_IN_TTL_MS,
+        };
+        if timed_out {
+            status.phase = AuthPhase::Error;
+            status.login_url = None;
+            status.error = Some("Sign-in timed out".to_owned());
+        }
     }
     status
 }
@@ -594,5 +680,71 @@ mod tests {
         assert_eq!(logout_res["status"]["phase"], "signedOut");
 
         server.abort();
+    }
+
+    #[test]
+    fn transient_error_preserves_account_and_revoked_error_disables_retry() {
+        let catalog = AuthCatalog::new();
+        catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: None,
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::SignedIn),
+                account_label: Some("Alice".to_owned()),
+                email: Some("alice@example.com".to_owned()),
+                plan: Some("Pro".to_owned()),
+                balance: None,
+                quotas: None,
+                auth_mode: Some("oauth".to_owned()),
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        // Transient network error preserves existing account metadata
+        let transient = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: None,
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::Error),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: None,
+                auth_mode: None,
+                login_url: None,
+                error: Some("Network offline".to_owned()),
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert_eq!(transient.account_label.as_deref(), Some("Alice"));
+        assert_eq!(transient.email.as_deref(), Some("alice@example.com"));
+        assert!(transient.native_ext.get("retryable").is_none());
+
+        // Revoked credential error marks retryable=false
+        let revoked = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: None,
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::Expired),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: None,
+                auth_mode: None,
+                login_url: None,
+                error: Some("OAuth error: invalid_grant (token revoked)".to_owned()),
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert_eq!(revoked.native_ext["retryable"], json!(false));
     }
 }

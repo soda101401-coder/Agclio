@@ -597,8 +597,9 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) 
         .map(str::trim);
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
-        // The stateless 2026 protocol does not use initialize; negotiate the latest legacy version.
-        _ => "2025-11-25",
+        Some("2025-06-18") => "2025-06-18",
+        Some("2025-11-25") => "2025-11-25",
+        Some("2026-07-28") | Some(_) => "2026-07-28",
     }
 }
 
@@ -736,6 +737,16 @@ pub async fn memory_mcp(
             "Browser origins are not accepted",
         );
     }
+    if let Some(host_val) = headers.get(axum::http::header::HOST) {
+        if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
+            return mcp_http_err(
+                StatusCode::FORBIDDEN,
+                id.unwrap_or(Value::Null),
+                -32001,
+                "Non-loopback Host header is not accepted",
+            );
+        }
+    }
 
     if id.is_none() || method.starts_with("notifications/") {
         return StatusCode::ACCEPTED.into_response();
@@ -746,12 +757,21 @@ pub async fn memory_mcp(
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
     match method {
-        "initialize" => mcp_json_ok(id, json!({
-            "protocolVersion": protocol_version,
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-            "instructions": mcp_memory_instructions(read_only)
-        })),
+        "initialize" => (
+            StatusCode::OK,
+            [("mcp-protocol-version", protocol_version)],
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": protocol_version,
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
+                    "instructions": mcp_memory_instructions(read_only)
+                }
+            })),
+        )
+            .into_response(),
         "ping" => mcp_json_ok(id, json!({})),
         "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema(read_only)),
         "tools/call" => {
@@ -845,7 +865,7 @@ pub async fn memory_mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, MEMORY_ACCESS_HEADER};
+    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, negotiate_mcp_protocol_version, MEMORY_ACCESS_HEADER};
     use axum::http::HeaderMap;
 
     #[test]
@@ -890,5 +910,19 @@ mod tests {
         let tools = schema["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(names, vec!["memory_search", "memory_read"]);
+    }
+
+    #[test]
+    fn mcp_memory_negotiates_2026_and_legacy_versions() {
+        let headers = HeaderMap::new();
+        assert_eq!(negotiate_mcp_protocol_version(&serde_json::json!({}), &headers), "2025-03-26");
+        assert_eq!(
+            negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2025-11-25"}}), &headers),
+            "2025-11-25"
+        );
+        assert_eq!(
+            negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2026-07-28"}}), &headers),
+            "2026-07-28"
+        );
     }
 }

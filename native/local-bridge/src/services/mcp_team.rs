@@ -146,6 +146,7 @@ pub struct TeamToolReply {
 
 struct PendingToolCall {
     request_id: String,
+    jsonrpc_id: Option<Value>,
     caller_session_id: String,
     tool: String,
     arguments: Value,
@@ -247,6 +248,15 @@ fn mcp_json_ok(id: Value, result: Value) -> Response {
         .into_response()
 }
 
+fn mcp_json_ok_with_version(id: Value, protocol_version: &'static str, result: Value) -> Response {
+    (
+        StatusCode::OK,
+        [("mcp-protocol-version", protocol_version)],
+        Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })),
+    )
+        .into_response()
+}
+
 fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Response {
     (
         status,
@@ -272,8 +282,9 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static 
         .map(str::trim);
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
-        // The stateless 2026 protocol does not use initialize; negotiate the latest legacy version.
-        _ => "2025-11-25",
+        Some("2025-06-18") => "2025-06-18",
+        Some("2025-11-25") => "2025-11-25",
+        Some("2026-07-28") | Some(_) => "2026-07-28",
     }
 }
 
@@ -550,8 +561,51 @@ pub async fn team_mcp(
             "Browser origins are not accepted",
         );
     }
+    if let Some(host_val) = headers.get(axum::http::header::HOST) {
+        if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
+            return mcp_http_err(
+                StatusCode::FORBIDDEN,
+                id.unwrap_or(Value::Null),
+                -32001,
+                "Non-loopback Host header is not accepted",
+            );
+        }
+    }
 
     if id.is_none() || method.starts_with("notifications/") {
+        if method == "notifications/cancelled" {
+            if let Some((caller_session_id, _)) = authenticate(&state, &headers) {
+                if let Some(cancel_id) = req
+                    .get("params")
+                    .and_then(|p| p.get("requestId"))
+                    .filter(|v| !v.is_null())
+                {
+                    let cancelled = {
+                        let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+                        let keys: Vec<String> = pending
+                            .iter()
+                            .filter(|(_, call)| {
+                                call.caller_session_id == caller_session_id
+                                    && call.jsonrpc_id.as_ref() == Some(cancel_id)
+                            })
+                            .map(|(k, _)| k.clone())
+                            .collect();
+                        keys.into_iter()
+                            .filter_map(|k| pending.remove(&k))
+                            .collect::<Vec<_>>()
+                    };
+                    for mut call in cancelled {
+                        if let Some(tx) = call.tx.take() {
+                            let _ = tx.send(TeamToolReply {
+                                ok: false,
+                                text: "Team tool request cancelled by client".to_owned(),
+                                structured: Some(json!({ "cancelled": true })),
+                            });
+                        }
+                    }
+                }
+            }
+        }
         return StatusCode::ACCEPTED.into_response();
     }
     let id = id.unwrap_or(Value::Null);
@@ -570,8 +624,9 @@ pub async fn team_mcp(
         if let Some(scope) = &session.native_root { scope.connected.store(true, Ordering::Release); }
     }
     match method {
-        "initialize" => mcp_json_ok(
+        "initialize" => mcp_json_ok_with_version(
             id,
+            protocol_version,
             json!({
                 "protocolVersion": protocol_version,
                 "capabilities": { "tools": {} },
@@ -633,6 +688,7 @@ pub async fn team_mcp(
                     request_id.clone(),
                     PendingToolCall {
                         request_id: request_id.clone(),
+                        jsonrpc_id: Some(id.clone()),
                         caller_session_id: caller_session_id.clone(),
                         tool: tool_name.clone(),
                         arguments: arguments.clone(),
