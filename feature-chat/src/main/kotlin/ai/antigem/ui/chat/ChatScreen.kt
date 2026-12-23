@@ -563,7 +563,8 @@ fun ChatScreen(
         androidx.compose.ui.platform.LocalUriHandler provides linkHandlers.safeUriHandler
     ) {
         ai.antigem.ui.designsystem.DsMaterialHost(
-            enabled = chatMaterialVisible && dialogs.settingsRequest == null && (!drawerFullyOpen || hasChatHostOverlay)
+            enabled = chatMaterialVisible && dialogs.settingsRequest == null && (!drawerFullyOpen || hasChatHostOverlay),
+            useDeepChromaBackground = true
         ) {
         if (nativeReviewOpen && reviewConversationId != null) {
             AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
