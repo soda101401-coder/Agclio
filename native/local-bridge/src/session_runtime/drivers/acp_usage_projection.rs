@@ -41,6 +41,30 @@ pub(super) fn project_usage(store: &SessionStore, key: &SessionKey, update: &Val
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "cost": Value::Null }) });
         }
     }
+    if let Some(cumulative) = update.get("cumulativeUsage").and_then(Value::as_object) {
+        let mut next = store
+            .inspect_snapshot(key, |snap| snap.usage.clone())
+            .unwrap_or_default();
+        if let Some(v) = cumulative.get("inputTokens") {
+            next.input_tokens = if v.is_null() { 0 } else { v.as_u64().unwrap_or(next.input_tokens) };
+        }
+        if let Some(v) = cumulative.get("outputTokens") {
+            next.output_tokens = if v.is_null() { 0 } else { v.as_u64().unwrap_or(next.output_tokens) };
+        }
+        if let Some(v) = cumulative.get("cachedReadTokens") {
+            next.cached_input_tokens = if v.is_null() { 0 } else { v.as_u64().unwrap_or(next.cached_input_tokens) };
+        }
+        if let Some(v) = cumulative.get("totalTokens") {
+            next.total_tokens = if v.is_null() {
+                next.input_tokens.saturating_add(next.output_tokens)
+            } else {
+                v.as_u64().unwrap_or(next.total_tokens)
+            };
+        } else {
+            next.total_tokens = next.input_tokens.saturating_add(next.output_tokens);
+        }
+        store.apply_delta(key, SessionDelta::UsageUpdated { usage: next });
+    }
 }
 
 pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update: &Value) {
@@ -57,6 +81,11 @@ pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update
         .get("totalTokens")
         .and_then(Value::as_u64)
         .unwrap_or_else(|| input_tokens.saturating_add(output_tokens));
+    if total_tokens == 0 && input_tokens == 0 && output_tokens == 0 && cached_input_tokens == 0
+        && !usage.contains_key("totalTokens")
+    {
+        return;
+    }
     store.apply_delta(
         key,
         SessionDelta::UsageUpdated {
@@ -111,5 +140,14 @@ mod tests {
         project_usage(&store, &key, &json!({ "cost": null }));
         let snap3 = store.snapshot(&key).unwrap();
         assert!(snap3.native_ext.get("cost").is_none());
+
+        // ACP PR #3129 cumulativeUsage patch & nullable inputTokens/outputTokens.
+        project_usage(&store, &key, &json!({
+            "cumulativeUsage": { "totalTokens": 4200, "inputTokens": null, "outputTokens": 900 }
+        }));
+        let snap4 = store.snapshot(&key).unwrap();
+        assert_eq!(snap4.usage.total_tokens, 4200);
+        assert_eq!(snap4.usage.input_tokens, 0);
+        assert_eq!(snap4.usage.output_tokens, 900);
     }
 }

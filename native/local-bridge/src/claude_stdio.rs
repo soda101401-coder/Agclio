@@ -142,6 +142,9 @@ impl Launch {
         } else {
             argv.push(if self.resume { "--resume" } else { "--session-id" }.into());
             argv.push(id.into());
+            if self.resume {
+                argv.push("--allow-account-switch".into());
+            }
         }
         if let Some(at)=&self.resume_session_at {
             if !(self.resume || self.fork_from.is_some()) || !valid_session(at) {
@@ -194,7 +197,11 @@ impl Launch {
             }
             argv.extend(["--mcp-config".into(), serialized]);
         }
-        let frame = serde_json::to_vec(&json!({"argv":argv,"env":self.env,"owned_tree":true}))?;
+        let mut env = self.env.clone();
+        if self.resume {
+            env.entry("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into()).or_insert_with(|| "1".into());
+        }
+        let frame = serde_json::to_vec(&json!({"argv":argv,"env":env,"owned_tree":true}))?;
         if frame.len() > 256 * 1024 { return Err(invalid("Claude launch frame too large")); }
         Ok(frame)
     }

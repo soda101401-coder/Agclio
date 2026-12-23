@@ -588,6 +588,11 @@ fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
 }
 
+const MCP_2026_PROTOCOL_VERSION: &str = "2026-07-28";
+const MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// Legacy `initialize` negotiates up to `"2025-11-25"`. MCP `2026-07-28` removed
+/// `initialize` in favor of stateless `server/discover` + `_meta` version headers.
 fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) -> &'static str {
     let requested = req
         .get("params")
@@ -598,15 +603,33 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) 
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
         Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") => "2025-11-25",
-        Some("2026-07-28") | Some(_) => "2026-07-28",
+        Some("2025-11-25") | Some(_) => "2025-11-25",
+    }
+}
+
+fn validate_mcp_meta_version(req: &Value) -> Result<Option<&'static str>, ()> {
+    let meta_ver = req
+        .get("params")
+        .and_then(|p| p.get("_meta"))
+        .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    match meta_ver {
+        None => Ok(None),
+        Some("2026-07-28") => Ok(Some("2026-07-28")),
+        Some("2025-11-25") => Ok(Some("2025-11-25")),
+        Some("2025-06-18") => Ok(Some("2025-06-18")),
+        Some("2025-03-26") => Ok(Some("2025-03-26")),
+        Some(_) => Err(()),
     }
 }
 
 fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
     mcp_json_ok(id, json!({
         "content": [{ "type": "text", "text": text }],
-        "isError": is_error
+        "isError": is_error,
+        "resultType": "complete"
     }))
 }
 
@@ -753,6 +776,14 @@ pub async fn memory_mcp(
     }
     let id = id.unwrap_or(Value::Null);
 
+    if validate_mcp_meta_version(&req).is_err() {
+        return mcp_json_err(
+            id,
+            MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION,
+            "Unsupported protocol version",
+        );
+    }
+
     let read_only = mcp_is_read_only(&headers);
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
@@ -768,6 +799,23 @@ pub async fn memory_mcp(
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
                     "instructions": mcp_memory_instructions(read_only)
+                }
+            })),
+        )
+            .into_response(),
+        "server/discover" => (
+            StatusCode::OK,
+            [("mcp-protocol-version", MCP_2026_PROTOCOL_VERSION)],
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": MCP_2026_PROTOCOL_VERSION,
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
+                    "instructions": mcp_memory_instructions(read_only),
+                    "cacheScope": "private",
+                    "ttlMs": 300_000
                 }
             })),
         )
@@ -865,7 +913,7 @@ pub async fn memory_mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, negotiate_mcp_protocol_version, MEMORY_ACCESS_HEADER};
+    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, negotiate_mcp_protocol_version, validate_mcp_meta_version, MEMORY_ACCESS_HEADER};
     use axum::http::HeaderMap;
 
     #[test]
@@ -920,9 +968,15 @@ mod tests {
             negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2025-11-25"}}), &headers),
             "2025-11-25"
         );
+        // Legacy `initialize` caps at 2025-11-25; stateless 2026-07-28 uses `_meta` + `server/discover`.
         assert_eq!(
             negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2026-07-28"}}), &headers),
-            "2026-07-28"
+            "2025-11-25"
         );
+        assert_eq!(
+            validate_mcp_meta_version(&serde_json::json!({"params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}})),
+            Ok(Some("2026-07-28"))
+        );
+        assert!(validate_mcp_meta_version(&serde_json::json!({"params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2099-01-01"}}})).is_err());
     }
 }

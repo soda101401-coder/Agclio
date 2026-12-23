@@ -101,3 +101,20 @@
         let expected=serde_json::to_string(&cfg).unwrap();
         assert!(args.windows(2).any(|v|v[0]=="--mcp-config"&&v[1]==expected));
     }
+    #[test]
+    fn resume_launch_enables_headless_account_switch_guard() {
+        let id="12345678-1234-1234-1234-123456789abc";
+        let fresh:Launch=serde_json::from_value(json!({
+            "argv_prefix":["/bin/claude"],"cwd":"/workspace","env":{},"resume":false
+        })).unwrap();
+        let fresh_json:Value=serde_json::from_slice(&fresh.frame(id,None).unwrap()).unwrap();
+        assert!(!fresh_json["argv"].as_array().unwrap().iter().any(|v|v=="--allow-account-switch"));
+        assert!(fresh_json["env"].get("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG").is_none());
+
+        let resumed:Launch=serde_json::from_value(json!({
+            "argv_prefix":["/bin/claude"],"cwd":"/workspace","env":{},"resume":true
+        })).unwrap();
+        let resumed_json:Value=serde_json::from_slice(&resumed.frame(id,None).unwrap()).unwrap();
+        assert!(resumed_json["argv"].as_array().unwrap().iter().any(|v|v=="--allow-account-switch"));
+        assert_eq!(resumed_json["env"]["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"], "1");
+    }

@@ -20,10 +20,38 @@ use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    io::Write as _,
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use url::Url;
+
+#[derive(Clone)]
+struct OpenCodeAuth {
+    username: String,
+    password: String,
+}
+
+fn catalog_etag_cache() -> &'static Mutex<HashMap<String, (String, Value)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (String, Value)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn is_etag_catalog_route(url: &str) -> bool {
+    let Ok(parsed) = Url::parse(url) else { return false; };
+    matches!(
+        parsed.path(),
+        "/api/config"
+            | "/api/model"
+            | "/api/provider"
+            | "/api/agent"
+            | "/api/skill"
+            | "/api/command"
+            | "/api/project"
+            | "/api/location"
+            | "/api/config/shell"
+    )
+}
 
 #[derive(Debug, Clone, Default)]
 struct OpenCodeSessionConfig {
@@ -87,7 +115,7 @@ impl OpenCodeDriver {
             .or_else(|| ctx.instance_id.clone())
     }
 
-    fn upstream(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, String, Client), DriverError> {
+    fn upstream(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client), DriverError> {
         let bound = key.and_then(|key| self.owners.lock().unwrap().get(key).cloned());
         if bound.as_ref().is_some_and(|owner| !Self::owner_matches(owner, ctx)) {
             return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
@@ -97,14 +125,15 @@ impl OpenCodeDriver {
         if self.proxy.requires_generation() && generation.is_none() {
             return Err(DriverError::unavailable("OpenCode session owner has not been established"));
         }
-        let (port, password, client) = self.proxy.resolve_upstream(generation)
+        let (port, username, password, client) = self.proxy.resolve_upstream_auth(generation)
             .ok_or_else(|| DriverError::unavailable("OpenCode upstream is not active"))?;
-        self.ensure_sse_bridge(port, &password, &client, &ctx.profile, generation);
-        Ok((format!("http://127.0.0.1:{port}/api"), password, client))
+        let auth = OpenCodeAuth { username, password };
+        self.ensure_sse_bridge(port, &auth, &client, &ctx.profile, generation);
+        Ok((format!("http://127.0.0.1:{port}/api"), auth, client))
     }
 
     /// The native stream belongs to an exact runtime generation and profile.
-    fn ensure_sse_bridge(&self, port: u16, password: &str, client: &Client, profile: &str, generation: Option<&str>) {
+    fn ensure_sse_bridge(&self, port: u16, auth: &OpenCodeAuth, client: &Client, profile: &str, generation: Option<&str>) {
         let key = (port, profile.to_owned(), generation.map(str::to_owned));
         {
             let mut guard = self.attached_sse.lock().unwrap();
@@ -115,7 +144,7 @@ impl OpenCodeDriver {
         let store = self.store.clone();
         let attached = self.attached_sse.clone();
         let client = client.clone();
-        let password = password.to_owned();
+        let auth = auth.clone();
         let profile = profile.to_owned();
         let generation = generation.map(str::to_owned);
         let owners = self.owners.clone();
@@ -131,19 +160,37 @@ impl OpenCodeDriver {
             const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
             if let Ok(resp) = client
                 .get(&url)
-                .basic_auth("opencode", Some(&password))
+                .basic_auth(&auth.username, Some(&auth.password))
                 .header("accept", "text/event-stream")
+                .header("accept-encoding", "gzip")
                 .send()
                 .await
             {
                 if !resp.status().is_success() {
                     eprintln!("[opencode_driver] SSE bridge rejected with HTTP {}", resp.status());
                 } else {
+                    let is_gzip = resp
+                        .headers()
+                        .get(reqwest::header::CONTENT_ENCODING)
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
+                    let mut gz_decoder = is_gzip.then(|| flate2::write::GzDecoder::new(Vec::<u8>::new()));
                     let mut stream = resp.bytes_stream();
                     let mut buf = Vec::new();
                     let mut data_buf = Vec::new();
                     while let Some(Ok(chunk)) = stream.next().await {
-                        if buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
+                        let decoded_chunk: Vec<u8>;
+                        let bytes: &[u8] = if let Some(decoder) = gz_decoder.as_mut() {
+                            if decoder.write_all(&chunk).is_err() || decoder.flush().is_err() {
+                                eprintln!("[opencode_driver] SSE gzip decode failed; closing stream");
+                                break;
+                            }
+                            decoded_chunk = std::mem::take(decoder.get_mut());
+                            &decoded_chunk
+                        } else {
+                            &chunk
+                        };
+                        if buf.len().saturating_add(bytes.len()) > MAX_SSE_BUFFER_BYTES {
                             eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
                             buf.clear();
                             data_buf.clear();
@@ -151,7 +198,7 @@ impl OpenCodeDriver {
                         }
                         // HTTP chunks can split UTF-8; parse only complete SSE lines.
                         let scan_from = buf.len();
-                        buf.extend_from_slice(&chunk);
+                        buf.extend_from_slice(bytes);
                         let mut consumed = 0;
                         for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
                             let end = scan_from + pos;
@@ -219,7 +266,7 @@ impl OpenCodeDriver {
 
     // The catalog is the source of truth: only an advertised slash command may use the command route.
     async fn native_input(
-        base: &str, password: &str, client: &Client, dir: Option<&str>, mut body: Value,
+        base: &str, password: &OpenCodeAuth, client: &Client, dir: Option<&str>, mut body: Value,
     ) -> Result<(&'static str, Value), DriverError> {
         let text = body["text"].as_str().unwrap_or_default();
         let Some(command) = text.trim_start().strip_prefix('/') else { return Ok(("prompt", body)); };
@@ -254,14 +301,27 @@ impl OpenCodeDriver {
         client: &Client,
         method: Method,
         url: String,
-        password: &str,
+        auth: &OpenCodeAuth,
         body: Option<&Value>,
         timeout: Duration,
     ) -> Result<(StatusCode, Value), DriverError> {
+        let cacheable = method == Method::GET && is_etag_catalog_route(&url);
+        let cached = if cacheable {
+            catalog_etag_cache()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&url)
+                .cloned()
+        } else {
+            None
+        };
         let mut req = client
             .request(method, &url)
-            .basic_auth("opencode", Some(password))
+            .basic_auth(&auth.username, Some(&auth.password))
             .timeout(timeout);
+        if let Some((ref etag, _)) = cached {
+            req = req.header(reqwest::header::IF_NONE_MATCH, etag.as_str());
+        }
         if let Some(payload) = body {
             req = req.json(payload);
         }
@@ -270,6 +330,21 @@ impl OpenCodeDriver {
             .await
             .map_err(|e| DriverError::unavailable(e.to_string()))?;
         let status = resp.status();
+        if status == StatusCode::NOT_MODIFIED {
+            if let Some((_, cached_value)) = cached {
+                return Ok((StatusCode::OK, cached_value));
+            }
+        }
+        let etag = if cacheable && status.is_success() {
+            resp.headers()
+                .get(reqwest::header::ETAG)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        };
         let text = resp
             .text()
             .await
@@ -279,6 +354,13 @@ impl OpenCodeDriver {
         } else {
             serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }))
         };
+        if let Some(etag) = etag {
+            let mut guard = catalog_etag_cache().lock().unwrap_or_else(|e| e.into_inner());
+            if guard.len() >= 64 && !guard.contains_key(&url) {
+                guard.clear();
+            }
+            guard.insert(url, (etag, value.clone()));
+        }
         Ok((status, value))
     }
 
@@ -347,7 +429,7 @@ async fn dispatch_simple(
     client: &Client,
     method: Method,
     url: String,
-    password: &str,
+    password: &OpenCodeAuth,
     body: Option<&Value>,
     op: &str,
 ) -> Result<Value, DriverError> {

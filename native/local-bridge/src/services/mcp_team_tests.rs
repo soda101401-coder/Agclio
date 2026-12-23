@@ -230,7 +230,40 @@ async fn allow_spawn_false_hides_and_blocks_create_child_agent() {
         .await,
     )
     .await;
-    assert_eq!(init_2026["result"]["protocolVersion"], "2026-07-28");
+    assert_eq!(init_2026["result"]["protocolVersion"], "2025-11-25");
+
+    let (_, discover_2026) = response_json(
+        team_mcp(
+            State(state.clone()),
+            headers.clone(),
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "server/discover",
+                "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(discover_2026["result"]["protocolVersion"], "2026-07-28");
+    assert_eq!(discover_2026["result"]["cacheScope"], "private");
+
+    let (_, bad_ver) = response_json(
+        team_mcp(
+            State(state.clone()),
+            headers.clone(),
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "server/discover",
+                "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } }
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(bad_ver["error"]["code"], -32022);
 
     let (_, list_body) = response_json(
         team_mcp(

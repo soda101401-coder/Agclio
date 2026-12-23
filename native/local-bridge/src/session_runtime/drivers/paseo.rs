@@ -382,19 +382,42 @@ impl ProviderDriver for PaseoDriver {
             let conn = self.connection(ctx, Some(key)).await?;
             self.subscribe(&conn, key).await?;
             let files = self.uploads(&conn, &attachments).await?;
-            conn.call(
-                paseo::send_prompt(
-                    &key.conversation_id,
-                    text,
-                    params["messageId"].as_str(),
-                    params["activeTurnBehavior"].as_str(),
-                    files,
-                ),
-                timeout_ms
-                    .map(|ms| Duration::from_millis(ms.clamp(1, 600_000)))
-                    .unwrap_or(REQUEST_TIMEOUT),
-            )
-            .await
+            let reply = conn
+                .call(
+                    paseo::send_prompt(
+                        &key.conversation_id,
+                        text,
+                        params["messageId"].as_str(),
+                        params["activeTurnBehavior"].as_str(),
+                        files,
+                    ),
+                    timeout_ms
+                        .map(|ms| Duration::from_millis(ms.clamp(1, 600_000)))
+                        .unwrap_or(REQUEST_TIMEOUT),
+                )
+                .await?;
+            if let Some(disposition) = reply["disposition"].as_str().filter(|s| !s.is_empty()) {
+                self.store.apply_delta(
+                    key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "lastSendDisposition": disposition }),
+                    },
+                );
+                if disposition == "turn_started" {
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::RunStateChanged {
+                            run_state: RunState {
+                                phase: RunPhase::Running,
+                                active_turn_id: reply["turnId"].as_str().map(str::to_owned),
+                                status_text: None,
+                                error: None,
+                            },
+                        },
+                    );
+                }
+            }
+            Ok(reply)
         })
     }
 
@@ -562,6 +585,14 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
                 info["status"].clone()
             }}),
         );
+        if let Some(settled) = info["lastSettledTurnId"].as_str().filter(|s| !s.is_empty()) {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "lastSettledTurnId": settled }),
+                },
+            );
+        }
         project_usage(store, key, &info["lastUsage"]);
         return;
     }
@@ -608,6 +639,18 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
                     },
                 },
             );
+            if let Some(settled) = event["lastSettledTurnId"]
+                .as_str()
+                .or_else(|| (event["type"] == "turn_completed").then(|| event["turnId"].as_str()).flatten())
+                .filter(|s| !s.is_empty())
+            {
+                store.apply_delta(
+                    key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "lastSettledTurnId": settled }),
+                    },
+                );
+            }
             if event["type"] == "turn_completed" {
                 project_usage(store, key, &event["usage"]);
             }

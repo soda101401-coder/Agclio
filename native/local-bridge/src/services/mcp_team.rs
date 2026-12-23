@@ -273,6 +273,11 @@ fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
 }
 
+const MCP_2026_PROTOCOL_VERSION: &str = "2026-07-28";
+const MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// Legacy `initialize` negotiates up to `"2025-11-25"`. MCP `2026-07-28` removed
+/// `initialize` in favor of stateless `server/discover` + `_meta` version headers.
 fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static str {
     let requested = req
         .get("params")
@@ -283,8 +288,25 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static 
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
         Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") => "2025-11-25",
-        Some("2026-07-28") | Some(_) => "2026-07-28",
+        Some("2025-11-25") | Some(_) => "2025-11-25",
+    }
+}
+
+fn validate_mcp_meta_version(req: &Value) -> Result<Option<&'static str>, ()> {
+    let meta_ver = req
+        .get("params")
+        .and_then(|p| p.get("_meta"))
+        .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    match meta_ver {
+        None => Ok(None),
+        Some("2026-07-28") => Ok(Some("2026-07-28")),
+        Some("2025-11-25") => Ok(Some("2025-11-25")),
+        Some("2025-06-18") => Ok(Some("2025-06-18")),
+        Some("2025-03-26") => Ok(Some("2025-03-26")),
+        Some(_) => Err(()),
     }
 }
 
@@ -297,6 +319,7 @@ fn mcp_tool_result(
     let mut result = json!({
         "content": [{ "type": "text", "text": text }],
         "isError": is_error,
+        "resultType": "complete",
     });
     if let Some(structured_content) = structured
         && !structured_content.is_null()
@@ -519,7 +542,7 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
         }
     }));
 
-    json!({ "tools": tools })
+    json!({ "cacheScope": "private", "ttlMs": 300_000, "tools": tools })
 }
 
 fn is_known_tool(name: &str) -> bool {
@@ -618,9 +641,16 @@ pub async fn team_mcp(
             "Unauthorized team MCP session",
         );
     };
+    if validate_mcp_meta_version(&req).is_err() {
+        return mcp_json_err(
+            id,
+            MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION,
+            "Unsupported protocol version",
+        );
+    }
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
-    if method == "initialize" {
+    if method == "initialize" || method == "server/discover" {
         if let Some(scope) = &session.native_root { scope.connected.store(true, Ordering::Release); }
     }
     match method {
@@ -632,6 +662,18 @@ pub async fn team_mcp(
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "agclio-team", "version": "1.0.0" },
                 "instructions": mcp_team_instructions(session.allow_spawn),
+            }),
+        ),
+        "server/discover" => mcp_json_ok_with_version(
+            id,
+            MCP_2026_PROTOCOL_VERSION,
+            json!({
+                "protocolVersion": MCP_2026_PROTOCOL_VERSION,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "agclio-team", "version": "1.0.0" },
+                "instructions": mcp_team_instructions(session.allow_spawn),
+                "cacheScope": "private",
+                "ttlMs": 300_000,
             }),
         ),
         "ping" => mcp_json_ok(id, json!({})),

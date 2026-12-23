@@ -106,6 +106,9 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             if store.inspect_snapshot(&key, |s| s.native_ext["compacting"] == true) == Some(true) {
                 store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"compacting": false}) });
             }
+            if store.inspect_snapshot(&key, |s| s.native_ext["mcpToolProgress"].as_object().is_some_and(|m| !m.is_empty())) == Some(true) {
+                store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"mcpToolProgress": Value::Null}) });
+            }
         }
         "error" => {
             if params["willRetry"].as_bool() == Some(true)
@@ -213,6 +216,20 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     .find(|m| m.id == message_id)
                     .is_some_and(|m| m.tool_calls.iter().any(|t| t.id == tool_id))
             });
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({
+                        "mcpToolProgress": {
+                            tool_id: {
+                                "itemId": tool_id,
+                                "message": msg,
+                                "turnId": params["turnId"],
+                            }
+                        }
+                    }),
+                },
+            );
             let line = format!("{msg}\n");
             if exists {
                 store.apply_delta(
@@ -339,6 +356,16 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                         patch: json!({ "compacting": false }),
                     },
                 );
+            }
+            if let Some(item_id) = item["id"].as_str().filter(|s| !s.is_empty()) {
+                if store.inspect_snapshot(&key, |s| s.native_ext["mcpToolProgress"].get(item_id).is_some()) == Some(true) {
+                    store.apply_delta(
+                        &key,
+                        SessionDelta::NativeExtPatched {
+                            patch: json!({ "mcpToolProgress": { item_id: Value::Null } }),
+                        },
+                    );
+                }
             }
             if let Some(msg) = parse_codex_text_item(item, turn_id) {
                 store.apply_delta(&key, SessionDelta::MessageUpsert { message: msg });

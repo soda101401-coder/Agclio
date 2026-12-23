@@ -43,6 +43,8 @@ impl Drop for ReadLease<'_> {
 #[derive(Deserialize)]
 struct Endpoint {
     port: u16,
+    #[serde(default)]
+    username: Option<String>,
     password: String,
     #[serde(default)]
     generation: Option<String>,
@@ -51,6 +53,13 @@ struct Endpoint {
 }
 
 impl Endpoint {
+    fn auth_username(&self) -> &str {
+        self.username
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .unwrap_or("opencode")
+    }
     fn admit_read(&self) -> Option<ReadLease<'_>> {
         let mut idle = self.idle.lock().unwrap();
         if idle.closed { return None; }
@@ -130,6 +139,7 @@ impl OpenCodeProxy {
         }
         Self::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
             port,
+            username: None,
             password: password.to_owned(),
             generation: None, idle: Default::default(),
         })))
@@ -205,6 +215,11 @@ impl OpenCodeProxy {
     }
 
     pub(crate) fn resolve_upstream(&self, generation: Option<&str>) -> Option<(u16, String, Client)> {
+        let (port, _username, password, client) = self.resolve_upstream_auth(generation)?;
+        Some((port, password, client))
+    }
+
+    pub(crate) fn resolve_upstream_auth(&self, generation: Option<&str>) -> Option<(u16, String, String, Client)> {
         let endpoint = match (&self.upstream, generation) {
             (Upstream::Instances(instances), None) => {
                 let guard = instances.lock().unwrap();
@@ -219,7 +234,12 @@ impl OpenCodeProxy {
         if endpoint.port == self.listener_port {
             return None;
         }
-        Some((endpoint.port, endpoint.password.clone(), self.client.clone()))
+        Some((
+            endpoint.port,
+            endpoint.auth_username().to_owned(),
+            endpoint.password.clone(),
+            self.client.clone(),
+        ))
     }
 
     pub(crate) fn manages_instances(&self) -> bool {
@@ -227,14 +247,14 @@ impl OpenCodeProxy {
     }
 
     pub(crate) async fn startup_version(&self, port: u16, password: &str) -> Option<String> {
-        probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None, idle: Default::default() }).await
+        probe_version(&self.client, &Endpoint { port, username: None, password: password.to_owned(), generation: None, idle: Default::default() }).await
     }
 
     pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
         let Upstream::Instances(instances) = &self.upstream else {
             return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
-        let endpoint = Arc::new(Endpoint { port, password: password.to_owned(), generation: Some(generation.to_owned()), idle: Default::default() });
+        let endpoint = Arc::new(Endpoint { port, username: None, password: password.to_owned(), generation: Some(generation.to_owned()), idle: Default::default() });
         instances.lock().unwrap().insert(generation.to_owned(), endpoint);
         Ok(())
     }
@@ -274,7 +294,7 @@ impl OpenCodeProxy {
         if !endpoint.pin() { return Err(StatusCode::CONFLICT); }
         let response = self.client
             .post(format!("http://127.0.0.1:{}/api/location/reload", endpoint.port))
-            .basic_auth("opencode", Some(&endpoint.password))
+            .basic_auth(endpoint.auth_username(), Some(&endpoint.password))
             .json(&json!({}))
             .timeout(Duration::from_secs(15))
             .send().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -307,7 +327,8 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, config:
         "serve","--hostname","127.0.0.1","--port",&port.to_string()],
         "env":env,"owned_tree":true}))?;
     if frame.len()>256*1024 { return Err("OpenCode launch environment too large".into()); }
-    let endpoint = Arc::new(Endpoint {port,password,generation:None,idle:Default::default()});
+    let username = env.get("OPENCODE_SERVER_USERNAME").or_else(|| env.get("OPENCODE_USERNAME")).cloned();
+    let endpoint = Arc::new(Endpoint {port,username,password,generation:None,idle:Default::default()});
     let live = Arc::new(AtomicBool::new(false));
     let mut proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
     let (mut child, input, mut output, mut errors) = launch_runtime(core,home,&frame,None).await?;
@@ -415,7 +436,7 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
 
 async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
     let mut response = client.get(format!("http://127.0.0.1:{}/api/info", endpoint.port))
-        .basic_auth("opencode",Some(&endpoint.password)).timeout(Duration::from_secs(5)).send().await.ok()?;
+        .basic_auth(endpoint.auth_username(),Some(&endpoint.password)).timeout(Duration::from_secs(5)).send().await.ok()?;
     if !response.status().is_success(){return None;}
     let mut body=Vec::new();
     while let Some(chunk)=response.chunk().await.ok()? {
@@ -437,7 +458,7 @@ async fn credentials(State(upstream):State<OpenCodeProxy>, headers: HeaderMap)->
     };
     let result=async{
         let mut response=upstream.client.get(format!("http://127.0.0.1:{}/api/credential",endpoint.port))
-            .basic_auth("opencode",Some(&endpoint.password)).timeout(Duration::from_secs(20)).send().await.ok()?;
+            .basic_auth(endpoint.auth_username(),Some(&endpoint.password)).timeout(Duration::from_secs(20)).send().await.ok()?;
         if !response.status().is_success(){return None;}
         let mut data=Vec::new();
         while let Some(chunk)=response.chunk().await.ok()?{
@@ -522,7 +543,7 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     if request.method() == axum::http::Method::DELETE && oauth_status_path(&target) {
         let cancelled = (endpoint.generation.clone(), target.to_string());
         let response = relay(&upstream.client, request, target, |outbound| {
-            outbound.basic_auth("opencode", Some(&endpoint.password))
+            outbound.basic_auth(endpoint.auth_username(), Some(&endpoint.password))
         }).await.unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"));
         if response.status().is_success() {
             upstream.oauth.lock().unwrap().remove(&cancelled);
@@ -538,7 +559,7 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         return wait_oauth_status(&upstream, &endpoint, target).await;
     }
     relay(&upstream.client, request, target, |outbound| {
-        outbound.basic_auth("opencode", Some(&endpoint.password))
+        outbound.basic_auth(endpoint.auth_username(), Some(&endpoint.password))
     })
     .await
     .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"))
@@ -579,7 +600,7 @@ async fn start_oauth(proxy: OpenCodeProxy, endpoint: Arc<Endpoint>, target: Url,
     };
     // Forward every start to the CLI. Only the native result identifies the attempt.
     match tokio::spawn(async move {
-        let response = match proxy.client.post(target.clone()).basic_auth("opencode", Some(&endpoint.password))
+        let response = match proxy.client.post(target.clone()).basic_auth(endpoint.auth_username(), Some(&endpoint.password))
             .json(&body).timeout(Duration::from_secs(60)).send().await {
             Ok(response) => response,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"),
@@ -618,7 +639,7 @@ async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: U
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let response = match proxy.client.get(target.clone())
-            .basic_auth("opencode", Some(&endpoint.password))
+            .basic_auth(endpoint.auth_username(), Some(&endpoint.password))
             .timeout(Duration::from_secs(8)).send().await {
             Ok(response) => response,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"),
@@ -679,7 +700,7 @@ mod tests {
                     .delete(|| async { Json(json!({"data":true})) }));
         let task = tokio::spawn(async move { axum::serve(listener, native).await.unwrap(); });
         let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
-            port, password: "test".into(), generation: None, idle: Default::default(),
+            port, username: None, password: "test".into(), generation: None, idle: Default::default(),
         }))).unwrap();
         let start = |method: &str, account: &str| {
             Request::builder().method("POST")
