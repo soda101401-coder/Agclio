@@ -101,7 +101,6 @@ object CustomSlashCommands {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 commands.clear()
                 commands.addAll(merged)
-                persist()
             }
         } else if (commands.isNotEmpty()) {
             val snapshot = commands.map { it.toDto() }

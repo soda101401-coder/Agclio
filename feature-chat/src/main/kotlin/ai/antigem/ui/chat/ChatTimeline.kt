@@ -406,7 +406,6 @@ internal fun ChatTimeline(
                                                 PaseoSubmissionStatus(submission, canRestore = inputState.text.isEmpty()) {
                                                     inputState.setTextAndPlaceCursorAtEnd(submission.text)
                                                     submission.attachments.forEach(viewModel::addAttachment)
-                                                    viewModel.paseoBackend.dismissSubmission(submission.id)
                                                 }
                                             }
                                         }

@@ -2,6 +2,7 @@ package ai.antigem.data.webpreview
 
 import java.net.URI
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -129,6 +130,63 @@ object WebPreviewBridge {
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
 
+    private val _remoteSessions = MutableStateFlow<List<ai.antigem.data.session.WebPreviewSessionV2>>(emptyList())
+    val remoteSessions: StateFlow<List<ai.antigem.data.session.WebPreviewSessionV2>> = _remoteSessions.asStateFlow()
+
+    private val syncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+
+    private fun canSyncWithRust(): Boolean =
+        ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+
+    fun refreshRemoteSessions(activeOnly: Boolean = false) {
+        if (!canSyncWithRust()) return
+        syncScope.launch {
+            v2Client.webPreviewSessions(activeOnly = activeOnly).onSuccess { list ->
+                _remoteSessions.value = list
+            }
+        }
+    }
+
+    private fun syncCurrentSessionToRust(attachedOverride: Boolean? = null) {
+        if (!canSyncWithRust()) return
+        val s = _state.value
+        val url = s.url.trim()
+        if (url.isBlank()) return
+        val port = runCatching { URI(url).port }.getOrNull()?.takeIf { it > 0 }
+        syncScope.launch {
+            v2Client.upsertWebPreviewSession(
+                ai.antigem.data.session.WebPreviewUpsertV2Request(
+                    url = url,
+                    port = port,
+                    title = s.title.takeIf { it.isNotBlank() },
+                    viewport = s.viewport.name.lowercase(),
+                    active = attachedOverride ?: s.attached,
+                    attached = attachedOverride ?: s.attached,
+                    consoleErrors = s.consoleErrors,
+                    networkErrors = s.networkErrors,
+                    hmrStatus = s.hmrStatus.takeIf { it.isNotBlank() },
+                    colorScheme = s.colorScheme,
+                    networkSim = s.networkSim,
+                )
+            ).onSuccess { resp ->
+                _remoteSessions.value = resp.sessions
+            }
+        }
+    }
+
+    fun deleteRemoteSession(id: String? = null, all: Boolean = false) {
+        if (!canSyncWithRust()) return
+        syncScope.launch {
+            v2Client.deleteWebPreviewSession(id = id, all = all).onSuccess { resp ->
+                _remoteSessions.value = resp.sessions
+            }
+        }
+    }
+
     /** Requests RunScreen to switch to the Preview tab and optionally load a URL. */
     private val _openRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val openRequests: SharedFlow<String> = _openRequests.asSharedFlow()
@@ -152,6 +210,8 @@ object WebPreviewBridge {
     fun attachHost(host: WebPreviewHost) {
         activeHost = host
         _state.update { it.copy(attached = true) }
+        syncCurrentSessionToRust(attachedOverride = true)
+        refreshRemoteSessions()
     }
 
     fun detachHost(host: WebPreviewHost) {
@@ -160,6 +220,7 @@ object WebPreviewBridge {
             _state.update {
                 it.copy(attached = false, loading = false, pickerActive = false, agentAction = null)
             }
+            syncCurrentSessionToRust(attachedOverride = false)
         }
     }
 
@@ -204,6 +265,7 @@ object WebPreviewBridge {
         if (normalized.isNotBlank()) {
             _state.update { it.copy(url = normalized) }
             _openRequests.tryEmit(normalized)
+            syncCurrentSessionToRust()
         }
     }
 

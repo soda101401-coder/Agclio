@@ -23,7 +23,7 @@ import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.designsystem.AgclioDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard

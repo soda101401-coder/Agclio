@@ -94,7 +94,7 @@ internal fun rememberChatBackgroundMenuAction(
     var offered by remember(chat.id, chat.sessionId, chat.workspaceUri, modelId, generation,
         snapshot.startedAtMs, nativeForeground, worthChecking) { mutableStateOf<LiveBackgroundTurn?>(null) }
 
-    suspend fun capture(): LiveBackgroundTurn? = if (isAcp) viewModel.acpBackend.captureBackgroundTurn(chat, modelId)
+    suspend fun capture(): LiveBackgroundTurn? = if (isAcp) null
         else viewModel.codexBackend.captureCodexTurn(chat, modelId)
 
     fun stillFocused(): Boolean {

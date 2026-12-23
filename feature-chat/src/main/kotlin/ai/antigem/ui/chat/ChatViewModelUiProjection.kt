@@ -167,25 +167,7 @@ internal fun ChatViewModel.buildFocusedPaseoQuotaFlow(): StateFlow<ModelQuota?> 
     }.distinctUntilChanged()
 
     return targetFlow.flatMapLatest { (agentId, connected, modelId) ->
-        if (agentId == null || !connected) {
-            flowOf<ModelQuota?>(null)
-        } else {
-            flow<ModelQuota?> {
-                emit(null)
-                isCurrentChatActivelyRunning.collect { running ->
-                    if (!running) {
-                        val loaded = try {
-                            paseoBackend.loadChatQuota(agentId, modelId)
-                        } catch (cancelled: CancellationException) {
-                            if (cancelled is TimeoutCancellationException) null else throw cancelled
-                        } catch (_: Exception) {
-                            null
-                        }
-                        emit(loaded)
-                    }
-                }
-            }
-        }
+        flowOf<ModelQuota?>(null)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
@@ -239,7 +221,6 @@ internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<Lis
 
 internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMode) {
     when {
-        mode.isPaseo -> paseoBackend.refreshSlashCommands()
         mode.isClaude -> claudeBackend.refreshInfoForChat()
         mode.isCodex -> codexBackend.refreshSkills(force = false)
         mode.isOpenCode -> openCodeBackend.refreshSlashCommands()

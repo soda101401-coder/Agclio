@@ -234,6 +234,47 @@ class AgySessionFacade(
     val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()
 
     fun dismissSideQuestion() { _activeSideQuestion.value = null }
+
+    fun askSideQuestion(
+        parentConversationId: String,
+        question: String,
+        workspaceUri: String? = null,
+        cloudProjectId: String? = null,
+    ) {
+        val cleanQuestion = question.trim()
+        if (parentConversationId.isBlank() || cleanQuestion.isBlank()) return
+        _activeSideQuestion.value = SideQuestionState(
+            parentConversationId = parentConversationId,
+            question = cleanQuestion,
+            isRunning = true,
+        )
+        scope.launch {
+            val runtimeId = nativeRuntimeId(parentConversationId) ?: accountRuntimeId()
+            val generation = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)?.generation
+            v2Services.agyBtw(
+                ai.antigem.data.session.AgyBtwV2Request(
+                    parentConversationId = parentConversationId,
+                    question = cleanQuestion,
+                    modelEnum = rustBackend.selectedModelId.value.takeIf { it.isNotBlank() },
+                    workspaceUri = workspaceUri,
+                    cloudProjectId = cloudProjectId,
+                    runtimeId = runtimeId,
+                    generation = generation,
+                )
+            ).onSuccess { resp ->
+                _activeSideQuestion.value = _activeSideQuestion.value?.copy(
+                    sideCascadeId = resp.sideCascadeId.takeIf { it.isNotBlank() },
+                    isRunning = false,
+                    error = if (resp.success && resp.accepted) null else "Side question was not accepted.",
+                )
+            }.onFailure { err ->
+                _activeSideQuestion.value = _activeSideQuestion.value?.copy(
+                    isRunning = false,
+                    error = err.message ?: "Side question request failed.",
+                )
+            }
+        }
+    }
     fun clearPendingLoginUrl() { _pendingLoginUrl.value = null }
     fun clearAgyLoginIssue() { _agyLoginIssue.value = null }
 

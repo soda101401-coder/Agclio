@@ -477,11 +477,6 @@ internal fun ChatScreenGlobalEffects(
     LaunchedEffect(Unit) {
         ai.antigem.ui.opencode.OpenCodeUiEvents.openProviders.collect { onOpenOpenCodeProviders() }
     }
-    LaunchedEffect(enabledAgents) {
-        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
-            ai.antigem.data.agent.agy.AgyCloud.init(context)
-        }
-    }
     LaunchedEffect(systemCanSend, cloudEnabled, enabledAgents) {
         if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && systemCanSend && cloudEnabled) {
             ai.antigem.data.agent.agy.AgyCloud.refreshProjects()

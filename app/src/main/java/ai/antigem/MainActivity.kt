@@ -372,7 +372,6 @@ class MainActivity : ComponentActivity() {
                                             onComplete = {
                                                 runtimeInstallerState.removeState(setupKey)
                                                 resumeInstaller = false
-                                                chatViewModel.paseoBackend.startOnAppLaunch()
                                                 ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
                                             }
                                         )

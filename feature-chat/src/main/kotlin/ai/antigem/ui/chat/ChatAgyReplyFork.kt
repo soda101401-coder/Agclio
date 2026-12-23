@@ -21,11 +21,6 @@ internal fun rememberAgyReplyFork(
     messages: List<ChatMessage>,
 ): (String) -> (() -> Unit)? {
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
-    val canForkAcp = remember(viewModel, conversationId) {
-        if (conversationId == null) flowOf(false)
-        else viewModel.acpBackend.sessions.map { viewModel.acpBackend.canForkFromAgyReply(conversationId) }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = false).value
-
     val hubConversationId = remember(conversationId, currentConv) {
         if (conversationId != null) null
         else currentConv?.takeIf {
@@ -37,20 +32,13 @@ internal fun rememberAgyReplyFork(
         }?.id
     }
 
-    return remember<(String) -> (() -> Unit)?>(viewModel, conversationId, canForkAcp, hubConversationId, messages) {
+    return remember<(String) -> (() -> Unit)?>(viewModel, hubConversationId, messages) {
         { replyId ->
-            when {
-                conversationId != null && canForkAcp && messages.any {
-                    it.id == replyId && it.role == MessageRole.ASSISTANT && !it.isStreaming &&
-                        it.content.isNotBlank() && it.nativeEventId?.let(::isAgyForkStepId) == true
-                } -> {
-                    { viewModel.acpBackend.forkFromAgyReply(conversationId, replyId) { viewModel.selectConversation(it) } }
-                }
-                hubConversationId != null -> resolveAgyHubReplyStepIndex(messages, replyId)?.let { targetStepIndex ->
+            if (hubConversationId != null) {
+                resolveAgyHubReplyStepIndex(messages, replyId)?.let { targetStepIndex ->
                     { viewModel.agyBackend.forkConversation(hubConversationId, targetStepIndex) }
                 }
-                else -> null
-            }
+            } else null
         }
     }
 }

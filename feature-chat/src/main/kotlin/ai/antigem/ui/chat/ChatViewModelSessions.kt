@@ -531,8 +531,7 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
     val owner = backendRegistry.ownerOf(target)
     if (owner == AgentBackendRegistry.Owner.ACP) {
-        if (!acpBackend.canFork(id)) agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
-        else acpBackend.fork(id) { created -> selectConversation(created) }
+        agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
         return
     }
     if (owner == AgentBackendRegistry.Owner.PASEO) {

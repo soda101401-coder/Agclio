@@ -286,10 +286,7 @@ class AcpSessionFacade private constructor(
     fun changeWorkingDirectory(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") path: String): String? = null
     fun supportsDirectAttachment(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") mimeType: String): Boolean = true
     fun openingSessionForFirstSend(@Suppress("UNUSED_PARAMETER") conversationId: String): AcpOpeningSession? = null
-    fun canFork(@Suppress("UNUSED_PARAMETER") conversationId: String): Boolean = false
-    fun fork(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") onCreated: (String) -> Unit = {}) = Unit
-    fun canForkFromAgyReply(@Suppress("UNUSED_PARAMETER") conversationId: String): Boolean = false
-    fun forkFromAgyReply(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") replyId: String, @Suppress("UNUSED_PARAMETER") onCreated: (String) -> Unit = {}) = Unit
+
 
     fun requestContextCompaction(
         @Suppress("UNUSED_PARAMETER") id: String,
@@ -308,9 +305,7 @@ class AcpSessionFacade private constructor(
     ): Boolean = false
 
     fun sessionAgyAccount(@Suppress("UNUSED_PARAMETER") session: AcpSessionState): AgyAcpAccount? = _agyAcpAccount.value
-    fun runtimeIdleCandidates(): List<AcpRuntimeIdleCandidate> = emptyList()
-    fun reclaimRuntimeIdle(@Suppress("UNUSED_PARAMETER") candidate: AcpRuntimeIdleCandidate): Boolean = false
-    fun captureBackgroundTurn(@Suppress("UNUSED_PARAMETER") conversation: Conversation, @Suppress("UNUSED_PARAMETER") modelId: String): LiveBackgroundTurn? = null
+
 
     suspend fun inspectAgyNativeChildren(
         @Suppress("UNUSED_PARAMETER") id: String,

@@ -527,6 +527,15 @@ class RustAgentChatBackend(
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
             val existing = explicitKey ?: currentKey
+            val expandedText = if (text.isNotEmpty() && !text.contains("<antigem-expansion ")) {
+                ai.antigem.data.remote.PromptExpansion.expandViaRust(
+                    rawText = text,
+                    profile = profile,
+                    provider = provider.wire,
+                    conversationId = existing?.conversationId ?: focused?.id,
+                    isFirstTurn = existing == null,
+                )?.expandedText?.takeIf { it.isNotBlank() } ?: text
+            } else text
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
@@ -567,7 +576,7 @@ class RustAgentChatBackend(
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, if (claudeDraft != null) claudeModel else _selectedModelId.value,
-                    openCodeDraft, resolvedCwd, providerId, bound, focused, text, sessionAttachments)
+                    openCodeDraft, resolvedCwd, providerId, bound, focused, expandedText, sessionAttachments)
                     .withDshDraft(dshDraftOptions?.invoke(focused?.id))
                 val createParams = if (claudeDraft == null) draftParams else JsonObject(
                     draftParams + ("conversationId" to JsonPrimitive(claudeDraft.id.removePrefix("claude-new-"))),
@@ -619,7 +628,7 @@ class RustAgentChatBackend(
 
             client.sendTurn(
                 key = key,
-                input = JsonPrimitive(text),
+                input = JsonPrimitive(expandedText),
                 attachments = sessionAttachments,
                 params = if (provider == ProviderId.CLAUDE) claudeOptions
                     else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode),

@@ -310,6 +310,26 @@ internal fun ChatViewModel.sendNow(
         backendRegistry.backendOf(AgentKind.CODEX) is ai.antigem.data.session.RustAgentChatBackend) {
         return if (requestContextCompact(currentCompact())) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
+    if (origin.agent == AgentKind.AGY && !origin.paseo && origin.acpProvider == null &&
+        batchAttachments.isEmpty()) {
+        val trimmed = content.trim()
+        val btwQuestion = when {
+            trimmed.startsWith("/btw ", ignoreCase = true) -> trimmed.substring(5).trim()
+            trimmed.startsWith("/side ", ignoreCase = true) -> trimmed.substring(6).trim()
+            else -> ""
+        }
+        val parentId = origin.conversationId ?: store.currentConversation.value?.id
+        if (btwQuestion.isNotBlank() && !parentId.isNullOrBlank()) {
+            val activeConv = store.currentConversation.value
+            agyBackend.askSideQuestion(
+                parentConversationId = parentId,
+                question = btwQuestion,
+                workspaceUri = activeConv?.workspaceUri,
+                cloudProjectId = activeConv?.cloudProjectId,
+            )
+            return SendMessageResult.SUBMITTED
+        }
+    }
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
@@ -791,10 +811,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
 
 internal fun ChatViewModel.sendQueuedNowImpl(conversationId: String?, id: String) {
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
-        paseoBackend.sendQueuedNow(id)
-        return
-    }
+    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) return
     if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
     when (conversation.agent) {
         AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
@@ -812,10 +829,7 @@ internal fun ChatViewModel.deleteQueuedImpl(conversationId: String?, id: String)
         return
     }
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
-        paseoBackend.deleteQueued(id)
-        return
-    }
+    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) return
     if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
     when (conversation.agent) {
         AgentKind.CODEX -> codexBackend.deleteQueued(id)

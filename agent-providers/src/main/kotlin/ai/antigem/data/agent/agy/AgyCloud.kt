@@ -111,9 +111,6 @@ object AgyCloud {
 
     /** Compatibility no-op bridge for Track B callers; Rust V2 is the single source of truth (no SharedPreferences). */
     @Suppress("UNUSED_PARAMETER")
-    fun init(context: Context) {
-        // Intentionally no-op: SharedPreferences dual-write removed.
-    }
 
     fun setEnabled(on: Boolean) {
         if (_enabled.value == on) return

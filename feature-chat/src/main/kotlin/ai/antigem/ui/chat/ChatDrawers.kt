@@ -199,7 +199,7 @@ internal fun ChatHistoryDrawerHost(
                 modifier = navigationBarReporter,
                 drawerState = drawerState,
                 conversations = conversations,
-                canForkAcp = { id -> id in connectivity.acpSessionIds && viewModel.acpBackend.canFork(id) },
+                canForkAcp = { false },
                 providerCapabilities = providerCapabilities,
                 currentProviderCapabilities = viewModel.backendRegistry::capabilitiesFor,
                 paseoEnabled = paseoConfig.enabled,

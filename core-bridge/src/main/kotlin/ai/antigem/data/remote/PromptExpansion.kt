@@ -69,6 +69,31 @@ object PromptExpansion {
 
     fun baseSlashItems(): List<SlashCommandItem> = CustomSlashCommands.slashItems()
 
+    suspend fun expandViaRust(
+        rawText: String,
+        profile: String = "default",
+        provider: String? = null,
+        conversationId: String? = null,
+        isFirstTurn: Boolean = false,
+        memorySnippets: List<String> = emptyList(),
+    ): ai.antigem.data.session.ExpandPromptResponse? {
+        if (rawText.isBlank()) return null
+        val rustReady = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+        if (!rustReady) return null
+        return ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge().expandPrompt(
+            request = ai.antigem.data.session.ExpandPromptRequest(
+                profile = profile,
+                provider = provider,
+                conversationId = conversationId,
+                rawText = rawText,
+                isFirstTurn = isFirstTurn,
+                memorySnippets = memorySnippets,
+            ),
+            profile = profile,
+        ).getOrNull()
+    }
+
     private fun escape(value: String) = value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
     private fun unescape(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
 }

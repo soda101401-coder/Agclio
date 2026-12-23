@@ -25,7 +25,7 @@ import java.util.EnumMap
  * Single Rust-backed control-plane state store shared across Settings and Chat.
  *
  * Exposes immutable read-only [StateFlow] snapshots and intent command methods backed by
- * Rust `local-bridge` `/api/v2/*` endpoints so Kotlin UI acts as a thin observer + command
+ * Rust `local-bridge` `/api/v2/...` endpoints so Kotlin UI acts as a thin observer + command
  * sender rather than duplicating provider status polling, config caches, or lifecycle state.
  */
 object RustBridgeControlStore {

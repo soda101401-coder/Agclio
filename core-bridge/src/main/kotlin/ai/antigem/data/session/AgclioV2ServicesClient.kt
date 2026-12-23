@@ -990,10 +990,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun getRuntimeLifecycle(
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<RuntimeLifecyclePolicy> = getRuntimeLifecycleWithStatus(extraHeaders).map { it.lifecycle }
-
     suspend fun setRuntimeLifecycle(
         request: RuntimeLifecycleUpdateRequest,
         extraHeaders: Map<String, String> = emptyMap(),

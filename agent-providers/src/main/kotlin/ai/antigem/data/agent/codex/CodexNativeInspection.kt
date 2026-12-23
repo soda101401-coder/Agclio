@@ -63,7 +63,25 @@ internal suspend fun CodexSessionFacade.dispatchBoundGoal(
     id: String, argument: String, objective: Boolean, budget: Long?,
     supplied: RustCodexRuntime.Binding? = null,
 ): Result<NativeGoal?> = runCatching {
-    check(!AuthPreferences.isRemoteEndpoint() && store.currentConversation.value?.id == id) { "Codex conversation changed" }
+    check(store.currentConversation.value?.id == id) { "Codex conversation changed" }
+    val v2Ready = AuthPreferences.isRemoteEndpoint() ||
+        ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+    if (v2Ready) {
+        val v2Result = ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge().dispatchCodexGoal(
+            ai.antigem.data.session.CodexGoalV2Request(
+                threadId = id,
+                argument = argument,
+                forceObjective = objective,
+                tokenBudget = budget,
+            )
+        ).getOrNull()
+        if (v2Result != null && v2Result.success) {
+            return@runCatching v2Result.goal?.let { g ->
+                NativeGoal(g.threadId, g.objective, g.status, g.tokenBudget, g.tokensUsed, g.timeUsedSeconds)
+            }
+        }
+    }
+    check(!AuthPreferences.isRemoteEndpoint()) { "Codex goal V2 unavailable" }
     val owner = supplied ?: checkNotNull(client.captureLocalBinding(id))
     check(RustCodexRuntime.isActiveBinding(application, owner) && store.currentConversation.value?.id == id) { "Codex runtime or conversation changed" }
     check(ai.antigem.data.session.AgclioSessionClient.CAPABILITY in owner.session.capabilities)

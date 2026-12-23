@@ -162,12 +162,6 @@ class PaseoV2Controller(
             .replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
             .removeSuffix("/ws")
 
-    fun startOnAppLaunch() {
-        val config = _connectionConfig.value
-        if (!config.enabled) return
-        scope.launch { reconnectSelected() }
-    }
-
     fun refreshIfInUse() {
         if (!_connectionConfig.value.enabled) return
         scope.launch {
@@ -540,11 +534,7 @@ class PaseoV2Controller(
         @Suppress("UNUSED_PARAMETER") value: Any,
     ) = Unit
     fun fileRuntimeId(@Suppress("UNUSED_PARAMETER") conversationId: String): String? = null
-    suspend fun loadChatQuota(@Suppress("UNUSED_PARAMETER") agentId: String, @Suppress("UNUSED_PARAMETER") modelId: String): ModelQuota? = null
-    fun refreshSlashCommands() = Unit
-    fun dismissSubmission(@Suppress("UNUSED_PARAMETER") id: String) = Unit
-    fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = Unit
-    fun deleteQueued(@Suppress("UNUSED_PARAMETER") id: String) = Unit
+
     fun close() = Unit
 
     private suspend fun refreshStatusAndConfig() {

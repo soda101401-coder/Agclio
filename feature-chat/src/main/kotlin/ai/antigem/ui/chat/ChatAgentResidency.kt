@@ -168,7 +168,6 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
             val guard = sharedWork(app)
             val revision = LinuxEnvironmentManager.executorChanges.value
             val profile = AgentPersistentStorage.activeProfile(app)
-            val acp = acpBackend.runtimeIdleCandidates().associateBy { it.handle() }
             val candidates = buildList<AgentResidency.Candidate<Instance>> {
                 for (binding in RustCodexRuntime.activeBindings(app)) {
                     if (binding.sharedServerUrl != null) continue
@@ -181,10 +180,6 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
                         openCodeBusyAtAdmission || guard || openCodeBusy() ||
                             RuntimeBindingInventory.isEvictionProtected()))
                 }
-                for ((key, item) in acp) {
-                    add(AgentResidency.Candidate(key, store.currentConversation.value?.id == key.conversationId,
-                        guard || !item.isIdle))
-                }
             }
             val plan = leases.recheck(now, mode, window.backgroundSince, window.pressure, candidates, Signal.startupWindowUntilMs.value)
             fun stillValid() = isActive && mode == prefs.value && window == Signal.window.value &&
@@ -194,11 +189,7 @@ private fun ChatViewModel.superviseIdleAgents(app: Application) {
                 if (!stillValid()) break
                 val released = try {
                     when (key) {
-                        is Instance.Acp -> {
-                            val candidate = acp[key]
-                            candidate != null && (!window.foreground || store.currentConversation.value?.id != key.conversationId) &&
-                                acpBackend.reclaimRuntimeIdle(candidate)
-                        }
+                        is Instance.Acp -> false
                         is Instance.OpenCode -> {
                             val target = key.connection
                             RustOpenCodeRuntime.stopPolicyIdle(target) {

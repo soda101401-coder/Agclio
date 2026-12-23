@@ -208,7 +208,8 @@ object GlobalContext {
                     workspaceUri = existing?.workspaceUri,
                 )
             }
-            saveEntries(merged)
+            entriesLoaded = true
+            _entries.value = merged
         } else if (local.isNotEmpty()) {
             v2Client.replaceGlobalContexts(local.map { it.toV2Dto() }, profile = profile)
         }
