@@ -7,6 +7,9 @@ import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
@@ -117,6 +120,34 @@ class DshNativeChat(
     private fun currentId() = backend.currentConversation.value?.id?.takeIf { backend.dshFocusToken(it) != null }
     private fun error(message: String?) { if (message != null) backend.reportDshFailure(message) }
     private fun Throwable.rethrowCancellation() { if (this is CancellationException) throw this }
+
+    internal suspend fun <T> withScheduleOwner(
+        targetSession: String?,
+        run: suspend (DshScheduleCall) -> T,
+    ): Result<T> = runCatching {
+        val boundProfile = profile()
+        val selected = runtime()
+        val remoteOrigin = remoteRoute?.identity()?.first
+        val initialBridge = RustPublicServices.sharedBridgeScope()
+        val instance = if (remoteOrigin != null) requireNotNull(remoteRoute).ensure(retireLegacyConnection = false)
+            else warm(selected, false)
+        val generation = LocalServerManager.rustHostConnection().generation
+        fun current(): Boolean = profile() == boundProfile &&
+            remoteRoute?.identity()?.first == remoteOrigin &&
+            (if (remoteOrigin == null) runtime() == selected else remoteRoute?.instance() == instance) &&
+            LocalServerManager.rustHostConnection().generation == generation &&
+            RustPublicServices.sharedBridgeScope() == initialBridge
+        check(current()) { "DSH schedule connection changed" }
+        run { action, params ->
+            check(current()) { "DSH schedule connection changed" }
+            val result = client.nativeAction(
+                SessionKey(boundProfile, ProviderId.DSH, targetSession ?: "schedules"),
+                action, params, extraHeaders = header(instance), mayDispatch = ::current,
+            ).getOrThrow()
+            check(current()) { "DSH schedule connection changed" }
+            result
+        }
+    }.onFailure { it.rethrowCancellation() }
 
     suspend fun warmChat() { warm(runtime(), false) }
     fun retry() { currentId()?.let(backend::selectConversation) ?: refresh() }

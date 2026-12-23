@@ -66,7 +66,9 @@ import java.util.TimeZone
 
 @Composable
 internal fun DshSchedulePage(backend: DshChatBackend) {
-    val connected by backend.connected.collectAsState()
+    val legacyConnected by backend.connected.collectAsState()
+    val nativeConnected by backend.chatConnected.collectAsState()
+    val connected = legacyConnected || (backend.usesNativeChat() && nativeConnected)
     val schedules by backend.schedules.collectAsState()
     val currentConv by backend.currentConversation.collectAsState()
     val scope = rememberCoroutineScope()
@@ -84,7 +86,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
     var historyLoadingId by remember { mutableStateOf<String?>(null) }
 
     fun reload() {
-        if (!backend.connected.value) return
+        if (!connected) return
         scope.launch {
             loading = true
             backend.refreshSchedules()

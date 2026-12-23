@@ -92,9 +92,9 @@ class DshRemoteChatRoute(
 
     internal var retireLegacy: suspend () -> Unit = {}
 
-    suspend fun ensure(): String = mutex.withLock {
+    suspend fun ensure(retireLegacyConnection: Boolean = true): String = mutex.withLock {
         if (!configured()) throw IOException("DSH 远程连接已切换")
-        retireLegacy()
+        if (retireLegacyConnection) retireLegacy()
         instance()?.let { return@withLock it }
         val target = endpoint()?.takeIf { configured() }
             ?: throw IOException("DSH 远程连接已切换")

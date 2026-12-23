@@ -58,6 +58,7 @@ impl ProviderDriver for DshDriver {
                 "schedule_delete".to_owned(),
                 "schedule_run".to_owned(),
                 "schedule_history".to_owned(),
+                "schedules_delete_inactive".to_owned(),
                 "list_commands".to_owned(),
                 "execute_command".to_owned(),
                 "list_skills".to_owned(),
@@ -535,13 +536,26 @@ impl ProviderDriver for DshDriver {
                 "plugin_update" => self.call_rpc(&ep, "pluginManager/updateBundle", json!({ "name": params["name"], "version": params["version"] })).await,
                 "schedules_list" => self.call_rpc(&ep, "schedule/catalog", json!({})).await,
                 "schedule_create" => self.call_rpc(&ep, "schedule/create", json!({ "request": params })).await,
-                "schedule_set_active" => self.call_rpc(&ep, "schedule/edit", json!({
-                    "request": { "id": params["id"], "action": "update", "patch": { "active": params["active"] }, "expectedUpdatedAt": params["expectedUpdatedAt"] }
-                })).await,
-                "schedule_delete" => self.call_rpc(&ep, "schedule/edit", json!({
-                    "request": { "id": params["id"], "action": "delete", "expectedUpdatedAt": params["expectedUpdatedAt"] }
-                })).await,
-                "schedule_run" => self.call_rpc(&ep, "schedule/run", json!({ "request": { "id": params["id"] } })).await,
+                "schedule_set_active" | "schedule_delete" => {
+                    let mut request = if action == "schedule_set_active" {
+                        json!({ "id": params["id"], "action": "update", "patch": { "active": params["active"] } })
+                    } else {
+                        json!({ "id": params["id"], "action": "delete" })
+                    };
+                    // Omission and explicit null are distinct native revision guards.
+                    if let Some(revision) = params.get("expectedUpdatedAt") {
+                        request["expectedUpdatedAt"] = revision.clone();
+                    }
+                    self.call_rpc(&ep, "schedule/edit", json!({ "request": request })).await
+                }
+                "schedule_run" => {
+                    let receipt = self.call_rpc(&ep, "schedule/run", json!({ "request": { "id": params["id"] } })).await?;
+                    if receipt["id"] != params["id"] || receipt.get("code").is_some() {
+                        return Err(DriverError::conflict("DSH did not confirm the scheduled run"));
+                    }
+                    Ok(receipt)
+                }
+                "schedules_delete_inactive" => self.call_rpc(&ep, "schedule/deleteInactive", json!({})).await,
                 "schedule_history" => self.call_rpc(&ep, "schedule/history", json!({ "request": { "id": params["id"], "limit": params["limit"].as_i64().unwrap_or(15) } })).await,
                 "list_commands" => self.call_rpc(&ep, "commands/list", json!({ "agentId": key.conversation_id })).await,
                 "execute_command" => self.call_rpc(&ep, "commands/execute", json!({ "agentId": key.conversation_id, "line": params["line"], "submittedAttachments": [] })).await,

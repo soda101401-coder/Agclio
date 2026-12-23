@@ -86,6 +86,10 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                     },
                     "session/prompt" => json!({ "accepted": true }),
                     "session/cancel" => json!({ "accepted": true }),
+                    "schedule/deleteInactive" => json!({"deleted": 2}),
+                    "schedule/run" => if body["payload"]["args"]["request"]["id"] == "missing" {
+                        json!({"id":"missing","code":"schedule/not-found"})
+                    } else { json!({"id":"existing","status":"queued"}) },
                     "session/selectModel" => json!({ "selected": {"provider":"other","model":"tag:child","reasoningEffort":"max"} }),
                     "permissionPresets/set" => json!({"currentValue":"read","sandboxMode":"workspace","approvalPolicy":"ask"}),
                     "commands/execute" => json!({"result":{"kind":"success","text":"Queued by native host"}}),
@@ -175,6 +179,12 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert_eq!(store.snapshot(&created.key).unwrap().run_state.phase, RunPhase::Running);
     let bal = driver.native_action(&ctx, &created.key, "account_balance", json!({})).await.unwrap();
     assert_eq!(bal["value"][0]["balance"], "12.50");
+    let settings = SessionKey::validated("work", ProviderId::Dsh, "schedules").unwrap();
+    assert_eq!(driver.native_action(&ctx, &settings, "schedules_delete_inactive", json!({})).await.unwrap()["deleted"], 2);
+    driver.native_action(&ctx, &settings, "schedule_set_active", json!({"id":"existing", "active":false})).await.unwrap();
+    driver.native_action(&ctx, &settings, "schedule_delete", json!({"id":"ended", "expectedUpdatedAt":null})).await.unwrap();
+    assert!(driver.native_action(&ctx, &settings, "schedule_run", json!({"id":"missing"})).await.is_err());
+    assert!(driver.native_action(&ctx, &settings, "schedule_run", json!({"id":"existing"})).await.is_ok());
     let pricing = driver.native_action(&ctx, &created.key, "estimate_token_pricing", json!({
         "modelId": "deepseek-account:deepseek-flash", "promptTokens": 1_000_000, "outputTokens": 1_000_000,
         "currency": "CNY", "timestampMs": 1_787_190_000_000_i64
@@ -195,6 +205,12 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert_eq!(plan_lines, ["/plan", "/plan off"]);
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/prompt"));
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/cancel"));
+    let edits: Vec<_> = rpcs.iter().filter(|(ep, _)| ep == "schedule/edit").map(|(_, args)| &args["request"]).collect();
+    assert_eq!(edits, [
+        &json!({"id":"existing","action":"update","patch":{"active":false}}),
+        &json!({"id":"ended","action":"delete","expectedUpdatedAt":null}),
+    ]);
+    assert_eq!(rpcs.iter().filter(|(ep, _)| ep == "schedule/deleteInactive").count(), 1);
     if with_host {
         let (_restart, receiver) = watch::channel(false);
         let restarted = DshDriver::with_host(dsh_host::Host::new("runtime-core".into(), receiver),

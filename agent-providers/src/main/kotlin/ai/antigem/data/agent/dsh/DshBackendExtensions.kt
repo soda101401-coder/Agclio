@@ -5,8 +5,6 @@ import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountNotification
-import ai.antigem.protocol.dsh.DshScheduleDelivery
-import ai.antigem.protocol.dsh.DshScheduleEntry
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
@@ -618,53 +616,3 @@ internal suspend fun DshBackendService.refreshAccountNotificationsImpl(): Result
     _accountNotifications.value = list
     list
 }.onFailure { Log.w(TAG, "account/getNotifications failed: ${it.message}") }
-
-internal suspend fun DshBackendService.refreshSchedulesImpl(): Result<List<DshScheduleEntry>> = withRpc { client ->
-    val list = client.listSchedules()
-    _schedules.value = list
-    list
-}.onFailure { Log.w(TAG, "schedule/catalog failed: ${it.message}") }
-
-internal suspend fun DshBackendService.createScheduleImpl(
-    title: String,
-    prompt: String,
-    timing: JsonObject,
-    targetSessionId: String? = null
-): Result<DshScheduleEntry?> = withRpc { client ->
-    val entry = client.createSchedule(title = title, prompt = prompt, timing = timing, targetSessionId = targetSessionId)
-    refreshSchedules()
-    entry
-}
-
-internal suspend fun DshBackendService.setScheduleActiveImpl(
-    id: String,
-    active: Boolean,
-    expectedUpdatedAt: String? = null
-): Result<DshScheduleEntry?> = withRpc { client ->
-    val entry = client.setScheduleActive(id = id, active = active, expectedUpdatedAt = expectedUpdatedAt)
-    refreshSchedules()
-    entry
-}
-
-internal suspend fun DshBackendService.deleteScheduleImpl(id: String, expectedUpdatedAt: String? = null): Result<Unit> = withRpc { client ->
-    client.deleteSchedule(id = id, expectedUpdatedAt = expectedUpdatedAt)
-    refreshSchedules()
-}
-
-internal suspend fun DshBackendService.runScheduleNowImpl(id: String): Result<Unit> = withRpc { client ->
-    val receipt = client.runScheduleNow(id) as? JsonObject
-    refreshSchedules()
-    // Native pending and not-found results are returned in a successful RPC envelope.
-    check(receipt != null && receipt.str("id") == id && "code" !in receipt) {
-        context.getString(R.string.agclio_dsh_schedule_trigger_failed)
-    }
-}
-
-internal suspend fun DshBackendService.deleteInactiveSchedulesImpl(): Result<Int> = withRpc { client ->
-    val count = client.deleteInactiveSchedules()
-    refreshSchedules()
-    count
-}
-
-internal suspend fun DshBackendService.scheduleHistoryImpl(id: String, limit: Int = 15): Result<List<DshScheduleDelivery>> =
-    withRpc { it.scheduleHistory(id = id, limit = limit) }

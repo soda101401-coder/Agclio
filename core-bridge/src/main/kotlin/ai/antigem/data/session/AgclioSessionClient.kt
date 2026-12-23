@@ -367,6 +367,7 @@ class AgclioSessionClient(
         action: String,
         params: JsonElement = JsonObject(emptyMap()),
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -376,7 +377,7 @@ class AgclioSessionClient(
                 put("action", action)
                 put("params", params)
             }
-            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
         }
     }
 
@@ -415,6 +416,7 @@ class AgclioSessionClient(
         profile: String,
         body: JsonObject,
         extraHeaders: Map<String, String>,
+        mayDispatch: () -> Boolean = { true },
     ): JsonObject {
         val destination = baseUrl()
         val command = (body["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -442,7 +444,7 @@ class AgclioSessionClient(
             .post(raw.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         val response = executeJson(req) {
-            destination == baseUrl() && (codex?.isCurrent?.invoke() != false)
+            destination == baseUrl() && (codex?.isCurrent?.invoke() != false) && mayDispatch()
         }
         if (codex != null && command == "create" && codex.isCurrent()) {
             val key = (response["snapshot"] as? JsonObject)?.get("key") as? JsonObject

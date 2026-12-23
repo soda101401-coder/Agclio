@@ -28,8 +28,6 @@ import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshRpcOutcome
-import ai.antigem.protocol.dsh.DshScheduleDelivery
-import ai.antigem.protocol.dsh.DshScheduleEntry
 import ai.antigem.protocol.dsh.DshSessionCreated
 import ai.antigem.protocol.dsh.DshSessionReadFrame
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
@@ -414,32 +412,7 @@ class DshRpcClient(
         payload: JsonObject? = null
     ): DshActionCardResult = actOnActionCardImpl(sessionId, cardId, verb, payload)
 
-    // ── Schedules (`schedule/*`), Account Notifications & Session Status ─────
-
-    suspend fun listSchedules(): List<DshScheduleEntry> = listSchedulesImpl()
-
-    suspend fun createSchedule(
-        title: String,
-        prompt: String,
-        timing: JsonObject,
-        targetSessionId: String? = null
-    ): DshScheduleEntry? = createScheduleImpl(title, prompt, timing, targetSessionId)
-
-    suspend fun setScheduleActive(
-        id: String,
-        active: Boolean,
-        expectedUpdatedAt: String? = null
-    ): DshScheduleEntry? = setScheduleActiveImpl(id, active, expectedUpdatedAt)
-
-    suspend fun deleteSchedule(id: String, expectedUpdatedAt: String? = null) =
-        deleteScheduleImpl(id, expectedUpdatedAt)
-
-    suspend fun runScheduleNow(id: String) = runScheduleNowImpl(id)
-
-    suspend fun deleteInactiveSchedules(): Int = deleteInactiveSchedulesImpl()
-
-    suspend fun scheduleHistory(id: String, limit: Int = 15): List<DshScheduleDelivery> =
-        scheduleHistoryImpl(id, limit)
+    // ── Account Notifications & Session Status ─────
 
     suspend fun getAccountNotifications(): List<DshAccountNotification> =
         getAccountNotificationsImpl()

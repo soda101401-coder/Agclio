@@ -16,8 +16,6 @@ import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshRemoteException
-import ai.antigem.protocol.dsh.DshScheduleDelivery
-import ai.antigem.protocol.dsh.DshScheduleEntry
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
@@ -404,77 +402,3 @@ internal suspend fun DshRpcClient.actOnActionCardImpl(
         phase = decision?.str("phase")
     )
 }
-
-// ── Schedules (`schedule/*`) ────────────────────────────────────────────────
-
-internal suspend fun DshRpcClient.listSchedulesImpl(): List<DshScheduleEntry> =
-    DshExtensionsProtocol.decodeScheduleCatalog(call("schedule/catalog"))
-
-internal suspend fun DshRpcClient.createScheduleImpl(
-    title: String,
-    prompt: String,
-    timing: JsonObject,
-    targetSessionId: String?
-): DshScheduleEntry? {
-    val res = call(
-        "schedule/create",
-        requestArgs {
-            put("title", JsonPrimitive(title))
-            put("prompt", JsonPrimitive(prompt))
-            put("timing", timing)
-            if (!targetSessionId.isNullOrBlank()) {
-                put("target", buildJsonObject {
-                    put("kind", JsonPrimitive("session"))
-                    put("sessionId", JsonPrimitive(targetSessionId))
-                })
-            } else {
-                put("target", buildJsonObject { put("kind", JsonPrimitive("new")) })
-            }
-        }
-    )
-    return DshExtensionsProtocol.decodeScheduleEntry(res)
-}
-
-internal suspend fun DshRpcClient.setScheduleActiveImpl(
-    id: String,
-    active: Boolean,
-    expectedUpdatedAt: String?
-): DshScheduleEntry? {
-    val res = call(
-        "schedule/edit",
-        requestArgs {
-            put("id", JsonPrimitive(id))
-            put("action", JsonPrimitive("update"))
-            put("patch", buildJsonObject { put("active", JsonPrimitive(active)) })
-            expectedUpdatedAt?.let { put("expectedUpdatedAt", JsonPrimitive(it)) }
-        }
-    )
-    return DshExtensionsProtocol.decodeScheduleEntry(res)
-}
-
-internal suspend fun DshRpcClient.deleteScheduleImpl(id: String, expectedUpdatedAt: String?) {
-    call(
-        "schedule/edit",
-        requestArgs {
-            put("id", JsonPrimitive(id))
-            put("action", JsonPrimitive("delete"))
-            expectedUpdatedAt?.let { put("expectedUpdatedAt", JsonPrimitive(it)) }
-        }
-    )
-}
-
-internal suspend fun DshRpcClient.runScheduleNowImpl(id: String): JsonElement =
-    call("schedule/run", requestArgs { put("id", JsonPrimitive(id)) })
-
-internal suspend fun DshRpcClient.deleteInactiveSchedulesImpl(): Int {
-    return DshExtensionsProtocol.decodeScheduleCleanupCount(call("schedule/deleteInactive"))
-        ?: error("DSH did not confirm how many schedules were deleted")
-}
-
-internal suspend fun DshRpcClient.scheduleHistoryImpl(id: String, limit: Int): List<DshScheduleDelivery> =
-    DshExtensionsProtocol.decodeScheduleHistory(
-        call("schedule/history", requestArgs {
-            put("id", JsonPrimitive(id))
-            put("limit", JsonPrimitive(limit))
-        })
-    )
