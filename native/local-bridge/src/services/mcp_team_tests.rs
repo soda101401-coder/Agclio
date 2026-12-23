@@ -144,7 +144,7 @@ async fn token_auth_enforces_constant_time_and_revocation() {
         .await,
     )
     .await;
-    assert_eq!(body["result"], json!({ "resultType": "complete" }));
+    assert_eq!(body["result"], json!({}));
 
     // Revoke token -> subsequent call rejected with -32001
     let (revoke_status, revoke_body) = response_json(
@@ -230,40 +230,7 @@ async fn allow_spawn_false_hides_and_blocks_create_child_agent() {
         .await,
     )
     .await;
-    assert_eq!(init_2026["result"]["protocolVersion"], "2025-11-25");
-
-    let (_, discover_2026) = response_json(
-        team_mcp(
-            State(state.clone()),
-            headers.clone(),
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": 12,
-                "method": "server/discover",
-                "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }
-            })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(discover_2026["result"]["protocolVersion"], "2026-07-28");
-    assert_eq!(discover_2026["result"]["cacheScope"], "private");
-
-    let (_, bad_ver) = response_json(
-        team_mcp(
-            State(state.clone()),
-            headers.clone(),
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": 13,
-                "method": "server/discover",
-                "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } }
-            })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(bad_ver["error"]["code"], -32022);
+    assert_eq!(init_2026["result"]["protocolVersion"], "2026-07-28");
 
     let (_, list_body) = response_json(
         team_mcp(
@@ -399,7 +366,7 @@ async fn standard_mcp_methods_notifications_and_errors() {
     assert_eq!(ann("cancel_agent")["destructiveHint"], true);
     assert_eq!(ann("cancel_agent")["idempotentHint"], true);
 
-    // Unknown tool -> JSON-RPC -32602 (MCP 2026-07-28)
+    // Unknown tool -> CallToolResult with isError: true
     let (_, unknown_tool) = response_json(
         team_mcp(
             State(state.clone()),
@@ -414,10 +381,10 @@ async fn standard_mcp_methods_notifications_and_errors() {
         .await,
     )
     .await;
-    assert_eq!(unknown_tool["error"]["code"], -32602);
+    assert_eq!(unknown_tool["result"]["isError"], true);
 
-    // Unknown method -> HTTP 404 + JSON-RPC -32601 (MCP 2026-07-28)
-    let (unknown_status, unknown_method) = response_json(
+    // Unknown method -> -32601
+    let (_, unknown_method) = response_json(
         team_mcp(
             State(state.clone()),
             headers,
@@ -426,7 +393,6 @@ async fn standard_mcp_methods_notifications_and_errors() {
         .await,
     )
     .await;
-    assert_eq!(unknown_status, StatusCode::NOT_FOUND);
     assert_eq!(unknown_method["error"]["code"], -32601);
     assert_eq!(unknown_method["error"]["message"], "Method not found");
 }
@@ -777,78 +743,4 @@ async fn notifications_cancelled_unblocks_pending_tool_call() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["result"]["isError"], true);
     assert_eq!(body["result"]["structuredContent"]["cancelled"], true);
-}
-
-#[tokio::test]
-async fn sep_2243_header_mismatch_returns_400_and_minus_32020() {
-    let state = TeamMcpState::new(ws_hub::WsHub::new());
-    register_session(&state, "sess-hdr", "tok-hdr", 0, true).await;
-
-    let mut bad_method = auth_headers("sess-hdr", "tok-hdr");
-    bad_method.insert("mcp-method", "tools/call".parse().unwrap());
-    let (status, body) = response_json(
-        team_mcp(
-            State(state.clone()),
-            bad_method,
-            Json(json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["code"], -32020);
-
-    let mut bad_name = auth_headers("sess-hdr", "tok-hdr");
-    bad_name.insert("mcp-method", "tools/call".parse().unwrap());
-    bad_name.insert("mcp-name", "send_to_agent".parse().unwrap());
-    let (status, body) = response_json(
-        team_mcp(
-            State(state.clone()),
-            bad_name,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": 8,
-                "method": "tools/call",
-                "params": { "name": "list_profiles", "arguments": {} }
-            })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["code"], -32020);
-
-    // Base64-encoded Mcp-Method / Mcp-Name & MCP-Protocol-Version mismatch
-    let mut b64_hdrs = auth_headers("sess-hdr", "tok-hdr");
-    b64_hdrs.insert("mcp-method", "=?base64?dG9vbHMvbGlzdA==?=".parse().unwrap());
-    let (ok_status, ok_body) = response_json(
-        team_mcp(
-            State(state.clone()),
-            b64_hdrs,
-            Json(json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/list" })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(ok_status, StatusCode::OK);
-    assert_eq!(ok_body["result"]["resultType"], "complete");
-
-    let mut ver_mismatch = auth_headers("sess-hdr", "tok-hdr");
-    ver_mismatch.insert("mcp-protocol-version", "2025-11-25".parse().unwrap());
-    let (vm_status, vm_body) = response_json(
-        team_mcp(
-            State(state.clone()),
-            ver_mismatch,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": 10,
-                "method": "tools/list",
-                "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }
-            })),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(vm_status, StatusCode::BAD_REQUEST);
-    assert_eq!(vm_body["error"]["code"], -32020);
 }

@@ -68,7 +68,7 @@ fn is_allowed_git_url(raw: &str) -> bool {
 
 fn validate_standalone_path(raw: &str, allow_nonexistent_leaf: bool) -> Result<(), String> {
     let Some(root) = super::git_runtime::standalone_root() else {
-        return Ok(());
+        return Err("projects root unavailable".to_owned());
     };
     let canon_root = std::fs::canonicalize(&root)
         .map_err(|e| format!("projects root unavailable: {e}"))?;
@@ -123,7 +123,37 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
         return result;
     }
     validate_standalone_path(dir, false)?;
-    let output = Command::new("git")
+    let mut cmd = Command::new("git");
+    for (k, _) in std::env::vars_os() {
+        if let Some(key) = k.to_str() {
+            let upper = key.to_ascii_uppercase();
+            if matches!(
+                upper.as_str(),
+                "GIT_DIR"
+                    | "GIT_WORK_TREE"
+                    | "GIT_INDEX_FILE"
+                    | "GIT_COMMON_DIR"
+                    | "GIT_OBJECT_DIRECTORY"
+                    | "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+                    | "GIT_SSH_COMMAND"
+                    | "GIT_EXEC_PATH"
+                    | "GIT_CONFIG"
+                    | "GIT_CONFIG_COUNT"
+                    | "GIT_CONFIG_PARAMETERS"
+                    | "GIT_CONFIG_GLOBAL"
+                    | "GIT_CONFIG_SYSTEM"
+            ) || upper.contains("TOKEN")
+                || upper.contains("SECRET")
+                || upper.contains("API_KEY")
+                || upper.contains("PASSWORD")
+                || upper.contains("CREDENTIAL")
+                || upper.contains("PRIVATE_KEY")
+            {
+                cmd.env_remove(key);
+            }
+        }
+    }
+    let output = cmd
         .arg("-C")
         .arg(dir)
         .args(args)

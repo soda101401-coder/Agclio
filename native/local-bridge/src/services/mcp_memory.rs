@@ -572,10 +572,7 @@ pub async fn skills_dispatch(
 // Modeled after basic-memory (Markdown SoT) + claude-mem (progressive search).
 // ============================================================================
 
-fn mcp_json_ok(id: Value, mut result: Value) -> Response {
-    if let Some(obj) = result.as_object_mut() {
-        obj.entry("resultType".to_owned()).or_insert_with(|| json!("complete"));
-    }
+fn mcp_json_ok(id: Value, result: Value) -> Response {
     (StatusCode::OK, Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))).into_response()
 }
 
@@ -587,90 +584,10 @@ fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Resp
     }))).into_response()
 }
 
-fn mcp_http_err_with_data(status: StatusCode, id: Value, code: i64, message: &str, data: Value) -> Response {
-    (status, Json(json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message, "data": data }
-    }))).into_response()
-}
-
 fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
 }
 
-const MCP_2026_PROTOCOL_VERSION: &str = "2026-07-28";
-const MCP_ERR_HEADER_MISMATCH: i64 = -32020;
-const MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
-
-fn decode_sep2243_header_value(raw: &str) -> Result<String, &'static str> {
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("=?base64?").and_then(|s| s.strip_suffix("?=")) {
-        use base64::Engine as _;
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(rest.as_bytes())
-            .map_err(|_| "Invalid base64 MCP header value")?;
-        String::from_utf8(decoded).map_err(|_| "Invalid UTF-8 in base64 MCP header value")
-    } else {
-        Ok(trimmed.to_owned())
-    }
-}
-
-fn validate_mcp_sep2243_headers(headers: &axum::http::HeaderMap, method: &str, req: &Value) -> Result<(), &'static str> {
-    if let Some(hdr_ver) = headers
-        .get("mcp-protocol-version")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        if let Some(meta_ver) = req
-            .get("params")
-            .and_then(|p| p.get("_meta"))
-            .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            if hdr_ver != meta_ver {
-                return Err("MCP-Protocol-Version header does not match _meta protocolVersion");
-            }
-        }
-    }
-    if let Some(hdr_method) = headers
-        .get("mcp-method")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        let decoded = decode_sep2243_header_value(hdr_method)?;
-        if decoded != method {
-            return Err("Mcp-Method header does not match JSON-RPC method");
-        }
-    }
-    if method == "tools/call" {
-        if let Some(hdr_name) = headers
-            .get("mcp-name")
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            let decoded = decode_sep2243_header_value(hdr_name)?;
-            let body_name = req
-                .get("params")
-                .and_then(|p| p.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if decoded != body_name {
-                return Err("Mcp-Name header does not match tool name");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Legacy `initialize` negotiates up to `"2025-11-25"`. MCP `2026-07-28` removed
-/// `initialize` in favor of stateless `server/discover` + `_meta` version headers.
 fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) -> &'static str {
     let requested = req
         .get("params")
@@ -681,33 +598,15 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) 
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
         Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") | Some(_) => "2025-11-25",
-    }
-}
-
-fn validate_mcp_meta_version(req: &Value) -> Result<Option<&'static str>, ()> {
-    let meta_ver = req
-        .get("params")
-        .and_then(|p| p.get("_meta"))
-        .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-    match meta_ver {
-        None => Ok(None),
-        Some("2026-07-28") => Ok(Some("2026-07-28")),
-        Some("2025-11-25") => Ok(Some("2025-11-25")),
-        Some("2025-06-18") => Ok(Some("2025-06-18")),
-        Some("2025-03-26") => Ok(Some("2025-03-26")),
-        Some(_) => Err(()),
+        Some("2025-11-25") => "2025-11-25",
+        Some("2026-07-28") | Some(_) => "2026-07-28",
     }
 }
 
 fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
     mcp_json_ok(id, json!({
         "content": [{ "type": "text", "text": text }],
-        "isError": is_error,
-        "resultType": "complete"
+        "isError": is_error
     }))
 }
 
@@ -854,19 +753,6 @@ pub async fn memory_mcp(
     }
     let id = id.unwrap_or(Value::Null);
 
-    if let Err(msg) = validate_mcp_sep2243_headers(&headers, method, &req) {
-        return mcp_http_err(StatusCode::BAD_REQUEST, id, MCP_ERR_HEADER_MISMATCH, msg);
-    }
-    if validate_mcp_meta_version(&req).is_err() {
-        return mcp_http_err_with_data(
-            StatusCode::BAD_REQUEST,
-            id,
-            MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION,
-            "Unsupported protocol version",
-            json!({ "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"] }),
-        );
-    }
-
     let read_only = mcp_is_read_only(&headers);
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
@@ -881,26 +767,7 @@ pub async fn memory_mcp(
                     "protocolVersion": protocol_version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-                    "instructions": mcp_memory_instructions(read_only),
-                    "resultType": "complete"
-                }
-            })),
-        )
-            .into_response(),
-        "server/discover" => (
-            StatusCode::OK,
-            [("mcp-protocol-version", MCP_2026_PROTOCOL_VERSION)],
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "protocolVersion": MCP_2026_PROTOCOL_VERSION,
-                    "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-                    "instructions": mcp_memory_instructions(read_only),
-                    "cacheScope": "private",
-                    "ttlMs": 300_000,
-                    "resultType": "complete"
+                    "instructions": mcp_memory_instructions(read_only)
                 }
             })),
         )
@@ -911,9 +778,6 @@ pub async fn memory_mcp(
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            if !matches!(tool_name.as_str(), "memory_search" | "memory_read" | "memory_save" | "memory_delete") {
-                return mcp_json_err(id, -32602, &format!("Unknown tool: {tool_name}"));
-            }
             if read_only && matches!(tool_name.as_str(), "memory_save" | "memory_delete") {
                 return mcp_tool_result(
                     id,
@@ -995,13 +859,13 @@ pub async fn memory_mcp(
                 Err(err) => mcp_tool_result(id, err.to_string(), true),
             }
         }
-        _ => mcp_http_err(StatusCode::NOT_FOUND, id, -32601, "Method not found"),
+        _ => mcp_json_err(id, -32601, "Method not found"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, negotiate_mcp_protocol_version, validate_mcp_meta_version, validate_mcp_sep2243_headers, MEMORY_ACCESS_HEADER};
+    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, negotiate_mcp_protocol_version, MEMORY_ACCESS_HEADER};
     use axum::http::HeaderMap;
 
     #[test]
@@ -1056,22 +920,9 @@ mod tests {
             negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2025-11-25"}}), &headers),
             "2025-11-25"
         );
-        // Legacy `initialize` caps at 2025-11-25; stateless 2026-07-28 uses `_meta` + `server/discover`.
         assert_eq!(
             negotiate_mcp_protocol_version(&serde_json::json!({"params": {"protocolVersion": "2026-07-28"}}), &headers),
-            "2025-11-25"
+            "2026-07-28"
         );
-        assert_eq!(
-            validate_mcp_meta_version(&serde_json::json!({"params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}})),
-            Ok(Some("2026-07-28"))
-        );
-        assert!(validate_mcp_meta_version(&serde_json::json!({"params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2099-01-01"}}})).is_err());
-
-        let mut hdrs = HeaderMap::new();
-        hdrs.insert("mcp-method", "tools/call".parse().unwrap());
-        hdrs.insert("mcp-name", "memory_search".parse().unwrap());
-        assert!(validate_mcp_sep2243_headers(&hdrs, "tools/call", &serde_json::json!({"params": {"name": "memory_search"}})).is_ok());
-        assert!(validate_mcp_sep2243_headers(&hdrs, "tools/list", &serde_json::json!({})).is_err());
-        assert!(validate_mcp_sep2243_headers(&hdrs, "tools/call", &serde_json::json!({"params": {"name": "memory_save"}})).is_err());
     }
 }

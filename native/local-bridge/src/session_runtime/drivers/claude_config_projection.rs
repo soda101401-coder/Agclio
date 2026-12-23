@@ -68,7 +68,6 @@ pub(super) fn build_config_options(store: &SessionStore, key: &SessionKey, ev: &
                     json!("high"),
                     json!("xhigh"),
                     json!("max"),
-                    json!("ultracode"),
                 ],
             },
         );

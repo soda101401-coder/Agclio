@@ -402,6 +402,9 @@ internal fun ChatComposerArea(
         state = state,
         collapseLightStrips = scrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
         serverQueuedCount = serverQueuedCount,
+        onSelectPromptSuggestion = { suggestion ->
+            inputState.edit { replace(0, length, suggestion) }
+        },
     )
 
     val executionStatus: (@Composable () -> Unit)? = if (

@@ -24,6 +24,8 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -173,6 +176,12 @@ internal fun ChatComposerAgentBanners(
         )
     }
 
+    if (currentConv?.archived == true && !isReadOnlyChat) {
+        ArchivedChatCalloutBanner(
+            onUnarchive = { viewModel.setConversationArchived(currentConv.id, false) }
+        )
+    }
+
     // a subagent's chat can only be read: a note instead of the input
     if (isReadOnlyChat) {
         ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
@@ -185,6 +194,7 @@ internal fun ChatComposerLiveStrips(
     state: ChatComposerUiState,
     collapseLightStrips: Boolean = false,
     serverQueuedCount: Int = 0,
+    onSelectPromptSuggestion: ((String) -> Unit)? = null,
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
@@ -355,12 +365,142 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
+    val promptSuggestions by viewModel.activePromptSuggestions.collectAsStateWithLifecycle()
+    DsExpandableContent(
+        expanded = !isReadOnlyChat && !collapseLightStrips && promptSuggestions.isNotEmpty() && onSelectPromptSuggestion != null
+    ) {
+        if (onSelectPromptSuggestion != null && promptSuggestions.isNotEmpty()) {
+            PromptSuggestionsStrip(
+                suggestions = promptSuggestions,
+                onSelect = onSelectPromptSuggestion,
+            )
+        }
+    }
+
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && serverQueuedCount > 0) {
         DsHintBanner(
             text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),
             tone = DsStatusTone.NEUTRAL,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
+    }
+}
+
+@Composable
+private fun ArchivedChatCalloutBanner(
+    onUnarchive: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.xs,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val interaction = remember { MutableInteractionSource() }
+        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+        val contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        Surface(
+            modifier = Modifier.pressScaleFeedback(interaction),
+            shape = pillShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = contentColor,
+            border = BorderStroke(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            ),
+            tonalElevation = AgclioDesign.elevation.flat,
+            shadowElevation = AgclioDesign.elevation.flat,
+        ) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .clip(pillShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onUnarchive,
+                    )
+                    .padding(
+                        horizontal = AgclioDesign.spacing.md,
+                        vertical = AgclioDesign.spacing.xs,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                Text(
+                    text = stringResource(R.string.composer_archived_chat_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                )
+                Text(
+                    text = "· ${stringResource(R.string.chat_history_drawer_unarchive)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromptSuggestionsStrip(
+    suggestions: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.xs,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+        suggestions.forEach { suggestion ->
+            val interaction = remember(suggestion) { MutableInteractionSource() }
+            Surface(
+                modifier = Modifier.pressScaleFeedback(interaction),
+                shape = pillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(
+                    AgclioDesign.borders.hairline,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                ),
+                tonalElevation = AgclioDesign.elevation.flat,
+                shadowElevation = AgclioDesign.elevation.flat,
+            ) {
+                Text(
+                    text = suggestion,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = { onSelect(suggestion) },
+                        )
+                        .padding(
+                            horizontal = AgclioDesign.spacing.md,
+                            vertical = AgclioDesign.spacing.xs,
+                        ),
+                )
+            }
+        }
     }
 }
 

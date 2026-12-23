@@ -11,11 +11,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     sync::{broadcast, mpsc},
@@ -30,20 +27,31 @@ const WS_ENVELOPE_VERSION: u32 = 1;
 #[derive(Clone)]
 pub struct WsHub {
     tx: broadcast::Sender<Utf8Bytes>,
-    seq: Arc<AtomicU64>,
+    seq: Arc<Mutex<u64>>,
+    epoch: u64,
 }
 
 impl WsHub {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(2048);
+        let epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(1)
+            .max(1);
         Self {
             tx,
-            seq: Arc::new(AtomicU64::new(0)),
+            seq: Arc::new(Mutex::new(0)),
+            epoch,
         }
     }
 
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     pub fn current_seq(&self) -> u64 {
-        self.seq.load(Ordering::Acquire)
+        *self.seq.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn broadcast(&self, event: &Value) {
@@ -58,11 +66,13 @@ impl WsHub {
     /// Broadcasts a versioned v1 event envelope with a monotonically increasing sequence number.
     /// Returns the assigned sequence number even when no subscribers are currently connected.
     pub fn broadcast_v1<T: Serialize>(&self, profile: &str, event_type: &str, payload: &T) -> u64 {
-        let seq = self.seq.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut seq_guard = self.seq.lock().unwrap_or_else(|e| e.into_inner());
+        *seq_guard = seq_guard.saturating_add(1);
+        let seq = *seq_guard;
         if self.tx.receiver_count() == 0 {
             return seq;
         }
-        let envelope = build_v1_envelope(seq, profile, event_type, payload);
+        let envelope = build_v1_envelope(self.epoch, seq, profile, event_type, payload);
         if let Ok(text) = serde_json::to_string(&envelope) {
             let _ = self.tx.send(text.into());
         }
@@ -71,6 +81,7 @@ impl WsHub {
 }
 
 fn build_v1_envelope<T: Serialize>(
+    epoch: u64,
     seq: u64,
     profile: &str,
     event_type: &str,
@@ -78,6 +89,7 @@ fn build_v1_envelope<T: Serialize>(
 ) -> Value {
     json!({
         "v": WS_ENVELOPE_VERSION,
+        "epoch": epoch,
         "seq": seq,
         "ts_ms": Utc::now().timestamp_millis(),
         "profile": profile,
@@ -113,6 +125,7 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
 
     let hello = json!({
         "v": WS_ENVELOPE_VERSION,
+        "epoch": hub.epoch(),
         "seq": hub.current_seq(),
         "type": "connected",
         "backend": "rust",
@@ -147,6 +160,7 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         let resync = json!({
                             "v": WS_ENVELOPE_VERSION,
+                            "epoch": send_hub.epoch(),
                             "seq": send_hub.current_seq(),
                             "ts_ms": Utc::now().timestamp_millis(),
                             "type": "WsResyncRequired",

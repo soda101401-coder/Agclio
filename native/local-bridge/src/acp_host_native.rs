@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::BufReader,
+    io::{AsyncReadExt, BufReader},
     process::{Child, ChildStderr, ChildStdin, ChildStdout},
 };
 
@@ -217,10 +217,6 @@ async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Re
             "protocolVersion": 1,
             "clientCapabilities": {
                 "plan": {},
-                "auth": { "terminal": true },
-                "subagents": {},
-                "compaction": {},
-                "notices": {},
                 "session": { "configOptions": { "boolean": {} }, "tokenUsage": {} }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
@@ -346,15 +342,32 @@ async fn serve_native(
     mut incoming: mpsc::Receiver<String>,
     stop: watch::Receiver<bool>,
 ) {
-    let (mut child, mut stdin, stdout, mut stderr) = pipes;
-    let mut lines = stdout.lines();
+    let (mut child, mut stdin, mut stdout, stderr) = pipes;
+    let mut stdout_buf = Vec::new();
     let read = async {
-        while let Some(line) = lines.next_line().await? {
-            let claimed = host.project_acp_stdout(&id, &profile, &line);
+        loop {
+            crate::runtime_stdio::reset_protocol_read_buffer(&mut stdout_buf);
+            let mut bounded = (&mut stdout).take(super::MESSAGE_LIMIT as u64 + 1);
+            let n = bounded.read_until(b'\n', &mut stdout_buf).await?;
+            if n == 0 {
+                break;
+            }
+            if n > super::MESSAGE_LIMIT {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "ACP stdout frame exceeded limit",
+                ));
+            }
+            let raw = String::from_utf8_lossy(&stdout_buf);
+            let line = raw.trim_end_matches(['\r', '\n']);
+            if line.is_empty() {
+                continue;
+            }
+            let claimed = host.project_acp_stdout(&id, &profile, line);
             if !claimed {
                 if let Ok(AcpInboundFrame::Request {
                     id: rpc_id, method, ..
-                }) = decode_line(&line)
+                }) = decode_line(line)
                 {
                     if method != "session/request_permission" && !method.contains("elicitation") {
                         let channel = host.resolve_channel(&profile, None, Some(&id))?;
@@ -378,8 +391,23 @@ async fn serve_native(
         Ok::<(), io::Error>(())
     };
     let diagnostics = async {
-        let mut sink = tokio::io::sink();
-        let _ = tokio::io::copy(&mut stderr, &mut sink).await;
+        const MAX_STDERR_LINE: usize = 8 * 1024;
+        let mut reader = BufReader::new(stderr);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            let mut bounded = (&mut reader).take(MAX_STDERR_LINE as u64 + 1);
+            match bounded.read_until(b'\n', &mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let raw = String::from_utf8_lossy(&buf);
+                    let trimmed = raw.trim_end_matches(['\r', '\n']);
+                    if !trimmed.is_empty() {
+                        eprintln!("[acp:{id}] stderr: {trimmed}");
+                    }
+                }
+            }
+        }
         std::future::pending::<()>().await;
     };
     tokio::pin!(read);

@@ -242,4 +242,5 @@
     <string name="composer_claude_hook_running_prefix">Hook: %1$s</string>
     <string name="composer_opencode_shell_running">Shell command running…</string>
     <string name="composer_opencode_revert_staged">Revert staged — review changes before continuing</string>
+    <string name="composer_archived_chat_label">Archived chat</string>
 </resources>

@@ -432,6 +432,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (conv != null && conv.agent == AgentKind.CLAUDE && !conv.paseo && conv.acpProvider == null) hook else null
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val activePromptSuggestions: StateFlow<List<String>> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP).acpPromptSuggestions,
+        isStreaming,
+    ) { conv, suggestions, streaming ->
+        if (conv?.acpProvider != null && !streaming) suggestions else emptyList()
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val busyDeliveryMode: StateFlow<String>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.busyDeliveryMode
 

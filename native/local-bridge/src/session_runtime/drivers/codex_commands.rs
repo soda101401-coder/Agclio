@@ -73,11 +73,6 @@ impl ProviderDriver for CodexDriver {
                 "mcp_oauth_login".to_owned(),
                 "mcp_status".to_owned(),
                 "skills_list".to_owned(),
-                "tasks/get".to_owned(),
-                "tasks/update".to_owned(),
-                "config/read".to_owned(),
-                "config_read".to_owned(),
-                "experimentalFeature/list".to_owned(),
             ],
         }
     }

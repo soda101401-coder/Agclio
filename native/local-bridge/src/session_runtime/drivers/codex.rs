@@ -317,26 +317,6 @@ fn resolve_codex_native_action(
             obj.insert("threadId".to_owned(), json!(thread_id));
             Ok(("thread/read", Value::Object(obj), short))
         }
-        "tasks/get" => {
-            obj.entry("threadId".to_owned())
-                .or_insert_with(|| json!(thread_id));
-            Ok(("tasks/get", Value::Object(obj), short))
-        }
-        "tasks/update" => {
-            obj.entry("threadId".to_owned())
-                .or_insert_with(|| json!(thread_id));
-            Ok(("tasks/update", Value::Object(obj), short))
-        }
-        "config/read" | "config_read" => {
-            obj.entry("excludeOrigins".to_owned())
-                .or_insert_with(|| json!(true));
-            Ok(("config/read", Value::Object(obj), short))
-        }
-        "experimentalFeature/list" => {
-            obj.entry("compact".to_owned())
-                .or_insert_with(|| json!(true));
-            Ok(("experimentalFeature/list", Value::Object(obj), short))
-        }
         _ => Err(DriverError::not_implemented(format!(
             "Codex native action '{action}' is not supported"
         ))),

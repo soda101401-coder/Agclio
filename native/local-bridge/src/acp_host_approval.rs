@@ -74,17 +74,23 @@ impl Host {
                 && route.session_id == key.conversation_id)
                 .then_some((id.clone(), route.permission))
         }).collect();
-        let outcome = pending.into_iter().try_for_each(|(id, is_permission)| {
-            if is_permission {
-                cancel_permission(&channel, &id)?;
+        let mut outcome: io::Result<()> = Ok(());
+        for (id, is_permission) in pending {
+            let res = if is_permission {
+                cancel_permission(&channel, &id)
             } else {
-                send(&channel, encode_response_ok(&id, json!({ "action": "cancel" })))?;
+                send(&channel, encode_response_ok(&id, json!({ "action": "cancel" })))
+            };
+            match res {
+                Ok(()) => {
+                    let request_id = rpc_id_string(&id);
+                    approvals.remove(&(channel.execution_id.clone(), id));
+                    resolved.push(request_id);
+                }
+                Err(err) if outcome.is_ok() => outcome = Err(err),
+                Err(_) => {}
             }
-            let request_id = rpc_id_string(&id);
-            approvals.remove(&(channel.execution_id.clone(), id));
-            resolved.push(request_id);
-            Ok(())
-        });
+        }
         drop(approvals);
         for request_id in resolved {
             store.apply_delta(key, SessionDelta::ApprovalResolved { request_id });

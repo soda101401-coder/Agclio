@@ -240,10 +240,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn mcp_json_ok(id: Value, mut result: Value) -> Response {
-    if let Some(obj) = result.as_object_mut() {
-        obj.entry("resultType".to_owned()).or_insert_with(|| json!("complete"));
-    }
+fn mcp_json_ok(id: Value, result: Value) -> Response {
     (
         StatusCode::OK,
         Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })),
@@ -251,10 +248,7 @@ fn mcp_json_ok(id: Value, mut result: Value) -> Response {
         .into_response()
 }
 
-fn mcp_json_ok_with_version(id: Value, protocol_version: &'static str, mut result: Value) -> Response {
-    if let Some(obj) = result.as_object_mut() {
-        obj.entry("resultType".to_owned()).or_insert_with(|| json!("complete"));
-    }
+fn mcp_json_ok_with_version(id: Value, protocol_version: &'static str, result: Value) -> Response {
     (
         StatusCode::OK,
         [("mcp-protocol-version", protocol_version)],
@@ -275,94 +269,10 @@ fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Resp
         .into_response()
 }
 
-fn mcp_http_err_with_data(status: StatusCode, id: Value, code: i64, message: &str, data: Value) -> Response {
-    (
-        status,
-        Json(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": code, "message": message, "data": data }
-        })),
-    )
-        .into_response()
-}
-
 fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
     mcp_http_err(StatusCode::OK, id, code, message)
 }
 
-const MCP_2026_PROTOCOL_VERSION: &str = "2026-07-28";
-const MCP_ERR_HEADER_MISMATCH: i64 = -32020;
-const MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
-
-fn decode_sep2243_header_value(raw: &str) -> Result<String, &'static str> {
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("=?base64?").and_then(|s| s.strip_suffix("?=")) {
-        use base64::Engine as _;
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(rest.as_bytes())
-            .map_err(|_| "Invalid base64 MCP header value")?;
-        String::from_utf8(decoded).map_err(|_| "Invalid UTF-8 in base64 MCP header value")
-    } else {
-        Ok(trimmed.to_owned())
-    }
-}
-
-fn validate_mcp_sep2243_headers(headers: &HeaderMap, method: &str, req: &Value) -> Result<(), &'static str> {
-    if let Some(hdr_ver) = headers
-        .get("mcp-protocol-version")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        if let Some(meta_ver) = req
-            .get("params")
-            .and_then(|p| p.get("_meta"))
-            .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            if hdr_ver != meta_ver {
-                return Err("MCP-Protocol-Version header does not match _meta protocolVersion");
-            }
-        }
-    }
-    if let Some(hdr_method) = headers
-        .get("mcp-method")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        let decoded = decode_sep2243_header_value(hdr_method)?;
-        if decoded != method {
-            return Err("Mcp-Method header does not match JSON-RPC method");
-        }
-    }
-    if method == "tools/call" {
-        if let Some(hdr_name) = headers
-            .get("mcp-name")
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            let decoded = decode_sep2243_header_value(hdr_name)?;
-            let body_name = req
-                .get("params")
-                .and_then(|p| p.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if decoded != body_name {
-                return Err("Mcp-Name header does not match tool name");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Legacy `initialize` negotiates up to `"2025-11-25"`. MCP `2026-07-28` removed
-/// `initialize` in favor of stateless `server/discover` + `_meta` version headers.
 fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static str {
     let requested = req
         .get("params")
@@ -373,25 +283,8 @@ fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static 
     match requested {
         Some("2025-03-26") | None => "2025-03-26",
         Some("2025-06-18") => "2025-06-18",
-        Some("2025-11-25") | Some(_) => "2025-11-25",
-    }
-}
-
-fn validate_mcp_meta_version(req: &Value) -> Result<Option<&'static str>, ()> {
-    let meta_ver = req
-        .get("params")
-        .and_then(|p| p.get("_meta"))
-        .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-    match meta_ver {
-        None => Ok(None),
-        Some("2026-07-28") => Ok(Some("2026-07-28")),
-        Some("2025-11-25") => Ok(Some("2025-11-25")),
-        Some("2025-06-18") => Ok(Some("2025-06-18")),
-        Some("2025-03-26") => Ok(Some("2025-03-26")),
-        Some(_) => Err(()),
+        Some("2025-11-25") => "2025-11-25",
+        Some("2026-07-28") | Some(_) => "2026-07-28",
     }
 }
 
@@ -404,7 +297,6 @@ fn mcp_tool_result(
     let mut result = json!({
         "content": [{ "type": "text", "text": text }],
         "isError": is_error,
-        "resultType": "complete",
     });
     if let Some(structured_content) = structured
         && !structured_content.is_null()
@@ -627,7 +519,7 @@ fn mcp_team_tools_schema(allow_spawn: bool) -> Value {
         }
     }));
 
-    json!({ "cacheScope": "private", "ttlMs": 300_000, "tools": tools })
+    json!({ "tools": tools })
 }
 
 fn is_known_tool(name: &str) -> bool {
@@ -726,21 +618,9 @@ pub async fn team_mcp(
             "Unauthorized team MCP session",
         );
     };
-    if let Err(msg) = validate_mcp_sep2243_headers(&headers, method, &req) {
-        return mcp_http_err(StatusCode::BAD_REQUEST, id, MCP_ERR_HEADER_MISMATCH, msg);
-    }
-    if validate_mcp_meta_version(&req).is_err() {
-        return mcp_http_err_with_data(
-            StatusCode::BAD_REQUEST,
-            id,
-            MCP_ERR_UNSUPPORTED_PROTOCOL_VERSION,
-            "Unsupported protocol version",
-            json!({ "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"] }),
-        );
-    }
     let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
-    if method == "initialize" || method == "server/discover" {
+    if method == "initialize" {
         if let Some(scope) = &session.native_root { scope.connected.store(true, Ordering::Release); }
     }
     match method {
@@ -752,18 +632,6 @@ pub async fn team_mcp(
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "agclio-team", "version": "1.0.0" },
                 "instructions": mcp_team_instructions(session.allow_spawn),
-            }),
-        ),
-        "server/discover" => mcp_json_ok_with_version(
-            id,
-            MCP_2026_PROTOCOL_VERSION,
-            json!({
-                "protocolVersion": MCP_2026_PROTOCOL_VERSION,
-                "capabilities": { "tools": {} },
-                "serverInfo": { "name": "agclio-team", "version": "1.0.0" },
-                "instructions": mcp_team_instructions(session.allow_spawn),
-                "cacheScope": "private",
-                "ttlMs": 300_000,
             }),
         ),
         "ping" => mcp_json_ok(id, json!({})),
@@ -782,7 +650,7 @@ pub async fn team_mcp(
                 .unwrap_or_else(|| json!({}));
 
             if !is_known_tool(&tool_name) {
-                return mcp_json_err(id, -32602, &format!("Unknown tool: {tool_name}"));
+                return mcp_tool_result(id, format!("Unknown tool: {tool_name}"), None, true);
             }
             if tool_name == "create_child_agent" && !session.allow_spawn {
                 return mcp_tool_result(
@@ -870,7 +738,7 @@ pub async fn team_mcp(
                 ),
             }
         }
-        _ => mcp_http_err(StatusCode::NOT_FOUND, id, -32601, "Method not found"),
+        _ => mcp_json_err(id, -32601, "Method not found"),
     }
 }
 

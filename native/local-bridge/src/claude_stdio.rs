@@ -92,12 +92,6 @@ struct Launch {
     #[serde(default)] disallowed_tools: Vec<String>,
     #[serde(default)] disable_slash_commands: bool,
     #[serde(default)] setting_sources: Option<String>,
-    #[serde(default)] fallback_model: Option<String>,
-    #[serde(default)] forward_subagent_text: bool,
-    #[serde(default)] exclude_dynamic_system_prompt_sections: bool,
-    #[serde(default)] hide_token_from_sandbox: bool,
-    #[serde(default)] callback_port: Option<u16>,
-    #[serde(default)] include_hook_events: bool,
 }
 
 impl Launch {
@@ -148,9 +142,6 @@ impl Launch {
         } else {
             argv.push(if self.resume { "--resume" } else { "--session-id" }.into());
             argv.push(id.into());
-            if self.resume {
-                argv.push("--allow-account-switch".into());
-            }
         }
         if let Some(at)=&self.resume_session_at {
             if !(self.resume || self.fork_from.is_some()) || !valid_session(at) {
@@ -183,21 +174,9 @@ impl Launch {
             }
             argv.extend(["--permission-mode".into(), mode.clone()]);
         }
-        let is_sonnet_5_6 = self.model.as_deref().is_some_and(|m| {
-            let lower = m.to_ascii_lowercase();
-            lower == "sonnet" || lower.contains("sonnet-5-6") || lower.contains("sonnet-5.6")
-        });
-        let mut sonnet_downgraded_effort = false;
         if let Some(thinking)=self.thinking.as_deref() {
             match thinking {
-                "off" => {
-                    if is_sonnet_5_6 {
-                        // Sonnet 5.6 (Claude Code v2.1.354+) rejects `--thinking disabled`; use low effort instead.
-                        sonnet_downgraded_effort = true;
-                    } else {
-                        argv.extend(["--thinking".into(),"disabled".into()]);
-                    }
-                }
+                "off"=>argv.extend(["--thinking".into(),"disabled".into()]),
                 "on"=>{},
                 _=>return Err(invalid("Invalid Claude thinking setting")),
             }
@@ -207,32 +186,6 @@ impl Launch {
                 return Err(invalid("Invalid Claude effort"));
             }
             argv.extend(["--effort".into(), effort.clone()]);
-        } else if sonnet_downgraded_effort {
-            argv.extend(["--effort".into(), "low".into()]);
-        }
-        if let Some(fallback) = &self.fallback_model {
-            if fallback.is_empty() || fallback.starts_with('-') || fallback.contains('\0') {
-                return Err(invalid("Invalid Claude fallback model"));
-            }
-            argv.extend(["--fallback-model".into(), fallback.clone()]);
-        }
-        if self.forward_subagent_text {
-            argv.push("--forward-subagent-text".into());
-        }
-        if self.exclude_dynamic_system_prompt_sections {
-            argv.push("--exclude-dynamic-system-prompt-sections".into());
-        }
-        if self.hide_token_from_sandbox {
-            argv.push("--hide-token-from-sandbox".into());
-        }
-        if let Some(port) = self.callback_port {
-            if port == 0 {
-                return Err(invalid("Invalid Claude callback port"));
-            }
-            argv.extend(["--callback-port".into(), port.to_string()]);
-        }
-        if self.include_hook_events {
-            argv.push("--include-hook-events".into());
         }
         if let Some(mcp_config) = self.mcp_config.as_ref().filter(|v| !v.is_null()) {
             let serialized = serde_json::to_string(mcp_config)?;
@@ -241,11 +194,7 @@ impl Launch {
             }
             argv.extend(["--mcp-config".into(), serialized]);
         }
-        let mut env = self.env.clone();
-        if self.resume {
-            env.entry("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into()).or_insert_with(|| "1".into());
-        }
-        let frame = serde_json::to_vec(&json!({"argv":argv,"env":env,"owned_tree":true}))?;
+        let frame = serde_json::to_vec(&json!({"argv":argv,"env":self.env,"owned_tree":true}))?;
         if frame.len() > 256 * 1024 { return Err(invalid("Claude launch frame too large")); }
         Ok(frame)
     }

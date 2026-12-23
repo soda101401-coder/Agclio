@@ -40,7 +40,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     sync::{Notify, RwLock, mpsc, oneshot, watch},
     time::timeout,
 };
@@ -637,7 +637,8 @@ async fn serve(host: Host, mut socket: WebSocket) {
             Ok::<(), io::Error>(())
         };
         let relay = async {
-            let mut stdout = stdout.lines();
+            let mut stdout = stdout;
+            let mut stdout_buf = Vec::new();
             let mut stderr = BufReader::new(stderr).split(b'\n');
             let mut diagnostics_open = true;
             let mut ping = tokio::time::interval(WS_PING_INTERVAL);
@@ -646,15 +647,32 @@ async fn serve(host: Host, mut socket: WebSocket) {
             let mut awaiting_pong: Option<(tokio::time::Instant, u64)> = None;
             loop {
                 let pong_deadline = awaiting_pong.map(|(since, _)| since + WS_PONG_TIMEOUT);
+                let remaining = (MESSAGE_LIMIT + 1).saturating_sub(stdout_buf.len()) as u64;
                 let message = tokio::select! {
-                    line = stdout.next_line() => match line? {
-                        Some(line) => {
+                    read_res = async {
+                        let mut bounded = (&mut stdout).take(remaining);
+                        bounded.read_until(b'\n', &mut stdout_buf).await
+                    } => match read_res? {
+                        0 if stdout_buf.is_empty() => break,
+                        _ => {
+                            if stdout_buf.len() > MESSAGE_LIMIT {
+                                return Err(io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    "ACP stdout frame exceeded limit",
+                                ));
+                            }
+                            let line = String::from_utf8_lossy(&stdout_buf)
+                                .trim_end_matches(['\r', '\n'])
+                                .to_owned();
+                            crate::runtime_stdio::reset_protocol_read_buffer(&mut stdout_buf);
+                            if line.is_empty() {
+                                continue;
+                            }
                             if host.project_acp_stdout(&execution_id, &profile, &line) {
                                 continue;
                             }
                             Message::Text(line.into())
                         }
-                        None => break,
                     },
                     line = stderr.next_segment(), if diagnostics_open => match line? {
                         Some(line) => Message::Binary(line.into()),

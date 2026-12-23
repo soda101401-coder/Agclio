@@ -183,18 +183,31 @@ fn failure(status: StatusCode, message: &str) -> Response {
 }
 
 async fn read(State(state): State<Catalog>) -> Response {
-    let Ok(_lock) = state.lock.lock() else { return failure(StatusCode::INTERNAL_SERVER_ERROR, "Catalog lock failed"); };
-    match load(&state.path) {
-        Ok((catalog, revision)) => response(StatusCode::OK, json!({"success": true, "catalog": catalog, "revision": revision})),
-        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Cannot read existing shared MCP catalog"),
+    let result = tokio::task::spawn_blocking(move || {
+        let _lock = state.lock.lock().map_err(|_| "Catalog lock failed")?;
+        load(&state.path).map_err(|_| "Cannot read existing shared MCP catalog")
+    })
+    .await;
+    match result {
+        Ok(Ok((catalog, revision))) => response(StatusCode::OK, json!({"success": true, "catalog": catalog, "revision": revision})),
+        Ok(Err(msg)) => failure(StatusCode::INTERNAL_SERVER_ERROR, msg),
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Catalog worker failed"),
     }
 }
 async fn write(State(state): State<Catalog>, Json(update): Json<Update>) -> Response {
-    let Ok(_lock) = state.lock.lock() else { return failure(StatusCode::INTERNAL_SERVER_ERROR, "Catalog lock failed"); };
-    match store(&state.path, update) {
-        Ok(Some(revision)) => response(StatusCode::OK, json!({"success": true, "revision": revision})),
-        Ok(None) => failure(StatusCode::CONFLICT, "Shared MCP catalog changed; reload before editing"),
-        Err(_) => failure(StatusCode::BAD_REQUEST, "Cannot save shared MCP catalog"),
+    let result = tokio::task::spawn_blocking(move || {
+        let _lock = state.lock.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Catalog lock failed"))?;
+        match store(&state.path, update) {
+            Ok(Some(revision)) => Ok(revision),
+            Ok(None) => Err((StatusCode::CONFLICT, "Shared MCP catalog changed; reload before editing")),
+            Err(_) => Err((StatusCode::BAD_REQUEST, "Cannot save shared MCP catalog")),
+        }
+    })
+    .await;
+    match result {
+        Ok(Ok(revision)) => response(StatusCode::OK, json!({"success": true, "revision": revision})),
+        Ok(Err((status, msg))) => failure(status, msg),
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Catalog worker failed"),
     }
 }
 

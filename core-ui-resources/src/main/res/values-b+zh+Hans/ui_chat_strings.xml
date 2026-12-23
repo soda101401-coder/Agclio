@@ -242,4 +242,5 @@
     <string name="composer_claude_hook_running_prefix">钩子运行中：%1$s</string>
     <string name="composer_opencode_shell_running">Shell 命令运行中…</string>
     <string name="composer_opencode_revert_staged">已暂存回滚，继续前请先确认变更</string>
+    <string name="composer_archived_chat_label">已归档对话</string>
 </resources>

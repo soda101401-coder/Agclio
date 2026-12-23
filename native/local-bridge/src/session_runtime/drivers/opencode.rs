@@ -158,18 +158,21 @@ impl OpenCodeDriver {
             };
             let url = format!("http://127.0.0.1:{port}/api/event");
             const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
-            const MAX_RECONNECT_ATTEMPTS: u32 = 4;
+            const MAX_UNOWNED_RECONNECT_ATTEMPTS: u32 = 8;
             let mut attempt: u32 = 0;
+            let mut last_event_id: Option<String> = None;
             loop {
                 let mut saw_shutdown = false;
                 let mut connected_ok = false;
-                match client
+                let mut req = client
                     .get(&url)
                     .basic_auth(&auth.username, Some(&auth.password))
                     .header("accept", "text/event-stream")
-                    .header("accept-encoding", "gzip")
-                    .send()
-                    .await
+                    .header("accept-encoding", "gzip");
+                if let Some(id) = last_event_id.as_deref() {
+                    req = req.header("last-event-id", id);
+                }
+                match req.send().await
                 {
                     Ok(resp) if !resp.status().is_success() => {
                         let status = resp.status();
@@ -226,6 +229,13 @@ impl OpenCodeDriver {
                                         }
                                         data_buf.clear();
                                     }
+                                } else if let Some(id_bytes) = line.strip_prefix(b"id:") {
+                                    if let Ok(id_str) = std::str::from_utf8(id_bytes) {
+                                        let trimmed = id_str.trim();
+                                        if !trimmed.is_empty() && trimmed.len() <= 256 {
+                                            last_event_id = Some(trimmed.to_owned());
+                                        }
+                                    }
                                 } else if let Some(data) = line.strip_prefix(b"data:") {
                                     let data = std::str::from_utf8(data)
                                         .map_or(data, |text| text.trim().as_bytes());
@@ -262,11 +272,11 @@ impl OpenCodeDriver {
                         break;
                     }
                 }
-                attempt += 1;
-                if attempt > MAX_RECONNECT_ATTEMPTS {
+                attempt = attempt.saturating_add(1);
+                if generation.is_none() && attempt > MAX_UNOWNED_RECONNECT_ATTEMPTS {
                     break;
                 }
-                let backoff_secs = if connected_ok { 1 } else { 1u64 << (attempt - 1).min(3) };
+                let backoff_secs = if connected_ok { 1 } else { 1u64 << (attempt - 1).min(4) };
                 tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
             }
             attached.lock().unwrap().remove(&key);
