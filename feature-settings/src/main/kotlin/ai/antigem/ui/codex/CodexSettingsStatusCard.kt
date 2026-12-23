@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,32 +54,46 @@ internal fun CodexSettingsStatusCard(
         account?.email?.takeIf { it.isNotBlank() },
         account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
     ).joinToString(" · ")
+    val authDiag = ai.antigem.ui.agents.classifyAuthErrorDiagnostic(rawError = status?.error)
+    val errorSummary = authDiag?.let { ai.antigem.ui.agents.authErrorDiagnosticText(it) }
+        ?: status?.error?.takeIf { it.isNotBlank() }
     DsGroupedCard(
         containerColor = cardBg,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AgentBrandLogo(
-                AgentKind.CODEX,
-                size = BrandLogoSizes.Settings
-            )
-            Text(
-                text = identityLabel,
-                style = AgclioDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            DsStatusPill(
-                label = codexStatusBadge,
-                tone = codexTone,
-                lifecycleDot = status?.running == true
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AgentBrandLogo(
+                    AgentKind.CODEX,
+                    size = BrandLogoSizes.Settings
+                )
+                Text(
+                    text = identityLabel,
+                    style = AgclioDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                DsStatusPill(
+                    label = codexStatusBadge,
+                    tone = codexTone,
+                    lifecycleDot = status?.running == true
+                )
+            }
+            if (errorSummary != null) {
+                Text(
+                    text = errorSummary,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

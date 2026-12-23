@@ -278,6 +278,46 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
+    val activeClaudeHook by viewModel.activeClaudeHook.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeClaudeHook != null) {
+        activeClaudeHook?.let { hook ->
+            DsHintBanner(
+                text = stringResource(R.string.composer_claude_hook_running_prefix, hook),
+                tone = DsStatusTone.NEUTRAL,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
+    val activeOpenCodeShell by viewModel.activeOpenCodeShell.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeShell) {
+        DsHintBanner(
+            text = stringResource(R.string.composer_opencode_shell_running),
+            tone = DsStatusTone.NEUTRAL,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+    }
+
+    val activeOpenCodeRevertStaged by viewModel.activeOpenCodeRevertStaged.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeRevertStaged) {
+        DsHintBanner(
+            text = stringResource(R.string.composer_opencode_revert_staged),
+            tone = DsStatusTone.WARNING,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+    }
+
+    val activeAcpNotice by viewModel.activeAcpNotice.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeAcpNotice != null) {
+        activeAcpNotice?.let { notice ->
+            DsHintBanner(
+                text = notice,
+                tone = DsStatusTone.NEUTRAL,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
     val activePaseoWaitingOn by viewModel.activePaseoWaitingOn.collectAsStateWithLifecycle()
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoWaitingOn != null) {
         activePaseoWaitingOn?.let { waiting ->

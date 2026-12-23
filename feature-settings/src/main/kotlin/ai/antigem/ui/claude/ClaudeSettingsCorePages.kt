@@ -140,6 +140,17 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
             }
         } else {
             SettingsContentCard {
+                val authDiag = ai.antigem.ui.agents.classifyAuthErrorDiagnostic(rawError = statusError)
+                if (authDiag != null) {
+                    DsHintBanner(
+                        text = ai.antigem.ui.agents.authErrorDiagnosticText(authDiag),
+                        tone = DsStatusTone.WARNING
+                    )
+                    Spacer(Modifier.height(8.dp))
+                } else if (!statusError.isNullOrBlank()) {
+                    DsHintBanner(text = statusError!!, tone = DsStatusTone.DANGER)
+                    Spacer(Modifier.height(8.dp))
+                }
                 Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
                 Spacer(Modifier.height(8.dp))
                 DsButton(

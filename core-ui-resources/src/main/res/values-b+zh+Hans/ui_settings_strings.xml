@@ -755,4 +755,6 @@
     <string name="web_preview_setting_error_banner_subtitle">自动识别 Vite 与 Next.js 错误遮罩并提供一键发给聊天修复</string>
     <string name="web_preview_setting_auto_detect_title">自动探测本地开发端口</string>
     <string name="web_preview_setting_auto_detect_subtitle">扫描运行中的开发服务器日志并显示快捷预览地址</string>
+    <string name="agclio_auth_status_revoked_relogin">登录已过期或凭据已被吊销，请重新登录。</string>
+    <string name="agclio_auth_status_signin_timeout">登录已超时，请重新发起登录。</string>
 </resources>

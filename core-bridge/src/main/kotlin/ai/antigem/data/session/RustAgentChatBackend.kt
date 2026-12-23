@@ -136,6 +136,14 @@ class RustAgentChatBackend(
     val paseoBackgroundWorkCount: StateFlow<Int> = _paseoBackgroundWorkCount.asStateFlow()
     private val _quotaExhausted = MutableStateFlow(false)
     val quotaExhausted: StateFlow<Boolean> = _quotaExhausted.asStateFlow()
+    private val _acpSessionNotice = MutableStateFlow<String?>(null)
+    val acpSessionNotice: StateFlow<String?> = _acpSessionNotice.asStateFlow()
+    private val _openCodeShellActive = MutableStateFlow(false)
+    val openCodeShellActive: StateFlow<Boolean> = _openCodeShellActive.asStateFlow()
+    private val _openCodeRevertStaged = MutableStateFlow(false)
+    val openCodeRevertStaged: StateFlow<Boolean> = _openCodeRevertStaged.asStateFlow()
+    private val _claudeActiveHookNotice = MutableStateFlow<String?>(null)
+    val claudeActiveHookNotice: StateFlow<String?> = _claudeActiveHookNotice.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -986,6 +994,10 @@ class RustAgentChatBackend(
         _paseoWaitingOn.value = snap.paseoWaitingOn()
         _paseoBackgroundWorkCount.value = snap.paseoBackgroundWorkCount()
         _quotaExhausted.value = snap.openCodeQuotaExhausted()
+        _acpSessionNotice.value = snap.acpSessionNotice()
+        _openCodeShellActive.value = snap.openCodeShellActive()
+        _openCodeRevertStaged.value = snap.openCodeRevertStaged()
+        _claudeActiveHookNotice.value = snap.claudeActiveHookNotice()
         snap.acpSessionTitle()?.let { updatedTitle ->
             val current = store.currentConversation.value
             if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
@@ -1015,6 +1027,10 @@ class RustAgentChatBackend(
         _paseoWaitingOn.value = null
         _paseoBackgroundWorkCount.value = 0
         _quotaExhausted.value = false
+        _acpSessionNotice.value = null
+        _openCodeShellActive.value = false
+        _openCodeRevertStaged.value = false
+        _claudeActiveHookNotice.value = null
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""

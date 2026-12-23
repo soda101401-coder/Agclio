@@ -756,4 +756,6 @@
     <string name="web_preview_setting_error_banner_subtitle">Capture Vite &amp; Next.js error overlays with 1-tap Fix in chat</string>
     <string name="web_preview_setting_auto_detect_title">Auto-detect local dev ports</string>
     <string name="web_preview_setting_auto_detect_subtitle">Scan running dev servers for localhost preview URLs</string>
+    <string name="agclio_auth_status_revoked_relogin">Session expired or revoked. Sign in again to continue.</string>
+    <string name="agclio_auth_status_signin_timeout">Sign-in timed out. Try signing in again.</string>
 </resources>

@@ -404,6 +404,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && exhausted
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val activeAcpNotice: StateFlow<String?> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP).acpSessionNotice,
+    ) { conv, notice ->
+        if (conv?.acpProvider != null) notice else null
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val activeOpenCodeShell: StateFlow<Boolean> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).openCodeShellActive,
+    ) { conv, active ->
+        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && active
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val activeOpenCodeRevertStaged: StateFlow<Boolean> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).openCodeRevertStaged,
+    ) { conv, staged ->
+        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && staged
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val activeClaudeHook: StateFlow<String?> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE).claudeActiveHookNotice,
+    ) { conv, hook ->
+        if (conv != null && conv.agent == AgentKind.CLAUDE && !conv.paseo && conv.acpProvider == null) hook else null
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val busyDeliveryMode: StateFlow<String>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.busyDeliveryMode
 

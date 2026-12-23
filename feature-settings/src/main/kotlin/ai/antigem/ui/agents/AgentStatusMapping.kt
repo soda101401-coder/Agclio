@@ -10,6 +10,8 @@ import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.remote.SystemStatus
+import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
 import androidx.compose.material3.MaterialTheme
@@ -128,6 +130,33 @@ fun agyNotInstalled(state: SystemConnectionState, cli: ai.antigem.data.remote.Br
     state.status == SystemStatus.ERROR &&
         ((state as? SystemConnectionState.Connected)?.error?.startsWith("agy is not installed") == true || cli?.installed == false)
 
+internal enum class AuthErrorDiagnostic { REVOKED_OR_EXPIRED, SIGN_IN_TIMED_OUT }
+
+internal fun classifyAuthErrorDiagnostic(
+    authStatus: ProviderAuthStatus? = null,
+    rawError: String? = null,
+): AuthErrorDiagnostic? {
+    if (authStatus?.isSignInTimedOut == true) return AuthErrorDiagnostic.SIGN_IN_TIMED_OUT
+    if (authStatus?.isRevokedOrNonRetryable == true || authStatus?.phase == AuthPhase.EXPIRED) {
+        return AuthErrorDiagnostic.REVOKED_OR_EXPIRED
+    }
+    val lower = (authStatus?.error ?: rawError)?.lowercase() ?: return null
+    return when {
+        "sign-in timed out" in lower || "signin timed out" in lower || "login timed out" in lower ->
+            AuthErrorDiagnostic.SIGN_IN_TIMED_OUT
+        "revoked" in lower || "time limit" in lower || "login expired" in lower ||
+            "token expired" in lower || "auth_required" in lower || "invalid authentication" in lower ->
+            AuthErrorDiagnostic.REVOKED_OR_EXPIRED
+        else -> null
+    }
+}
+
+@Composable
+internal fun authErrorDiagnosticText(diagnostic: AuthErrorDiagnostic): String = when (diagnostic) {
+    AuthErrorDiagnostic.REVOKED_OR_EXPIRED -> stringResource(R.string.agclio_auth_status_revoked_relogin)
+    AuthErrorDiagnostic.SIGN_IN_TIMED_OUT -> stringResource(R.string.agclio_auth_status_signin_timeout)
+}
+
 @Composable
 fun claudeStatusEntry(
     state: ClaudeStatus,
@@ -137,7 +166,8 @@ fun claudeStatusEntry(
     onSignIn: () -> Unit,
     onSetup: () -> Unit,
     onRestartServer: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
     if (serverRestarting) {
         return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
@@ -174,10 +204,22 @@ fun claudeStatusEntry(
         ClaudeStatus.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_claude_subscription_or), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
         ClaudeStatus.SIGNING_IN -> entry(stringResource(R.string.main_ui_finish_signing_in_in_your_browser), AgentStatusAction(stringResource(R.string.artifact_download_open), onSignIn))
         ClaudeStatus.READY -> entry(
-            listOfNotNull(auth?.email, auth?.subscriptionType?.let { claudePlanLabel(it) }, status?.version?.substringBefore(" "))
-                .joinToString(" · ").ifBlank { null }
+            listOfNotNull(
+                auth?.email ?: authStatus?.email?.takeIf { it.isNotBlank() },
+                (auth?.subscriptionType ?: authStatus?.plan)?.let { claudePlanLabel(it) },
+                status?.version?.substringBefore(" "),
+            ).joinToString(" · ").ifBlank { null }
         )
-        ClaudeStatus.ERROR -> entry(error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry))
+        ClaudeStatus.ERROR -> {
+            val diag = classifyAuthErrorDiagnostic(authStatus, error)
+            val detail = diag?.let { authErrorDiagnosticText(it) } ?: error
+            val primaryAction = if (diag != null) {
+                AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
+            } else {
+                AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
+            }
+            entry(detail, primaryAction)
+        }
     }
 }
 
@@ -200,7 +242,8 @@ fun openCodeStatusEntry(
     onSetup: () -> Unit,
     onRestartServer: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
@@ -223,7 +266,11 @@ fun openCodeStatusEntry(
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
-        OpenCodeState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
+        OpenCodeState.ERROR -> {
+            val diag = classifyAuthErrorDiagnostic(authStatus, status?.error)
+            val detail = diag?.let { authErrorDiagnosticText(it) } ?: status?.error
+            entry(detail, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
+        }
     }
 }
 
@@ -249,7 +296,8 @@ fun codexStatusEntry(
     onSignIn: () -> Unit,
     onRestartServer: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
@@ -268,8 +316,11 @@ fun codexStatusEntry(
     return when (state) {
         CodexState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         CodexState.READY -> entry(
-            listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }, status?.version?.let { "Codex $it" })
-                .joinToString(" · ").ifBlank { null }
+            listOfNotNull(
+                account?.email ?: authStatus?.email?.takeIf { it.isNotBlank() },
+                (account?.plan ?: authStatus?.plan)?.replaceFirstChar { it.uppercase() },
+                status?.version?.let { "Codex $it" },
+            ).joinToString(" · ").ifBlank { null }
         )
         CodexState.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_chatgpt_account_to), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
         CodexState.NOT_INSTALLED -> entry(
@@ -280,7 +331,16 @@ fun codexStatusEntry(
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         CodexState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
-        CodexState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
+        CodexState.ERROR -> {
+            val diag = classifyAuthErrorDiagnostic(authStatus, status?.error)
+            val detail = diag?.let { authErrorDiagnosticText(it) } ?: status?.error
+            val primaryAction = if (diag != null) {
+                AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
+            } else {
+                AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
+            }
+            entry(detail, primaryAction, settingsAction)
+        }
     }
 }
 

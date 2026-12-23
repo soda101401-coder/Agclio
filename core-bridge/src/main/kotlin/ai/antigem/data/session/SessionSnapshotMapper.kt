@@ -498,6 +498,30 @@ fun SessionSnapshot.acpSessionTitle(): String? =
     canonicalMeta.title?.trim()?.takeIf { it.isNotEmpty() }
         ?: nativeExt.objOrNull()?.str("title")?.trim()?.takeIf { it.isNotEmpty() }
 
+fun SessionSnapshot.acpSessionNotice(): String? {
+    if (key.provider != ProviderId.ACP) return null
+    val raw = nativeExt.objOrNull()?.get("lastNotice") ?: return null
+    return when (raw) {
+        is JsonPrimitive -> raw.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        is JsonObject -> raw.str("message") ?: raw.str("text") ?: raw.str("title")
+        else -> null
+    }
+}
+
+fun SessionSnapshot.openCodeShellActive(): Boolean =
+    key.provider == ProviderId.OPENCODE && nativeExt.objOrNull()?.bool("shellActive") == true
+
+fun SessionSnapshot.openCodeRevertStaged(): Boolean =
+    key.provider == ProviderId.OPENCODE && nativeExt.objOrNull()?.bool("revertStaged") == true
+
+fun SessionSnapshot.claudeActiveHookNotice(): String? {
+    if (key.provider != ProviderId.CLAUDE) return null
+    val hook = nativeExt.objOrNull()?.get("lastHookEvent")?.objOrNull() ?: return null
+    val subtype = hook.str("subtype") ?: return null
+    if (subtype != "hook_started" && subtype != "hook_progress") return null
+    return hook.str("hookName") ?: hook.str("hookEvent")
+}
+
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val phase = runState.phase.toAgentRunPhase()
     val effectiveTurnId = runState.activeTurnId

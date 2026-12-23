@@ -318,4 +318,48 @@ class SessionSnapshotMapperTest {
         )
         assertEquals("Refactor bridge", acpSnap.acpSessionTitle())
     }
+
+    @Test
+    fun wave28AcpNoticeOpenCodeShellRevertAndClaudeHookProjection() {
+        val acpSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-28"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("lastNotice", kotlinx.serialization.json.buildJsonObject {
+                    put("message", kotlinx.serialization.json.JsonPrimitive("Workspace indexed"))
+                })
+            },
+        )
+        assertEquals("Workspace indexed", acpSnap.acpSessionNotice())
+
+        val ocSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.OPENCODE, conversationId = "oc-28"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("shellActive", kotlinx.serialization.json.JsonPrimitive(true))
+                put("revertStaged", kotlinx.serialization.json.JsonPrimitive(true))
+            },
+        )
+        assertEquals(true, ocSnap.openCodeShellActive())
+        assertEquals(true, ocSnap.openCodeRevertStaged())
+
+        val claudeRunningHook = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "cl-28"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("lastHookEvent", kotlinx.serialization.json.buildJsonObject {
+                    put("subtype", kotlinx.serialization.json.JsonPrimitive("hook_started"))
+                    put("hookName", kotlinx.serialization.json.JsonPrimitive("lint-check"))
+                })
+            },
+        )
+        assertEquals("lint-check", claudeRunningHook.claudeActiveHookNotice())
+
+        val claudeFinishedHook = claudeRunningHook.copy(
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("lastHookEvent", kotlinx.serialization.json.buildJsonObject {
+                    put("subtype", kotlinx.serialization.json.JsonPrimitive("hook_response"))
+                    put("hookName", kotlinx.serialization.json.JsonPrimitive("lint-check"))
+                })
+            },
+        )
+        assertEquals(null, claudeFinishedHook.claudeActiveHookNotice())
+    }
 }
