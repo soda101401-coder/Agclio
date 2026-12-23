@@ -439,7 +439,7 @@ class ClaudeBridgeClient(
     suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> =
         nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString())), targetRuntimeId = targetRuntimeId) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
 
-    suspend fun saveChatDefault(change: JsonObject, targetRuntimeId: String?): Result<ClaudeSettingsResponse> =
+    suspend fun saveChatDefault(change: kotlinx.serialization.json.JsonObject, targetRuntimeId: String?): Result<ClaudeSettingsResponse> =
         nativeManage<ClaudeSettingsResponse>("save-chat-default",
             args = JSONObject().put("chat_default", JSONObject(change.toString())), targetRuntimeId = targetRuntimeId)
             ?: Result.failure(IllegalStateException("Claude 原生聊天默认设置不可用。"))
