@@ -804,6 +804,17 @@ class RustAgentChatBackend(
     suspend fun readClaudeMessages(conversationId: String): List<ChatMessage> =
         readNativeClaudeHistory(conversationId)
 
+    /** Reads messages directly from Rust session-runtime-v2 (live focused buffer or `/api/v2/sessions/snapshot`). */
+    suspend fun readSessionMessages(conversationId: String): List<ChatMessage> {
+        val focused = messages.value
+        if (focused.isNotEmpty() && focused.firstOrNull()?.conversationId == conversationId) {
+            return focused
+        }
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        val headers = runCatching { sessionCommandHeaders(conversationId, start = false) }.getOrDefault(emptyMap())
+        return client.snapshot(key, extraHeaders = headers).getOrNull()?.messages?.map { it.toChatMessage(conversationId) }.orEmpty()
+    }
+
     fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) =
         dispatchNativeConversationAction(id, action, params)
 

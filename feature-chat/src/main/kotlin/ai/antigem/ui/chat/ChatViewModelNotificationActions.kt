@@ -23,7 +23,23 @@ internal fun ChatViewModel.stopConversationFromNotificationImpl(conversationId: 
 
 internal fun ChatViewModel.respondApprovalFromNotificationImpl(conversationId: String, approve: Boolean) {
     viewModelScope.launch(Dispatchers.Main) {
-        // 1. Paseo pending permission
+        // 0. Rust-managed ACP / Paseo pending approvals first
+        val rustAcpPending = rustAcpBackend.pendingApprovals.value.firstOrNull {
+            rustAcpBackend.ownsPendingApproval(conversationId, it)
+        }
+        if (rustAcpPending != null) {
+            rustAcpBackend.answerApproval(conversationId, rustAcpPending.requestId, if (approve) "allow_once" else "reject_once")
+            return@launch
+        }
+        val rustPaseoPending = rustPaseoBackend.pendingApprovals.value.firstOrNull {
+            rustPaseoBackend.ownsPendingApproval(conversationId, it)
+        }
+        if (rustPaseoPending != null) {
+            rustPaseoBackend.answerApproval(conversationId, rustPaseoPending.requestId, if (approve) "allow" else "deny")
+            return@launch
+        }
+
+        // 1. Paseo pending permission (legacy fallback)
         val paseoPermission = paseoBackend.permissions.value.values.firstOrNull { it.agentId == conversationId && !it.isQuestion }
         if (paseoPermission != null) {
             val action = if (approve) {

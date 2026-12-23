@@ -103,7 +103,7 @@ class AgentBackendRegistry(
         }
     }
 
-    fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
+    fun ownsAcp(id: String?): Boolean = id != null && (rustBackend(ProviderId.ACP)?.conversations?.value?.any { it.id == id } == true || id in acp.sessions.value)
 
     fun controlBackend(conversation: Conversation): AgentChatControlBackend? =
         rustBackend(conversation.toProviderId()) ?: when (ownerOf(conversation)) {
@@ -176,6 +176,9 @@ class AgentBackendRegistry(
 
     fun refreshRustSessions(agents: Set<AgentKind>) {
         agents.forEach { agent -> rustBackend(providerOf(agent))?.onAppForegrounded() }
+        rustHub?.allInitializedBackends()
+            ?.filter { it.provider == ProviderId.ACP || it.provider == ProviderId.PASEO }
+            ?.forEach { it.onAppForegrounded() }
     }
 
     /** Detaches UI display focus from every backend except [keep] (or keeps Paseo when [keep] is null). */

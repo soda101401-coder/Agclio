@@ -324,11 +324,18 @@ internal fun AgyHubOwnerControls() {
 @Composable
 internal fun RustHostControls() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val status by LocalServerManager.rustHostStatus.collectAsState()
     val connection = LocalServerManager.rustHostConnection()
+    val lifecyclePolicy by ai.antigem.data.session.RustBridgeControlStore.lifecyclePolicy.collectAsState()
+    val runtimeSlots by ai.antigem.data.session.RustBridgeControlStore.runtimeSlots.collectAsState()
+    var updatingLifecycle by remember { mutableStateOf(false) }
     var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.generation, status) {
         version = LocalServerManager.rustHostVersion(connection.generation)
+        if (status is LocalServerStatus.Running) {
+            ai.antigem.data.session.RustBridgeControlStore.refreshAll()
+        }
     }
     LaunchedEffect(status) {
         if (status is LocalServerStatus.Stopped || status is LocalServerStatus.Idle) {
@@ -357,6 +364,15 @@ internal fun RustHostControls() {
             ) {
                 DsStatusPill(label = stringResource(label),
                     tone = status.toDsStatusTone(), lifecycleDot = true)
+                if (running) {
+                    runtimeSlots.entries
+                        .filter { it.value.isWarm }
+                        .sortedBy { it.key }
+                        .forEach { (slotName, slot) ->
+                            val pillLabel = if (slot.activeCount > 0) "$slotName · ${slot.activeCount}" else slotName
+                            DsStatusPill(label = pillLabel, tone = DsStatusTone.SUCCESS)
+                        }
+                }
             }
             (status as? LocalServerStatus.Error)?.let {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
@@ -365,6 +381,36 @@ internal fun RustHostControls() {
                 connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             version?.let { Text(stringResource(R.string.rust_host_version_label, it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        if (running) {
+            DsHairlineDivider()
+            ai.antigem.ui.designsystem.DsOptionRow(
+                title = "Runtime Mode",
+                options = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(
+                        ai.antigem.data.session.RuntimeLifecycleMode.ON_DEMAND,
+                        "On Demand",
+                    ),
+                    ai.antigem.ui.designsystem.DsSegmentOption(
+                        ai.antigem.data.session.RuntimeLifecycleMode.KEEP_WARM,
+                        "Keep Warm",
+                    ),
+                ),
+                selected = lifecyclePolicy.mode,
+                enabled = !updatingLifecycle,
+                onSelect = { targetMode ->
+                    if (targetMode != lifecyclePolicy.mode) {
+                        scope.launch {
+                            updatingLifecycle = true
+                            try {
+                                ai.antigem.data.session.RustBridgeControlStore.updateLifecyclePolicy(mode = targetMode)
+                            } finally {
+                                updatingLifecycle = false
+                            }
+                        }
+                    }
+                },
+            )
         }
         if (status is LocalServerStatus.Error) {
             DsHairlineDivider()

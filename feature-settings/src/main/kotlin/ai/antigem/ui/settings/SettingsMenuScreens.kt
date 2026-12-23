@@ -239,6 +239,14 @@ private fun MainSettingsMenu(
     ) { onNavigate(section) }
 
     val agentRowTint = MaterialTheme.colorScheme.primary
+    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val rustPreflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    LaunchedEffect(rustHostStatus, AuthPreferences.currentRemoteMode, AuthPreferences.currentBridgeHttpUrl) {
+        if (AuthPreferences.isRemoteEndpoint() || rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running) {
+            ai.antigem.data.session.RustBridgeControlStore.refreshAll()
+        }
+    }
     val vaultReady = remember(context) {
         mapOf(
             ai.antigem.domain.model.AgentKind.CODEX to ai.antigem.data.local.AgentAccountVault.hasLiveCredentials(context, ai.antigem.data.local.AgentAccountVault.VaultProvider.CODEX),
@@ -250,17 +258,33 @@ private fun MainSettingsMenu(
     val agyAccountState by ai.antigem.data.remote.AgyAccounts.state.collectAsStateWithLifecycle()
     val agySignedIn = agyAccountState?.accounts?.any { it.active } == true
     val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
+    val signingInLabel = stringResource(R.string.agclio_acp_dialog_checking)
+    val errorColor = MaterialTheme.colorScheme.error
     fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
-        val isSignedIn = when (kind) {
+        val providerId = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
+        val rustAuth = rustAuthStatuses[providerId]
+        val preflightProvider = rustPreflight?.providers?.firstOrNull { it.provider.equals(providerId.wire, ignoreCase = true) }
+        val phase = rustAuth?.phase?.takeUnless { it == ai.antigem.data.session.AuthPhase.UNKNOWN }
+            ?: preflightProvider?.authPhase
+        val fallbackSignedIn = when (kind) {
             ai.antigem.domain.model.AgentKind.AGY -> agySignedIn
             else -> vaultReady[kind] == true
+        }
+        val (valueText, valueTint) = when (phase) {
+            ai.antigem.data.session.AuthPhase.SIGNED_IN ->
+                (rustAuth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel) to QuotaGreen
+            ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel to null
+            ai.antigem.data.session.AuthPhase.EXPIRED,
+            ai.antigem.data.session.AuthPhase.ERROR -> "!" to errorColor
+            ai.antigem.data.session.AuthPhase.SIGNED_OUT -> null to null
+            else -> if (fallbackSignedIn) signedInLabel to QuotaGreen else null to null
         }
         return SettingsRowItem(
             icon = DsIconKind.Agent.vector,
             tint = agentRowTint,
             title = resources.getString(section.titleRes),
-            value = if (isSignedIn) signedInLabel else null,
-            valueColor = if (isSignedIn) QuotaGreen else null,
+            value = valueText,
+            valueColor = valueTint,
             glyphTone = SettingsGlyphTone.CONNECTION,
             leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
         ) { onNavigate(section) }

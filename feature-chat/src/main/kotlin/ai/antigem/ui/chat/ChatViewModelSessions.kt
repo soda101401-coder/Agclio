@@ -443,7 +443,7 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
     if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.ownerOf(target)
     val rustTarget = backendRegistry.rustBackendFor(target)
-    val useRustAcp = owner == AgentBackendRegistry.Owner.ACP && rustTarget != null && !backendRegistry.ownsAcp(id)
+    val useRustAcp = owner == AgentBackendRegistry.Owner.ACP && rustTarget != null && (rustTarget.conversations.value.any { it.id == id } || id !in acpBackend.sessions.value)
     val useRustPaseo = owner == AgentBackendRegistry.Owner.PASEO && rustTarget != null &&
         (id.startsWith("paseo-new-") || rustTarget.conversations.value.any { it.id == id })
     val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP && !useRustAcp) {

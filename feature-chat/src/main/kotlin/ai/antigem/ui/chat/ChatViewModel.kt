@@ -169,7 +169,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         rustHub = rustSessionHub,
     )
 
-    private val rustAcpBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP)
+    internal val rustAcpBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP)
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
         when (backendRegistry.ownerOf(conversation)) {
@@ -322,7 +322,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val isStreaming = routed(
         AgentChatBackend::isStreaming,
-        paseoBackend.isStreaming,
+        combine(rustPaseoBackend.isStreaming, paseoBackend.isStreaming) { rust, legacy -> rust || legacy },
         acpFallback = false,
         acpRust = { id, rust ->
             combine(rust.isStreaming, activeAcp) { streaming, legacy ->
@@ -337,7 +337,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         id?.let { it to usage[it] }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val rustPaseoBackend = rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO)
+    internal val rustPaseoBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO)
     private val paseoContextState = combine(
         rustPaseoBackend.contextState,
         focusedPaseoUsage,
@@ -630,6 +630,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.pendingForms.map { it.isNotEmpty() }.distinctUntilChanged(),
         openCodeBackend.childInteractions.map { list -> list.any { it.needsApproval || it.needsInput } }.distinctUntilChanged(),
         codexBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
+        rustPaseoBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         paseoBackend.permissions.map { it.isNotEmpty() }.distinctUntilChanged(),
         rustAcpBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         acpBackend.sessions.map { sessions ->
@@ -650,10 +651,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         claudeBackend.conversations.hasRunningChat(),
         openCodeBackend.conversations.hasRunningChat(),
         codexBackend.conversations.hasRunningChat(),
+        rustPaseoBackend.isStreaming,
+        rustPaseoBackend.conversations.hasRunningChat(),
         paseoBackend.conversations.hasRunningChat(),
         rustAcpBackend.isStreaming,
         rustAcpBackend.conversations.hasRunningChat(),
-        acpConversationSummaries.hasRunningChat(),
         acpBackend.sessions.map { sessions -> sessions.values.any { it.busy || it.generating } }.distinctUntilChanged(),
     ) { active ->
         active.any { it }
@@ -667,7 +669,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH -> backend.isStreaming
             }
         },
-        paseoBackend.isStreaming,
+        combine(rustPaseoBackend.isStreaming, paseoBackend.isStreaming) { rust, legacy -> rust || legacy },
         acpFallback = false,
         acpRust = { id, rust ->
             combine(rust.isStreaming, activeAcp) { streaming, legacy ->
@@ -813,10 +815,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Sidebar export / share of a Codex chat that is not open. */
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
         codexBackend.loadMessages(conversationId)
-    suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> = paseoBackend.loadMessages(conversationId)
+    suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
+        rustPaseoBackend.readSessionMessages(conversationId).ifEmpty { paseoBackend.loadMessages(conversationId) }
+    suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
+        rustAcpBackend.readSessionMessages(conversationId).ifEmpty { acpBackend.sessions.value[conversationId]?.transcript?.messages.orEmpty() }
     override suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> =
         when {
-            conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.transcript?.messages.orEmpty()
+            conversation.acpProvider != null -> loadAcpMessages(conversation.id)
             conversation.paseo -> loadPaseoMessages(conversation.id)
             conversation.agent == AgentKind.DSH -> loadDshMessages(conversation.id)
             else -> super.loadMemoryMessages(conversation)
@@ -867,11 +872,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             catalogs.flatMap { it }
         }
     }.distinctUntilChanged()
-    override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpConversationSummaries) { providers, paseo, acp ->
-        ArrayList<Conversation>(providers.size + paseo.size + acp.size).apply {
+    override val allConversations: StateFlow<List<Conversation>> = combine(
+        providerConversations,
+        rustPaseoBackend.conversations,
+        rustAcpBackend.conversations,
+        paseoBackend.conversations,
+        acpConversationSummaries,
+    ) { providers, rustPaseo, rustAcp, legacyPaseo, legacyAcp ->
+        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size + legacyPaseo.size + legacyAcp.size).apply {
             addAll(providers)
-            addAll(paseo)
-            addAll(acp)
+            addAll(rustPaseo)
+            addAll(rustAcp)
+            addAll(legacyPaseo)
+            addAll(legacyAcp)
             sortByDescending { it.updatedAt }
             val seen = HashSet<String>()
             if (removeAll { !seen.add(it.id) }) trimToSize()
@@ -1032,7 +1045,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     fun isNetworkConnected(): Boolean = isNetworkConnectedImpl()
-    val conversationError: StateFlow<String?> = routed(AgentChatBackend::conversationError, paseoBackend.error, acpFallback = null, acp = { it.error }, started = SharingStarted.WhileSubscribed(5_000))
+    val conversationError: StateFlow<String?> = routed(
+        AgentChatBackend::conversationError,
+        combine(rustPaseoBackend.conversationError, paseoBackend.error) { rust, legacy -> rust ?: legacy },
+        acpFallback = null,
+        acpRust = { id, rust ->
+            combine(rust.conversationError, activeAcp) { rustErr, legacy ->
+                rustErr ?: legacy?.takeIf { it.transcript.conversation.id == id }?.error
+            }
+        },
+        started = SharingStarted.WhileSubscribed(5_000),
+    )
 
     // Lightweight in-memory per-conversation drafts (not persisted to disk).
     internal val draftStore = ChatDraftStore()

@@ -41,7 +41,7 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
             }
             dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
             acp.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
-            putAll(paseo)
+            paseo.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -72,9 +72,11 @@ internal fun ChatViewModel.focusedAcpHistoryMessages(
     conversation: Conversation?, routedMessages: List<ChatMessage>,
 ): List<ChatMessage>? {
     if (conversation?.acpProvider == null) return null
+    if (routedMessages.firstOrNull()?.conversationId == conversation.id) return routedMessages
+    val rustMessages = rustAcpBackend.messages.value.takeIf { it.firstOrNull()?.conversationId == conversation.id }
+    if (rustMessages != null) return rustMessages
     val transcript = acpBackend.sessions.value[conversation.id]?.transcript?.takeIf { it.hasHistory } ?: return null
-    // Focus may change before the routed flow catches up. Reuse the selected transcript meanwhile.
-    return if (routedMessages.firstOrNull()?.conversationId == conversation.id) routedMessages else transcript.messages
+    return transcript.messages
 }
 
 internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = combine(
