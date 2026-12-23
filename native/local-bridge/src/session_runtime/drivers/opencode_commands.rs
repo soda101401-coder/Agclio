@@ -212,6 +212,7 @@ impl ProviderDriver for OpenCodeDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
             let url = format!(
                 "{base}/session/{}/interrupt",
                 encode_seg(&key.conversation_id)
@@ -226,12 +227,7 @@ impl ProviderDriver for OpenCodeDriver {
             )
             .await?;
             ensure_ok(status, &body, "interrupt")?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState::default(),
-                },
-            );
+            self.store.mark_turn_cancelling(key, turn);
             Ok(json!({ "interrupted": true }))
         })
     }

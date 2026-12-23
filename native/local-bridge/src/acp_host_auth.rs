@@ -169,6 +169,53 @@ impl Host {
         );
     }
 
+    pub(crate) fn record_acp_overloaded(
+        &self,
+        profile: &str,
+        execution_id: &str,
+        message: &str,
+        data: Option<&Value>,
+    ) {
+        let trimmed = message.trim();
+        let err_msg = if trimmed.is_empty() {
+            "Agent overloaded".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+        let mut details = serde_json::Map::new();
+        details.insert("message".to_owned(), Value::String(err_msg.clone()));
+        details.insert("retryable".to_owned(), Value::Bool(true));
+        if let Some(obj) = data.and_then(Value::as_object) {
+            if let Some(retry_after_ms) = obj.get("retryAfterMs").and_then(Value::as_u64) {
+                details.insert("retryAfterMs".to_owned(), json!(retry_after_ms));
+            }
+        }
+        // Per ACP spec, overload must never be misreported as authentication-required;
+        // leave `phase: None` so existing auth state is preserved.
+        self.publish_acp_auth_status(
+            profile,
+            execution_id,
+            Some(AuthStatusUpdate {
+                profile: Some(profile.to_owned()),
+                provider: ProviderId::Acp,
+                phase: None,
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: None,
+                auth_mode: None,
+                login_url: None,
+                error: Some(err_msg),
+                native_ext: Some(json!({
+                    "acpErrorCode": crate::protocols::acp::ERR_OVERLOADED,
+                    "overloaded": Value::Object(details),
+                })),
+                probe_only: false,
+            }),
+        );
+    }
+
     pub(crate) fn record_acp_quota_status(&self, profile: &str, execution_id: &str, payload: &Value) {
         let Some(pools) = payload.get("pools").and_then(Value::as_array) else {
             return;

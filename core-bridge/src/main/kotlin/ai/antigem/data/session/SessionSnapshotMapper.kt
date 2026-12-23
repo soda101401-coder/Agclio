@@ -335,13 +335,19 @@ fun ApprovalItem.toAgentApproval(): AgentApproval {
             AgentControlChoice(id = "deny", label = "Deny"),
         )
     }
+    fun decisionPrefix(value: String): String = value.trim().lowercase().split('_', '-', ' ', limit = 2).first()
+    fun rejects(value: String): Boolean = when (decisionPrefix(value)) {
+        "deny", "reject", "decline", "cancel" -> true
+        else -> false
+    }
     val denyId = mappedChoices.firstOrNull {
-        it.id.equals("deny", ignoreCase = true) ||
-            it.id.equals("reject", ignoreCase = true) ||
-            it.id.equals("decline", ignoreCase = true) ||
-            it.id.equals("cancel", ignoreCase = true) ||
-            it.approvalKind?.contains("reject", ignoreCase = true) == true
-    }?.id ?: "deny"
+        val kind = it.approvalKind?.takeIf(String::isNotBlank)
+        when {
+            kind != null -> rejects(kind)
+            decisionPrefix(it.id) in setOf("allow", "accept", "approve") -> false
+            else -> rejects(it.id) || rejects(it.label)
+        }
+    }?.id
     return AgentApproval(
         id = requestId,
         title = title.ifBlank { kind },

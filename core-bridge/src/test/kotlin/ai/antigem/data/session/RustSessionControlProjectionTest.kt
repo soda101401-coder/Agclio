@@ -95,5 +95,9 @@ class RustSessionControlProjectionTest {
         assertEquals(1, claudeRunning.commands.size)
         assertEquals("compact", claudeRunning.commands.first().id)
         assertEquals("[focus]", claudeRunning.commands.first().argumentHint)
+
+        assertFalse(runningSnapshot(ProviderId.OPENCODE).canSteerNow(null))
+        assertFalse(runningSnapshot(ProviderId.AGY).canSteerNow(null))
+        assertFalse(runningSnapshot(ProviderId.DSH).canSteerNow(null))
     }
 }

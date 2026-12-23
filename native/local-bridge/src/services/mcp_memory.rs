@@ -576,12 +576,30 @@ fn mcp_json_ok(id: Value, result: Value) -> Response {
     (StatusCode::OK, Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))).into_response()
 }
 
-fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
-    (StatusCode::OK, Json(json!({
+fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Response {
+    (status, Json(json!({
         "jsonrpc": "2.0",
         "id": id,
         "error": { "code": code, "message": message }
     }))).into_response()
+}
+
+fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
+    mcp_http_err(StatusCode::OK, id, code, message)
+}
+
+fn negotiate_mcp_protocol_version(req: &Value, headers: &axum::http::HeaderMap) -> &'static str {
+    let requested = req
+        .get("params")
+        .and_then(|p| p.get("protocolVersion"))
+        .and_then(Value::as_str)
+        .or_else(|| headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()))
+        .map(str::trim);
+    match requested {
+        Some("2025-03-26") | None => "2025-03-26",
+        // The stateless 2026 protocol does not use initialize; negotiate the latest legacy version.
+        _ => "2025-11-25",
+    }
 }
 
 fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
@@ -614,6 +632,8 @@ fn mcp_memory_instructions(read_only: bool) -> &'static str {
 
 fn mcp_memory_tools_schema(read_only: bool) -> Value {
     let mut schema = json!({
+        "cacheScope": "private",
+        "ttlMs": 300_000,
         "tools": [
             {
                 "name": "memory_search",
@@ -708,16 +728,26 @@ pub async fn memory_mcp(
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
     let id = req.get("id").cloned();
 
+    if headers.contains_key(axum::http::header::ORIGIN) {
+        return mcp_http_err(
+            StatusCode::FORBIDDEN,
+            id.unwrap_or(Value::Null),
+            -32001,
+            "Browser origins are not accepted",
+        );
+    }
+
     if id.is_none() || method.starts_with("notifications/") {
         return StatusCode::ACCEPTED.into_response();
     }
     let id = id.unwrap_or(Value::Null);
 
     let read_only = mcp_is_read_only(&headers);
+    let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
     match method {
         "initialize" => mcp_json_ok(id, json!({
-            "protocolVersion": "2025-03-26",
+            "protocolVersion": protocol_version,
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
             "instructions": mcp_memory_instructions(read_only)

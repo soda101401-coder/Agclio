@@ -123,9 +123,9 @@ fn mcp_json_ok(id: Value, result: Value) -> Response {
         .into_response()
 }
 
-fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
+fn mcp_http_err(status: StatusCode, id: Value, code: i64, message: &str) -> Response {
     (
-        StatusCode::OK,
+        status,
         Json(json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -133,6 +133,24 @@ fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
         })),
     )
         .into_response()
+}
+
+fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
+    mcp_http_err(StatusCode::OK, id, code, message)
+}
+
+fn negotiate_mcp_protocol_version(req: &Value, headers: &HeaderMap) -> &'static str {
+    let requested = req
+        .get("params")
+        .and_then(|p| p.get("protocolVersion"))
+        .and_then(Value::as_str)
+        .or_else(|| headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()))
+        .map(str::trim);
+    match requested {
+        Some("2025-03-26") | None => "2025-03-26",
+        // The stateless 2026 protocol does not use initialize; negotiate the latest legacy version.
+        _ => "2025-11-25",
+    }
 }
 
 fn mcp_tool_result(
@@ -396,23 +414,35 @@ pub async fn team_mcp(
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
     let id = req.get("id").cloned();
 
+    if headers.contains_key(axum::http::header::ORIGIN) {
+        return mcp_http_err(
+            StatusCode::FORBIDDEN,
+            id.unwrap_or(Value::Null),
+            -32001,
+            "Browser origins are not accepted",
+        );
+    }
+
     if id.is_none() || method.starts_with("notifications/") {
         return StatusCode::ACCEPTED.into_response();
     }
     let id = id.unwrap_or(Value::Null);
 
-    if headers.contains_key(axum::http::header::ORIGIN) {
-        return mcp_json_err(id, -32001, "Browser origins are not accepted");
-    }
     let Some((caller_session_id, session)) = authenticate(&state, &headers) else {
-        return mcp_json_err(id, -32001, "Unauthorized team MCP session");
+        return mcp_http_err(
+            StatusCode::UNAUTHORIZED,
+            id,
+            -32001,
+            "Unauthorized team MCP session",
+        );
     };
+    let protocol_version = negotiate_mcp_protocol_version(&req, &headers);
 
     match method {
         "initialize" => mcp_json_ok(
             id,
             json!({
-                "protocolVersion": "2025-03-26",
+                "protocolVersion": protocol_version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "agclio-team", "version": "1.0.0" },
                 "instructions": mcp_team_instructions(session.allow_spawn),

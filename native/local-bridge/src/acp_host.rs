@@ -291,6 +291,8 @@ impl Host {
                     self.record_acp_auth_required(profile, &channel.execution_id, msg);
                 } else if code == crate::protocols::acp::ERR_QUOTA_EXCEEDED {
                     self.record_acp_quota_exceeded(profile, &channel.execution_id, msg, error.get("data"));
+                } else if code == crate::protocols::acp::ERR_OVERLOADED {
+                    self.record_acp_overloaded(profile, &channel.execution_id, msg, error.get("data"));
                 }
                 Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
             }

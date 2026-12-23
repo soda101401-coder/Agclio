@@ -120,4 +120,31 @@ class SessionSnapshotMapperTest {
         assertTrue(waitingPhaseOnly.awaitingApproval)
         assertEquals(1, waitingPhaseOnly.waitingStepCount)
     }
+
+    @Test
+    fun resolvesCustomApprovalRejectOptionIdWithoutApprovalKind() {
+        val approval = ApprovalItem(
+            requestId = "req-acp-1",
+            kind = "acp_permission",
+            title = "Run shell command",
+            options = listOf(
+                ApprovalOption(id = "allow_once", label = "Allow once"),
+                ApprovalOption(id = "reject_once", label = "Reject once"),
+            ),
+        ).toAgentApproval()
+        assertEquals("reject_once", approval.denyId)
+    }
+    @Test
+    fun unknownOptionsCannotBecomeTheCancelButton() {
+        val approval = ApprovalItem(
+            requestId = "req-acp-2",
+            kind = "acp_permission",
+            title = "Run shell command",
+            options = listOf(
+                ApprovalOption(id = "numeric-choice", label = "Do not reject: proceed"),
+                ApprovalOption(id = "allow_always", label = "Reject once", kind = "allow_always"),
+            ),
+        ).toAgentApproval()
+        assertEquals(null, approval.denyId)
+    }
 }

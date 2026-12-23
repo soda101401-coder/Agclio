@@ -79,7 +79,7 @@ async fn token_auth_enforces_constant_time_and_revocation() {
     let state = TeamMcpState::new(ws_hub::WsHub::new());
     register_session(&state, "sess-1", "tok-abc-123", 0, true).await;
 
-    // Missing headers -> -32001
+    // Missing headers -> HTTP 401 + -32001
     let (status, body) = response_json(
         team_mcp(
             State(state.clone()),
@@ -89,8 +89,23 @@ async fn token_auth_enforces_constant_time_and_revocation() {
         .await,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], -32001);
+
+    // Browser Origin header -> HTTP 403 + -32001
+    let mut origin_headers = auth_headers("sess-1", "tok-abc-123");
+    origin_headers.insert(axum::http::header::ORIGIN, "https://evil.example".parse().unwrap());
+    let (origin_status, origin_body) = response_json(
+        team_mcp(
+            State(state.clone()),
+            origin_headers,
+            Json(json!({ "jsonrpc": "2.0", "id": 99, "method": "ping" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(origin_status, StatusCode::FORBIDDEN);
+    assert_eq!(origin_body["error"]["code"], -32001);
 
     // Wrong token -> -32001
     let (_, body) = response_json(
@@ -185,6 +200,22 @@ async fn allow_spawn_false_hides_and_blocks_create_child_agent() {
         .as_str()
         .unwrap()
         .contains("disabled"));
+
+    let (_, init_2026) = response_json(
+        team_mcp(
+            State(state.clone()),
+            headers.clone(),
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "initialize",
+                "params": { "protocolVersion": "2026-07-28" }
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(init_2026["result"]["protocolVersion"], "2025-11-25");
 
     let (_, list_body) = response_json(
         team_mcp(

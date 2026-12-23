@@ -293,11 +293,39 @@ impl SessionStore {
     /// Applies an incremental delta to `key`, updates the authoritative snapshot,
     /// and fans out the versioned envelope to active subscribers.
     pub fn apply_delta(&self, key: &SessionKey, delta: SessionDelta) -> Arc<SessionEventEnvelope> {
+        self.apply_delta_if(key, delta, |_| true).expect("unconditional delta")
+    }
+
+    pub(crate) fn mark_turn_cancelling(&self, key: &SessionKey, previous: Option<(u64, Option<String>)>) {
+        let Some((revision, turn_id)) = previous else { return };
+        let delta = SessionDelta::RunStateChanged {
+            run_state: super::types::RunState {
+                phase: RunPhase::Cancelling,
+                active_turn_id: turn_id.clone(),
+                status_text: Some("Interrupting".to_owned()),
+                error: None,
+            },
+        };
+        self.apply_delta_if(key, delta, |snap| {
+            let Some(snap) = snap else { return false };
+            matches!(snap.run_state.phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval)
+                && snap.run_state.active_turn_id == turn_id
+                && (turn_id.is_some() || snap.revision == revision)
+        });
+    }
+
+    fn apply_delta_if(
+        &self,
+        key: &SessionKey,
+        delta: SessionDelta,
+        accepts: impl FnOnce(Option<&SessionSnapshot>) -> bool,
+    ) -> Option<Arc<SessionEventEnvelope>> {
         let should_persist = should_persist_delta(&delta);
         let persistence = if should_persist { self.lock_persistence() } else { None };
         let epoch = self.bridge_epoch;
         let (event, persisted_snap) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            if !accepts(guard.get(key).map(|slot| &slot.snapshot)) { return None; }
             evict_if_needed(&mut guard, key, self.persist_dir.is_some());
             let slot = guard
                 .entry(key.clone())
@@ -326,7 +354,7 @@ impl SessionStore {
                 sync.sync_snapshot(&snap);
             }
         }
-        event
+        Some(event)
     }
 
     pub fn remove_session(&self, key: &SessionKey) -> std::io::Result<()> {

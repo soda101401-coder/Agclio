@@ -265,3 +265,34 @@ fn eviction_reclaims_multiple_eligible_slots_after_burst() {
     assert_eq!(store.list_keys_for("default", Some(ProviderId::Codex)).len(), 256);
     assert!(store.list_keys_for("default", Some(ProviderId::Codex)).contains(&fresh));
 }
+
+#[test]
+fn interrupt_receipt_only_marks_the_same_live_turn() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "cancel-owner").unwrap();
+    let set_run = |phase, turn: Option<&str>| {
+        store.apply_delta(&key, SessionDelta::RunStateChanged {
+            run_state: super::super::types::RunState {
+                phase, active_turn_id: turn.map(str::to_owned), status_text: None, error: None,
+            },
+        });
+    };
+    let owner = || store.snapshot(&key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
+    set_run(RunPhase::Running, Some("old"));
+    let previous = owner();
+    set_run(RunPhase::Idle, None);
+    store.mark_turn_cancelling(&key, previous.clone());
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
+    set_run(RunPhase::Running, Some("new"));
+    store.mark_turn_cancelling(&key, previous);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
+    store.mark_turn_cancelling(&key, owner());
+    let live = store.snapshot(&key).unwrap().run_state;
+    assert_eq!(live.phase, RunPhase::Cancelling);
+    assert_eq!(live.active_turn_id.as_deref(), Some("new"));
+    set_run(RunPhase::Running, None);
+    let unlabelled = owner();
+    set_run(RunPhase::Running, None);
+    store.mark_turn_cancelling(&key, unlabelled);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
+}

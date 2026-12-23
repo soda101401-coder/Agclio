@@ -280,6 +280,7 @@ impl ProviderDriver for ClaudeDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
             let interrupt = json!({
                 "type": "control_request",
                 "request_id": format!("interrupt-{}", now_ms()),
@@ -289,17 +290,7 @@ impl ProviderDriver for ClaudeDriver {
                 .send_frame(&key.conversation_id, interrupt)
                 .await
                 .map_err(map_io_err)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Cancelling,
-                        active_turn_id: None,
-                        status_text: Some("Interrupting".to_owned()),
-                        error: None,
-                    },
-                },
-            );
+            self.store.mark_turn_cancelling(key, turn);
             Ok(json!({ "interruptRequested": true }))
         })
     }

@@ -178,15 +178,37 @@ impl DshDriver {
             .header("Accept", "application/json")
             .header("Content-Type", "application/json; charset=utf-8")
             .body(body);
-        if let Some(c) = cookie {
+        if let Some(c) = cookie.as_deref() {
             req = req.header("Cookie", c);
         }
         self.check_endpoint_live(ep).await?;
         let resp = req.send().await.map_err(|e| DriverError::internal(format!("DSH {endpoint} outcome unknown: {e}")))?;
         let status = resp.status();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let text = resp.text().await.unwrap_or_default();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            if let Some(sent) = cookie.as_deref() {
+                let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
+                let key = ep.transport_key();
+                if cookies.get(&key).map(String::as_str) == Some(sent) {
+                    cookies.remove(&key);
+                }
+            }
             return Err(DriverError::unavailable(format!("DSH {endpoint} unauthorized ({status})")));
+        }
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            let suffix = retry_after
+                .map(|v| format!(" (Retry-After: {v})"))
+                .unwrap_or_default();
+            return Err(DriverError::unavailable(format!(
+                "DSH {endpoint} rate limited (429){suffix}"
+            )));
         }
         if !status.is_success() {
             return Err(DriverError::internal(format!("DSH {endpoint} HTTP {status}: {}", text.chars().take(240).collect::<String>())));

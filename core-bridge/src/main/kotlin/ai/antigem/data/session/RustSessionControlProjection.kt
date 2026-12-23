@@ -24,7 +24,10 @@ internal fun SessionSnapshot.canSteerNow(
             ?: (ext?.get("supportsSteeringExtension") as? JsonPrimitive)?.booleanOrNull
         return explicit ?: (current?.supportsSteer == true)
     }
-    return current?.supportsSteer ?: true
+    return current?.supportsSteer ?: when (key.provider) {
+        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.PASEO -> true
+        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH, ProviderId.ACP -> false
+    }
 }
 
 internal fun SessionSnapshot.projectChatControls(
