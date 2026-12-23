@@ -498,7 +498,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                             key(block.id) {
                                 when (block) {
                                     is StructuredBlock.Thinking -> {
-                                        block.content.takeIf { it.isNotBlank() }?.let {
+                                        block.text.takeIf { it.isNotBlank() }?.let {
                                             ThinkingAccordion(thoughtText = it, durationMs = block.durationMs, isStreaming = false)
                                         }
                                     }
