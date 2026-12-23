@@ -3,6 +3,7 @@ package ai.antigem.ui.ide
 import ai.antigem.ui.designsystem.DsOverscrollActionContainer
 import ai.antigem.ui.designsystem.DsOverscrollActionEdge
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRollingText
