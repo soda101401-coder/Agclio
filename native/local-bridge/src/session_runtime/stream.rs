@@ -30,6 +30,7 @@ use tokio::{
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_PONG_TIMEOUT: Duration = Duration::from_secs(20);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const MAX_COALESCED_APPEND_BYTES: usize = 64 * 1024;
 
@@ -260,6 +261,7 @@ async fn handle_socket(
     let mut ping = tokio::time::interval(WS_PING_INTERVAL);
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     ping.tick().await;
+    let mut awaiting_pong_since: Option<tokio::time::Instant> = None;
     let mut deferred_event: Option<Arc<SessionEventEnvelope>> = None;
 
     loop {
@@ -279,6 +281,7 @@ async fn handle_socket(
             }
             continue;
         }
+        let pong_deadline = awaiting_pong_since.map(|since| since + WS_PONG_TIMEOUT);
         tokio::select! {
             _ = wait_optional_shutdown(shutdown.clone()) => {
                 send_close(&mut socket, close_code::AWAY, "bridge shutting down").await;
@@ -290,7 +293,11 @@ async fn handle_socket(
                     let _ = timeout(WS_CLOSE_TIMEOUT, socket.send(Message::Close(None))).await;
                     return;
                 }
+                Some(Ok(Message::Pong(_))) => {
+                    awaiting_pong_since = None;
+                }
                 Some(Ok(Message::Text(text))) => {
+                    awaiting_pong_since = None;
                     let Ok(ctrl) = serde_json::from_str::<WsClientFrame>(text.as_str()) else {
                         if !send_frame(&mut socket, &WsServerFrame::Error {
                             message: "Invalid WebSocket control frame".to_owned(),
@@ -327,7 +334,9 @@ async fn handle_socket(
                         }
                     }
                 }
-                _ => {}
+                _ => {
+                    awaiting_pong_since = None;
+                }
             },
             event = rx.recv() => match event {
                 Ok(ev) => {
@@ -362,13 +371,27 @@ async fn handle_socket(
                     return;
                 }
             },
+            _ = async {
+                match pong_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                send_close(&mut socket, close_code::AWAY, "heartbeat timeout").await;
+                return;
+            }
             _ = ping.tick() => {
+                if awaiting_pong_since.is_some() {
+                    send_close(&mut socket, close_code::AWAY, "heartbeat timeout").await;
+                    return;
+                }
                 if !matches!(
                     timeout(WS_SEND_TIMEOUT, socket.send(Message::Ping(axum::body::Bytes::new()))).await,
                     Ok(Ok(()))
                 ) {
                     return;
                 }
+                awaiting_pong_since = Some(tokio::time::Instant::now());
             }
         }
     }

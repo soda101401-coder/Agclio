@@ -35,7 +35,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicI64, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -49,6 +49,7 @@ const LAUNCH_LIMIT: usize = 256 * 1024;
 const MESSAGE_LIMIT: usize = 64 * 1024 * 1024;
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_PONG_TIMEOUT: Duration = Duration::from_secs(20);
 const READY_ACK: &str = "AGCLIO_ACP_READY";
 pub(super) const STDIN_CHANNEL_CAPACITY: usize = 256;
 
@@ -589,18 +590,22 @@ async fn serve(host: Host, mut socket: WebSocket) {
 
     let (mut sender, mut receiver) = socket.split();
     let exit = {
+        let inbound_seq = AtomicU64::new(0);
         let write = async {
             loop {
                 tokio::select! {
                     ws_msg = receiver.next() => match ws_msg {
                         Some(Ok(Message::Text(line))) => {
+                            inbound_seq.fetch_add(1, Ordering::Relaxed);
                             timeout(Duration::from_secs(30), async {
                                 stdin.write_all(line.as_bytes()).await?;
                                 stdin.write_all(b"\n").await
                             }).await??;
                         }
                         Some(Ok(Message::Close(_))) | None => break,
-                        Some(Ok(_)) => {}
+                        Some(Ok(_)) => {
+                            inbound_seq.fetch_add(1, Ordering::Relaxed);
+                        }
                         Some(Err(err)) => return Err(io::Error::other(err)),
                     },
                     rpc_line = stdin_rx.recv() => match rpc_line {
@@ -623,7 +628,9 @@ async fn serve(host: Host, mut socket: WebSocket) {
             let mut ping = tokio::time::interval(WS_PING_INTERVAL);
             ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ping.tick().await;
+            let mut awaiting_pong: Option<(tokio::time::Instant, u64)> = None;
             loop {
+                let pong_deadline = awaiting_pong.map(|(since, _)| since + WS_PONG_TIMEOUT);
                 let message = tokio::select! {
                     line = stdout.next_line() => match line? {
                         Some(line) => {
@@ -638,7 +645,28 @@ async fn serve(host: Host, mut socket: WebSocket) {
                         Some(line) => Message::Binary(line.into()),
                         None => { diagnostics_open = false; continue; },
                     },
-                    _ = ping.tick() => Message::Ping(axum::body::Bytes::new()),
+                    _ = async {
+                        match pong_deadline {
+                            Some(deadline) => tokio::time::sleep_until(deadline).await,
+                            None => std::future::pending::<()>().await,
+                        }
+                    } => {
+                        if let Some((_, seq)) = awaiting_pong {
+                            if inbound_seq.load(Ordering::Relaxed) == seq {
+                                return Err(io::Error::other("ACP WebSocket heartbeat timed out"));
+                            }
+                        }
+                        awaiting_pong = None;
+                        continue;
+                    },
+                    _ = ping.tick() => {
+                        let current_seq = inbound_seq.load(Ordering::Relaxed);
+                        if awaiting_pong.is_some_and(|(_, seq)| current_seq == seq) {
+                            return Err(io::Error::other("ACP WebSocket heartbeat timed out"));
+                        }
+                        awaiting_pong = Some((tokio::time::Instant::now(), current_seq));
+                        Message::Ping(axum::body::Bytes::new())
+                    },
                 };
                 timeout(WS_SEND_TIMEOUT, sender.send(message))
                     .await

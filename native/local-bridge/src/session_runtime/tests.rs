@@ -969,3 +969,51 @@ fn enrich_session_summary_surfaces_waiting_approval_and_pending_count() {
     assert_eq!(running_summary.phase, RunPhase::Running);
     assert!(running_summary.native_ext.is_null());
 }
+
+#[test]
+fn flush_dirty_persists_unflushed_streaming_deltas_on_shutdown() {
+    let dir = std::env::temp_dir().join(format!(
+        "agclio_flush_dirty_test_{}_{}",
+        std::process::id(),
+        super::types::now_ms()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let key = SessionKey::validated("work", ProviderId::Codex, "thr-flush").unwrap();
+    {
+        let store = SessionStore::with_home_dir(dir.clone());
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m-stream".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: None,
+                delta: "partial streaming answer".to_owned(),
+            },
+        );
+        let flushed = store.flush_dirty();
+        assert_eq!(flushed, 1, "expected dirty streaming session to be flushed");
+        assert_eq!(store.flush_dirty(), 0, "second flush should be a no-op");
+    }
+    let reopened = SessionStore::with_home_dir(dir.clone());
+    let snap = reopened.snapshot(&key).expect("flushed snapshot should survive restart");
+    assert_eq!(snap.messages.len(), 1);
+    assert_eq!(snap.messages[0].text, "partial streaming answer");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn session_runtime_initializes_lock_shards_and_tracks_shutdown_flag() {
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let rt = SessionRuntime::builder().with_shutdown(rx).build();
+    let key_a = SessionKey::validated("default", ProviderId::Codex, "s-a").unwrap();
+    let key_b = SessionKey::validated("default", ProviderId::Claude, "s-b").unwrap();
+    assert!(rt.session_lock_shard(&key_a) < 64);
+    assert!(rt.session_lock_shard(&key_b) < 64);
+    assert!(!rt.is_shutting_down());
+    tx.send_replace(true);
+    assert!(rt.is_shutting_down());
+
+    let default_rt = SessionRuntime::default();
+    assert!(default_rt.session_lock_shard(&key_a) < 64);
+    assert!(!default_rt.is_shutting_down());
+}

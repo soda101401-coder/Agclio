@@ -492,6 +492,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut acp_cleanup = None;
     let mut team_control_cleanup = None;
     let mut team_control_plane = None;
+    let mut session_store_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -690,6 +691,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         session_builder = session_builder.register_driver(Arc::new(paseo_driver));
         protected = protected.merge(paseo_manager.routes());
         let session_rt = session_builder.build();
+        session_store_cleanup = Some(session_rt.store().clone());
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
@@ -786,6 +788,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     );
+    if let Some(store) = session_store_cleanup {
+        let _ = store.flush_dirty();
+    }
     for result in [direct_codex, codex, claude, open_code, paseo, dsh, acp, team_control, remote_open_code, remote_claude, hub] {
         result?;
     }

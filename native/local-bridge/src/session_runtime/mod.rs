@@ -24,20 +24,36 @@ use axum::{
 use driver::{DriverContext, DriverError, ProviderDriver};
 use serde::Deserialize;
 use serde_json::json;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{hash_map::DefaultHasher, HashMap},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 use store::SessionStore;
 use types::{ProviderId, SessionCommand, SessionKey};
 
 pub(crate) use types::CAPABILITY;
 
 const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
+const SESSION_LOCK_SHARDS: usize = 64;
 
-#[derive(Clone, Default)]
+fn new_session_locks() -> Arc<Vec<tokio::sync::Mutex<()>>> {
+    Arc::new((0..SESSION_LOCK_SHARDS).map(|_| tokio::sync::Mutex::new(())).collect())
+}
+
+#[derive(Clone)]
 pub struct SessionRuntime {
     store: SessionStore,
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
+    session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
+}
+
+impl Default for SessionRuntime {
+    fn default() -> Self {
+        Self::builder().build()
+    }
 }
 
 impl SessionRuntime {
@@ -62,6 +78,21 @@ impl SessionRuntime {
     #[allow(dead_code)]
     pub fn store(&self) -> &SessionStore {
         &self.store
+    }
+
+    pub(crate) fn is_shutting_down(&self) -> bool {
+        self.shutdown.as_ref().is_some_and(|rx| *rx.borrow())
+    }
+
+    pub(crate) fn session_lock_shard(&self, key: &SessionKey) -> usize {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        (hasher.finish() as usize) % self.session_locks.len()
+    }
+
+    async fn lock_session(&self, key: &SessionKey) -> tokio::sync::MutexGuard<'_, ()> {
+        let idx = self.session_lock_shard(key);
+        self.session_locks[idx].lock().await
     }
 
     pub fn driver(&self, provider: ProviderId) -> Result<Arc<dyn ProviderDriver>, DriverError> {
@@ -159,6 +190,7 @@ impl SessionRuntimeBuilder {
             drivers: Arc::new(self.drivers),
             auth: self.auth,
             shutdown: self.shutdown,
+            session_locks: new_session_locks(),
         }
     }
 }
@@ -353,6 +385,9 @@ async fn dispatch_command(
     headers: HeaderMap,
     Json(command): Json<SessionCommand>,
 ) -> Response {
+    if runtime.is_shutting_down() && !matches!(command, SessionCommand::Cancel { .. }) {
+        return err_response(DriverError::unavailable("Bridge is shutting down"));
+    }
     let ctx = match extract_context(&headers, None) {
         Ok(c) => c,
         Err(e) => return err_response(e),
@@ -383,6 +418,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.resume_session(&ctx, &key, params).await {
                 Ok(snapshot) => {
                     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
@@ -406,6 +442,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             // Optional Rust-owned lexical memory recall when requested or enabled on params.
             let mut params = params;
             if params
@@ -491,6 +528,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.set_config(&ctx, &key, patch).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),
@@ -508,6 +546,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.delete_session(&ctx, &key).await {
                 Ok(reply) => {
                     match runtime.store.remove_session(&key) {
@@ -533,6 +572,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.rename_session(&ctx, &key, title.clone()).await {
                 Ok(reply) => {
                     runtime.store.apply_delta(
@@ -562,6 +602,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.archive_session(&ctx, &key, archived).await {
                 Ok(reply) => {
                     runtime.store.apply_delta(
@@ -591,6 +632,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.fork_session(&ctx, &key, params).await {
                 Ok(snapshot) => {
                     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
@@ -611,6 +653,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.compact_session(&ctx, &key, params).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),
@@ -629,6 +672,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.revert_session(&ctx, &key, params).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),
@@ -648,6 +692,7 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let _session_guard = runtime.lock_session(&key).await;
             match driver.native_action(&ctx, &key, &action, params).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),

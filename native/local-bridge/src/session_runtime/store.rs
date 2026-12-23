@@ -11,8 +11,9 @@ use super::{
 use crate::services::storage::write_json_atomic;
 use serde_json::Value;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{hash_map::DefaultHasher, HashMap, VecDeque},
     fs,
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -24,6 +25,7 @@ use tokio::sync::broadcast;
 const MAX_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
 const BROADCAST_CAPACITY: usize = 512;
+const PERSISTENCE_SHARDS: usize = 64;
 const STREAM_CHECKPOINT_BYTES: usize = 4 * 1024;
 const STREAM_CHECKPOINT_INTERVAL_MS: i64 = 2_000;
 pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
@@ -121,12 +123,16 @@ pub enum ReplayResult {
     FullSnapshot(SessionSnapshot),
 }
 
+fn new_persistence_shards() -> Arc<Vec<Mutex<()>>> {
+    Arc::new((0..PERSISTENCE_SHARDS).map(|_| Mutex::new(())).collect())
+}
+
 #[derive(Clone)]
 pub struct SessionStore {
     inner: Arc<RwLock<HashMap<SessionKey, SessionSlot>>>,
     bridge_epoch: u64,
     persist_dir: Option<PathBuf>,
-    persistence: Arc<Mutex<()>>,
+    persistence_shards: Arc<Vec<Mutex<()>>>,
     sync: Option<SessionSync>,
 }
 
@@ -142,7 +148,7 @@ impl SessionStore {
             inner: Arc::new(RwLock::new(HashMap::new())),
             bridge_epoch: next_bridge_epoch(),
             persist_dir: None,
-            persistence: Arc::new(Mutex::new(())),
+            persistence_shards: new_persistence_shards(),
             sync: None,
         }
     }
@@ -170,7 +176,7 @@ impl SessionStore {
             inner: Arc::new(RwLock::new(map)),
             bridge_epoch,
             persist_dir: Some(persist_dir),
-            persistence: Arc::new(Mutex::new(())),
+            persistence_shards: new_persistence_shards(),
             sync: Some(SessionSync::new(home_dir)),
         }
     }
@@ -268,8 +274,8 @@ impl SessionStore {
 
     /// Replaces the full snapshot for `key` while monotonically advancing revision.
     pub fn replace_snapshot(&self, mut snapshot: SessionSnapshot) -> SessionSnapshot {
-        let persistence = self.lock_persistence();
         let key = snapshot.key.clone();
+        let persistence = self.lock_persistence(&key);
         let epoch = self.bridge_epoch;
         let stored = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -337,7 +343,7 @@ impl SessionStore {
     ) -> Option<Arc<SessionEventEnvelope>> {
         let delta_is_durable = should_persist_delta(&delta);
         let stream_bytes = stream_delta_bytes(&delta);
-        let mut persistence = if delta_is_durable { self.lock_persistence() } else { None };
+        let mut persistence = if delta_is_durable { self.lock_persistence(key) } else { None };
         let epoch = self.bridge_epoch;
         let (event, persisted_snap, checkpoint_needed) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -382,7 +388,7 @@ impl SessionStore {
             // Acquire the persistence lock outside `self.inner` if this was a throttled
             // mid-stream checkpoint, preserving lock order (persistence -> inner).
             if checkpoint_needed && persistence.is_none() {
-                persistence = self.lock_persistence();
+                persistence = self.lock_persistence(key);
             }
             self.persist_snapshot(&snap);
             drop(persistence);
@@ -396,7 +402,7 @@ impl SessionStore {
     }
 
     pub fn remove_session(&self, key: &SessionKey) -> std::io::Result<()> {
-        let persistence = self.lock_persistence();
+        let persistence = self.lock_persistence(key);
         {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             if let Some(dir) = &self.persist_dir {
@@ -424,10 +430,61 @@ impl SessionStore {
             .collect()
     }
 
-    // Order durable updates and deletes before taking the map lock. Keep disk
-    // writes out of the map lock; streaming-only deltas do not take this lock.
-    fn lock_persistence(&self) -> Option<MutexGuard<'_, ()>> {
-        self.persist_dir.as_ref().map(|_| self.persistence.lock().unwrap_or_else(|e| e.into_inner()))
+    /// Flushes all sessions that have unpersisted streaming deltas or revisions ahead
+    /// of `durable_revision`. Intended for graceful bridge shutdown drain.
+    pub fn flush_dirty(&self) -> usize {
+        if self.persist_dir.is_none() {
+            return 0;
+        }
+        let dirty_keys: Vec<SessionKey> = {
+            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            guard
+                .iter()
+                .filter(|(_, slot)| {
+                    slot.snapshot.revision > slot.durable_revision
+                        || slot.unpersisted_stream_bytes > 0
+                })
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        let mut flushed = 0usize;
+        for key in dirty_keys {
+            let _persistence = self.lock_persistence(&key);
+            let latest = {
+                let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+                guard.get(&key).and_then(|slot| {
+                    if slot.snapshot.revision > slot.durable_revision
+                        || slot.unpersisted_stream_bytes > 0
+                    {
+                        Some(slot.snapshot.clone())
+                    } else {
+                        None
+                    }
+                })
+            };
+            if let Some(snapshot) = latest {
+                self.persist_snapshot(&snapshot);
+                flushed += 1;
+            }
+        }
+        flushed
+    }
+
+    fn persistence_shard(&self, key: &SessionKey) -> usize {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        (hasher.finish() as usize) % self.persistence_shards.len()
+    }
+
+    // Order durable updates and deletes before taking the map lock, sharded by
+    // SessionKey so disk I/O for one session never stalls unrelated sessions.
+    fn lock_persistence(&self, key: &SessionKey) -> Option<MutexGuard<'_, ()>> {
+        self.persist_dir.as_ref().map(|_| {
+            let idx = self.persistence_shard(key);
+            self.persistence_shards[idx]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        })
     }
 
     fn persist_snapshot(&self, snapshot: &SessionSnapshot) {
@@ -441,6 +498,10 @@ impl SessionStore {
                 if let Some(slot) = guard.get_mut(&snapshot.key) {
                     if snapshot.revision > slot.durable_revision {
                         slot.durable_revision = snapshot.revision;
+                    }
+                    if snapshot.revision == slot.snapshot.revision {
+                        slot.unpersisted_stream_bytes = 0;
+                        slot.last_persist_ms = now_ms();
                     }
                 }
             }

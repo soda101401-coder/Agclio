@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 const REAP_DEADLINE: Duration = Duration::from_secs(10);
 const KILL_ESCALATION_DELAY: Duration = Duration::from_secs(3);
+const TERM_GRACE_DELAY: Duration = Duration::from_millis(1500);
 
 pub struct SupervisedChild {
     child: Child,
@@ -112,7 +113,29 @@ impl SupervisedChild {
             return Err(io::Error::from_raw_os_error(libc::ECHILD));
         }
         self.cleanup_needed = false;
-        // Both transports spawn a process-group leader.
+        // Both transports spawn a process-group leader. Give still-running children
+        // a brief SIGTERM grace window to flush state before escalating to SIGKILL.
+        let mut status = self.child.try_wait()?;
+        if status.is_none() {
+            if unsafe { libc::kill(-self.pid, libc::SIGTERM) } < 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(error);
+                }
+            }
+            let term_deadline = Instant::now() + TERM_GRACE_DELAY;
+            let mut attempt: u32 = 0;
+            while status.is_none() {
+                if let Some(exited) = self.child.try_wait()? {
+                    status = Some(exited);
+                    break;
+                }
+                if wait_for_cleanup(term_deadline, attempt).is_err() {
+                    break;
+                }
+                attempt = attempt.saturating_add(1);
+            }
+        }
         if unsafe { libc::kill(-self.pid, libc::SIGKILL) } < 0 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(libc::ESRCH) {
@@ -121,12 +144,15 @@ impl SupervisedChild {
         }
         let deadline = Instant::now() + REAP_DEADLINE;
         let mut attempt: u32 = 0;
-        let status = loop {
-            if let Some(status) = self.child.try_wait()? {
-                break status;
-            }
-            wait_for_cleanup(deadline, attempt)?;
-            attempt = attempt.saturating_add(1);
+        let status = match status {
+            Some(exited) => exited,
+            None => loop {
+                if let Some(exited) = self.child.try_wait()? {
+                    break exited;
+                }
+                wait_for_cleanup(deadline, attempt)?;
+                attempt = attempt.saturating_add(1);
+            },
         };
         self.reap_descendants(deadline)?;
         Ok(status
