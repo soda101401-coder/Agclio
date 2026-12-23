@@ -61,7 +61,7 @@ impl ApkMode {
         match self {
             Self::Debug => "ai.antidev",
             Self::IsolatedPreview => "ai.antexec",
-            Self::Release | Self::ReleaseFast => "ai.antigcn",
+            Self::Release | Self::ReleaseFast => "com.agclio",
         }
     }
 }
@@ -552,9 +552,9 @@ mod tests {
     fn parses_apk_modes_and_packages() {
         assert_eq!(ApkMode::parse("debug").unwrap().expected_package(), "ai.antidev");
         assert_eq!(ApkMode::parse("isolated-preview").unwrap().expected_package(), "ai.antexec");
-        assert_eq!(ApkMode::parse("release-fast").unwrap().expected_package(), "ai.antigcn");
+        assert_eq!(ApkMode::parse("release-fast").unwrap().expected_package(), "com.agclio");
         assert_eq!(ApkMode::parse("signed-fast").unwrap(), ApkMode::ReleaseFast);
-        assert_eq!(ApkMode::parse("release").unwrap().expected_package(), "ai.antigcn");
+        assert_eq!(ApkMode::parse("release").unwrap().expected_package(), "com.agclio");
         assert_eq!(ApkMode::parse("signed-release").unwrap(), ApkMode::Release);
         assert!(ApkMode::ReleaseFast.is_signed_release());
         assert!(!ApkMode::Debug.is_signed_release());

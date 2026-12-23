@@ -19,7 +19,7 @@ class PinnedTermuxPrefixTest {
         PinnedTermuxPrefix.relocate(file)
         assertEquals(size, file.length())
         assertEquals(
-            "com.termux.api /data/data/ai.antigcn/files/usr /data/user/0/ai.antigcn/files/home",
+            "com.termux.api /data/data/com.agclio/files/usr /data/user/0/com.agclio/files/home",
             file.readText()
         )
     }
@@ -29,7 +29,7 @@ class PinnedTermuxPrefixTest {
         val pad = "a".repeat(256 * 1024 - 7)
         val file = fixture("file", "$pad/com.termux/files/usr")
         PinnedTermuxPrefix.relocate(file)
-        assertEquals("$pad/ai.antigcn/files/usr", file.readText())
+        assertEquals("$pad/com.agclio/files/usr", file.readText())
     }
 
     @Test
@@ -47,7 +47,7 @@ class PinnedTermuxPrefixTest {
     fun handlesAnExactFitAndLeavesShortFilesUnchanged() {
         val shortest = fixture("exact-fit", "/com.termux/")
         PinnedTermuxPrefix.relocate(shortest)
-        assertEquals("/ai.antigcn/", shortest.readText())
+        assertEquals("/com.agclio/", shortest.readText())
 
         val missingSlash = fixture("under-minimum", "/ai.antigem")
         PinnedTermuxPrefix.relocate(missingSlash)

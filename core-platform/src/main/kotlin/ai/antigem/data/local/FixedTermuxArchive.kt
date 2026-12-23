@@ -34,7 +34,7 @@ object FixedTermuxArchive {
 
     fun supported(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 37 && Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
-            context.packageName == "ai.antigcn" && RustProcessRuntime.packaged(context)
+            context.packageName == "com.agclio" && RustProcessRuntime.packaged(context)
 
     internal fun installed(context: Context): Boolean {
         if (!supported(context)) return false

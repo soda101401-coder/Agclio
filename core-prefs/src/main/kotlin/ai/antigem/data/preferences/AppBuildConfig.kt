@@ -5,7 +5,7 @@ package ai.antigem.data.preferences
  * allowing extracted Gradle modules to read build constants without depending on :app's BuildConfig.
  */
 object AppBuildConfig {
-    @Volatile var applicationId: String = "ai.antigcn"
+    @Volatile var applicationId: String = "com.agclio"
     @Volatile var targetAbi: String = "arm64"
     @Volatile var versionCode: Int = 1
     @Volatile var versionName: String = "2.0.2"

@@ -190,7 +190,7 @@ internal fun AgentConnectionStrip(
                 icon = DsRoundedIcons.Refresh,
                 onClick = {
                     showInstallSheet = false
-                    onConnect()
+                    onConnect?.invoke()
                 },
             )
         }
