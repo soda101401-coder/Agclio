@@ -217,6 +217,10 @@ async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Re
             "protocolVersion": 1,
             "clientCapabilities": {
                 "plan": {},
+                "auth": { "terminal": true },
+                "subagents": {},
+                "compaction": {},
+                "notices": {},
                 "session": { "configOptions": { "boolean": {} }, "tokenUsage": {} }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}

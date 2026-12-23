@@ -386,15 +386,16 @@ mod tests {
         let home = std::env::temp_dir().join(format!("paseo-v022-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&home).unwrap();
-        let pid = std::process::id();
+        let mut child = std::process::Command::new("sleep").arg("10").spawn().unwrap();
+        let child_pid = child.id();
         let pid_path = home.join("paseo.pid");
         let cfg_path = home.join("config.json");
-        fs::write(&pid_path, format!(r#"{{"pid":{pid},"listen":"127.0.0.1:6801"}}"#)).unwrap();
+        fs::write(&pid_path, format!(r#"{{"pid":{child_pid},"listen":"127.0.0.1:6801"}}"#)).unwrap();
         fs::write(&cfg_path, r#"{"daemon":{"auth":{"password":"v022-secret-password"}}}"#).unwrap();
         fs::set_permissions(&pid_path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         fs::set_permissions(&cfg_path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
 
-        let identity = Identity::capture(pid).unwrap();
+        let identity = Identity::capture(std::process::id()).unwrap();
         assert!(daemon_ready(identity, &home));
         let (_shutdown, receiver) = watch::channel(false);
         let host = Host::new(PathBuf::from("runtime-core"), receiver);
@@ -405,6 +406,8 @@ mod tests {
         let endpoint = host.endpoint(Some("app:v022")).await.unwrap();
         assert_eq!(endpoint.auth, PaseoAuth::Password("v022-secret-password".to_owned()));
         assert_eq!(endpoint.url, "ws://127.0.0.1:6801/ws");
+        let _ = child.kill();
+        let _ = child.wait();
         fs::remove_dir_all(&home).unwrap();
     }
 }

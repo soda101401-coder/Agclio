@@ -117,6 +117,7 @@ impl Config {
             exclude_dynamic_system_prompt_sections:false,
             hide_token_from_sandbox:false,
             callback_port:None,
+            include_hook_events:false,
         })
     }
 }

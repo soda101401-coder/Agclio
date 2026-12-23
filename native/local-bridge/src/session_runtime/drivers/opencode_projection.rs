@@ -620,6 +620,39 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                 );
             }
         }
+        "session.asset.added" | "session.asset.updated" | "session.asset.removed" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "lastAssetEvent": { "type": ev_type, "data": props } }),
+                },
+            );
+        }
+        "session.revert.staged" | "session.revert.cleared" => {
+            let staged = ev_type == "session.revert.staged";
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "revertStaged": staged, "assetsStale": true }),
+                },
+            );
+        }
+        "experimental.job.updated" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "lastJobUpdate": props }),
+                },
+            );
+        }
+        "shell.started" | "shell.ended" => {
+            store.apply_delta(
+                &key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "shellActive": ev_type == "shell.started" }),
+                },
+            );
+        }
         "session.archived" | "session.unarchived" => {
             store.apply_delta(
                 &key,

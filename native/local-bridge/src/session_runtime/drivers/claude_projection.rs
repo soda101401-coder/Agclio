@@ -180,6 +180,22 @@ fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
         Some("task_started" | "task_progress" | "task_updated" | "task_notification") => {
             project_task_event(store, key, ev);
         }
+        Some(hook_sub @ ("hook_started" | "hook_progress" | "hook_response")) => {
+            store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({
+                        "lastHookEvent": {
+                            "subtype": hook_sub,
+                            "hookName": ev["hook_name"],
+                            "hookEvent": ev["hook_event"],
+                            "output": ev["output"],
+                            "exitCode": ev["exit_code"],
+                        }
+                    }),
+                },
+            );
+        }
         _ => {}
     }
 }
@@ -376,6 +392,20 @@ fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
             options.push(option("alwaysAllow", "Always allow", "allow_always"));
         }
         options.push(option("deny", "Deny", "reject_once"));
+    } else if kind != "can_use_tool" {
+        if let Some(arr) = req["options"].as_array() {
+            for item in arr {
+                if let Some(opt_id) = item["id"].as_str().or_else(|| item["optionId"].as_str()).filter(|s| !s.is_empty()) {
+                    let label = item["label"].as_str().or_else(|| item["name"].as_str()).unwrap_or(opt_id);
+                    let opt_kind = item["kind"].as_str().unwrap_or("custom");
+                    options.push(option(opt_id, label, opt_kind));
+                }
+            }
+        }
+        if options.is_empty() && kind.to_ascii_lowercase().contains("elicitation") {
+            options.push(option("accept", "Accept", "allow_once"));
+            options.push(option("decline", "Decline", "reject_once"));
+        }
     }
     store.apply_delta(
         key,

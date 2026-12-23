@@ -97,6 +97,7 @@ struct Launch {
     #[serde(default)] exclude_dynamic_system_prompt_sections: bool,
     #[serde(default)] hide_token_from_sandbox: bool,
     #[serde(default)] callback_port: Option<u16>,
+    #[serde(default)] include_hook_events: bool,
 }
 
 impl Launch {
@@ -229,6 +230,9 @@ impl Launch {
                 return Err(invalid("Invalid Claude callback port"));
             }
             argv.extend(["--callback-port".into(), port.to_string()]);
+        }
+        if self.include_hook_events {
+            argv.push("--include-hook-events".into());
         }
         if let Some(mcp_config) = self.mcp_config.as_ref().filter(|v| !v.is_null()) {
             let serialized = serde_json::to_string(mcp_config)?;

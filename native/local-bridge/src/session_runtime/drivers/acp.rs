@@ -713,8 +713,14 @@ impl ProviderDriver for AcpDriver {
                 Some(step) => Some(agy_fork_metadata(step).map_err(|e| DriverError::bad_request(e.to_string()))?),
                 None => params.get("_meta").cloned(),
             };
-            let frame = encode_session_setup(1, "session/fork", cwd, mcp_servers, Some(&key.conversation_id), metadata, &[])
+            let initial_config = Self::parse_initial_config(&params)?;
+            let mut frame = encode_session_setup(1, "session/fork", cwd, mcp_servers, Some(&key.conversation_id), metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
+            if let Some(cursor_id) = params["cursorId"].as_str().filter(|s| !s.is_empty()) {
+                if let Some(obj) = frame["params"].as_object_mut() {
+                    obj.insert("cursorId".into(), json!(cursor_id));
+                }
+            }
             let (exec_id, res) = host
                 .rpc_request(&ctx.profile, Some(&key.conversation_id), ctx.instance_id.as_deref(), "session/fork", frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
                 .await
@@ -780,11 +786,17 @@ impl ProviderDriver for AcpDriver {
         archived: bool,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            if archived {
-                if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
-                    if host
-                        .rpc_request(&ctx.profile, Some(&key.conversation_id), ctx.instance_id.as_deref(), "session/close", json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
-                        .await.is_ok()
+            if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
+                let method = if archived { "session/archive" } else { "session/unarchive" };
+                let rpc_res = host
+                    .rpc_request(&ctx.profile, Some(&key.conversation_id), ctx.instance_id.as_deref(), method, json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
+                    .await;
+                if archived {
+                    if rpc_res.is_ok()
+                        || host
+                            .rpc_request(&ctx.profile, Some(&key.conversation_id), ctx.instance_id.as_deref(), "session/close", json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
+                            .await
+                            .is_ok()
                     {
                         host.release_session_route(&ctx.profile, &key.conversation_id);
                     }
@@ -809,6 +821,31 @@ impl ProviderDriver for AcpDriver {
         Box::pin(async move {
             let exec_hint = params["executionId"].as_str().or(ctx.instance_id.as_deref());
             match action {
+                "tool_call/cancel" => {
+                    let tool_call_id = params["toolCallId"].as_str().filter(|s| !s.is_empty())
+                        .ok_or_else(|| DriverError::bad_request("tool_call/cancel requires toolCallId"))?;
+                    let (_, res) = self.require_host()?
+                        .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "tool_call/cancel", json!({ "sessionId": key.conversation_id, "toolCallId": tool_call_id }), DEFAULT_RPC_TIMEOUT)
+                        .await
+                        .map_err(Self::map_io_err)?;
+                    Ok(res)
+                }
+                "terminal/cancel" => {
+                    let terminal_id = params["terminalId"].as_str().filter(|s| !s.is_empty())
+                        .ok_or_else(|| DriverError::bad_request("terminal/cancel requires terminalId"))?;
+                    let (_, res) = self.require_host()?
+                        .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "terminal/cancel", json!({ "sessionId": key.conversation_id, "terminalId": terminal_id }), DEFAULT_RPC_TIMEOUT)
+                        .await
+                        .map_err(Self::map_io_err)?;
+                    Ok(res)
+                }
+                "session/status" => {
+                    let (_, res) = self.require_host()?
+                        .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/status", json!({ "sessionId": key.conversation_id }), DEFAULT_RPC_TIMEOUT)
+                        .await
+                        .map_err(Self::map_io_err)?;
+                    Ok(res)
+                }
                 "authenticate" => {
                     let method_id = params["methodId"].as_str().filter(|s| !s.is_empty())
                         .ok_or_else(|| DriverError::bad_request("authenticate requires methodId"))?;
@@ -911,6 +948,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
                 Some("completed" | "success") => "SUCCESS",
                 Some("failed" | "error") => "FAILED",
                 Some("cancelled") => "TERMINATED",
+                Some("paused") => "PAUSED",
                 _ => "RUNNING",
             }.to_owned();
             let raw_kind = update["kind"].as_str().unwrap_or("mcp");
@@ -978,6 +1016,38 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
         }
         Some("usage_update") => usage_projection::project_usage(store, key, update),
         Some("token_usage") => usage_projection::project_token_usage(store, key, update),
+        Some("state_update") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "stateUpdate": update }) });
+            if update["stopReason"].as_str() == Some("error") {
+                let err_msg = update["error"]["message"].as_str().map(str::to_owned);
+                store.apply_delta(key, SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase: RunPhase::Error,
+                        active_turn_id: None,
+                        status_text: None,
+                        error: err_msg,
+                    },
+                });
+            }
+        }
+        Some("subagent_update") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastSubagentUpdate": update }) });
+        }
+        Some("compaction_update") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "compaction": update }) });
+        }
+        Some("session_notice") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastNotice": update }) });
+        }
+        Some("replay_complete") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "replayComplete": true }) });
+        }
+        Some("prompt_suggestions") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "promptSuggestions": update["suggestions"] }) });
+        }
+        Some("session_rewound") => {
+            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastRewind": update }) });
+        }
         Some("permission_request") => {
             if let Some(request_id) = update["requestId"].as_str().filter(|s| !s.is_empty()) {
                 store.apply_delta(key, SessionDelta::ApprovalAdded {

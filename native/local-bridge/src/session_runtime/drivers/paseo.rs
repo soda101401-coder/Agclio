@@ -513,9 +513,15 @@ impl ProviderDriver for PaseoDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             if !archived {
-                return Err(DriverError::not_implemented(
-                    "Paseo does not expose native unarchive",
-                ));
+                return self
+                    .agent_call(
+                        ctx,
+                        key,
+                        "agent.unarchive.request",
+                        "agent.unarchive.response",
+                        json!({}),
+                    )
+                    .await;
             }
             self.agent_call(
                 ctx,
@@ -624,6 +630,24 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
     }
     if msg["type"] == "agent_permission_resolved" {
         resolve_pending_approval(store, key, payload);
+        return;
+    }
+    if matches!(
+        msg["type"].as_str(),
+        Some("agent.timeline.replacement" | "agent.timeline.rewind")
+    ) {
+        store.apply_delta(
+            key,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "timelineNeedsRefresh": true,
+                    "lastTimelineSyncEvent": {
+                        "type": msg["type"],
+                        "epoch": payload["epoch"],
+                    }
+                }),
+            },
+        );
         return;
     }
     if msg["type"] != "agent_stream" {

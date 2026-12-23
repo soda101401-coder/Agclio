@@ -519,6 +519,50 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             choices: Vec::new(),
         });
     }
+    if let Some(reviewer) = obj.get("approvalsReviewer").filter(|v| !v.is_null()) {
+        out.push(ConfigOption {
+            id: "approvalsReviewer".to_owned(),
+            category: "permission".to_owned(),
+            label: "Approvals Reviewer".to_owned(),
+            description: None,
+            control_type: None,
+            value: reviewer.clone(),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(verbosity) = obj.get("verbosity").filter(|v| !v.is_null()) {
+        out.push(ConfigOption {
+            id: "verbosity".to_owned(),
+            category: "output".to_owned(),
+            label: "Verbosity".to_owned(),
+            description: None,
+            control_type: None,
+            value: verbosity.clone(),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(summary) = obj.get("reasoningSummary").filter(|v| !v.is_null()) {
+        out.push(ConfigOption {
+            id: "reasoningSummary".to_owned(),
+            category: "thought_level".to_owned(),
+            label: "Reasoning Summary".to_owned(),
+            description: None,
+            control_type: None,
+            value: summary.clone(),
+            choices: Vec::new(),
+        });
+    }
+    if let Some(web_search) = obj.get("webSearch").filter(|v| !v.is_null()) {
+        out.push(ConfigOption {
+            id: "webSearch".to_owned(),
+            category: "tools".to_owned(),
+            label: "Web Search".to_owned(),
+            description: None,
+            control_type: Some("boolean".to_owned()),
+            value: web_search.clone(),
+            choices: Vec::new(),
+        });
+    }
     out
 }
 

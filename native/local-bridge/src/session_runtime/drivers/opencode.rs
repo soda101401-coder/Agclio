@@ -158,81 +158,116 @@ impl OpenCodeDriver {
             };
             let url = format!("http://127.0.0.1:{port}/api/event");
             const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
-            if let Ok(resp) = client
-                .get(&url)
-                .basic_auth(&auth.username, Some(&auth.password))
-                .header("accept", "text/event-stream")
-                .header("accept-encoding", "gzip")
-                .send()
-                .await
-            {
-                if !resp.status().is_success() {
-                    eprintln!("[opencode_driver] SSE bridge rejected with HTTP {}", resp.status());
-                } else {
-                    let is_gzip = resp
-                        .headers()
-                        .get(reqwest::header::CONTENT_ENCODING)
-                        .and_then(|v| v.to_str().ok())
-                        .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
-                    let mut gz_decoder = is_gzip.then(|| flate2::write::GzDecoder::new(Vec::<u8>::new()));
-                    let mut stream = resp.bytes_stream();
-                    let mut buf = Vec::new();
-                    let mut data_buf = Vec::new();
-                    while let Some(Ok(chunk)) = stream.next().await {
-                        let decoded_chunk: Vec<u8>;
-                        let bytes: &[u8] = if let Some(decoder) = gz_decoder.as_mut() {
-                            if decoder.write_all(&chunk).is_err() || decoder.flush().is_err() {
-                                eprintln!("[opencode_driver] SSE gzip decode failed; closing stream");
-                                break;
-                            }
-                            decoded_chunk = std::mem::take(decoder.get_mut());
-                            &decoded_chunk
-                        } else {
-                            &chunk
-                        };
-                        if buf.len().saturating_add(bytes.len()) > MAX_SSE_BUFFER_BYTES {
-                            eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
-                            buf.clear();
-                            data_buf.clear();
-                            continue;
+            const MAX_RECONNECT_ATTEMPTS: u32 = 4;
+            let mut attempt: u32 = 0;
+            loop {
+                let mut saw_shutdown = false;
+                let mut connected_ok = false;
+                match client
+                    .get(&url)
+                    .basic_auth(&auth.username, Some(&auth.password))
+                    .header("accept", "text/event-stream")
+                    .header("accept-encoding", "gzip")
+                    .send()
+                    .await
+                {
+                    Ok(resp) if !resp.status().is_success() => {
+                        let status = resp.status();
+                        eprintln!("[opencode_driver] SSE bridge rejected with HTTP {status}");
+                        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+                            break;
                         }
-                        // HTTP chunks can split UTF-8; parse only complete SSE lines.
-                        let scan_from = buf.len();
-                        buf.extend_from_slice(bytes);
-                        let mut consumed = 0;
-                        for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
-                            let end = scan_from + pos;
-                            let line = &buf[consumed..end];
-                            consumed = end + 1;
-                            if line.iter().all(|&b| b == b'\r') {
-                                if !data_buf.is_empty() {
-                                    if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                                        project(&ev);
-                                    }
-                                    data_buf.clear();
-                                }
-                            } else if let Some(data) = line.strip_prefix(b"data:") {
-                                let data = std::str::from_utf8(data)
-                                    .map_or(data, |text| text.trim().as_bytes());
-                                if data_buf.len().saturating_add(data.len()) > MAX_SSE_BUFFER_BYTES {
-                                    eprintln!("[opencode_driver] SSE data frame exceeded limit; dropping frame");
-                                    data_buf.clear();
-                                    continue;
-                                }
-                                if !data_buf.is_empty() {
-                                    data_buf.push(b'\n');
-                                }
-                                data_buf.extend_from_slice(data);
-                            }
-                        }
-                        buf.drain(..consumed);
                     }
-                    if !data_buf.is_empty() {
-                        if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                            project(&ev);
+                    Ok(resp) => {
+                        connected_ok = true;
+                        attempt = 0;
+                        let is_gzip = resp
+                            .headers()
+                            .get(reqwest::header::CONTENT_ENCODING)
+                            .and_then(|v| v.to_str().ok())
+                            .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
+                        let mut gz_decoder = is_gzip.then(|| flate2::write::GzDecoder::new(Vec::<u8>::new()));
+                        let mut stream = resp.bytes_stream();
+                        let mut buf = Vec::new();
+                        let mut data_buf = Vec::new();
+                        while let Some(Ok(chunk)) = stream.next().await {
+                            let decoded_chunk: Vec<u8>;
+                            let bytes: &[u8] = if let Some(decoder) = gz_decoder.as_mut() {
+                                if decoder.write_all(&chunk).is_err() || decoder.flush().is_err() {
+                                    eprintln!("[opencode_driver] SSE gzip decode failed; closing stream");
+                                    break;
+                                }
+                                decoded_chunk = std::mem::take(decoder.get_mut());
+                                &decoded_chunk
+                            } else {
+                                &chunk
+                            };
+                            if buf.len().saturating_add(bytes.len()) > MAX_SSE_BUFFER_BYTES {
+                                eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
+                                buf.clear();
+                                data_buf.clear();
+                                continue;
+                            }
+                            // HTTP chunks can split UTF-8; parse only complete SSE lines.
+                            let scan_from = buf.len();
+                            buf.extend_from_slice(bytes);
+                            let mut consumed = 0;
+                            for pos in memchr::memchr_iter(b'\n', &buf[scan_from..]) {
+                                let end = scan_from + pos;
+                                let line = &buf[consumed..end];
+                                consumed = end + 1;
+                                if line.iter().all(|&b| b == b'\r') {
+                                    if !data_buf.is_empty() {
+                                        if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
+                                            if ev["type"].as_str() == Some("location.shutdown") {
+                                                saw_shutdown = true;
+                                            }
+                                            project(&ev);
+                                        }
+                                        data_buf.clear();
+                                    }
+                                } else if let Some(data) = line.strip_prefix(b"data:") {
+                                    let data = std::str::from_utf8(data)
+                                        .map_or(data, |text| text.trim().as_bytes());
+                                    if data_buf.len().saturating_add(data.len()) > MAX_SSE_BUFFER_BYTES {
+                                        eprintln!("[opencode_driver] SSE data frame exceeded limit; dropping frame");
+                                        data_buf.clear();
+                                        continue;
+                                    }
+                                    if !data_buf.is_empty() {
+                                        data_buf.push(b'\n');
+                                    }
+                                    data_buf.extend_from_slice(data);
+                                }
+                            }
+                            buf.drain(..consumed);
                         }
+                        if !data_buf.is_empty() {
+                            if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
+                                if ev["type"].as_str() == Some("location.shutdown") {
+                                    saw_shutdown = true;
+                                }
+                                project(&ev);
+                            }
+                        }
+                    }
+                    Err(_) => {}
+                }
+                if saw_shutdown {
+                    break;
+                }
+                if let Some(gen_id) = generation.as_ref() {
+                    let still_owned = owners.lock().unwrap().values().any(|o| &o.generation == gen_id);
+                    if !still_owned {
+                        break;
                     }
                 }
+                attempt += 1;
+                if attempt > MAX_RECONNECT_ATTEMPTS {
+                    break;
+                }
+                let backoff_secs = if connected_ok { 1 } else { 1u64 << (attempt - 1).min(3) };
+                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
             }
             attached.lock().unwrap().remove(&key);
         });
