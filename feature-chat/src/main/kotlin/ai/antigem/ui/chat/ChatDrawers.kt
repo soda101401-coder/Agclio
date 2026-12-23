@@ -65,13 +65,10 @@ internal fun ChatHistoryDrawerHost(
     val showArchivedChats by viewModel.showArchivedChats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val historyContext = LocalContext.current
-    val claudeBackend = viewModel.claudeBackend
-    val openCodeBackend = viewModel.openCodeBackend
-    val codexBackend = viewModel.codexBackend
-    var nativeMoveReview by remember(openCodeBackend) {
+    var nativeMoveReview by remember(viewModel) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeMoveReview?>(null)
     }
-    var nativeMoveBusy by remember(openCodeBackend) { mutableStateOf(false) }
+    var nativeMoveBusy by remember(viewModel) { mutableStateOf(false) }
     nativeMoveReview?.let { review ->
         ai.antigem.ui.designsystem.DsConfirmDialog(
             title = stringResource(R.string.chat_history_open_code_move_title),
@@ -91,7 +88,7 @@ internal fun ChatHistoryDrawerHost(
                     nativeMoveBusy = true
                     scope.launch {
                         try {
-                            val confirmed = openCodeBackend.confirmNativeMove(review).getOrThrow()
+                            val confirmed = viewModel.confirmOpenCodeNativeMove(review).getOrThrow()
                             AppToastHelper.showToast(
                                 historyContext.getString(
                                     if (confirmed) R.string.chat_history_open_code_move_confirmed
@@ -361,7 +358,7 @@ internal fun ChatHistoryDrawerHost(
                                 nativeMoveBusy = true
                                 scope.launch {
                                     try {
-                                        nativeMoveReview = openCodeBackend.prepareNativeMove(id).getOrThrow()
+                                        nativeMoveReview = viewModel.prepareOpenCodeNativeMove(id).getOrThrow()
                                     } catch (failure: Exception) {
                                         if (failure is kotlinx.coroutines.CancellationException) throw failure
                                         AppToastHelper.showToast(

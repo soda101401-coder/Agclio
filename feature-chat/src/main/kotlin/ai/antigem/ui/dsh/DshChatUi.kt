@@ -3,7 +3,6 @@ package ai.antigem.ui.dsh
 import ai.antigem.core.resources.R
 import android.content.res.Resources
 
-import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
@@ -100,9 +99,12 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 internal fun dshApprovalItems(
     res: Resources,
     pending: List<DshApprovalRequest>,
-    backend: DshChatBackend,
+    activePermissionPreset: String,
+    hasAutoPreset: Boolean,
+    onApproveAndEnableAuto: (eventId: String, sessionId: String, preset: String) -> Unit,
+    onRespond: (eventId: String, allow: Boolean, reason: String?) -> Unit,
 ): List<ApprovalItem> {
-    val activePreset = backend.activePermissionPreset.value.lowercase()
+    val activePreset = activePermissionPreset.lowercase()
     val canOfferAuto = activePreset != "auto" && activePreset != "danger-full-access"
     return pending.map { req ->
         val (icon, title) = dshApprovalTitle(res, req.toolName)
@@ -115,12 +117,11 @@ internal fun dshApprovalItems(
             described.isBlank() && req.rawPayload.isNotEmpty() -> req.rawPayload.toString().take(240)
             else -> null
         }
-        val hasAutoPreset = backend.permissionPresets.value.any { it.id.equals("auto", ignoreCase = true) }
         val autoTargetPreset = if (hasAutoPreset) "auto" else "danger-full-access"
         val alwaysChoices = if (canOfferAuto) {
             listOf(
                 ApprovalChoice(if (hasAutoPreset) res.getString(R.string.agclio_chat_approval_session_auto_review) else res.getString(R.string.agclio_chat_approval_session_full_access)) {
-                    backend.approveAndEnableAutoPreset(req.eventId, req.sessionId, preset = autoTargetPreset)
+                    onApproveAndEnableAuto(req.eventId, req.sessionId, autoTargetPreset)
                 }
             )
         } else {
@@ -135,16 +136,12 @@ internal fun dshApprovalItems(
             target = path?.takeIf { it.isNotBlank() },
             preview = preview,
             primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) {
-                backend.respondApproval(req.eventId, allow = true)
+                onRespond(req.eventId, true, null)
             },
             always = alwaysChoices,
             denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "DeepSeek"),
             onDeny = { reason ->
-                backend.respondApproval(
-                    eventId = req.eventId,
-                    allow = false,
-                    reason = reason?.takeIf { it.isNotBlank() }
-                )
+                onRespond(req.eventId, false, reason?.takeIf { it.isNotBlank() })
             }
         )
     }
@@ -287,9 +284,11 @@ internal fun DshActionCardsPanel(
  */
 @Composable
 internal fun DshSessionToolsStrip(
-    backend: DshChatBackend,
     jobs: List<DshBackgroundJob>,
     teamState: DshAgentTeamState?,
+    onFollowJobOutput: (String) -> kotlinx.coroutines.flow.Flow<ai.antigem.protocol.dsh.DshJobOutputFrame>?,
+    onKillJob: suspend (String) -> Unit,
+    onSetAgentTeamEnabled: suspend (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val teamTasks = teamState?.tasks.orEmpty()
@@ -330,15 +329,16 @@ internal fun DshSessionToolsStrip(
 
     if (showJobsDialog) {
         DshJobsDialog(
-            backend = backend,
             jobs = jobs,
+            onFollowJobOutput = onFollowJobOutput,
+            onKillJob = onKillJob,
             onDismiss = { showJobsDialog = false }
         )
     }
     if (showTeamDialog) {
         DshTeamBoardDialog(
-            backend = backend,
             teamState = teamState ?: DshAgentTeamState(),
+            onSetAgentTeamEnabled = onSetAgentTeamEnabled,
             onDismiss = { showTeamDialog = false }
         )
     }
@@ -394,8 +394,9 @@ private fun DshDockChip(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DshJobsDialog(
-    backend: DshChatBackend,
     jobs: List<DshBackgroundJob>,
+    onFollowJobOutput: (String) -> kotlinx.coroutines.flow.Flow<ai.antigem.protocol.dsh.DshJobOutputFrame>?,
+    onKillJob: suspend (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val resources = LocalResources.current
@@ -416,7 +417,7 @@ private fun DshJobsDialog(
 
     LaunchedEffect(selectedJobId) {
         val jid = selectedJobId ?: return@LaunchedEffect
-        val flow = backend.followJobOutput(jid) ?: return@LaunchedEffect
+        val flow = onFollowJobOutput(jid) ?: return@LaunchedEffect
         val maxChars = 24_000
         val truncatedNotice = resources.getString(R.string.agclio_dsh_chat_runtime_output_truncated)
         val lock = Any()
@@ -631,7 +632,7 @@ private fun DshJobsDialog(
                 confirmKillJob = null
                 scope.launch {
                     killingId = job.id
-                    backend.killJob(job.id)
+                    onKillJob(job.id)
                     killingId = null
                 }
             }
@@ -642,8 +643,8 @@ private fun DshJobsDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DshTeamBoardDialog(
-    backend: DshChatBackend,
     teamState: DshAgentTeamState,
+    onSetAgentTeamEnabled: suspend (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -677,7 +678,7 @@ private fun DshTeamBoardDialog(
                             onCheckedChange = { next ->
                                 scope.launch {
                                     toggling = true
-                                    backend.setAgentTeamEnabled(next)
+                                    onSetAgentTeamEnabled(next)
                                     toggling = false
                                 }
                             }

@@ -193,8 +193,6 @@ internal fun ChatComposerArea(
         quickDrag.clear()
     }
     BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
-    val claudeBackend = viewModel.claudeBackend
-    val codexBackend = viewModel.codexBackend
 
     val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsStateWithLifecycle()
     val attachmentIds = remember(state.attachments) { state.attachments.mapTo(HashSet()) { it.id } }
@@ -211,7 +209,9 @@ internal fun ChatComposerArea(
     val (quickModels, activeQuickModelId) = if (quickModelOpen && state.isOpenCodeChat &&
         currentConv?.acpProvider == null && !state.isPaseoChat && !state.isReadOnlyChat
     ) {
-        rememberOpenCodeModelChoices(viewModel.openCodeBackend, state.enabledModels, rawQuickModelId)
+        val speedBases by remember(viewModel) { viewModel.observeOpenCodeSpeedBaseIds() }
+            .collectAsStateWithLifecycle(initialValue = emptyMap())
+        rememberOpenCodeModelChoices(speedBases, state.enabledModels, rawQuickModelId)
     } else state.enabledModels to rawQuickModelId
     fun finishQuickModel(picked: QuickModelEntry?) {
         if (!quickModelOpen) return
@@ -526,8 +526,8 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             workspaceExpanded = false
-            val appCmd = if (isClaudeChat && attachments.isEmpty()) claudeBackend.appCommand(text) else null
-            val codexCmd = if (isCodexChat && attachments.isEmpty()) codexBackend.appCommand(text) else null
+            val appCmd = if (isClaudeChat && attachments.isEmpty()) viewModel.claudeAppCommand(text) else null
+            val codexCmd = if (isCodexChat && attachments.isEmpty()) viewModel.codexAppCommand(text) else null
             if (codexCmd != null) {
                 val ok = runCatching { handleCodexCommand(codexCmd) }.isSuccess
                 if (ok) {

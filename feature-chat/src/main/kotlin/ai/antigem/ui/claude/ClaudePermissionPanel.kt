@@ -1,7 +1,6 @@
 package ai.antigem.ui.claude
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.ClaudeTranscript
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.agents.ApprovalChoice
@@ -20,7 +19,14 @@ import kotlinx.serialization.json.contentOrNull
  * suggestions / deny with feedback) and plan approval (ExitPlanMode). Questions (AskUserQuestion) go to the
  * question panel instead.
  */
-fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.PendingPermission>, backend: ClaudeSessionFacade): List<ApprovalItem> =
+fun claudeApprovalItems(
+    context: Context,
+    pending: List<ClaudeTranscript.PendingPermission>,
+    onApprovePlan: (ClaudeTranscript.PendingPermission, String) -> Unit,
+    onKeepPlanning: (ClaudeTranscript.PendingPermission, String) -> Unit,
+    onApproveTool: (ClaudeTranscript.PendingPermission, Int) -> Unit,
+    onRejectTool: (ClaudeTranscript.PendingPermission, String?) -> Unit,
+): List<ApprovalItem> =
     pending.filterNot { it.toolName == "AskUserQuestion" }.map { p ->
         if (p.toolName == "ExitPlanMode") {
             ApprovalItem(
@@ -30,11 +36,11 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
                 title = context.getString(R.string.claude_permission_panel_review_plan),
                 subtitle = context.getString(R.string.claude_permission_panel_plan_mode),
                 markdown = (p.input["plan"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { context.getString(R.string.claude_permission_panel_empty_plan) },
-                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_auto_accept)) { backend.approvePlan(p, "acceptEdits") },
-                secondary = listOf(ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_review_each)) { backend.approvePlan(p, "default") }),
+                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_auto_accept)) { onApprovePlan(p, "acceptEdits") },
+                secondary = listOf(ApprovalChoice(context.getString(R.string.claude_permission_panel_approve_review_each)) { onApprovePlan(p, "default") }),
                 denyLabel = context.getString(R.string.claude_permission_panel_keep_planning),
                 denyPlaceholder = context.getString(R.string.claude_permission_panel_plan_change_hint),
-                onDeny = { backend.keepPlanning(p, it.orEmpty()) }
+                onDeny = { onKeepPlanning(p, it.orEmpty()) }
             )
         } else {
             val (icon, title) = toolTitle(context, p.toolName)
@@ -47,12 +53,12 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
                 target = toolTarget(p.toolName, p.input, p.blockedPath),
                 preview = toolPreview(context, p.toolName, p.input),
                 reason = p.reason,
-                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_allow)) { backend.approveToolAlways(p, -1) },
+                primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_allow)) { onApproveTool(p, -1) },
                 always = p.suggestions.orEmpty().mapIndexedNotNull { i, s ->
-                    (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { backend.approveToolAlways(p, i) } }
+                    (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { onApproveTool(p, i) } }
                 },
                 denyPlaceholder = context.getString(R.string.claude_permission_panel_deny_placeholder),
-                onDeny = { backend.rejectToolById(p, it) }
+                onDeny = { onRejectTool(p, it) }
             )
         }
     }

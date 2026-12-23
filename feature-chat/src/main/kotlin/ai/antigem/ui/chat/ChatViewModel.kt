@@ -1076,12 +1076,46 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.DSH -> dshBackend.toasts
         AgentKind.AGY -> kotlinx.coroutines.flow.emptyFlow()
     }
+    internal val openCodeChildInteractions get() = openCodeBackend.childInteractions
+    internal val openCodeNativeRevert get() = openCodeBackend.nativeRevert
+    internal val openCodeNativeCompactionRequest get() = openCodeBackend.nativeCompactionRequest
+    internal val openCodeIsStreaming get() = openCodeBackend.isStreaming
+    internal fun observeOpenCodeSpeedBaseIds() = openCodeBackend.observeSpeedBaseIds()
     internal fun replyOpenCodePermission(permissionId: String, reply: String) =
         openCodeBackend.replyPermission(permissionId, reply)
+    internal fun replyOpenCodePermission(
+        permission: ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission,
+        reply: String,
+        message: String? = null,
+    ) = openCodeBackend.replyPermission(permission, reply, message)
+    internal fun settleOpenCodeNativeRevert(sessionId: String, messageId: String, reviewId: String, commit: Boolean) =
+        openCodeBackend.settleNativeRevert(sessionId, messageId, reviewId, commit)
+    internal suspend fun readOpenCodeNativeContext(sessionId: String) =
+        openCodeBackend.readNativeContext(sessionId)
+    internal fun requestOpenCodeNativeCompaction(
+        snapshot: ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeContextSnapshot,
+    ) = openCodeBackend.requestNativeCompaction(snapshot)
+    internal suspend fun prepareOpenCodeNativeMove(id: String) = openCodeBackend.prepareNativeMove(id)
+    internal suspend fun confirmOpenCodeNativeMove(
+        review: ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeMoveReview,
+    ) = openCodeBackend.confirmNativeMove(review)
+    internal fun refreshOpenCodeSlashCommands() = openCodeBackend.refreshSlashCommands()
     internal fun replyOpenCodeNativeForm(
         request: ai.antigem.data.agent.opencode.OpenCodeTranscript.Form,
         content: kotlinx.serialization.json.JsonObject?,
     ) = openCodeBackend.replyNativeForm(request, content)
+    internal fun refreshClaudeAccountStatus() = claudeAccount.refreshStatus()
+    internal val claudeControlMessages get() = claudeBackend.controlMessages
+    internal fun refreshClaudeInfoForChat() = claudeBackend.refreshInfoForChat()
+    internal fun claudeAppCommand(text: String) = claudeBackend.appCommand(text)
+    internal fun approveClaudePlan(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        nextMode: String,
+    ) = claudeBackend.approvePlan(pending, nextMode)
+    internal fun keepClaudePlanning(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        feedback: String,
+    ) = claudeBackend.keepPlanning(pending, feedback)
     internal fun approveClaudeToolAlways(
         pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
         optionIndex: Int,
@@ -1097,8 +1131,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun skipClaudeChoices(
         pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
     ) = claudeBackend.skipChoices(pending)
-    internal fun respondDshApproval(eventId: String, allow: Boolean) =
-        dshBackend.respondApproval(eventId, allow = allow)
+    internal fun refreshCodexSkills(includeExtensions: Boolean = true) =
+        codexBackend.refreshSkills(includeExtensions = includeExtensions)
+    internal fun codexAppCommand(text: String) = codexBackend.appCommand(text)
+    internal fun dshActivePermissionPreset(): String = dshBackend.activePermissionPreset.value
+    internal fun dshHasAutoPermissionPreset(): Boolean =
+        dshBackend.permissionPresets.value.any { it.id.equals("auto", ignoreCase = true) }
+    internal fun approveDshAndEnableAutoPreset(eventId: String, sessionId: String, preset: String) =
+        dshBackend.approveAndEnableAutoPreset(eventId, sessionId, preset = preset)
+    internal fun respondDshApproval(eventId: String, allow: Boolean, reason: String? = null) =
+        dshBackend.respondApproval(eventId, allow = allow, reason = reason)
+    internal fun followDshJobOutput(jobId: String) = dshBackend.followJobOutput(jobId)
+    internal suspend fun killDshJob(jobId: String) = dshBackend.killJob(jobId)
+    internal suspend fun setDshAgentTeamEnabled(enabled: Boolean) = dshBackend.setAgentTeamEnabled(enabled)
     internal fun answerDshQuestion(
         question: ai.antigem.protocol.dsh.DshUserQuestionRequest,
         answers: List<ai.antigem.protocol.dsh.DshQuestionAnswer>,

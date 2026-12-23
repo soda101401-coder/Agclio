@@ -26,7 +26,8 @@ fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Uni
     val selected by backend.selectedModelId.collectAsState()
     val refreshing by backend.chatIsRefreshingModels.collectAsState()
     val error by backend.chatModelsError.collectAsState()
-    val (pickerModels, selectedBase) = rememberOpenCodeModelChoices(backend, models, selected)
+    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
+    val (pickerModels, selectedBase) = rememberOpenCodeModelChoices(speedBases, models, selected)
     val groups = remember(pickerModels) { pickerModels.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
     val conversation by backend.currentConversation.collectAsState()
     val conversationId = conversation?.id
@@ -83,11 +84,10 @@ fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Uni
 /** Native speed entries share their base model row in both model pickers. */
 @Composable
 internal fun rememberOpenCodeModelChoices(
-    backend: OpenCodeSessionFacade,
+    speedBases: Map<String, String>,
     models: List<AiModel>,
     selected: String,
 ): Pair<List<AiModel>, String> {
-    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
     val pickerModels = remember(models, speedBases) {
         val ids = models.map { it.id }.toSet()
         models.filter { speedBases[it.id] !in ids }

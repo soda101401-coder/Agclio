@@ -74,9 +74,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val claudeBackend = viewModel.claudeBackend
-    val openCodeBackend = viewModel.openCodeBackend
-    val codexBackend = viewModel.codexBackend
+
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
     fun dismissKeyboard() {
         focusManager.clearFocus(force = true)
@@ -96,9 +94,9 @@ internal fun BoxScope.TimelineSlashSuggestions(
         lastSlashRefresh = now
         when {
             currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel::ensureAcpConnected)
-            isClaudeChat -> claudeBackend.refreshInfoForChat()
-            isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
-            isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
+            isClaudeChat -> viewModel.refreshClaudeInfoForChat()
+            isCodexChat -> viewModel.refreshCodexSkills(includeExtensions = true)
+            isOpenCodeChat -> viewModel.refreshOpenCodeSlashCommands()
             isDshChat -> viewModel.refreshDshSlashCommands()
             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                 scope = SlashCommandsCache.Scope(
@@ -170,8 +168,8 @@ internal fun BoxScope.TimelineSlashSuggestions(
                     if (commands.singleOrNull { "/${it.id}" == item.command }?.argumentHint != item.argumentHint) return@pick
                 }
                 val before = inputState.text.substring(0, slashIndex)
-                val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
-                val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
+                val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") viewModel.claudeAppCommand(item.command) else null
+                val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") viewModel.codexAppCommand(item.command) else null
                 when {
                     codexCmd != null -> {
                         inputState.setTextAndPlaceCursorAtEnd(before)

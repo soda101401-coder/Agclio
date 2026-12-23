@@ -361,10 +361,21 @@ internal fun AgentComposerRequests(
             }
         }
         state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel, locales) {
-            ai.antigem.ui.opencode.openCodeApprovalItems(resources, state.openCodePending, viewModel.openCodeBackend)
+            ai.antigem.ui.opencode.openCodeApprovalItems(
+                resources,
+                state.openCodePending,
+                onReply = viewModel::replyOpenCodePermission,
+            )
         }
         state.isClaudeChat -> remember(state.activeConversationKey, state.claudePending, context, viewModel, locales) {
-            ai.antigem.ui.claude.claudeApprovalItems(context, state.claudePending, viewModel.claudeBackend)
+            ai.antigem.ui.claude.claudeApprovalItems(
+                context,
+                state.claudePending,
+                onApprovePlan = viewModel::approveClaudePlan,
+                onKeepPlanning = viewModel::keepClaudePlanning,
+                onApproveTool = viewModel::approveClaudeToolAlways,
+                onRejectTool = viewModel::rejectClaudeToolById,
+            )
         }
         state.isDshChat -> {
             val dshApprovals = remember(state.dshPendingApprovals, currentConv?.id) {
@@ -372,7 +383,14 @@ internal fun AgentComposerRequests(
                 state.dshPendingApprovals.filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
             }
             remember(state.activeConversationKey, dshApprovals, viewModel, locales) {
-                ai.antigem.ui.dsh.dshApprovalItems(resources, dshApprovals, viewModel.dshBackend)
+                ai.antigem.ui.dsh.dshApprovalItems(
+                    resources,
+                    dshApprovals,
+                    activePermissionPreset = viewModel.dshActivePermissionPreset(),
+                    hasAutoPreset = viewModel.dshHasAutoPermissionPreset(),
+                    onApproveAndEnableAuto = viewModel::approveDshAndEnableAutoPreset,
+                    onRespond = viewModel::respondDshApproval,
+                )
             }
         }
         else -> remember(state.activeConversationKey, pendingApprovals, context, viewModel, locales) {

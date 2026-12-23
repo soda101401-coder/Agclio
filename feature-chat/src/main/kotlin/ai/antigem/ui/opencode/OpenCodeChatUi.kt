@@ -59,7 +59,11 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
  * OpenCode's permission requests as approval-panel items: allow once, always allow (OpenCode remembers the pattern
  * it suggests, e.g. `git *`), or deny with an optional note for the agent.
  */
-fun openCodeApprovalItems(res: Resources, pending: List<OpenCodeTranscript.Permission>, backend: OpenCodeSessionFacade): List<ApprovalItem> =
+fun openCodeApprovalItems(
+    res: Resources,
+    pending: List<OpenCodeTranscript.Permission>,
+    onReply: (OpenCodeTranscript.Permission, String, String?) -> Unit,
+): List<ApprovalItem> =
     pending.map { p ->
         val (icon, title) = permissionTitle(res, p.action)
         val resourceTargets = p.resources.joinToString("\n")
@@ -76,11 +80,11 @@ fun openCodeApprovalItems(res: Resources, pending: List<OpenCodeTranscript.Permi
                 !diff.isNullOrBlank() -> diff.lines().take(60).joinToString("\n")
                 else -> null
             },
-            primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) { backend.replyPermission(p, "once") },
-            always = if (p.save.isEmpty()) listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.action)) { backend.replyPermission(p, "always") })
-            else listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.save.joinToString(", ")), res.getString(R.string.agclio_chat_opencode_approval_remember)) { backend.replyPermission(p, "always") }),
+            primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) { onReply(p, "once", null) },
+            always = if (p.save.isEmpty()) listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.action)) { onReply(p, "always", null) })
+            else listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.save.joinToString(", ")), res.getString(R.string.agclio_chat_opencode_approval_remember)) { onReply(p, "always", null) }),
             denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "OpenCode"),
-            onDeny = { backend.replyPermission(p, "reject", it) }
+            onDeny = { onReply(p, "reject", it) }
         )
     }
 
@@ -99,8 +103,12 @@ private fun permissionTitle(res: Resources, action: String): Pair<ImageVector, S
 /** A reversible boundary is already staged in OpenCode, possibly by another client.
  * This is a review of the actual staged changes, never an instruction to stage files. */
 @Composable
-fun OpenCodeNativeRevertPanel(backend: OpenCodeSessionFacade, sessionId: String?, running: Boolean) {
-    val observed by backend.nativeRevert.collectAsState()
+fun OpenCodeNativeRevertPanel(
+    observed: OpenCodeSessionFacade.NativeRevertState?,
+    sessionId: String?,
+    running: Boolean,
+    onSettle: (sessionId: String, messageId: String, reviewId: String, commit: Boolean) -> Unit,
+) {
     val state = observed?.takeIf { it.sessionId == sessionId } ?: return
     var review by remember(state.sessionId, state.reviewId) { mutableStateOf(false) }
     var confirmation by remember(state.sessionId, state.reviewId, running, state.unavailable, state.busy) { mutableStateOf<Boolean?>(null) }
@@ -224,7 +232,7 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeSessionFacade, sessionId: String?
             onConfirm = {
                 confirmation = null
                 review = false
-                if (enabled) backend.settleNativeRevert(state.sessionId, state.messageId, state.reviewId, commit)
+                if (enabled) onSettle(state.sessionId, state.messageId, state.reviewId, commit)
             }
         )
     }
@@ -233,22 +241,27 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeSessionFacade, sessionId: String?
 /** Additional native controls inside the shared context/usage surface. */
 @Composable
 fun OpenCodeNativeContextActions(
-    backend: OpenCodeSessionFacade, sessionId: String, blocked: Boolean = false, compacting: Boolean = false,
+    sessionId: String,
+    request: String?,
+    running: Boolean,
+    onReadContext: suspend (String) -> Result<OpenCodeSessionFacade.NativeContextSnapshot>,
+    onRequestCompaction: (OpenCodeSessionFacade.NativeContextSnapshot) -> Unit,
+    blocked: Boolean = false,
+    compacting: Boolean = false,
 ) {
     var snapshot by remember(sessionId) { mutableStateOf<OpenCodeSessionFacade.NativeContextSnapshot?>(null) }
     var failed by remember(sessionId) { mutableStateOf(false) }
     var loading by remember(sessionId) { mutableStateOf(false) }
     var expanded by remember(sessionId) { mutableStateOf(false) }
     var confirmation by remember(sessionId) { mutableStateOf(false) }
-    val request by backend.nativeCompactionRequest.collectAsState()
-    val run by backend.isStreaming.collectAsState()
+    val run = running
     val busy = request != null
     LaunchedEffect(sessionId) {
         loading = true
         snapshot = null
         failed = false
         try {
-            backend.readNativeContext(sessionId).fold(
+            onReadContext(sessionId).fold(
                 onSuccess = { snapshot = it },
                 onFailure = { failed = true }
             )
@@ -352,7 +365,7 @@ fun OpenCodeNativeContextActions(
             onDismiss = { confirmation = false },
             onConfirm = {
                 confirmation = false
-                if (!blocked && !compacting && !busy && !run && !loading) snapshot?.let { backend.requestNativeCompaction(it) }
+                if (!blocked && !compacting && !busy && !run && !loading) snapshot?.let { onRequestCompaction(it) }
             }
         )
     }

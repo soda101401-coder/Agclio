@@ -66,8 +66,6 @@ internal fun ChatComposerAgentBanners(
     acpError: String?,
 ) {
     val context = LocalContext.current
-    val claudeBackend = viewModel.claudeBackend
-    val openCodeBackend = viewModel.openCodeBackend
     val messages = state.messages
     val claudeChatState = state.claudeChatState
     val isClaudeChat = state.isClaudeChat
@@ -82,9 +80,9 @@ internal fun ChatComposerAgentBanners(
     }
 
     if (isOpenCodeChat && !isReadOnlyChat) {
-        val focusedInteractions = remember(openCodeBackend, currentConv?.id) {
+        val focusedInteractions = remember(viewModel, currentConv?.id) {
             val id = currentConv?.id
-            openCodeBackend.childInteractions.map { requests ->
+            viewModel.openCodeChildInteractions.map { requests ->
                 requests.filter { it.parentId == id }
             }.distinctUntilChanged()
         }
@@ -104,7 +102,13 @@ internal fun ChatComposerAgentBanners(
                 )
             )
         }
-        ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
+        val openCodeRevert by viewModel.openCodeNativeRevert.collectAsStateWithLifecycle()
+        ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(
+            observed = openCodeRevert,
+            sessionId = currentConv?.id,
+            running = isActivelyRunning,
+            onSettle = viewModel::settleOpenCodeNativeRevert,
+        )
     }
 
     // Empty chats already have the home prompt. Do not add a second reconnect action.
@@ -134,11 +138,11 @@ internal fun ChatComposerAgentBanners(
                 onSignIn = { callbacks.onOpenClaudeLogin() },
                 onSetup = openClaudeSetup,
                 autoWake = state.canWakeLocalCli,
-                onRetry = { viewModel.claudeAccount.refreshStatus() }
+                onRetry = { viewModel.refreshClaudeAccountStatus() }
             )
         }
-        LaunchedEffect(claudeBackend) {
-            claudeBackend.controlMessages.collect { message ->
+        LaunchedEffect(viewModel) {
+            viewModel.claudeControlMessages.collect { message ->
                 showToast(message, ChatToastType.INFO)
             }
         }
@@ -224,9 +228,11 @@ internal fun ChatComposerLiveStrips(
         dshBanner.teamState?.enabled == true
     DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && hasDshLiveStrip) {
         ai.antigem.ui.dsh.DshSessionToolsStrip(
-            backend = viewModel.dshBackend,
             jobs = dshBanner.backgroundJobs,
-            teamState = dshBanner.teamState
+            teamState = dshBanner.teamState,
+            onFollowJobOutput = viewModel::followDshJobOutput,
+            onKillJob = { jobId -> viewModel.killDshJob(jobId) },
+            onSetAgentTeamEnabled = { enabled -> viewModel.setDshAgentTeamEnabled(enabled) },
         )
     }
 

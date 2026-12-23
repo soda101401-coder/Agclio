@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,8 +132,16 @@ internal fun ChatTopBarSessionStatsSheet(
                     {
                         Spacer(Modifier.height(6.dp))
                         if (compact.openCodeSnapshot && compact.session.isNotBlank() && currentConv?.isCloud == false) {
+                            val openCodeCompactReq by viewModel.openCodeNativeCompactionRequest.collectAsStateWithLifecycle()
+                            val openCodeRunning by viewModel.openCodeIsStreaming.collectAsStateWithLifecycle()
                             ai.antigem.ui.opencode.OpenCodeNativeContextActions(
-                                viewModel.openCodeBackend, compact.id, compact.busy, contextState.isCompacting
+                                sessionId = compact.id,
+                                request = openCodeCompactReq,
+                                running = openCodeRunning,
+                                onReadContext = viewModel::readOpenCodeNativeContext,
+                                onRequestCompaction = viewModel::requestOpenCodeNativeCompaction,
+                                blocked = compact.busy,
+                                compacting = contextState.isCompacting,
                             )
                         } else {
                             ContextCompactButton(compact.available, compact.busy, contextState.isCompacting) {
