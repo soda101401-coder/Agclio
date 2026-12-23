@@ -795,15 +795,19 @@ impl ProviderDriver for AcpDriver {
                     Ok(res)
                 }
                 "logout" => {
-                    let (_, res) = self.require_host()?
+                    let host = self.require_host()?;
+                    let (auth_execution, res) = host
                         .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "logout", json!({}), DEFAULT_RPC_TIMEOUT)
                         .await.map_err(Self::map_io_err)?;
+                    host.record_acp_auth_status(&ctx.profile, &auth_execution, &json!({ "state": "unauthenticated" }), None);
                     Ok(res)
                 }
                 "auth_status" => {
-                    let (_, res) = self.require_host()?
+                    let host = self.require_host()?;
+                    let (auth_execution, res) = host
                         .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "auth/status", json!({}), Duration::from_secs(5))
                         .await.map_err(Self::map_io_err)?;
+                    host.record_acp_auth_status(&ctx.profile, &auth_execution, &res, None);
                     Ok(res)
                 }
                 "session_options" => {

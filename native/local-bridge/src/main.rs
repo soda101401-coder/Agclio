@@ -620,6 +620,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             dsh_cleanup = Some(dsh.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             acp.attach_session_store(session_builder.store());
+            acp.attach_auth_catalog(session_builder.auth_catalog());
             let acp_driver = session_runtime::drivers::acp::AcpDriver::with_host(
                 acp.clone(), session_builder.store(),
             );

@@ -44,6 +44,7 @@ impl SessionRuntime {
         SessionRuntimeBuilder {
             store: SessionStore::new(),
             drivers: HashMap::new(),
+            auth: auth_catalog::AuthCatalog::new(),
         }
     }
 
@@ -51,6 +52,7 @@ impl SessionRuntime {
         SessionRuntimeBuilder {
             store: SessionStore::with_home_dir(home_dir),
             drivers: HashMap::new(),
+            auth: auth_catalog::AuthCatalog::new(),
         }
     }
 
@@ -122,11 +124,16 @@ impl SessionRuntime {
 pub struct SessionRuntimeBuilder {
     store: SessionStore,
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
+    auth: auth_catalog::AuthCatalog,
 }
 
 impl SessionRuntimeBuilder {
     pub fn store(&self) -> SessionStore {
         self.store.clone()
+    }
+
+    pub fn auth_catalog(&self) -> auth_catalog::AuthCatalog {
+        self.auth.clone()
     }
 
     pub fn register_driver(mut self, driver: Arc<dyn ProviderDriver>) -> Self {
@@ -138,7 +145,7 @@ impl SessionRuntimeBuilder {
         SessionRuntime {
             store: self.store,
             drivers: Arc::new(self.drivers),
-            auth: auth_catalog::AuthCatalog::new(),
+            auth: self.auth,
         }
     }
 }

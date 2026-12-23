@@ -308,6 +308,120 @@ fn acp_plan_operations_project_legacy_items_markdown_and_removal() {
     assert!(after.plans.iter().all(|p| p.plan_id != "plan-1"));
 }
 
+
+#[tokio::test]
+async fn acp_auth_status_updates_and_auth_required_sync_auth_catalog() {
+    use crate::session_runtime::auth_catalog::{AuthCatalog, AuthPhase};
+
+    let store = SessionStore::new();
+    let catalog = AuthCatalog::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    host.attach_auth_catalog(catalog.clone());
+    let mut stdin_rx = host.attach_test_channel("exec-auth", "work", None);
+
+    // 1. Standard auth/status_update notification -> SignedIn with active account display info
+    assert!(host.inject_stdout_for_test("exec-auth", "work", &json!({
+        "jsonrpc": "2.0",
+        "method": "auth/status_update",
+        "params": {
+            "state": "authenticated",
+            "accounts": [
+                { "label": "Fallback Key", "active": false },
+                { "label": "Claude Max", "email": "dev@example.com", "active": true }
+            ]
+        }
+    }).to_string()));
+    let signed_in = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(signed_in.phase, AuthPhase::SignedIn);
+    assert_eq!(signed_in.account_label.as_deref(), Some("Claude Max"));
+    assert_eq!(signed_in.email.as_deref(), Some("dev@example.com"));
+    assert_eq!(signed_in.native_ext["needsLogin"], false);
+
+    // 2. Unauthenticated overrides accounts (spec: state decides, not accounts)
+    assert!(host.inject_stdout_for_test("exec-auth", "work", &json!({
+        "jsonrpc": "2.0",
+        "method": "_auth/status_update",
+        "params": {
+            "state": "unauthenticated",
+            "accounts": [{ "label": "Stale", "active": true }]
+        }
+    }).to_string()));
+    let signed_out = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(signed_out.phase, AuthPhase::SignedOut);
+    assert!(signed_out.account_label.is_none());
+    assert_eq!(signed_out.native_ext["needsLogin"], true);
+
+    // 3. Unknown / unrecognized state -> AuthPhase::Unknown
+    assert!(host.inject_stdout_for_test("exec-auth", "work", &json!({
+        "jsonrpc": "2.0",
+        "method": "auth/status_update",
+        "params": { "state": "future_vendor_state" }
+    }).to_string()));
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().phase, AuthPhase::Unknown);
+
+    // 4. RPC -32000 (ERR_AUTH_REQUIRED) on session/new marks SignedOut + needsLogin
+    let responder_host = host.clone();
+    let responder = tokio::spawn(async move {
+        while let Some(line) = stdin_rx.recv().await {
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            let id = frame["id"].clone();
+            let method = frame["method"].as_str().unwrap_or("");
+            let resp = match method {
+                "session/new" => json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": { "code": -32000, "message": "Sign in required" }
+                }),
+                "auth/status" => json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "state": "not_required" }
+                }),
+                "logout" => json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": {}
+                }),
+                _ => continue,
+            };
+            assert!(responder_host.inject_stdout_for_test("exec-auth", "work", &resp.to_string()));
+            if method == "logout" {
+                break;
+            }
+        }
+    });
+
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), instance_id: Some("exec-auth".into()), ..Default::default() };
+    let err = driver.create_session(&ctx, json!({ "cwd": "/repo", "executionId": "exec-auth" })).await.unwrap_err();
+    assert!(err.message.contains("-32000"));
+    let after_err = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(after_err.phase, AuthPhase::SignedOut);
+    assert_eq!(after_err.error.as_deref(), Some("Sign in required"));
+
+    // 5. native_action("auth_status") and native_action("logout") sync catalog
+    let key = SessionKey::validated("work", ProviderId::Acp, "auth-probe").unwrap();
+    driver.native_action(&ctx, &key, "auth_status", json!({ "executionId": "exec-auth" })).await.unwrap();
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().phase, AuthPhase::SignedIn);
+
+    driver.native_action(&ctx, &key, "logout", json!({ "executionId": "exec-auth" })).await.unwrap();
+    let signed_out = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(signed_out.phase, AuthPhase::SignedOut);
+    assert!(signed_out.native_ext.get("accounts").is_none());
+
+    let _other = host.attach_test_channel("other-engine", "work", None);
+    let _separate = host.attach_test_channel("separate-profile", "personal", None);
+    host.record_acp_auth_status("work", "other-engine", &json!({ "state": "authenticated" }), None);
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().phase, AuthPhase::Unknown);
+    host.record_acp_auth_status("work", "separate-profile", &json!({ "state": "unauthenticated" }), None);
+    assert!(catalog.get("personal", ProviderId::Acp).is_none());
+    host.record_acp_auth_status("personal", "separate-profile", &json!({ "state": "authenticated" }), None);
+    assert_eq!(catalog.get("personal", ProviderId::Acp).unwrap().phase, AuthPhase::SignedIn);
+
+    drop(driver);
+    drop(host);
+    responder.await.unwrap();
+}
+
 #[tokio::test]
 async fn acp_user_cancel_answers_pending_own_permission_before_native_turn_finishes() {
     let store = SessionStore::new();

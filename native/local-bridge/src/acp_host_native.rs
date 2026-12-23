@@ -174,6 +174,14 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
     *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(caps.to_provider_capabilities());
     owner.ready.store(true, Ordering::Release);
+    let auth_methods = initialized.get("authMethods").filter(|v| v.is_array());
+    if caps.can_auth_status() {
+        let status = host.rpc_request(&profile, None, Some(&execution_id), "auth/status", json!({}), Duration::from_secs(5))
+            .await.ok().map(|(_, status)| status).unwrap_or(Value::Null);
+        host.record_acp_auth_status(&profile, &execution_id, &status, auth_methods);
+    } else {
+        host.record_acp_auth_status(&profile, &execution_id, &Value::Null, auth_methods);
+    }
     cleanup.0 = None;
     Ok(execution_id)
 }
@@ -185,7 +193,8 @@ async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Re
             "protocolVersion": 1,
             "clientCapabilities": {
                 "plan": {},
-                "session": { "configOptions": { "boolean": {} } }
+                "session": { "configOptions": { "boolean": {} } },
+                "_meta": { "terminal-auth": true }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
         }),
