@@ -132,6 +132,7 @@ pub struct SessionRuntime {
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
+    runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
 }
@@ -150,6 +151,7 @@ impl SessionRuntime {
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),
+            runtime_status: None,
         }
     }
 
@@ -160,6 +162,7 @@ impl SessionRuntime {
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::from_env())),
+            runtime_status: None,
         }
     }
 
@@ -280,6 +283,7 @@ pub struct SessionRuntimeBuilder {
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
+    runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
 }
 
 impl SessionRuntimeBuilder {
@@ -301,6 +305,14 @@ impl SessionRuntimeBuilder {
         self
     }
 
+    pub fn with_runtime_status(
+        mut self,
+        status: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
+    ) -> Self {
+        self.runtime_status = Some(status);
+        self
+    }
+
     pub fn build(self) -> SessionRuntime {
         SessionRuntime {
             store: self.store,
@@ -308,6 +320,7 @@ impl SessionRuntimeBuilder {
             auth: self.auth,
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,
+            runtime_status: self.runtime_status,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
         }
@@ -341,11 +354,15 @@ pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<Stri
 }
 
 pub(crate) fn err_response(err: DriverError) -> Response {
+    let code = err.error_code();
     let mut body = json!({
         "success": false,
-        "code": err.error_code(),
+        "code": code,
         "error": err.message,
     });
+    if code == "RUNTIME_SLEEPING" {
+        body["wakeRequired"] = json!(true);
+    }
     if let Some(outcome) = err.outcome {
         body["outcome"] = json!(outcome);
     }
@@ -472,9 +489,15 @@ struct LifecycleUpdate {
 
 async fn get_runtime_lifecycle(State(runtime): State<SessionRuntime>) -> Response {
     let policy = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
+    let runtimes = runtime
+        .runtime_status
+        .as_ref()
+        .map(|f| f())
+        .unwrap_or_else(|| json!({}));
     Json(json!({
         "success": true,
         "lifecycle": policy,
+        "runtimes": runtimes,
     }))
     .into_response()
 }

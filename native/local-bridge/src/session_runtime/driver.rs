@@ -80,6 +80,15 @@ impl DriverError {
         if lower.contains("-32002") || lower.contains("invalid json") || lower.contains("protocol") {
             return "PROTOCOL_ERROR";
         }
+        if self.status == StatusCode::SERVICE_UNAVAILABLE
+            && (lower.contains("no active runtime binding")
+                || lower.contains("session is not active")
+                || lower.contains("upstream is not active")
+                || lower.contains("owner has not been established")
+                || lower.contains("stale"))
+        {
+            return "RUNTIME_SLEEPING";
+        }
         match self.status {
             StatusCode::BAD_REQUEST => "BAD_REQUEST",
             StatusCode::SERVICE_UNAVAILABLE => "UNAVAILABLE",

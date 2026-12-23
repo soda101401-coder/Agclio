@@ -322,6 +322,18 @@ impl Host {
         Ok(json!({"success": true, "stopped": false, "protected": true}))
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        let slots: Vec<_> = self.instances.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        slots
+            .into_iter()
+            .filter(|slot| {
+                slot.try_lock()
+                    .ok()
+                    .is_some_and(|current| current.as_ref().is_some_and(|running| running.live()))
+            })
+            .count()
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         let mut stopped = 0usize;

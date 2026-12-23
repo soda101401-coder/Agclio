@@ -691,6 +691,24 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         );
         session_builder = session_builder.register_driver(Arc::new(paseo_driver));
         protected = protected.merge(paseo_manager.routes());
+        {
+            let codex_status = local_codex_cleanup.clone();
+            let claude_status = local_claude_cleanup.clone();
+            let opencode_status = local_opencode_cleanup.clone();
+            session_builder = session_builder.with_runtime_status(Arc::new(move || {
+                let row = |count: usize| {
+                    serde_json::json!({
+                        "activeCount": count,
+                        "state": if count > 0 { "warm" } else { "sleeping" },
+                    })
+                };
+                serde_json::json!({
+                    "codex": row(codex_status.as_ref().map_or(0, |h| h.active_count())),
+                    "claude": row(claude_status.as_ref().map_or(0, |h| h.active_count())),
+                    "opencode": row(opencode_status.as_ref().map_or(0, |h| h.active_count())),
+                })
+            }));
+        }
         let session_rt = session_builder.build();
         session_store_cleanup = Some(session_rt.store().clone());
         runtime_lifecycle = Some(session_rt.lifecycle_handle());

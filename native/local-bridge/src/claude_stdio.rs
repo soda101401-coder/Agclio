@@ -889,6 +889,16 @@ impl Host {
         Ok((generation, rx))
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        let Ok(sessions) = self.sessions.try_lock() else {
+            return 0;
+        };
+        sessions
+            .values()
+            .filter(|inst| !*inst.reaped.borrow())
+            .count()
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let snapshot: Vec<(String, Instance)> = {
             let Ok(sessions) = self.sessions.try_lock() else {

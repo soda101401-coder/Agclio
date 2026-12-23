@@ -146,6 +146,15 @@ impl Host {
         Ok(())
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        self.instances
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|inst| inst.current().is_some())
+            .count()
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: std::time::Duration) -> usize {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         let mut stopped = 0usize;

@@ -89,6 +89,10 @@ impl OpenCodeDriver {
         }
     }
 
+    fn owner_is_live(&self, owner: &OpenCodeOwner) -> bool {
+        self.proxy.resolve_upstream_auth(Some(&owner.generation)).is_some()
+    }
+
     fn owner_matches(owner: &OpenCodeOwner, ctx: &DriverContext) -> bool {
         match (owner.runtime_id.as_deref(), ctx.instance_id.as_deref()) {
             (Some(owner_id), Some(request_id)) => owner_id == request_id,
@@ -99,7 +103,7 @@ impl OpenCodeDriver {
     fn claim_owner(&self, ctx: &DriverContext, key: &SessionKey) -> bool {
         let Some(generation) = ctx.opencode_generation.as_ref() else { return true; };
         let mut owners = self.owners.lock().unwrap();
-        if owners.get(key).is_some_and(|owner| !Self::owner_matches(owner, ctx)) { return false; }
+        if owners.get(key).is_some_and(|owner| self.owner_is_live(owner) && !Self::owner_matches(owner, ctx)) { return false; }
         let runtime_id = ctx.instance_id.clone()
             .or_else(|| owners.get(key).and_then(|owner| owner.runtime_id.clone()));
         owners.insert(key.clone(), OpenCodeOwner { generation: generation.clone(), runtime_id });
@@ -119,7 +123,9 @@ impl OpenCodeDriver {
     }
 
     fn upstream_with_sse(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client, tokio::sync::watch::Receiver<bool>), DriverError> {
-        let bound = key.and_then(|key| self.owners.lock().unwrap().get(key).cloned());
+        let bound = key
+            .and_then(|key| self.owners.lock().unwrap().get(key).cloned())
+            .filter(|owner| self.owner_is_live(owner));
         if bound.as_ref().is_some_and(|owner| !Self::owner_matches(owner, ctx)) {
             return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
         }
@@ -292,6 +298,11 @@ impl OpenCodeDriver {
                     break;
                 }
                 if let Some(gen_id) = generation.as_ref() {
+                    let still_live = proxy.resolve_upstream_auth(Some(gen_id)).is_some();
+                    if !still_live {
+                        owners.lock().unwrap().retain(|_, o| &o.generation != gen_id);
+                        break;
+                    }
                     let still_owned = owners.lock().unwrap().values().any(|o| &o.generation == gen_id);
                     if !still_owned {
                         break;
