@@ -32,6 +32,26 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                     "cursor": {"next": next}
                 })));
             }
+            if method == "GET" {
+                let pending = match path.as_str() {
+                    "/api/session/active" => Some(json!({"data": {"reconnect": {}}})),
+                    "/api/session/reconnect/permission" => Some(json!({"data": [
+                        {"sessionID": "reconnect", "id": "p-live", "action": "edit"},
+                    ]})),
+                    "/api/session/reconnect/form" => Some(json!({"data": [
+                        {"form": {"sessionID": "reconnect", "id": "f-live", "title": "Confirm", "fields": []}},
+                    ]})),
+                    "/api/question?directory=%2Fwork%2Fdemo" => Some(json!([
+                        {"sessionID": "reconnect", "id": "q-live", "question": "Continue?"},
+                        {"sessionID": "other", "id": "q-foreign", "question": "Different session"},
+                    ])),
+                    _ if path.starts_with("/api/session/reconnect/message?") => Some(json!({"data": []})),
+                    _ => None,
+                };
+                if let Some(pending) = pending {
+                    return (StatusCode::OK, Json(pending));
+                }
+            }
             if path.ends_with("/event") {
                 return (StatusCode::OK, Json(json!({})));
             }
@@ -249,4 +269,38 @@ async fn recovery_follows_native_message_cursors_before_replacing_history() {
     assert!(recorded.lock().unwrap().iter().any(|(_, path, _)| {
         path == "/api/session/paged/message?cursor=second&limit=200"
     }));
+}
+
+#[tokio::test]
+async fn recovery_restores_pending_requests_only_for_their_own_session() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let profile = "default";
+    let generation = Some("gen-1".to_owned());
+    let ctx = DriverContext { profile: profile.to_owned(), opencode_generation: generation.clone(), ..Default::default() };
+    let key = SessionKey::validated(profile, ProviderId::Opencode, "reconnect").unwrap();
+    let cached = SessionKey::validated(profile, ProviderId::Opencode, "cached-idle").unwrap();
+    assert!(driver.claim_owner(&ctx, &key));
+    assert!(driver.claim_owner(&ctx, &cached));
+    let mut snapshot = SessionSnapshot::empty(key.clone());
+    snapshot.native_ext = json!({"location": {"directory": "/work/demo"}});
+    driver.store.replace_snapshot(snapshot);
+    driver.store.replace_snapshot(SessionSnapshot::empty(cached));
+    project_opencode_sse_event(&driver.store, profile, &json!({
+        "type": "permission.updated", "properties": {"sessionID": "reconnect", "id": "p-stale"}
+    }));
+    let (port, username, password, client) = driver.proxy.resolve_upstream_auth(generation.as_deref()).unwrap();
+    recovery::reconcile(
+        &driver.store, &driver.proxy, &driver.owners, &(port, profile.to_owned(), generation),
+        &client, &OpenCodeAuth { username, password },
+    ).await;
+
+    let after = driver.store.snapshot(&key).unwrap();
+    let mut ids: Vec<_> = after.pending_approvals.iter().map(|item| item.request_id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["f-live", "p-live", "q-live"]);
+    assert_eq!(after.run_state.phase, RunPhase::WaitingApproval);
+    driver.respond_approval(&ctx, &key, "q-live", Some(json!({"answers": [["Yes"]]})), None).await.unwrap();
+    let rows = recorded.lock().unwrap();
+    assert!(rows.iter().any(|(method, path, _)| method == "POST" && path == "/api/question/q-live/reply?directory=%2Fwork%2Fdemo"));
+    assert!(rows.iter().all(|(_, path, _)| !path.contains("cached-idle")));
 }

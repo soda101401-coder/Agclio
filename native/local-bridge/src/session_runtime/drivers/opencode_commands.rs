@@ -1,4 +1,5 @@
 use super::*;
+use super::super::opencode_approvals::{legacy_location, session_directory};
 
 impl ProviderDriver for OpenCodeDriver {
     fn id(&self) -> ProviderId {
@@ -262,7 +263,8 @@ impl ProviderDriver for OpenCodeDriver {
             )
             .await?;
             if status == StatusCode::NOT_FOUND {
-                let fallback = format!("{base}/permission/{rid}/reply");
+                let directory = self.store.inspect_snapshot(key, |snap| session_directory(snap).map(str::to_owned)).flatten();
+                let fallback = legacy_location(format!("{base}/permission/{rid}/reply"), directory.as_deref());
                 let mut v1_payload = json!({ "reply": payload["decision"] });
                 if let Some(message) = payload.get("message") {
                     v1_payload["message"] = message.clone();
@@ -801,7 +803,8 @@ impl ProviderDriver for OpenCodeDriver {
                 }
                 "question_reply" | "question.reply" => {
                     let qid = require_str(&params, &["questionId", "questionID", "requestId", "id"])?;
-                    let url = format!("{base}/question/{}/reply", encode_seg(qid));
+                    let directory = self.store.inspect_snapshot(key, |snap| session_directory(snap).map(str::to_owned)).flatten();
+                    let url = legacy_location(format!("{base}/question/{}/reply", encode_seg(qid)), directory.as_deref().or(dir));
                     let (status, resp) = Self::request_json(
                         &client,
                         Method::POST,
@@ -826,7 +829,8 @@ impl ProviderDriver for OpenCodeDriver {
                 }
                 "question_reject" | "question.reject" => {
                     let qid = require_str(&params, &["questionId", "questionID", "requestId", "id"])?;
-                    let url = format!("{base}/question/{}/reject", encode_seg(qid));
+                    let directory = self.store.inspect_snapshot(key, |snap| session_directory(snap).map(str::to_owned)).flatten();
+                    let url = legacy_location(format!("{base}/question/{}/reject", encode_seg(qid)), directory.as_deref().or(dir));
                     let (status, resp) = Self::request_json(
                         &client,
                         Method::POST,

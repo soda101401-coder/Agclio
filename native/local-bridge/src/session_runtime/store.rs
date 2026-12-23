@@ -444,6 +444,11 @@ impl SessionStore {
             .collect()
     }
 
+    pub(crate) fn has_subscribers(&self, key: &SessionKey) -> bool {
+        self.inner.read().unwrap_or_else(|e| e.into_inner())
+            .get(key).is_some_and(|slot| slot.tx.receiver_count() > 0)
+    }
+
     /// Flushes all sessions that have unpersisted streaming deltas or revisions ahead
     /// of `durable_revision`. Intended for graceful bridge shutdown drain.
     pub fn flush_dirty(&self) -> usize {

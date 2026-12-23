@@ -1,4 +1,6 @@
+use super::super::opencode_approvals::{legacy_location, pending_approval, session_directory};
 use super::*;
+use crate::session_runtime::types::ApprovalItem;
 
 type StreamOwner = (u16, String, Option<String>);
 
@@ -15,6 +17,7 @@ pub(super) async fn reconcile(
     let mut pending = store.list_keys_for(profile, Some(ProviderId::Opencode));
     // The native event stream is volatile. Re-read the open transcripts and
     // active-session list after a reconnect, as the OpenCode TUI does.
+    let mut selected = false;
     for attempt in 0..3 {
         if pending.is_empty() {
             break;
@@ -26,39 +29,82 @@ pub(super) async fn reconcile(
             let guard = owners.lock().unwrap();
             pending.retain(|key| owns_session(&guard, key, generation.as_deref()));
         }
+        let revisions: HashMap<_, _> = pending
+            .iter()
+            .filter_map(|key| {
+                store
+                    .inspect_snapshot(key, |snap| snap.revision)
+                    .map(|revision| (key.clone(), revision))
+            })
+            .collect();
+        let active = read(client, auth, format!("{base}/session/active")).await;
+        let active = active.as_ref().and_then(|body| body["data"].as_object());
+        if !selected && active.is_none() && attempt < 2 {
+            continue;
+        }
+        if !selected {
+            selected = true;
+            pending.retain(|key| {
+                active.is_some_and(|list| list.contains_key(&key.conversation_id))
+                    || store.has_subscribers(key)
+                    || store.inspect_snapshot(key, |snapshot| {
+                        !matches!(snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
+                            || !snapshot.pending_approvals.is_empty()
+                    }) == Some(true)
+            });
+        }
         let snapshots: Vec<_> = pending
             .iter()
             .filter_map(|key| store.snapshot(key))
             .collect();
-        let active = read(client, auth, format!("{base}/session/active")).await;
-        let active = active.as_ref().and_then(|body| body["data"].as_object());
         pending = futures_util::stream::iter(snapshots)
             .map(|mut snapshot| {
                 let base = &base;
+                let revision = revisions.get(&snapshot.key).copied();
                 async move {
                     let key = snapshot.key.clone();
-                    let revision = snapshot.revision;
-                    let Ok(messages) = load_transcript(client, auth, base, &key).await else {
+                    if revision != Some(snapshot.revision) {
                         return Some(key);
-                    };
-                    project_transcript(&mut snapshot, &messages);
-                    if let Some(active) = active {
-                        if active.contains_key(&key.conversation_id) {
-                            snapshot.run_state.phase = if snapshot.pending_approvals.is_empty() {
-                                RunPhase::Running
-                            } else {
-                                RunPhase::WaitingApproval
-                            };
-                        } else {
-                            crate::session_runtime::store::apply_delta_to_snapshot(
-                                &mut snapshot,
-                                &SessionDelta::RunStateChanged {
-                                    run_state: RunState::default(),
-                                },
-                                revision,
-                                now_ms(),
-                            );
+                    }
+                    let revision = snapshot.revision;
+                    let is_active = active.map(|list| list.contains_key(&key.conversation_id));
+                    let (messages, (permissions, forms, questions)) = tokio::join!(
+                        load_transcript(client, auth, base, &key),
+                        load_pending(client, auth, base, &snapshot),
+                    );
+                    let retry = messages.is_err()
+                        || permissions.is_err()
+                        || forms.is_err()
+                        || questions.is_err();
+                    if let Ok(messages) = messages {
+                        project_transcript(&mut snapshot, &messages);
+                    }
+                    replace_pending(
+                        &mut snapshot,
+                        &["permission.asked", "permission.updated"],
+                        permissions,
+                    );
+                    replace_pending(&mut snapshot, &["form.created"], forms);
+                    replace_pending(&mut snapshot, &["question.asked"], questions);
+                    if !snapshot.pending_approvals.is_empty() {
+                        snapshot.run_state.phase = RunPhase::WaitingApproval;
+                    } else if is_active == Some(true) {
+                        if snapshot.run_state.phase != RunPhase::Cancelling {
+                            snapshot.run_state.phase = RunPhase::Running;
                         }
+                    } else if is_active == Some(false)
+                        && !matches!(snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
+                    {
+                        crate::session_runtime::store::apply_delta_to_snapshot(
+                            &mut snapshot,
+                            &SessionDelta::RunStateChanged {
+                                run_state: RunState::default(),
+                            },
+                            revision,
+                            now_ms(),
+                        );
+                    } else if snapshot.run_state.phase == RunPhase::WaitingApproval {
+                        snapshot.run_state.phase = RunPhase::Running;
                     }
                     let guard = owners.lock().unwrap();
                     let same_upstream = proxy
@@ -75,7 +121,7 @@ pub(super) async fn reconcile(
                     let applied = store
                         .replace_snapshot_at_revision(snapshot, Some(revision))
                         .is_some();
-                    (!applied || active.is_none()).then_some(key)
+                    (!applied || retry || active.is_none()).then_some(key)
                 }
             })
             .buffer_unordered(4)
@@ -105,6 +151,114 @@ async fn read(client: &Client, auth: &OpenCodeAuth, url: String) -> Option<Value
     .await
     .ok()?;
     status.is_success().then_some(body)
+}
+
+type PendingList = Result<Option<Vec<ApprovalItem>>, DriverError>;
+
+async fn load_pending(
+    client: &Client,
+    auth: &OpenCodeAuth,
+    base: &str,
+    snapshot: &SessionSnapshot,
+) -> (PendingList, PendingList, PendingList) {
+    let session_id = &snapshot.key.conversation_id;
+    let session = format!("{base}/session/{}", encode_seg(session_id));
+    let directory = session_directory(snapshot);
+    let permissions = async {
+        let rows = read_list(client, auth, format!("{session}/permission")).await?;
+        if rows.is_some() {
+            return Ok(rows);
+        }
+        read_list(
+            client,
+            auth,
+            legacy_location(format!("{base}/permission"), directory),
+        )
+        .await
+    };
+    let (permissions, forms, questions) = tokio::join!(
+        permissions,
+        read_list(client, auth, format!("{session}/form")),
+        read_list(
+            client,
+            auth,
+            legacy_location(format!("{base}/question"), directory)
+        ),
+    );
+    (
+        project_pending(permissions, session_id, "permission.asked"),
+        project_pending(forms, session_id, "form.created"),
+        project_pending(questions, session_id, "question.asked"),
+    )
+}
+
+async fn read_list(
+    client: &Client,
+    auth: &OpenCodeAuth,
+    url: String,
+) -> Result<Option<Vec<Value>>, DriverError> {
+    let (status, mut body) = OpenCodeDriver::request_json(
+        client,
+        Method::GET,
+        url,
+        auth,
+        None,
+        Duration::from_secs(10),
+    )
+    .await?;
+    if matches!(
+        status,
+        StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+    ) {
+        return Ok(None);
+    }
+    ensure_ok(status, &body, "read pending requests")?;
+    match body {
+        Value::Array(rows) => Ok(Some(rows)),
+        _ => match body["data"].take() {
+            Value::Array(rows) => Ok(Some(rows)),
+            _ => Err(DriverError::internal(
+                "OpenCode returned no pending request list",
+            )),
+        },
+    }
+}
+
+fn project_pending(
+    rows: Result<Option<Vec<Value>>, DriverError>,
+    session_id: &str,
+    kind: &str,
+) -> PendingList {
+    let Some(rows) = rows? else {
+        return Ok(None);
+    };
+    let mut approvals = Vec::new();
+    for row in rows {
+        let Some(owner) = row["sessionID"]
+            .as_str()
+            .or_else(|| row["form"]["sessionID"].as_str())
+        else {
+            return Err(DriverError::internal(
+                "OpenCode pending request has no session ID",
+            ));
+        };
+        if owner == session_id {
+            let approval = pending_approval(kind, &row).ok_or_else(|| {
+                DriverError::internal("OpenCode returned an invalid pending request")
+            })?;
+            approvals.push(approval);
+        }
+    }
+    Ok(Some(approvals))
+}
+
+fn replace_pending(snapshot: &mut SessionSnapshot, kinds: &[&str], pending: PendingList) {
+    if let Ok(Some(approvals)) = pending {
+        snapshot
+            .pending_approvals
+            .retain(|item| !kinds.contains(&item.kind.as_str()));
+        snapshot.pending_approvals.extend(approvals);
+    }
 }
 
 pub(super) async fn load_transcript(

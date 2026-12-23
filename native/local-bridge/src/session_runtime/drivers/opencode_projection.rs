@@ -4,10 +4,11 @@
 //! `session.inbox.*`, `permission.asked`, `form.created`) and v1 (`properties` envelope,
 //! `message.part.updated`, `permission.updated`, `question.asked`).
 
+use super::opencode_approvals::pending_approval;
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ApprovalItem, ApprovalOption, ContextWindowState, PlanEntry, ProviderId, RunPhase, RunState,
+        now_ms, ContextWindowState, PlanEntry, ProviderId, RunPhase, RunState,
         SessionDelta, SessionKey, SessionMessage, SessionPlan, SessionSnapshot, ToolRecord, UsageSummary,
     },
 };
@@ -674,81 +675,9 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                 );
             }
         }
-        "permission.asked" | "permission.updated" => {
-            if let Some(request_id) = props["id"].as_str().filter(|s| !s.is_empty()) {
-                let title = props["title"]
-                    .as_str()
-                    .or_else(|| props["action"].as_str())
-                    .unwrap_or("Permission")
-                    .to_owned();
-                let preview = props["message"]
-                    .as_str()
-                    .or_else(|| props["pattern"].as_str())
-                    .or_else(|| props["resources"][0].as_str())
-                    .or_else(|| props["patterns"][0].as_str())
-                    .or_else(|| props["metadata"]["command"].as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                let options = vec![
-                    ApprovalOption {
-                        id: "once".to_owned(),
-                        label: "Allow once".to_owned(),
-                        kind: Some("allow_once".to_owned()),
-                    },
-                    ApprovalOption {
-                        id: "always".to_owned(),
-                        label: "Always allow".to_owned(),
-                        kind: Some("allow_always".to_owned()),
-                    },
-                    ApprovalOption {
-                        id: "reject".to_owned(),
-                        label: "Reject".to_owned(),
-                        kind: Some("reject_once".to_owned()),
-                    },
-                ];
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: ev_type.to_owned(),
-                            title,
-                            preview,
-                            options,
-                            payload: props.clone(),
-                        },
-                    },
-                );
-            }
-        }
-        "question.asked" => {
-            if let Some(request_id) = props["id"].as_str().filter(|s| !s.is_empty()) {
-                let title = props["title"]
-                    .as_str()
-                    .or_else(|| props["question"].as_str())
-                    .or_else(|| props["questions"][0]["question"].as_str())
-                    .unwrap_or("Question")
-                    .to_owned();
-                let preview = props["question"]
-                    .as_str()
-                    .or_else(|| props["questions"][0]["question"].as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: "question.asked".to_owned(),
-                            title,
-                            preview,
-                            options: Vec::new(),
-                            payload: props.clone(),
-                        },
-                    },
-                );
+        "permission.asked" | "permission.updated" | "question.asked" | "form.created" => {
+            if let Some(approval) = pending_approval(ev_type, props) {
+                store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
             }
         }
         "permission.replied" => {
@@ -777,33 +706,6 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                     &key,
                     SessionDelta::ApprovalResolved {
                         request_id: request_id.to_owned(),
-                    },
-                );
-            }
-        }
-        "form.created" => {
-            let form = if props["form"].is_object() {
-                &props["form"]
-            } else {
-                props
-            };
-            if let Some(request_id) = form["id"].as_str().filter(|s| !s.is_empty()) {
-                let preview = form["description"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                store.apply_delta(
-                    &key,
-                    SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: request_id.to_owned(),
-                            kind: "form.created".to_owned(),
-                            title: form["title"].as_str().unwrap_or("Form").to_owned(),
-                            preview,
-                            options: Vec::new(),
-                            payload: form.clone(),
-                        },
                     },
                 );
             }
