@@ -451,7 +451,7 @@ internal fun ChatNativeOverlaysHost(
             CodexBackgroundTerminalsSheet(viewModel.codexBackend, conversationId, onDismissCodexBackgroundTerminals)
         }
         if (showCodexGoal) {
-            CodexGoalSheet(viewModel.rustSessionHub.v2Services, conversationId, onDismissCodexGoal)
+            CodexGoalSheet(viewModel.codexBackend, conversationId, onDismissCodexGoal)
         }
     }
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->

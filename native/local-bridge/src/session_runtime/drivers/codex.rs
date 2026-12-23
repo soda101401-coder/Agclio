@@ -222,6 +222,42 @@ fn resolve_codex_native_action(
             normalize_cwds(&mut obj);
             Ok(("hooks/list", Value::Object(obj), short))
         }
+        "thread/goal/dispatch" => {
+            let arg = obj.get("argument").and_then(Value::as_str).unwrap_or("").trim();
+            let force_objective = obj.get("forceObjective").and_then(Value::as_bool).unwrap_or(false);
+            let mut budget = match obj.get("tokenBudget").filter(|value| !value.is_null()) {
+                Some(value) => Some(value.as_i64().filter(|num| *num > 0)
+                    .ok_or_else(|| DriverError::bad_request("Goal budget must be a positive integer"))?),
+                None => None,
+            };
+            let lower = arg.to_ascii_lowercase();
+            let mut native = serde_json::Map::new();
+            native.insert("threadId".to_owned(), json!(thread_id));
+            if !force_objective && (lower.is_empty() || lower == "status") {
+                return Ok(("thread/goal/get", Value::Object(native), short));
+            }
+            native.insert("origin".to_owned(), json!("user"));
+            if !force_objective && lower == "clear" {
+                return Ok(("thread/goal/clear", Value::Object(native), short));
+            }
+            if !force_objective && lower == "pause" {
+                native.insert("status".to_owned(), json!("paused"));
+            } else if !force_objective && lower == "resume" {
+                native.insert("status".to_owned(), json!("active"));
+            } else if !force_objective && lower.split_whitespace().next() == Some("budget") {
+                budget = Some(arg.get("budget".len()..).and_then(|value| value.trim().parse::<i64>().ok())
+                    .filter(|num| *num > 0)
+                    .ok_or_else(|| DriverError::bad_request("Goal budget must be a positive integer"))?);
+            } else {
+                if arg.is_empty() { return Err(DriverError::bad_request("Goal objective is empty")); }
+                native.insert("objective".to_owned(), json!(arg));
+                native.insert("status".to_owned(), json!("active"));
+            }
+            if let Some(value) = budget {
+                native.insert("tokenBudget".to_owned(), json!(value));
+            }
+            Ok(("thread/goal/set", Value::Object(native), short))
+        }
         "thread/goal/get" | "goal_get" => {
             obj.insert("threadId".to_owned(), json!(thread_id));
             Ok(("thread/goal/get", Value::Object(obj), short))
@@ -560,3 +596,25 @@ fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
 #[cfg(test)]
 #[path = "codex_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn native_goal_dispatch_preserves_status_budget_and_literal_objectives() {
+    for (argument, forced, budget, method, expected) in [
+        ("status", false, None, "thread/goal/get", json!({"threadId":"thread"})),
+        ("pause", false, None, "thread/goal/set", json!({"threadId":"thread","origin":"user","status":"paused"})),
+        ("resume", false, Some(9), "thread/goal/set", json!({"threadId":"thread","origin":"user","status":"active","tokenBudget":9})),
+        ("budget 31", false, None, "thread/goal/set", json!({"threadId":"thread","origin":"user","tokenBudget":31})),
+        ("pause", true, Some(21), "thread/goal/set", json!({"threadId":"thread","origin":"user","objective":"pause","status":"active","tokenBudget":21})),
+        ("clear", false, None, "thread/goal/clear", json!({"threadId":"thread","origin":"user"})),
+    ] {
+        let (actual, params, _) = resolve_codex_native_action("thread/goal/dispatch", "thread",
+            json!({"argument":argument,"forceObjective":forced,"tokenBudget":budget})).unwrap();
+        assert_eq!(actual, method);
+        assert_eq!(params, expected);
+    }
+    for arg in ["budget 0", "budget -1", "budget 3 extra"] {
+        assert!(resolve_codex_native_action("thread/goal/dispatch", "thread", json!({"argument":arg})).is_err());
+    }
+    assert!(resolve_codex_native_action("thread/goal/dispatch", "thread", json!({"argument":"","forceObjective":true})).is_err());
+}

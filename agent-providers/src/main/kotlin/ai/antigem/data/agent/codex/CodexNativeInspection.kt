@@ -58,6 +58,34 @@ internal suspend fun CodexChatBackend.readGoal(id: String, binding: RustCodexRun
         }
 }
 
+/** The local goal sheet and slash command use the same native command and owner. */
+internal suspend fun CodexChatBackend.dispatchBoundGoal(
+    id: String, argument: String, objective: Boolean, budget: Long?,
+    supplied: RustCodexRuntime.Binding? = null,
+): Result<NativeGoal?> = runCatching {
+    check(!AuthPreferences.isRemoteEndpoint() && store.currentConversation.value?.id == id) { "Codex conversation changed" }
+    val owner = supplied ?: checkNotNull(client.captureLocalBinding(id))
+    check(RustCodexRuntime.isActiveBinding(application, owner) && store.currentConversation.value?.id == id) { "Codex runtime or conversation changed" }
+    check(ai.antigem.data.session.AgclioSessionClient.CAPABILITY in owner.session.capabilities)
+    val key = ai.antigem.data.session.SessionKey(owner.profile, ai.antigem.data.session.ProviderId.CODEX, id)
+    val session = client.sessionClient(owner)
+    val envelope = session.nativeAction(key, "thread/goal/dispatch", buildJsonObject {
+        put("argument", argument)
+        put("forceObjective", objective)
+        budget?.let { put("tokenBudget", it) }
+    }).getOrThrow().obj()?.o("result") ?: error("Invalid Codex goal response")
+    val raw = if (envelope.containsKey("cleared")) {
+        check(RustCodexRuntime.isActiveBinding(application, owner) && store.currentConversation.value?.id == id) { "Codex runtime or conversation changed" }
+        val read = session.nativeAction(key, "thread/goal/get").getOrThrow().obj()?.o("result")
+            ?: error("Goal clear result not confirmed")
+        check(read["goal"] == JsonNull) { "Goal still exists" }
+        JsonNull
+    } else envelope["goal"] ?: error("Missing Codex goal")
+    check(RustCodexRuntime.isActiveBinding(application, owner) && store.currentConversation.value?.id == id) { "Codex runtime or conversation changed" }
+    if (raw == JsonNull) null else parseGoal(raw.obj())?.takeIf { it.threadId == id }
+        ?: error("Invalid Codex goal")
+}.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
 internal fun CodexChatBackend.goalActionImpl(argument: String, objective: Boolean, tokenBudget: Long?, quiet: Boolean) {
     val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
     runGoalCommand(conv, argument.trim(), objective, tokenBudget, quiet)
@@ -68,6 +96,19 @@ internal fun CodexChatBackend.runGoalCommand(
         initialBudget: Long? = null, quiet: Boolean = false
     ) {
     backendScope.launch(worker) {
+        if (!AuthPreferences.isRemoteEndpoint() && !isCodexDraftId(conv.id)) {
+            if (store.currentConversation.value?.id != conv.id || _goalBusy.value) return@launch
+            _goalBusy.value = true
+            try {
+                dispatchBoundGoal(conv.id, arg, forceObjective, initialBudget).onSuccess { goal ->
+                    if (store.currentConversation.value?.id == conv.id && !quiet) {
+                        _toasts.tryEmit(if (goal == null) "当前聊天没有目标" else
+                            "${goal.status} · ${goal.tokensUsed}/${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds}s · ${goal.objective}")
+                    }
+                }.onFailure { if (store.currentConversation.value?.id == conv.id) _toasts.tryEmit(it.message ?: "Codex Goal 操作未确认") }
+            } finally { _goalBusy.value = false }
+            return@launch
+        }
         if (wantedId != conv.id || store.currentConversation.value?.id != conv.id || _goalBusy.value) return@launch
         var id = conv.id
         fun fail(message: String) {

@@ -34,6 +34,7 @@ impl ProviderDriver for CodexDriver {
                 history::EXPORT_ACTION.to_owned(),
                 history::EDIT_ACTION.to_owned(),
                 "thread/memory/read".to_owned(),
+                "thread/goal/dispatch".to_owned(),
                 "thread/goal/get".to_owned(),
                 "thread/goal/set".to_owned(),
                 "thread/goal/clear".to_owned(),

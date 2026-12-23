@@ -479,6 +479,9 @@ class CodexChatBackend(
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
     fun appCommand(text: String): AppCommand? = appCommandImpl(text)
 
+    suspend fun dispatchGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
+        dispatchBoundGoal(id, argument, objective, budget)
+
     data class NativeGoal(
         val threadId: String, val objective: String, val status: String,
         val tokenBudget: Long?, val tokensUsed: Long, val timeUsedSeconds: Long

@@ -4,9 +4,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.CodexGoalV2
-import ai.antigem.data.session.CodexGoalV2Request
 import kotlinx.coroutines.launch
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -272,7 +272,7 @@ internal fun CodexGoalCardContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexGoalSheet(v2Services: AgclioV2ServicesClient, conversationId: String, onDismiss: () -> Unit) {
+internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var snapshot by remember(conversationId) { mutableStateOf<CodexGoalV2?>(null) }
     var busy by remember(conversationId) { mutableStateOf(false) }
@@ -280,26 +280,34 @@ internal fun CodexGoalSheet(v2Services: AgclioV2ServicesClient, conversationId: 
     var error by remember(conversationId) { mutableStateOf<String?>(null) }
     var confirmClear by remember(conversationId) { mutableStateOf(false) }
 
+    val remote = AuthPreferences.isRemoteEndpoint()
+    val remoteGoal by backend.goal.collectAsState()
+    val remoteBusy by backend.goalBusy.collectAsState()
+    val remoteLoaded by backend.goalLoaded.collectAsState()
+    val remoteError by backend.goalError.collectAsState()
+    fun CodexChatBackend.NativeGoal.toView() =
+        CodexGoalV2(threadId, objective, status, tokenBudget, tokensUsed, timeUsedSeconds)
+
     fun dispatch(argument: String, forceObjective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
+        if (remote) {
+            backend.goalAction(argument, forceObjective, tokenBudget, quiet)
+            return
+        }
         scope.launch {
+            if (busy) return@launch
             busy = true
             if (!quiet) error = null
-            v2Services.dispatchCodexGoal(
-                CodexGoalV2Request(
-                    threadId = conversationId,
-                    argument = argument,
-                    forceObjective = forceObjective,
-                    tokenBudget = tokenBudget,
-                )
-            ).onSuccess { resp ->
-                snapshot = resp.goal
-                loaded = true
-                error = null
-            }.onFailure { err ->
-                loaded = true
-                if (!quiet) error = err.message ?: "Codex goal request failed"
-            }
-            busy = false
+            try {
+                backend.dispatchGoal(conversationId, argument, forceObjective, tokenBudget)
+                    .onSuccess { goal ->
+                        snapshot = goal?.toView()
+                        loaded = true
+                        error = null
+                    }.onFailure { err ->
+                        loaded = false
+                        error = err.message ?: "Codex goal request failed"
+                    }
+            } finally { busy = false }
         }
     }
 
@@ -307,10 +315,10 @@ internal fun CodexGoalSheet(v2Services: AgclioV2ServicesClient, conversationId: 
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         CodexGoalCardContent(
-            snapshot = snapshot,
-            busy = busy,
-            loaded = loaded,
-            error = error,
+            snapshot = if (remote) remoteGoal?.toView() else snapshot,
+            busy = if (remote) remoteBusy else busy,
+            loaded = if (remote) remoteLoaded else loaded,
+            error = if (remote) remoteError else error,
             conversationId = conversationId,
             onDismiss = onDismiss,
             onDispatch = { arg, forceObj, budget -> dispatch(arg, forceObj, budget) },
