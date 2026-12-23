@@ -96,16 +96,28 @@ class PopupFluidMotionTest {
         assertEquals(workspace, popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration, closeDuration, 3f))
         val openPull = popupFluidAttachedDrop(workspace, workspaceCard, true, 0.055f, openDuration, 3f)
         assertTrue("Opening pull should tug upward toward the card", openPull.center.y < workspace.center.y)
-        val closeRecoil = popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration * 0.45f, closeDuration, 3f)
-        assertTrue("Closing recoil should compress downward away from the card", closeRecoil.center.y > workspace.center.y)
+        val beforeImpact = popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration * 0.44f, closeDuration, 3f)
+        assertEquals("Trigger should wait until droplet approaches impact before recoiling", workspace, beforeImpact)
+        val closeRecoil = popupFluidAttachedDrop(workspace, workspaceCard, false, closeDuration * 0.67f, closeDuration, 3f)
+        assertTrue("Closing recoil should compress downward away from the card on impact", closeRecoil.center.y > workspace.center.y)
     }
 
-    @Test fun closingDropletRetainsFullBlurAndNaturalReturnDuration() {
+    @Test fun openOvershootScalesTallCardProportionallyWithoutVerticalOverStretch() {
+        val peak = popupFluidOpen(workspace, workspaceCard, 66f, 3f, 0.24f)
+        val scaleX = peak.platter.width / workspaceCard.width
+        val scaleY = peak.platter.height / workspaceCard.height
+        assertTrue("Open peak should overshoot past 1.0", scaleX > 1.01f)
+        assertEquals("Height overshoot should stay proportional to width overshoot", scaleX, scaleY, 0.002f)
+    }
+
+    @Test fun closingDropletRetainsSmoothFadeBlurAndNaturalReturnDuration() {
         assertEquals(450, POPUP_FLUID_OPEN_MS)
         assertEquals(500, POPUP_FLUID_CLOSE_MS)
         val open = popupFluidOpen(history, historyCard, 66f, 3f, POPUP_FLUID_OPEN_MS / 1000f)
-        val closingBlur = popupFluidReturn(history, open, 3f, 0.12f)
+        val midFade = popupFluidReturn(history, open, 3f, 0.12f)
+        assertTrue("Content should still be softly fading at 120ms", midFade.bodyAlpha > 0.1f && midFade.bodyAlpha < 0.9f)
+        val closingBlur = popupFluidReturn(history, open, 3f, 0.22f)
         assertEquals(0f, closingBlur.bodyAlpha, 0f)
-        assertEquals(8f, closingBlur.bodyBlurDp, 0.01f)
+        assertEquals(6.5f, closingBlur.bodyBlurDp, 0.01f)
     }
 }
