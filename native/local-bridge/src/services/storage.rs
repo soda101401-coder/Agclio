@@ -1,6 +1,7 @@
 //! Profile boundaries and cancellable-request-safe storage operations.
 
-use super::{fs::atomic_save, mcp_memory::persistence_scope::shared_profile};
+use super::fs::atomic_save;
+pub(crate) use super::mcp_memory::persistence_scope::shared_profile;
 use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},

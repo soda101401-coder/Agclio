@@ -31,7 +31,7 @@ object RustLocalBridge {
 
     internal data class CodexBindResult(
         val generation: Long, val executionId: String?, val executable: String,
-        val sharedServerUrl: String?, val componentVersion: String?
+        val sharedServerUrl: String?, val componentVersion: String?, val profile: String,
     )
 
     internal data class AgyHubBindResult(
@@ -85,10 +85,11 @@ object RustLocalBridge {
             }
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
-                               instanceId: String, executionId: String, restart: Boolean,
+                               instanceId: String, profile: String, executionId: String, restart: Boolean,
                                sharedServerUrl: String?, componentVersion: String?): CodexBindResult {
             val result = call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
+                .put("profile", profile)
                 .put("restart", restart)
                 .put("argv", JSONArray(plan.execArgv))
                 .put("cwd", plan.cwd)
@@ -112,7 +113,8 @@ object RustLocalBridge {
                 result.optString("execution_id").takeUnless { result.isNull("execution_id") },
                 result.getString("executable"),
                 result.optString("shared_server_url").takeUnless { result.isNull("shared_server_url") },
-                result.optString("component_version").takeUnless { result.isNull("component_version") })
+                result.optString("component_version").takeUnless { result.isNull("component_version") },
+                result.optString("profile", AgentPersistentStorage.DEFAULT_PROFILE))
 
         private fun agyHubPath(runtimeId: String, operation: String): String =
             if (runtimeId == "app:termux") "/api/local/agy/hub/$operation"

@@ -22,7 +22,7 @@ fn distro(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-pub(in crate::services) fn shared_profile(value: &str) -> bool {
+pub(crate) fn shared_profile(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 48
         && matches!(value.as_bytes()[0], b'a'..=b'z' | b'0'..=b'9')

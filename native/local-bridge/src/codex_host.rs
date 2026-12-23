@@ -81,6 +81,10 @@ impl Host {
         if let Some(current) = instance.current() {
             let same_execution = plan.execution_id().is_some()
                 && plan.execution_id() == current.execution_id();
+            if current.profile() != plan.profile() && (same_execution || current.running().await) {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                    "Codex runtime is already bound to a different storage profile"));
+            }
             if same_execution || (!restart && current.running().await) {
                 if let Some(id) = plan.execution_id().filter(|id| Some(*id) != current.execution_id()) {
                     crate::runtime_stdio::seal_unused_execution(std::path::Path::new(self.core.as_ref()), id).await?;
@@ -173,6 +177,9 @@ async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (St
         || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))) {
         return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid Codex instance ID"})));
     }
+    if !crate::services::storage::shared_profile(request.plan.profile()) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid Codex storage profile"})));
+    }
     // A disconnected Android request must not cancel a partially started process.
     match tokio::spawn(async move {
         let execution_id = request.plan.execution_id().map(str::to_owned);
@@ -245,7 +252,7 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
 }
 
 impl Host {
-    pub(crate) fn resolve(&self, generation: Option<u64>, instance_id: Option<&str>) -> io::Result<Codex> {
+    pub(crate) fn resolve(&self, generation: Option<u64>, instance_id: Option<&str>, profile: &str) -> io::Result<Codex> {
         if let Some(generation) = generation {
             return self
                 .by_generation(generation)
@@ -260,12 +267,15 @@ impl Host {
             .get(key)
             .and_then(|instance| instance.current())
         {
-            return Ok(child);
+            if instance_id.is_some() || child.profile() == profile {
+                return Ok(child);
+            }
         }
-        // Fallback: if a single active instance exists when no explicit instance_id was passed, use it.
+        // An implicit route may use the unique active instance for this profile.
         if instance_id.is_none() {
             let guard = self.instances.read().unwrap();
-            let mut active = guard.values().filter_map(|inst| inst.current());
+            let mut active = guard.values().filter_map(|inst| inst.current())
+                .filter(|child| child.profile() == profile);
             if let Some(first) = active.next() {
                 if active.next().is_none() {
                     return Ok(first);

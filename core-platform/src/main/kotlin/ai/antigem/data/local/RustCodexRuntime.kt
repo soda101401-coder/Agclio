@@ -27,6 +27,7 @@ object RustCodexRuntime {
         val componentVersion: String?,
         val sharedServerUrl: String? = null,
         val generation: Long,
+        val profile: String,
         val bindingId: String = java.util.UUID.randomUUID().toString(),
         internal val terminal: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
         internal val observationEnded: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
@@ -84,6 +85,7 @@ object RustCodexRuntime {
 
     fun isActiveBinding(context: Context, binding: Binding): Boolean =
         managesLocal(context) && isAgentEnabled(context) &&
+            runCatching { AgentPersistentStorage.configuredProfile(context) }.getOrNull() == binding.profile &&
             instances[binding.runtime.identity.id]?.binding === binding &&
             !binding.terminal.get() && LocalServerManager.ownsRustHostProcess(binding.session)
 
@@ -190,17 +192,19 @@ object RustCodexRuntime {
     }
 
     private fun nativeBinding(instance: Instance, runtime: RuntimeEnvironment,
-        session: RustLocalBridge.Session): Binding? {
+        session: RustLocalBridge.Session, profile: String): Binding? {
         val native = session.codexBinding(runtime.id)
         if (native == null) {
             instances.invalidateOwner(instance, session)
             return null
         }
+        if (native.profile != profile) return null
         instance.binding?.takeIf {
-            it.session === session && it.generation == native.generation && !it.terminal.get()
+            it.session === session && it.generation == native.generation && it.profile == profile &&
+                !it.terminal.get()
         }?.let { return it }
         return Binding(session, runtime, native.executable, runtime.processEnvironmentDefaults(),
-            native.componentVersion, native.sharedServerUrl, native.generation,
+            native.componentVersion, native.sharedServerUrl, native.generation, profile,
             observationEnded = java.util.concurrent.atomic.AtomicBoolean(true)).also {
             instances.setBinding(instance, it)
         }
@@ -218,7 +222,9 @@ object RustCodexRuntime {
                     ?: error("Codex is not running. Open Codex first.")
                 val cached = existingBinding(context, id)
                 val current = cached?.takeIf { !it.observationEnded.get() }
-                    ?: selectedRuntime(context, id)?.let { nativeBinding(instance, it, host) }
+                    ?: selectedRuntime(context, id)?.let {
+                        nativeBinding(instance, it, host, AgentPersistentStorage.configuredProfile(context))
+                    }
                     ?: error("Codex is not running. Open Codex first.")
                 check(isActiveBinding(context, current)) { "Codex runtime binding changed. Reopen Codex and refresh." }
                 action(current)
@@ -256,7 +262,10 @@ object RustCodexRuntime {
                 }
                 val runtime = selectedRuntime(context, id, preparedRuntime)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                if (!restart && capturedHost != null) nativeBinding(instance, runtime, capturedHost)?.let { return@start it }
+                val profile = AgentPersistentStorage.configuredProfile(context)
+                if (!restart && capturedHost != null) {
+                    nativeBinding(instance, runtime, capturedHost, profile)?.let { return@start it }
+                }
                 val environment = runtime.processEnvironmentDefaults()
                 RuntimeEnvironments.withUse(runtime) {
                     val startMs = android.os.SystemClock.elapsedRealtime()
@@ -298,9 +307,10 @@ object RustCodexRuntime {
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                             executable, sharedSocket, disableSandbox = !sandboxEnabled
                         )
-                    AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.CODEX)
-                    val codexHome = AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.CODEX)
-                    val hostCodexHome = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEX)
+                    val storage = AgentPersistentStorage.AgentScope.CODEX
+                    AgentPersistentStorage.ensureMigrated(context, runtime, storage, profile)
+                    val codexHome = AgentPersistentStorage.guestAgentDir(context, runtime, storage, profile)
+                    val hostCodexHome = AgentPersistentStorage.hostAgentDir(context, storage, profile)
                     val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
                         argv = argv, workingDirectory = home,
@@ -313,6 +323,9 @@ object RustCodexRuntime {
                     val hostWaitStartMs = android.os.SystemClock.elapsedRealtime()
                     val session = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(context)
                     val hostWaitMs = android.os.SystemClock.elapsedRealtime() - hostWaitStartMs
+                    check(profile == AgentPersistentStorage.configuredProfile(context)) {
+                        "Codex 所属配置已切换，请重新打开。"
+                    }
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
@@ -323,8 +336,10 @@ object RustCodexRuntime {
                         val bindStartMs = android.os.SystemClock.elapsedRealtime()
                         val result = session.replayBind({ currentCoroutineContext().ensureActive() }) {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                id, ticket.executionId, restart,
-                                sharedSocket?.let { "unix://$it" }, componentVersion)
+                                id, profile, ticket.executionId, restart,
+                                sharedSocket?.let { "unix://$it" }, componentVersion).also {
+                                check(it.profile == profile) { "Codex 所属配置不匹配。" }
+                            }
                         }
                         val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
                         reused = result.executionId != ticket.executionId
@@ -349,7 +364,7 @@ object RustCodexRuntime {
                         })
                     }
                     Binding(session, runtime, native.executable, environment, native.componentVersion,
-                        native.sharedServerUrl, native.generation, terminal = terminal,
+                        native.sharedServerUrl, native.generation, profile, terminal = terminal,
                         observationEnded = observationEnded).also {
                         instances.setBinding(instance, it)
                     }

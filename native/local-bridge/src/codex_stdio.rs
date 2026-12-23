@@ -171,6 +171,7 @@ fn track_subscription(session: &mut Session, method: &str, params: &Value, resul
 
 // Keep only the information required to address a running CLI.
 struct Binding {
+    profile: String,
     label: String,
     shared_server_url: Option<String>,
     component_version: Option<String>,
@@ -181,6 +182,7 @@ struct Binding {
 
 #[derive(Deserialize)]
 pub(crate) struct LaunchPlan {
+    profile: Option<String>,
     argv: Vec<String>,
     cwd: String,
     env: BTreeMap<String, String>,
@@ -195,6 +197,7 @@ const SHARED_SOCKET_ID: &str = "__AGC_SOCKET_ID_";
 
 impl LaunchPlan {
     pub(crate) fn execution_id(&self) -> Option<&str> { self.execution_id.as_deref() }
+    pub(crate) fn profile(&self) -> &str { self.profile.as_deref().unwrap_or("default") }
 
     fn shared_server_url(&self) -> Option<String> {
         self.shared_server_url.as_ref().map(|url| {
@@ -220,6 +223,7 @@ impl LaunchPlan {
 
     pub(crate) fn direct(binary: &str) -> io::Result<Self> {
         Ok(Self {
+            profile: None,
             argv: vec![binary.into(), "app-server".into()],
             cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
             env: std::env::vars_os()
@@ -281,11 +285,13 @@ fn unknown_outcome(message: &str) -> Value {
 
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
+    pub(crate) fn profile(&self) -> &str { &self.binding.profile }
     pub(crate) fn execution_id(&self) -> Option<&str> { self.binding.execution_id.as_deref() }
     pub(crate) fn rollout_paths(&self) -> Option<RolloutPaths> { self.binding.rollout.clone() }
     pub(crate) fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation(),
             "execution_id": self.execution_id(), "executable": self.binding.label,
+            "profile": self.profile(),
             "shared_server_url": self.binding.shared_server_url,
             "component_version": self.binding.component_version})
     }
@@ -309,6 +315,10 @@ impl Codex {
                 "runtime core and Codex paths must be absolute",
             ));
         }
+        if !crate::services::storage::shared_profile(plan.profile()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Codex storage profile"));
+        }
+        let profile = plan.profile().to_owned();
         let record = plan.execution_record()?;
         if plan.shared_server_url.as_deref().is_some_and(|url| url.contains(SHARED_SOCKET_ID)) && record.is_none() {
             return Err(io::Error::other("Shared Codex socket requires an execution record"));
@@ -334,6 +344,7 @@ impl Codex {
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
             binding: Arc::new(Binding {
+                profile,
                 shared_server_url: plan.shared_server_url(),
                 label: plan.label,
                 component_version: plan.component_version,

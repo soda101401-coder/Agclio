@@ -43,7 +43,7 @@ pub enum CodexSource {
 pub struct CodexDriver {
     source: CodexSource,
     store: SessionStore,
-    attached_generations: Arc<Mutex<HashSet<(u64, String)>>>,
+    attached_generations: Arc<Mutex<HashSet<u64>>>,
 }
 
 impl CodexDriver {
@@ -59,7 +59,7 @@ impl CodexDriver {
         let codex = match &self.source {
             CodexSource::Direct(codex) => codex.clone(),
             CodexSource::Hosted(host) => host
-                .resolve(ctx.codex_generation, ctx.instance_id.as_deref())
+                .resolve(ctx.codex_generation, ctx.instance_id.as_deref(), &ctx.profile)
                 .map_err(|err| {
                     if err.kind() == std::io::ErrorKind::InvalidInput {
                         DriverError::conflict(err.to_string())
@@ -72,7 +72,10 @@ impl CodexDriver {
                 return Err(DriverError::unavailable("Mock Codex does not expose stdio handle"));
             }
         };
-        self.ensure_event_bridge(&codex, &ctx.profile);
+        if codex.profile() != ctx.profile {
+            return Err(DriverError::conflict("Codex runtime is bound to a different storage profile"));
+        }
+        self.ensure_event_bridge(&codex);
         Ok(codex)
     }
 
@@ -99,18 +102,18 @@ impl CodexDriver {
         Ok(codex.dispatch(method.to_owned(), params, limit).await)
     }
 
-    /// Spawns at most one background event projector per (Codex generation, profile).
-    fn ensure_event_bridge(&self, codex: &Codex, profile: &str) {
-        let key = (codex.generation(), profile.to_owned());
+    /// One event projector per native process, using its launch profile.
+    fn ensure_event_bridge(&self, codex: &Codex) {
+        let key = codex.generation();
         {
             let mut guard = self.attached_generations.lock().unwrap();
-            if !guard.insert(key.clone()) {
+            if !guard.insert(key) {
                 return;
             }
         }
         let mut rx = codex.subscribe_events();
         let store = self.store.clone();
-        let profile = profile.to_owned();
+        let profile = codex.profile().to_owned();
         let attached = self.attached_generations.clone();
         tokio::spawn(async move {
             loop {

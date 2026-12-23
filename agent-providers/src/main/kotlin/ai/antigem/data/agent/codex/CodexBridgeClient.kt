@@ -330,6 +330,7 @@ class CodexBridgeClient(
                 put("conversationId", threadId)
             }
             val request = post("/rpc", body, binding.session.baseUrl + "/api/v2/sessions/command")
+                .newBuilder().header(ai.antigem.data.session.AgclioSessionClient.PROFILE_HEADER, binding.profile).build()
             val reply = execute(request, binding = binding)
             withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
             Unit

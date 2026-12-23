@@ -90,6 +90,7 @@ fn test_codex() -> Codex {
         writer: Arc::new(Mutex::new(None)),
         events,
         binding: Arc::new(Binding {
+            profile: "default".into(),
             label: "test-codex".into(), rollout: None, execution_id: None,
             shared_server_url: None, component_version: None,
             local_sandbox_enabled: false,
@@ -105,6 +106,7 @@ fn test_codex() -> Codex {
 fn shared_socket_is_materialized_from_the_admitted_execution() {
     let template = "/tmp/agc-__AGC_SOCKET_ID_/c.sock";
     let make_plan = |id: &str| LaunchPlan {
+        profile: None,
         argv: vec!["/bin/sh".into(), "codex".into(), template.into()],
         cwd: "/tmp".into(), env: BTreeMap::new(), label: "codex".into(),
         rollout: None, execution_id: Some(id.into()), component_version: None,
