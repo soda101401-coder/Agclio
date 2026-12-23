@@ -194,6 +194,19 @@ pub struct ConfigOption {
     pub choices: Vec<Value>,
 }
 
+/// First-class typed slash command exposed by a provider session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlashCommand {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
@@ -247,6 +260,8 @@ pub struct SessionSnapshot {
     pub usage: UsageSummary,
     pub pending_approvals: Vec<ApprovalItem>,
     pub config_options: Vec<ConfigOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slash_commands: Vec<SlashCommand>,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub native_ext: Value,
     pub updated_at_ms: i64,
@@ -264,6 +279,7 @@ impl SessionSnapshot {
             usage: UsageSummary::default(),
             pending_approvals: Vec::new(),
             config_options: Vec::new(),
+            slash_commands: Vec::new(),
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
         }
@@ -323,6 +339,9 @@ pub enum SessionDelta {
     },
     ConfigUpdated {
         config_options: Vec<ConfigOption>,
+    },
+    SlashCommandsUpdated {
+        slash_commands: Vec<SlashCommand>,
     },
     NativeExtPatched {
         patch: Value,

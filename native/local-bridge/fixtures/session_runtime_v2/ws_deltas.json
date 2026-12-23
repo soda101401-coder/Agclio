@@ -1,0 +1,428 @@
+[
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 1,
+      "tsMs": 1735000000001,
+      "delta": {
+        "kind": "messageUpsert",
+        "message": {
+          "id": "msg-1",
+          "role": "assistant",
+          "text": "Tests passed.",
+          "thought": "Running unit tests first.",
+          "toolCalls": [
+            {
+              "id": "tool-1",
+              "kind": "command",
+              "name": "bash",
+              "status": "completed",
+              "command": "cargo test",
+              "output": "ok\n",
+              "exitCode": 0,
+              "meta": {
+                "cwd": "/repo"
+              }
+            }
+          ],
+          "turnId": "turn-1",
+          "streaming": false,
+          "meta": {
+            "nativeEventId": "evt-1"
+          },
+          "updatedAtMs": 1735000000100
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 2,
+      "tsMs": 1735000000002,
+      "delta": {
+        "kind": "messageAppend",
+        "message_id": "msg-2",
+        "role": "assistant",
+        "turn_id": "turn-2",
+        "delta": "Hello"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 3,
+      "tsMs": 1735000000003,
+      "delta": {
+        "kind": "messageFinish",
+        "message_id": "msg-2",
+        "final_text": "Hello world"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 4,
+      "tsMs": 1735000000004,
+      "delta": {
+        "kind": "thoughtAppend",
+        "message_id": "msg-2",
+        "turn_id": "turn-2",
+        "delta": "Thinking"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 5,
+      "tsMs": 1735000000005,
+      "delta": {
+        "kind": "toolRecordUpsert",
+        "message_id": "msg-2",
+        "turn_id": "turn-2",
+        "tool": {
+          "id": "tool-1",
+          "kind": "command",
+          "name": "bash",
+          "status": "completed",
+          "command": "cargo test",
+          "output": "ok\n",
+          "exitCode": 0,
+          "meta": {
+            "cwd": "/repo"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 6,
+      "tsMs": 1735000000006,
+      "delta": {
+        "kind": "toolOutputAppend",
+        "message_id": "msg-2",
+        "tool_id": "tool-1",
+        "delta": "done\n"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 7,
+      "tsMs": 1735000000007,
+      "delta": {
+        "kind": "runStateChanged",
+        "run_state": {
+          "phase": "running",
+          "activeTurnId": "turn-2"
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 8,
+      "tsMs": 1735000000008,
+      "delta": {
+        "kind": "approvalAdded",
+        "approval": {
+          "requestId": "req-1",
+          "kind": "item/commandExecution/requestApproval",
+          "title": "Run shell command",
+          "payload": {
+            "cmd": "git status"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 9,
+      "tsMs": 1735000000009,
+      "delta": {
+        "kind": "approvalResolved",
+        "request_id": "req-1"
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 10,
+      "tsMs": 1735000000010,
+      "delta": {
+        "kind": "contextUpdated",
+        "context_state": {
+          "usedTokens": 64000,
+          "maxTokens": 128000,
+          "percent": 0.5
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 11,
+      "tsMs": 1735000000011,
+      "delta": {
+        "kind": "usageUpdated",
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 50,
+          "cachedInputTokens": 10,
+          "totalTokens": 150
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 12,
+      "tsMs": 1735000000012,
+      "delta": {
+        "kind": "configUpdated",
+        "config_options": [
+          {
+            "id": "model",
+            "category": "model",
+            "label": "Model",
+            "value": "gpt-5.3-codex",
+            "choices": [
+              "gpt-5.3-codex",
+              "gpt-5.3-codex-mini"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 13,
+      "tsMs": 1735000000013,
+      "delta": {
+        "kind": "slashCommandsUpdated",
+        "slash_commands": [
+          {
+            "name": "review",
+            "description": "Review current diff",
+            "argumentHint": "file",
+            "source": "acp"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 14,
+      "tsMs": 1735000000014,
+      "delta": {
+        "kind": "nativeExtPatched",
+        "patch": {
+          "currentMode": "code"
+        }
+      }
+    }
+  },
+  {
+    "type": "delta",
+    "event": {
+      "key": {
+        "profile": "work",
+        "provider": "codex",
+        "conversationId": "conv-golden-1"
+      },
+      "bridgeEpoch": 7,
+      "revision": 15,
+      "tsMs": 1735000000015,
+      "delta": {
+        "kind": "snapshotReplaced",
+        "snapshot": {
+          "key": {
+            "profile": "work",
+            "provider": "codex",
+            "conversationId": "conv-golden-1"
+          },
+          "bridgeEpoch": 7,
+          "revision": 15,
+          "messages": [
+            {
+              "id": "msg-1",
+              "role": "assistant",
+              "text": "Tests passed.",
+              "thought": "Running unit tests first.",
+              "toolCalls": [
+                {
+                  "id": "tool-1",
+                  "kind": "command",
+                  "name": "bash",
+                  "status": "completed",
+                  "command": "cargo test",
+                  "output": "ok\n",
+                  "exitCode": 0,
+                  "meta": {
+                    "cwd": "/repo"
+                  }
+                }
+              ],
+              "turnId": "turn-1",
+              "streaming": false,
+              "meta": {
+                "nativeEventId": "evt-1"
+              },
+              "updatedAtMs": 1735000000100
+            }
+          ],
+          "runState": {
+            "phase": "waitingApproval",
+            "activeTurnId": "turn-1",
+            "statusText": "Awaiting approval"
+          },
+          "contextState": {
+            "usedTokens": 32000,
+            "maxTokens": 128000,
+            "percent": 0.25
+          },
+          "usage": {
+            "inputTokens": 20000,
+            "outputTokens": 12000,
+            "cachedInputTokens": 4000,
+            "totalTokens": 32000
+          },
+          "pendingApprovals": [
+            {
+              "requestId": "req-1",
+              "kind": "item/commandExecution/requestApproval",
+              "title": "Run shell command",
+              "payload": {
+                "cmd": "git status"
+              }
+            }
+          ],
+          "configOptions": [
+            {
+              "id": "model",
+              "category": "model",
+              "label": "Model",
+              "value": "gpt-5.3-codex",
+              "choices": [
+                "gpt-5.3-codex",
+                "gpt-5.3-codex-mini"
+              ]
+            }
+          ],
+          "slashCommands": [
+            {
+              "name": "review",
+              "description": "Review current diff",
+              "argumentHint": "file",
+              "source": "acp"
+            }
+          ],
+          "nativeExt": {
+            "currentMode": "architect"
+          },
+          "updatedAtMs": 1735000000200
+        }
+      }
+    }
+  }
+]

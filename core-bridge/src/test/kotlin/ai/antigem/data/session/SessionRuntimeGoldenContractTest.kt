@@ -1,0 +1,108 @@
+package ai.antigem.data.session
+
+import java.io.File
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Cross-language golden wire contract test.
+ * Reads canonical Rust-validated JSON fixtures from native/local-bridge/fixtures/session_runtime_v2
+ * and deserializes them with ignoreUnknownKeys = false so any field casing or discriminator drift
+ * fails immediately in CI.
+ */
+class SessionRuntimeGoldenContractTest {
+    @OptIn(ExperimentalSerializationApi::class)
+    private val strictJson = Json {
+        ignoreUnknownKeys = false
+        explicitNulls = false
+        encodeDefaults = true
+        isLenient = false
+    }
+
+    private fun fixtureFile(name: String): File {
+        val candidates = listOf(
+            File("../native/local-bridge/fixtures/session_runtime_v2/$name"),
+            File("native/local-bridge/fixtures/session_runtime_v2/$name"),
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("Golden fixture not found: $name (checked ${candidates.map { it.absolutePath }})")
+    }
+
+    @Test
+    fun decodesAllGoldenWsServerFramesStrictly() {
+        val snapshotFrame = strictJson.decodeFromString(
+            WsServerFrame.serializer(),
+            fixtureFile("ws_snapshot.json").readText(),
+        ) as WsServerFrame.Snapshot
+        assertEquals(ProviderId.CODEX, snapshotFrame.snapshot.key.provider)
+        assertEquals(1, snapshotFrame.snapshot.slashCommands.size)
+        assertEquals("review", snapshotFrame.snapshot.slashCommands.first().name)
+        assertEquals("file", snapshotFrame.snapshot.slashCommands.first().argumentHint)
+
+        val resyncFrame = strictJson.decodeFromString(
+            WsServerFrame.serializer(),
+            fixtureFile("ws_resync.json").readText(),
+        ) as WsServerFrame.Resync
+        assertEquals("lagged", resyncFrame.reason)
+
+        val errorFrame = strictJson.decodeFromString(
+            WsServerFrame.serializer(),
+            fixtureFile("ws_error.json").readText(),
+        ) as WsServerFrame.Error
+        assertEquals("session closed", errorFrame.message)
+
+        val pongFrame = strictJson.decodeFromString(
+            WsServerFrame.serializer(),
+            fixtureFile("ws_pong.json").readText(),
+        ) as WsServerFrame.Pong
+        assertEquals(1735000000999L, pongFrame.tsMs)
+    }
+
+    @Test
+    fun decodesAll15GoldenSessionDeltaVariantsStrictly() {
+        val frames = strictJson.decodeFromString(
+            ListSerializer(WsServerFrame.serializer()),
+            fixtureFile("ws_deltas.json").readText(),
+        )
+        assertEquals(15, frames.size)
+        val deltas = frames.map { (it as WsServerFrame.Delta).event.delta }
+        assertTrue(deltas.any { it is SessionDelta.MessageUpsert })
+        assertTrue(deltas.any { it is SessionDelta.MessageAppend })
+        assertTrue(deltas.any { it is SessionDelta.MessageFinish })
+        assertTrue(deltas.any { it is SessionDelta.ThoughtAppend })
+        assertTrue(deltas.any { it is SessionDelta.ToolRecordUpsert })
+        assertTrue(deltas.any { it is SessionDelta.ToolOutputAppend })
+        assertTrue(deltas.any { it is SessionDelta.RunStateChanged })
+        assertTrue(deltas.any { it is SessionDelta.ApprovalAdded })
+        assertTrue(deltas.any { it is SessionDelta.ApprovalResolved })
+        assertTrue(deltas.any { it is SessionDelta.ContextUpdated })
+        assertTrue(deltas.any { it is SessionDelta.UsageUpdated })
+        assertTrue(deltas.any { it is SessionDelta.ConfigUpdated })
+        assertTrue(deltas.any { it is SessionDelta.SlashCommandsUpdated })
+        assertTrue(deltas.any { it is SessionDelta.NativeExtPatched })
+        assertTrue(deltas.any { it is SessionDelta.SnapshotReplaced })
+
+        var state = SessionSnapshot(key = SessionKey("work", ProviderId.CODEX, "conv-golden-1"))
+        for (frame in frames) {
+            state = state.applyEnvelope((frame as WsServerFrame.Delta).event)
+        }
+        assertEquals(15L, state.revision)
+        assertEquals(1, state.slashCommands.size)
+        assertEquals("review", state.slashCommands.first().name)
+    }
+
+    @Test
+    fun decodesGoldenSessionSummaryStrictly() {
+        val summary = strictJson.decodeFromString(
+            SessionSummary.serializer(),
+            fixtureFile("session_summary.json").readText(),
+        )
+        assertEquals("Golden Contract Session", summary.title)
+        assertEquals("/repo", summary.cwd)
+        assertEquals(RunPhase.IDLE, summary.phase)
+    }
+}

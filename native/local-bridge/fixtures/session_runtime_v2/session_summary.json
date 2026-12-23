@@ -1,0 +1,14 @@
+{
+  "key": {
+    "profile": "work",
+    "provider": "codex",
+    "conversationId": "conv-golden-1"
+  },
+  "title": "Golden Contract Session",
+  "cwd": "/repo",
+  "updatedAtMs": 1735000000200,
+  "phase": "idle",
+  "nativeExt": {
+    "archived": false
+  }
+}

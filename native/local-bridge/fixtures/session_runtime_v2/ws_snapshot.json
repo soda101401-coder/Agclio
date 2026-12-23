@@ -1,0 +1,90 @@
+{
+  "type": "snapshot",
+  "snapshot": {
+    "key": {
+      "profile": "work",
+      "provider": "codex",
+      "conversationId": "conv-golden-1"
+    },
+    "bridgeEpoch": 7,
+    "revision": 15,
+    "messages": [
+      {
+        "id": "msg-1",
+        "role": "assistant",
+        "text": "Tests passed.",
+        "thought": "Running unit tests first.",
+        "toolCalls": [
+          {
+            "id": "tool-1",
+            "kind": "command",
+            "name": "bash",
+            "status": "completed",
+            "command": "cargo test",
+            "output": "ok\n",
+            "exitCode": 0,
+            "meta": {
+              "cwd": "/repo"
+            }
+          }
+        ],
+        "turnId": "turn-1",
+        "streaming": false,
+        "meta": {
+          "nativeEventId": "evt-1"
+        },
+        "updatedAtMs": 1735000000100
+      }
+    ],
+    "runState": {
+      "phase": "waitingApproval",
+      "activeTurnId": "turn-1",
+      "statusText": "Awaiting approval"
+    },
+    "contextState": {
+      "usedTokens": 32000,
+      "maxTokens": 128000,
+      "percent": 0.25
+    },
+    "usage": {
+      "inputTokens": 20000,
+      "outputTokens": 12000,
+      "cachedInputTokens": 4000,
+      "totalTokens": 32000
+    },
+    "pendingApprovals": [
+      {
+        "requestId": "req-1",
+        "kind": "item/commandExecution/requestApproval",
+        "title": "Run shell command",
+        "payload": {
+          "cmd": "git status"
+        }
+      }
+    ],
+    "configOptions": [
+      {
+        "id": "model",
+        "category": "model",
+        "label": "Model",
+        "value": "gpt-5.3-codex",
+        "choices": [
+          "gpt-5.3-codex",
+          "gpt-5.3-codex-mini"
+        ]
+      }
+    ],
+    "slashCommands": [
+      {
+        "name": "review",
+        "description": "Review current diff",
+        "argumentHint": "file",
+        "source": "acp"
+      }
+    ],
+    "nativeExt": {
+      "currentMode": "architect"
+    },
+    "updatedAtMs": 1735000000200
+  }
+}

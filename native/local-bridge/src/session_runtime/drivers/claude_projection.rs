@@ -64,6 +64,15 @@ fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
                 .or_else(|| ev.get("commands"))
                 .filter(|v| v.is_array())
             {
+                let parsed = parse_claude_slash_commands(cmds);
+                if !parsed.is_empty() {
+                    store.apply_delta(
+                        key,
+                        SessionDelta::SlashCommandsUpdated {
+                            slash_commands: parsed,
+                        },
+                    );
+                }
                 ext.insert("slashCommands".to_owned(), cmds.clone());
             }
             if let Some(caps) = ev.get("capabilities").filter(|v| v.is_array()) {
@@ -916,3 +925,58 @@ fn strip_local_command_tags(raw: &str) -> String {
 #[cfg(test)]
 #[path = "claude_projection_tests.rs"]
 mod tests;
+
+fn parse_claude_slash_commands(value: &Value) -> Vec<crate::session_runtime::types::SlashCommand> {
+    let Some(items) = value.as_array() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            if let Some(raw) = item.as_str() {
+                let name = raw.trim().trim_start_matches('/');
+                if name.is_empty() {
+                    return None;
+                }
+                return Some(crate::session_runtime::types::SlashCommand {
+                    name: name.to_owned(),
+                    description: String::new(),
+                    argument_hint: None,
+                    source: Some("claude".to_owned()),
+                });
+            }
+            let obj = item.as_object()?;
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)?
+                .trim()
+                .trim_start_matches('/');
+            if name.is_empty() {
+                return None;
+            }
+            let description = obj
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let argument_hint = obj
+                .get("argumentHint")
+                .or_else(|| obj.get("argument_hint"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let source = obj
+                .get("source")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| Some("claude".to_owned()));
+            Some(crate::session_runtime::types::SlashCommand {
+                name: name.to_owned(),
+                description,
+                argument_hint,
+                source,
+            })
+        })
+        .collect()
+}

@@ -545,19 +545,37 @@ impl ProviderDriver for AcpDriver {
                         .map(RpcId::Number)
                         .unwrap_or_else(|_| RpcId::String(request_id.to_owned()))
                 });
-            let normalized_result = if error.is_some() {
-                None
-            } else if pending.as_ref().is_some_and(|a| a.kind == "acp_elicitation") {
-                Some(result.unwrap_or_else(|| json!({ "action": "cancel" })))
+            let is_elicitation = pending.as_ref().is_some_and(|a| a.kind == "acp_elicitation");
+            let is_cancelled_err = error
+                .as_ref()
+                .and_then(|e| e.get("cancelled"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let (normalized_result, normalized_error) = if is_cancelled_err && !is_elicitation {
+                (Some(json!({ "outcome": { "outcome": "cancelled" } })), None)
+            } else if error.is_some() {
+                (None, error)
+            } else if is_elicitation {
+                (Some(result.unwrap_or_else(|| json!({ "action": "cancel" }))), None)
             } else {
-                Some(match result {
+                let res = match result {
                     Some(v) if v.get("outcome").is_some() => v,
-                    Some(v) if v.get("optionId").is_some() => json!({
-                        "outcome": { "outcome": "selected", "optionId": v["optionId"] }
-                    }),
-                    Some(v) => v,
+                    Some(v) => {
+                        let option_id = v
+                            .get("optionId")
+                            .or_else(|| v.get("choiceId"))
+                            .or_else(|| v.get("decision"))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty());
+                        if let Some(opt) = option_id {
+                            json!({ "outcome": { "outcome": "selected", "optionId": opt } })
+                        } else {
+                            v
+                        }
+                    }
                     None => json!({ "outcome": { "outcome": "cancelled" } }),
-                })
+                };
+                (Some(res), None)
             };
             let execution = pending.as_ref().and_then(|a| a.payload["executionId"].as_str());
             host.rpc_respond(
@@ -566,7 +584,7 @@ impl ProviderDriver for AcpDriver {
                 execution.or(ctx.instance_id.as_deref()),
                 &rpc_id,
                 normalized_result,
-                error,
+                normalized_error,
             )
             .map_err(Self::map_io_err)?;
             self.store.apply_delta(key, SessionDelta::ApprovalResolved { request_id: request_id.to_owned() });
@@ -600,7 +618,11 @@ impl ProviderDriver for AcpDriver {
                 self.apply_session_setup_response(key, &res);
                 results.push(res);
             }
-            if let Some(mode_id) = patch["modeId"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(mode_id) = patch["modeId"]
+                .as_str()
+                .or_else(|| patch["mode"].as_str())
+                .filter(|s| !s.is_empty())
+            {
                 let (_, res) = host
                     .rpc_request(
                         &ctx.profile,
@@ -618,7 +640,11 @@ impl ProviderDriver for AcpDriver {
                 );
                 results.push(res);
             }
-            if let Some(model_id) = patch["modelId"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(model_id) = patch["modelId"]
+                .as_str()
+                .or_else(|| patch["model"].as_str())
+                .filter(|s| !s.is_empty())
+            {
                 let (_, res) = host
                     .rpc_request(
                         &ctx.profile,
@@ -638,7 +664,30 @@ impl ProviderDriver for AcpDriver {
                 results.push(res);
             }
             if results.is_empty() {
-                return Err(DriverError::bad_request("ACP set_config requires configId, modeId, or modelId"));
+                if let Some(obj) = patch.as_object() {
+                    for (k, v) in obj {
+                        if matches!(k.as_str(), "executionId" | "configId" | "value" | "modeId" | "mode" | "modelId" | "model") {
+                            continue;
+                        }
+                        let val = if let Some(b) = v.as_bool() {
+                            AcpConfigValue::Boolean(b)
+                        } else if let Some(s) = v.as_str() {
+                            AcpConfigValue::String(s.to_owned())
+                        } else {
+                            continue;
+                        };
+                        let frame = encode_set_config_option(1, &key.conversation_id, k, &val);
+                        let (_, res) = host
+                            .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/set_config_option", frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
+                            .await
+                            .map_err(Self::map_io_err)?;
+                        self.apply_session_setup_response(key, &res);
+                        results.push(res);
+                    }
+                }
+            }
+            if results.is_empty() {
+                return Err(DriverError::bad_request("ACP set_config requires configId, modeId, modelId, or option map"));
             }
             Ok(if results.len() == 1 { results.remove(0) } else { json!({ "results": results }) })
         })
@@ -899,6 +948,22 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "plan": update["entries"] }) });
         }
         Some("available_commands_update") => {
+            use crate::session_runtime::types::SlashCommand;
+            let parsed = update["availableCommands"].as_array().into_iter().flatten()
+                .filter_map(|item| {
+                    let obj = item.as_object()?;
+                    let name = obj.get("name").and_then(Value::as_str)?.trim().trim_start_matches('/');
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let description = obj.get("description").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let argument_hint = obj.get("input").and_then(|inp| inp.get("hint")).and_then(Value::as_str)
+                        .or_else(|| obj.get("argumentHint").and_then(Value::as_str))
+                        .filter(|s| !s.is_empty()).map(str::to_owned);
+                    Some(SlashCommand { name: name.to_owned(), description, argument_hint, source: Some("acp".to_owned()) })
+                })
+                .collect();
+            store.apply_delta(key, SessionDelta::SlashCommandsUpdated { slash_commands: parsed });
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "availableCommands": update["availableCommands"] }) });
         }
         Some("current_mode_update") => {

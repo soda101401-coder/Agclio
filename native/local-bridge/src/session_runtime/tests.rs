@@ -6,7 +6,7 @@ use super::{
     store::{ReplayResult, SessionStore},
     types::{
         ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot,
-        SessionSummary,
+        SessionSummary, WsServerFrame,
     },
     SessionRuntime,
 };
@@ -797,11 +797,23 @@ fn projects_acp_agy_dsh_paseo_thoughts_tools_compaction_and_commands() {
     );
     runtime.ingest_native_event(
         &acp_key,
+        &json!({
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+                { "name": "review", "description": "Review diff", "input": { "hint": "file" } }
+            ]
+        }),
+    );
+    runtime.ingest_native_event(
+        &acp_key,
         &json!({ "sessionUpdate": "current_mode_update", "currentModeId": "architect" }),
     );
     let acp_snap = runtime.store().snapshot(&acp_key).unwrap();
     assert_eq!(acp_snap.messages[0].thought.as_deref(), Some("Thinking"));
     assert_eq!(acp_snap.messages[0].tool_calls[0].status, "SUCCESS");
+    assert_eq!(acp_snap.slash_commands.len(), 1);
+    assert_eq!(acp_snap.slash_commands[0].name, "review");
+    assert_eq!(acp_snap.slash_commands[0].argument_hint.as_deref(), Some("file"));
     assert_eq!(acp_snap.native_ext["currentMode"], "architect");
 
     // DSH: thinking_delta + tool_call + compaction
@@ -841,4 +853,44 @@ fn projects_acp_agy_dsh_paseo_thoughts_tools_compaction_and_commands() {
     assert_eq!(ps_snap.messages[0].thought.as_deref(), Some("Planning"));
     assert_eq!(ps_snap.messages[0].tool_calls[0].id, "pc1");
     assert_eq!(ps_snap.run_state.phase, RunPhase::WaitingApproval);
+}
+
+#[test]
+fn golden_wire_contract_fixtures_round_trip() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join("session_runtime_v2");
+
+    for frame_file in ["ws_snapshot.json", "ws_resync.json", "ws_error.json", "ws_pong.json"] {
+        let raw = std::fs::read_to_string(dir.join(frame_file))
+            .unwrap_or_else(|e| panic!("failed to read {frame_file}: {e}"));
+        let expected: serde_json::Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("invalid JSON in {frame_file}: {e}"));
+        let parsed: WsServerFrame = serde_json::from_value(expected.clone())
+            .unwrap_or_else(|e| panic!("failed to deserialize WsServerFrame from {frame_file}: {e}"));
+        let actual = serde_json::to_value(&parsed)
+            .unwrap_or_else(|e| panic!("failed to re-serialize {frame_file}: {e}"));
+        assert_eq!(actual, expected, "golden wire drift in {frame_file}");
+    }
+
+    let raw_deltas = std::fs::read_to_string(dir.join("ws_deltas.json"))
+        .expect("failed to read ws_deltas.json");
+    let expected_deltas: serde_json::Value =
+        serde_json::from_str(&raw_deltas).expect("invalid JSON in ws_deltas.json");
+    let parsed_deltas: Vec<WsServerFrame> = serde_json::from_value(expected_deltas.clone())
+        .expect("failed to deserialize ws_deltas.json");
+    assert_eq!(parsed_deltas.len(), 15, "expected all 15 SessionDelta variants");
+    let actual_deltas =
+        serde_json::to_value(&parsed_deltas).expect("failed to re-serialize ws_deltas.json");
+    assert_eq!(actual_deltas, expected_deltas, "golden wire drift in ws_deltas.json");
+
+    let raw_summary = std::fs::read_to_string(dir.join("session_summary.json"))
+        .expect("failed to read session_summary.json");
+    let expected_summary: serde_json::Value =
+        serde_json::from_str(&raw_summary).expect("invalid JSON in session_summary.json");
+    let parsed_summary: SessionSummary = serde_json::from_value(expected_summary.clone())
+        .expect("failed to deserialize session_summary.json");
+    let actual_summary =
+        serde_json::to_value(&parsed_summary).expect("failed to re-serialize session_summary.json");
+    assert_eq!(actual_summary, expected_summary, "golden wire drift in session_summary.json");
 }

@@ -183,6 +183,9 @@ fn projects_command_lifecycle_and_config_options() {
     let queued_snap = store.snapshot(&key).unwrap();
     assert!(queued_snap.config_options.iter().any(|c| c.id == "model" && c.value == "claude-sonnet-4-5"));
     assert!(queued_snap.config_options.iter().any(|c| c.id == "permission_mode" && c.value == "acceptEdits"));
+    assert_eq!(queued_snap.slash_commands.len(), 2);
+    assert_eq!(queued_snap.slash_commands[0].name, "compact");
+    assert_eq!(queued_snap.slash_commands[1].name, "review");
     assert_eq!(queued_snap.native_ext["queuedMessages"]["c-1"]["state"], "queued");
 
     project_claude_stream_event(

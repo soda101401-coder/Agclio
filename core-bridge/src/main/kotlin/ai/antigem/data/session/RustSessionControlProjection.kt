@@ -15,20 +15,40 @@ internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection, models: List<AiModel>, selectedModelId: String,
 ): AgentChatControls {
     val provider = key.provider
-    val commandsKey = if (provider == ProviderId.ACP) "availableCommands" else "slashCommands"
-    val commands = ((nativeExt as? JsonObject)?.get(commandsKey) as? JsonArray)
-        ?.mapNotNull { elem ->
-            val obj = elem as? JsonObject ?: return@mapNotNull null
-            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+    val commands = if (slashCommands.isNotEmpty()) {
+        slashCommands.map { cmd ->
             AgentControlChoice(
-                id = name,
-                label = name,
-                description = (obj["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                argumentHint = ((obj["argumentHint"] ?: (obj["input"] as? JsonObject)?.get("hint")) as? JsonPrimitive)
-                    ?.contentOrNull.orEmpty(),
+                id = cmd.name,
+                label = cmd.name,
+                description = cmd.description,
+                argumentHint = cmd.argumentHint.orEmpty(),
             )
         }
-        .orEmpty()
+    } else {
+        val rawArray = ((nativeExt as? JsonObject)?.get("slashCommands") as? JsonArray)
+            ?: ((nativeExt as? JsonObject)?.get("availableCommands") as? JsonArray)
+        rawArray?.mapNotNull { elem ->
+            when (elem) {
+                is JsonPrimitive -> {
+                    val name = elem.contentOrNull?.trim()?.removePrefix("/").orEmpty()
+                    if (name.isEmpty()) null else AgentControlChoice(id = name, label = name)
+                }
+                is JsonObject -> {
+                    val name = (elem["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("/")
+                        ?: return@mapNotNull null
+                    val hint = ((elem["input"] as? JsonObject)?.get("hint") as? JsonPrimitive)?.contentOrNull
+                        ?: (elem["argumentHint"] as? JsonPrimitive)?.contentOrNull
+                    AgentControlChoice(
+                        id = name,
+                        label = name,
+                        description = (elem["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                        argumentHint = hint.orEmpty(),
+                    )
+                }
+                else -> null
+            }
+        }.orEmpty()
+    }
     val ctx = if (contextState.maxTokens > 0L) {
         AgentContextUsage(used = contextState.usedTokens, limit = contextState.maxTokens)
     } else null

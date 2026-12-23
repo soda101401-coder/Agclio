@@ -111,6 +111,14 @@ data class ConfigOption(
 )
 
 @Serializable
+data class SlashCommand(
+    val name: String,
+    val description: String = "",
+    val argumentHint: String? = null,
+    val source: String? = null,
+)
+
+@Serializable
 data class SessionSummary(
     val key: SessionKey,
     val title: String,
@@ -144,6 +152,7 @@ data class SessionSnapshot(
     val usage: UsageSummary = UsageSummary(),
     val pendingApprovals: List<ApprovalItem> = emptyList(),
     val configOptions: List<ConfigOption> = emptyList(),
+    val slashCommands: List<SlashCommand> = emptyList(),
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
 )
@@ -219,6 +228,10 @@ sealed class SessionDelta {
     @Serializable
     @SerialName("configUpdated")
     data class ConfigUpdated(@SerialName("config_options") val configOptions: List<ConfigOption>) : SessionDelta()
+
+    @Serializable
+    @SerialName("slashCommandsUpdated")
+    data class SlashCommandsUpdated(@SerialName("slash_commands") val slashCommands: List<SlashCommand>) : SessionDelta()
 
     @Serializable
     @SerialName("nativeExtPatched")
@@ -412,6 +425,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         is SessionDelta.ConfigUpdated -> copy(
             revision = envelope.revision,
             configOptions = delta.configOptions,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.SlashCommandsUpdated -> copy(
+            revision = envelope.revision,
+            slashCommands = delta.slashCommands,
             updatedAtMs = ts,
         )
         is SessionDelta.NativeExtPatched -> copy(

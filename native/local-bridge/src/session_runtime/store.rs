@@ -583,6 +583,9 @@ fn apply_delta_to_snapshot(
         SessionDelta::ConfigUpdated { config_options } => {
             snapshot.config_options = config_options.clone();
         }
+        SessionDelta::SlashCommandsUpdated { slash_commands } => {
+            snapshot.slash_commands = slash_commands.clone();
+        }
         SessionDelta::NativeExtPatched { patch } => {
             merge_json(&mut snapshot.native_ext, patch);
         }
