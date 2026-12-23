@@ -750,6 +750,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val focusedDshBannerState: StateFlow<DshComposerBannerState> = buildFocusedDshBannerStateFlow()
     internal val focusedOpenCodeFormsState: StateFlow<OpenCodeComposerFormsState> = buildFocusedOpenCodeFormsStateFlow()
     internal val paseoUiState: StateFlow<ChatPaseoUiState> = buildPaseoUiStateFlow()
+    internal val agyLoginDialogState: StateFlow<AgyLoginDialogState> = buildAgyLoginDialogStateFlow()
+    internal val focusedDshTrajectory: StateFlow<ai.antigem.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
+    internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
+    internal val agyDictationAvailable: StateFlow<Boolean> = buildAgyDictationAvailableFlow()
+    internal val focusedClaudeModelInfos: StateFlow<List<ai.antigem.data.agent.claude.ClaudeModelInfo>> = buildFocusedClaudeModelInfosFlow()
+    internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
+    internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
+    internal val paseoSessionControls: StateFlow<Map<String, ai.antigem.data.agent.paseo.PaseoV2Controller.SessionControls>>
+        get() = paseoBackend.sessionControls
+
+    internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
+    internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
+    internal fun dismissSideQuestion() = agyBackend.dismissSideQuestion()
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

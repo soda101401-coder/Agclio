@@ -86,7 +86,7 @@ internal fun rememberChatBackgroundMenuAction(
     if (stored?.phase == BackgroundTurnPhase.RETAINING) return null
     val snapshot by viewModel.activeRunState.collectAsStateWithLifecycle()
     val isAcp = chat.acpProvider != null
-    val generation = if (isAcp) viewModel.acpBackend.backgroundReadinessChanges.collectAsStateWithLifecycle().value
+    val generation = if (isAcp) viewModel.acpBackgroundReadinessChanges.collectAsStateWithLifecycle().value
         else RustCodexRuntime.bindingRevision.collectAsStateWithLifecycle().value
     val worthChecking = snapshot.conversationId == chat.id && snapshot.isActive && (isAcp ||
         snapshot.phase !in setOf(AgentRunPhase.QUEUED, AgentRunPhase.RECONNECTING, AgentRunPhase.RETRYING))

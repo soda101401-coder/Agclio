@@ -94,19 +94,20 @@ import ai.antigem.ui.designsystem.DsTextField
 
 /**
  * Antigravity OAuth login URL & verification/error dialogs.
- * Subscribes directly to [AgySessionFacade] so [ChatScreen] does not
+ * Subscribes to [ChatViewModel.agyLoginDialogState] so [ChatScreen] does not
  * capture login dialog state in its drawer content lambda.
  */
 @Composable
 internal fun PendingAgyLoginDialogsHost(
-    agyBackend: AgySessionFacade,
+    viewModel: ChatViewModel,
     onForwardLoginCallback: (String, (Result<String>) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    val pendingLoginUrl by agyBackend.pendingLoginUrl.collectAsStateWithLifecycle()
-    val agyLoginIssue by agyBackend.agyLoginIssue.collectAsStateWithLifecycle()
+    val loginState by viewModel.agyLoginDialogState.collectAsStateWithLifecycle()
+    val pendingLoginUrl = loginState.pendingLoginUrl
+    val agyLoginIssue = loginState.loginIssue
         if (pendingLoginUrl != null) {
-            val targetUrl = pendingLoginUrl!!
+            val targetUrl = pendingLoginUrl
             val remoteSignIn = AuthPreferences.currentRemoteMode
             var pastedCallback by remember(targetUrl) { mutableStateOf("") }
             var callbackStatus by remember(targetUrl) { mutableStateOf<String?>(null) }
@@ -114,7 +115,7 @@ internal fun PendingAgyLoginDialogsHost(
             var callbackBusy by remember(targetUrl) { mutableStateOf(false) }
             val openLoginBrowser: () -> Unit = {
                 if (openAgentSignInBrowser(context, targetUrl) && !remoteSignIn) {
-                    agyBackend.clearPendingLoginUrl()
+                    viewModel.clearPendingAgyLoginUrl()
                 }
             }
             if (!remoteSignIn) {
@@ -123,7 +124,7 @@ internal fun PendingAgyLoginDialogsHost(
                     confirmLabel = stringResource(R.string.chat_screen_open_browser),
                     dismissLabel = stringResource(R.string.accounts_ui_cancel),
                     onConfirm = openLoginBrowser,
-                    onDismiss = { agyBackend.clearPendingLoginUrl() },
+                    onDismiss = { viewModel.clearPendingAgyLoginUrl() },
                     message = stringResource(R.string.chat_screen_antigravity_requires_google_authentication_to_access_g)
                 ) {
                     Text(
@@ -148,7 +149,7 @@ internal fun PendingAgyLoginDialogsHost(
                                 {
                                     callbackTone = DsStatusTone.SUCCESS
                                     callbackStatus = context.getString(R.string.main_ui_sent_finishing_sign_in)
-                                    agyBackend.clearPendingLoginUrl()
+                                    viewModel.clearPendingAgyLoginUrl()
                                 },
                                 {
                                     callbackTone = DsStatusTone.DANGER
@@ -157,7 +158,7 @@ internal fun PendingAgyLoginDialogsHost(
                             )
                         }
                     },
-                    onDismiss = { agyBackend.clearPendingLoginUrl() },
+                    onDismiss = { viewModel.clearPendingAgyLoginUrl() },
                     message = stringResource(R.string.chat_screen_antigravity_requires_google_authentication_to_access_g),
                     confirmEnabled = pastedCallback.isNotBlank() && !callbackBusy
                 ) {
@@ -205,9 +206,9 @@ internal fun PendingAgyLoginDialogsHost(
                             android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
                         }
                     }
-                    agyBackend.clearAgyLoginIssue()
+                    viewModel.clearAgyLoginIssue()
                 },
-                onDismiss = { agyBackend.clearAgyLoginIssue() },
+                onDismiss = { viewModel.clearAgyLoginIssue() },
                 message = issue.message
             )
         }

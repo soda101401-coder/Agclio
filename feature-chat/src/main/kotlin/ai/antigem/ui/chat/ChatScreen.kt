@@ -618,6 +618,7 @@ fun ChatScreen(
                 )
                 ChatPaseoDialogsHost(
                     paseoBackend = viewModel.paseoBackend,
+                    paseoUiStateFlow = viewModel.paseoUiState,
                     currentConv = currentConv,
                     isPaseoChat = mode.isPaseo,
                     paseoDraft = paseoDraft,
@@ -629,7 +630,7 @@ fun ChatScreen(
                     onDismissDelegateDialog = { dialogs.paseoDelegateParent = null }
                 )
                 PendingAgyLoginDialogsHost(
-                    agyBackend = viewModel.agyBackend,
+                    viewModel = viewModel,
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
                 )
                 ChatScreenScaffold(
@@ -826,11 +827,11 @@ private fun ChatBtwSideQuestionOverlayHost(
     visibleBase: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val activeSideQuestion by viewModel.agyBackend.activeSideQuestion.collectAsStateWithLifecycle()
+    val activeSideQuestion by viewModel.focusedSideQuestion.collectAsStateWithLifecycle()
     ChatBtwSideQuestionCard(
         sideQuestion = activeSideQuestion,
         visible = visibleBase && activeSideQuestion?.parentConversationId == currentConvId,
-        onDismiss = viewModel.agyBackend::dismissSideQuestion,
+        onDismiss = viewModel::dismissSideQuestion,
         modifier = modifier,
     )
 }

@@ -128,9 +128,7 @@ internal fun rememberChatVoiceBinding(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     remember(context) { VoicePreferences.init(context) }
     val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
-    val agyAuthInfo by viewModel.agyAuthInfo.collectAsStateWithLifecycle()
-    val agyEnabledModels by viewModel.agyBackend.enabledModels.collectAsStateWithLifecycle()
-    val agyAvailableModels by viewModel.agyBackend.availableModels.collectAsStateWithLifecycle()
+    val agyDictationAvailable by viewModel.agyDictationAvailable.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -140,20 +138,6 @@ internal fun rememberChatVoiceBinding(
     val currentConversationId by rememberUpdatedState(conversationId)
     val resolveClaudeToken: suspend () -> Result<ClaudeVoiceAccess> = remember(context) {
         { resolveClaudeVoiceAccess(context.applicationContext) }
-    }
-
-    val agyDictationAvailable = remember(agyAuthInfo, agyEnabledModels, agyAvailableModels) {
-        val modelsLoaded = agyAvailableModels.isNotEmpty() || agyEnabledModels.isNotEmpty()
-        val modelIds = (agyEnabledModels.ifEmpty { agyAvailableModels }).map { it.id }
-        AgyVoiceClient.isAgyDictationAvailable(
-            isLoggedIn = agyAuthInfo.isLoggedIn || agyAuthInfo.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-            isOffline = agyAuthInfo.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-            teamsTier = agyAuthInfo.teamsTier,
-            userTier = agyAuthInfo.userTier,
-            planName = agyAuthInfo.planName,
-            enabledModelIds = modelIds,
-            modelsLoaded = modelsLoaded
-        )
     }
 
     suspend fun buildAgyVoiceTarget(

@@ -2,7 +2,10 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.isPaseoDraftId
 
+import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.claude.ClaudeModelInfo
+import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.dsh.DshAccountAlert
 import ai.antigem.data.agent.dsh.DshActionCard
@@ -14,7 +17,9 @@ import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.data.agent.paseo.PaseoSubmission
 import ai.antigem.data.agent.paseo.PaseoWorkspace
+import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
@@ -408,6 +413,7 @@ internal data class ChatPaseoUiState(
     val startupPhase: PaseoStartupPhase = PaseoStartupPhase.IDLE,
     val workspaces: List<PaseoWorkspace> = emptyList(),
     val providers: List<PaseoProvider> = emptyList(),
+    val profiles: List<PaseoAgentProfile> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
     val teamDirectoryReady: Boolean = false,
     val error: String? = null,
@@ -435,6 +441,7 @@ internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> 
         startupPhase = paseoBackend.startupPhase.value,
         workspaces = paseoBackend.workspaces.value,
         providers = paseoBackend.providers.value,
+        profiles = paseoBackend.profiles.value,
         conversations = paseoBackend.conversations.value,
         teamDirectoryReady = paseoBackend.teamDirectoryReady.value,
         error = paseoBackend.error.value,
@@ -443,13 +450,77 @@ internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> 
         core,
         paseoBackend.workspaces,
         paseoBackend.providers,
+        paseoBackend.profiles,
         paseoBackend.conversations,
-    ) { base, workspaces, providers, conversations ->
+    ) { base, workspaces, providers, profiles, conversations ->
         base.copy(
             workspaces = workspaces,
             providers = providers,
+            profiles = profiles,
             conversations = conversations,
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 }
+
+@androidx.compose.runtime.Immutable
+internal data class AgyLoginDialogState(
+    val pendingLoginUrl: String? = null,
+    val loginIssue: AgyLoginIssue? = null,
+)
+
+internal fun ChatViewModel.buildAgyLoginDialogStateFlow(): StateFlow<AgyLoginDialogState> = combine(
+    agyBackend.pendingLoginUrl,
+    agyBackend.agyLoginIssue,
+) { pendingUrl, issue ->
+    AgyLoginDialogState(pendingLoginUrl = pendingUrl, loginIssue = issue)
+}.distinctUntilChanged().stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5_000),
+    AgyLoginDialogState(
+        pendingLoginUrl = agyBackend.pendingLoginUrl.value,
+        loginIssue = agyBackend.agyLoginIssue.value,
+    ),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildFocusedDshTrajectoryFlow(): StateFlow<DshTrajectorySnapshot> = combine(
+    store.currentConversation,
+    newChatAgent,
+) { conv, draftAgent ->
+    ChatAgentMode(conv, draftAgent).isDsh
+}.distinctUntilChanged().flatMapLatest { isDsh ->
+    if (isDsh) dshBackend.trajectory else flowOf(DshTrajectorySnapshot())
+}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DshTrajectorySnapshot())
+
+internal fun ChatViewModel.buildFocusedSideQuestionFlow(): StateFlow<SideQuestionState?> =
+    agyBackend.activeSideQuestion
+
+internal fun ChatViewModel.buildAgyDictationAvailableFlow(): StateFlow<Boolean> = combine(
+    agyAuthInfo,
+    agyBackend.enabledModels,
+    agyBackend.availableModels,
+) { authInfo, enabled, available ->
+    val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
+    val modelIds = (enabled.ifEmpty { available }).map { it.id }
+    AgyVoiceClient.isAgyDictationAvailable(
+        isLoggedIn = authInfo.isLoggedIn || authInfo.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+        isOffline = authInfo.status == AgyHubClient.AgyAuthStatus.OFFLINE,
+        teamsTier = authInfo.teamsTier,
+        userTier = authInfo.userTier,
+        planName = authInfo.planName,
+        enabledModelIds = modelIds,
+        modelsLoaded = modelsLoaded,
+    )
+}.distinctUntilChanged().flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildFocusedClaudeModelInfosFlow(): StateFlow<List<ClaudeModelInfo>> = combine(
+    store.currentConversation,
+    newChatAgent,
+) { conv, draftAgent ->
+    ChatAgentMode(conv, draftAgent).isClaude
+}.distinctUntilChanged().flatMapLatest { isClaude ->
+    if (isClaude) claudeBackend.modelInfos else flowOf(emptyList())
+}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

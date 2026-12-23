@@ -60,8 +60,7 @@ internal fun ChatComposerQuickModelPopoverHost(
     modelMenuTrigger: DsPopupTriggerState,
 ) {
     if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isPaseoChat || state.isReadOnlyChat) return
-    val claudeBackend = viewModel.claudeBackend
-    val claudeInfos = if (state.isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
+    val claudeInfos by viewModel.focusedClaudeModelInfos.collectAsStateWithLifecycle()
     val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
     val quickEntries = remember(
         allModelsLabel,

@@ -185,7 +185,7 @@ internal fun ChatAccountsDialogHost(
     val scope = rememberCoroutineScope()
     val acpAccount = statuses.observedAgyAcpAccount?.takeIf { it.runtimeId == statuses.runtimeSelection.id }
     val overviewAgy = if (statuses.selectedAgyAcpMode) agyAcpStatusEntry(acpAccount, overview = true) else statuses.agyHubEntry
-    val overviewProviders by viewModel.openCodeBackend.connectedProviders.collectAsStateWithLifecycle()
+    val overviewProviders by viewModel.openCodeConnectedProviders.collectAsStateWithLifecycle()
     val overviewOpenCode = ai.antigem.ui.agents.openCodeStatusEntry(
         state = statuses.openCodeState,
         status = statuses.openCodeStatus,

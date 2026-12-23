@@ -41,15 +41,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Paseo-specific workspace and child task dialogs.
- * Reads workspaces, providers, and profiles directly from [PaseoV2Controller].
+ * Reads unified Paseo UI state from [ChatViewModel.paseoUiState].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPaseoDialogsHost(
     paseoBackend: PaseoV2Controller,
+    paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
     currentConv: Conversation?,
     isPaseoChat: Boolean,
     paseoDraft: Boolean,
@@ -101,24 +103,22 @@ internal fun ChatPaseoDialogsHost(
     }
     val delegationParent = currentConv?.takeIf { it.id == delegateParentId && it.paseo }
     if (delegationParent != null) {
-        val paseoWorkspaces by paseoBackend.workspaces.collectAsStateWithLifecycle()
-        val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
-        val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
+        val paseoUi by paseoUiStateFlow.collectAsStateWithLifecycle()
         val workspaceMissing = stringResource(R.string.paseo_delegation_workspace_missing)
         val profileMissing = stringResource(R.string.paseo_delegation_profile_missing)
         PaseoChildTaskDialog(
-            workspaces = paseoWorkspaces,
-            providers = paseoProviders,
-            profiles = paseoProfiles,
+            workspaces = paseoUi.workspaces,
+            providers = paseoUi.providers,
+            profiles = paseoUi.profiles,
             initialWorkspaceId = delegationParent.paseoWorkspaceId,
             initialProviderId = delegationParent.paseoProvider,
             initialModelId = delegationParent.modelId,
             onDismiss = onDismissDelegateDialog,
             onCreate = { draft ->
-                val workspace = paseoWorkspaces.firstOrNull { it.id == draft.workspaceId }
+                val workspace = paseoUi.workspaces.firstOrNull { it.id == draft.workspaceId }
                     ?: error(workspaceMissing)
                 val profile = draft.profileId?.let { selectedId ->
-                    checkNotNull(paseoBackend.profiles.value.firstOrNull { it.id == selectedId }) { profileMissing }
+                    checkNotNull(paseoUiStateFlow.value.profiles.firstOrNull { it.id == selectedId }) { profileMissing }
                 }
                 paseoBackend.createAgent(
                     title = draft.title.ifBlank { "Paseo 子任务" },
@@ -224,6 +224,7 @@ internal fun ChatModelSheetsHost(
     openCodeBackend: OpenCodeSessionFacade,
     dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseoBackend: PaseoV2Controller,
+    paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
     selectedModelId: String,
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,
@@ -318,14 +319,12 @@ internal fun ChatModelSheetsHost(
             onDismiss = onDismissModelSelector
         )
     } else if (isPaseoChat && showModelSelector) {
-        val paseoProviders by paseoBackend.providers.collectAsStateWithLifecycle()
-        val paseoProfiles by paseoBackend.profiles.collectAsStateWithLifecycle()
-        val paseoConfig by paseoBackend.connectionConfig.collectAsStateWithLifecycle()
-        val paseoSelection = paseoConfig.selection
+        val paseoUi by paseoUiStateFlow.collectAsStateWithLifecycle()
+        val paseoSelection = paseoUi.config.selection
         val providerId = currentConv?.paseoProvider
         PaseoModelSelectorSheet(
-            providers = paseoProviders.filter { it.id == providerId },
-            profiles = paseoProfiles.filter { isPaseoDraftId(currentConv?.id) && it.provider == providerId },
+            providers = paseoUi.providers.filter { it.id == providerId },
+            profiles = paseoUi.profiles.filter { isPaseoDraftId(currentConv?.id) && it.provider == providerId },
             selection = paseoSelection,
             activeProviderId = providerId,
             activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { isPaseoDraftId(currentConv?.id) },

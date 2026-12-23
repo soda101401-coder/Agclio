@@ -65,7 +65,7 @@ internal fun PhoneCallReasoningEffect(
 ) {
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
-    val paseoSessionControls by viewModel.paseoBackend.sessionControls.collectAsStateWithLifecycle()
+    val paseoSessionControls by viewModel.paseoSessionControls.collectAsStateWithLifecycle()
     val effectiveModelId = when {
         origin?.paseo == true -> {
             val convId = origin.conversationId

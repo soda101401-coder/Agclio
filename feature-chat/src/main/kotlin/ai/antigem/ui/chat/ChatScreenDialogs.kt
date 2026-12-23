@@ -315,7 +315,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
+    val dshTrajectory by viewModel.focusedDshTrajectory.collectAsStateWithLifecycle()
 
     ChatCloudDialogsHost(
         currentConv = currentConv,
@@ -356,6 +356,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
             openCodeBackend = viewModel.openCodeBackend,
             dshBackend = viewModel.dshBackend,
             paseoBackend = viewModel.paseoBackend,
+            paseoUiStateFlow = viewModel.paseoUiState,
             selectedModelId = selectedModelId,
             enabledModels = enabledModels,
             quotas = quotas,
