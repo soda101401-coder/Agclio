@@ -106,6 +106,7 @@ impl AcpDriver {
             ));
         }
 
+        self.flush_pending_config(ctx, key, exec_hint).await;
         let body = json!({ "sessionId": key.conversation_id, "prompt": blocks });
         match host
             .rpc_request_with_receipt(

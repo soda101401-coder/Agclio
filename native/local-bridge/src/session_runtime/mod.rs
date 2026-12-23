@@ -640,7 +640,10 @@ async fn get_snapshot(
         Ok(k) => k,
         Err(e) => return err_response(DriverError::bad_request(e)),
     };
-    let snapshot = runtime.store.snapshot_or_empty(&key);
+    let mut snapshot = runtime.store.snapshot_or_empty(&key);
+    if let Ok(driver) = runtime.driver(provider) {
+        driver.hydrate_offline_snapshot(&mut snapshot);
+    }
     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
 }
 
@@ -660,11 +663,11 @@ async fn get_screen_view(
         Ok(k) => k,
         Err(e) => return err_response(DriverError::bad_request(e)),
     };
-    let snapshot = runtime.store.snapshot_or_empty(&key);
-    let caps = runtime
-        .driver(provider)
-        .ok()
-        .map(|d| d.session_capabilities(&key).unwrap_or_else(|| d.capabilities()));
+    let mut snapshot = runtime.store.snapshot_or_empty(&key);
+    let caps = runtime.driver(provider).ok().map(|d| {
+        d.hydrate_offline_snapshot(&mut snapshot);
+        d.session_capabilities(&key).unwrap_or_else(|| d.capabilities())
+    });
     let screen = screen_view::build_screen_view(&snapshot, caps.as_ref());
     Json(json!({ "success": true, "screen": screen })).into_response()
 }

@@ -128,6 +128,206 @@ impl AcpDriver {
         }
         loaded
     }
+
+    fn stage_offline_config(
+        &self,
+        key: &SessionKey,
+        mode_id: Option<&str>,
+        model_id: Option<&str>,
+        config_entries: &[(String, Value)],
+    ) -> Value {
+        let mut snap = self.store.snapshot_or_empty(key);
+        self.hydrate_panel_from_cache(&mut snap);
+        let mut pending = snap
+            .native_ext
+            .get("pendingConfig")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut opts = snap.config_options;
+        let mut ext_patch = serde_json::Map::new();
+
+        if let Some(mid) = mode_id {
+            pending.insert("modeId".to_owned(), Value::String(mid.to_owned()));
+            ext_patch.insert("currentMode".to_owned(), Value::String(mid.to_owned()));
+            if let Some(mut modes) = snap.native_ext.get("modes").cloned().filter(|v| v.is_object()) {
+                modes["currentModeId"] = Value::String(mid.to_owned());
+                ext_patch.insert("modes".to_owned(), modes);
+            }
+        }
+        if let Some(mid) = model_id {
+            pending.insert("modelId".to_owned(), Value::String(mid.to_owned()));
+            if let Some(opt) = opts.iter_mut().find(|o| o.category == "model" || o.id == "model") {
+                opt.value = Value::String(mid.to_owned());
+            } else {
+                opts.push(crate::session_runtime::types::ConfigOption {
+                    id: "model".to_owned(),
+                    category: "model".to_owned(),
+                    label: "Model".to_owned(),
+                    description: None,
+                    control_type: Some("select".to_owned()),
+                    value: Value::String(mid.to_owned()),
+                    choices: Vec::new(),
+                });
+            }
+            let mut models = snap
+                .native_ext
+                .get("models")
+                .cloned()
+                .filter(|v| v.is_object())
+                .unwrap_or_else(|| json!({}));
+            models["currentModelId"] = Value::String(mid.to_owned());
+            ext_patch.insert("models".to_owned(), models);
+        }
+        if !config_entries.is_empty() {
+            let mut staged_opts = pending
+                .get("configOptions")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            for (cid, val) in config_entries {
+                staged_opts.insert(cid.clone(), val.clone());
+                if let Some(opt) = opts.iter_mut().find(|o| o.id == *cid) {
+                    opt.value = val.clone();
+                } else {
+                    opts.push(crate::session_runtime::types::ConfigOption {
+                        id: cid.clone(),
+                        category: if cid == "model" { "model".to_owned() } else { "option".to_owned() },
+                        label: cid.clone(),
+                        description: None,
+                        control_type: Some(if val.is_boolean() { "boolean".to_owned() } else { "select".to_owned() }),
+                        value: val.clone(),
+                        choices: Vec::new(),
+                    });
+                }
+            }
+            pending.insert("configOptions".to_owned(), Value::Object(staged_opts));
+        }
+
+        let pending_val = Value::Object(pending);
+        ext_patch.insert("pendingConfig".to_owned(), pending_val.clone());
+        self.store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: opts });
+        self.store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(ext_patch) });
+        pending_val
+    }
+
+    pub(super) async fn flush_pending_config(
+        &self,
+        ctx: &DriverContext,
+        key: &SessionKey,
+        exec_hint: Option<&str>,
+    ) {
+        let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) else {
+            return;
+        };
+        let Some(pending) = self
+            .store
+            .snapshot(key)
+            .and_then(|snap| snap.native_ext.get("pendingConfig").cloned())
+            .and_then(|v| v.as_object().cloned())
+            .filter(|m| !m.is_empty())
+        else {
+            return;
+        };
+        let mut all_ok = true;
+        if let Some(mode_id) = pending.get("modeId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            match host
+                .rpc_request(
+                    &ctx.profile,
+                    Some(&key.conversation_id),
+                    exec_hint,
+                    "session/set_mode",
+                    json!({ "sessionId": key.conversation_id, "modeId": mode_id }),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await
+            {
+                Ok(_) => {
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::NativeExtPatched { patch: json!({ "currentMode": mode_id }) },
+                    );
+                }
+                Err(_) => all_ok = false,
+            }
+        }
+        if let Some(model_id) = pending.get("modelId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let model_config_id = self.store.snapshot(key).and_then(|snap| {
+                snap.config_options
+                    .iter()
+                    .find(|opt| opt.category == "model" || opt.id == "model")
+                    .map(|opt| opt.id.clone())
+            });
+            let resp = if let Some(config_id) = model_config_id {
+                let val = AcpConfigValue::String(model_id.to_owned());
+                let frame = encode_set_config_option(1, &key.conversation_id, &config_id, &val);
+                host.rpc_request(
+                    &ctx.profile,
+                    Some(&key.conversation_id),
+                    exec_hint,
+                    "session/set_config_option",
+                    frame["params"].clone(),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await
+            } else {
+                host.rpc_request(
+                    &ctx.profile,
+                    Some(&key.conversation_id),
+                    exec_hint,
+                    "session/set_model",
+                    json!({ "sessionId": key.conversation_id, "modelId": model_id }),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await
+            };
+            match resp {
+                Ok((_, res)) => {
+                    let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(model_id);
+                    self.apply_session_setup_response(key, &res);
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::NativeExtPatched {
+                            patch: json!({ "models": { "currentModelId": confirmed } }),
+                        },
+                    );
+                }
+                Err(_) => all_ok = false,
+            }
+        }
+        if let Some(opts_map) = pending.get("configOptions").and_then(Value::as_object) {
+            for (cid, v) in opts_map {
+                let val = if let Some(b) = v.as_bool() {
+                    AcpConfigValue::Boolean(b)
+                } else if let Some(s) = v.as_str() {
+                    AcpConfigValue::String(s.to_owned())
+                } else {
+                    continue;
+                };
+                let frame = encode_set_config_option(1, &key.conversation_id, cid, &val);
+                match host
+                    .rpc_request(
+                        &ctx.profile,
+                        Some(&key.conversation_id),
+                        exec_hint,
+                        "session/set_config_option",
+                        frame["params"].clone(),
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await
+                {
+                    Ok((_, res)) => self.apply_session_setup_response(key, &res),
+                    Err(_) => all_ok = false,
+                }
+            }
+        }
+        if all_ok {
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched { patch: json!({ "pendingConfig": Value::Null }) },
+            );
+        }
+    }
 }
 
 fn build_prompt_blocks(input: &Value, attachments: &[SessionAttachment]) -> Result<Vec<Value>, DriverError> {
@@ -212,6 +412,10 @@ impl ProviderDriver for AcpDriver {
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::acp() }
     fn session_capabilities(&self, key: &SessionKey) -> Option<crate::session_runtime::types::ProviderCapabilities> {
         self.host.as_ref()?.session_capabilities(&key.profile, &key.conversation_id)
+    }
+
+    fn hydrate_offline_snapshot(&self, snapshot: &mut SessionSnapshot) {
+        self.hydrate_panel_from_cache(snapshot);
     }
     fn list_sessions<'a>(
         &'a self,
@@ -420,6 +624,7 @@ impl ProviderDriver for AcpDriver {
                             patch: json!({ "executionId": exec_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }),
                         });
                         self.apply_session_setup_response(key, &result);
+                        self.flush_pending_config(ctx, key, Some(&exec_id)).await;
                         resumed_live = true;
                     }
                     Err(err) if ensure || self.home_dir.is_none() => return Err(Self::map_io_err(err)),
@@ -434,7 +639,11 @@ impl ProviderDriver for AcpDriver {
             if !resumed_live && !loaded_hist && self.store.snapshot(key).is_none() {
                 return Err(DriverError::unavailable("No live ACP channel or local history for session"));
             }
-            Ok(self.store.snapshot_or_empty(key))
+            let mut snap = self.store.snapshot_or_empty(key);
+            if !resumed_live {
+                self.hydrate_panel_from_cache(&mut snap);
+            }
+            Ok(snap)
         })
     }
 
@@ -543,60 +752,123 @@ impl ProviderDriver for AcpDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let host = self.require_host()?;
-            let exec_hint = patch["executionId"].as_str().or(ctx.instance_id.as_deref());
-            let mut results = Vec::new();
+            let mut config_entries: Vec<(String, Value)> = Vec::new();
             if let Some(config_id) = patch["configId"].as_str().filter(|s| !s.is_empty()) {
                 let val = if let Some(b) = patch["value"].as_bool() {
-                    AcpConfigValue::Boolean(b)
+                    Value::Bool(b)
                 } else if let Some(s) = patch["value"].as_str() {
-                    AcpConfigValue::String(s.to_owned())
+                    Value::String(s.to_owned())
                 } else {
                     return Err(DriverError::bad_request("ACP config value must be string or boolean"));
                 };
-                let frame = encode_set_config_option(1, &key.conversation_id, config_id, &val);
-                let (_, res) = host
-                    .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/set_config_option", frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
-                    .await
-                    .map_err(Self::map_io_err)?;
-                self.apply_session_setup_response(key, &res);
-                results.push(res);
+                config_entries.push((config_id.to_owned(), val));
             }
-            if let Some(mode_id) = patch["modeId"]
+            let mode_id = patch["modeId"]
                 .as_str()
                 .or_else(|| patch["mode"].as_str())
-                .filter(|s| !s.is_empty())
-            {
-                let (_, res) = host
+                .filter(|s| !s.is_empty());
+            let model_id = patch["modelId"]
+                .as_str()
+                .or_else(|| patch["model"].as_str())
+                .filter(|s| !s.is_empty());
+            if config_entries.is_empty() && mode_id.is_none() && model_id.is_none() {
+                if let Some(obj) = patch.as_object() {
+                    for (k, v) in obj {
+                        if matches!(k.as_str(), "executionId" | "configId" | "value" | "modeId" | "mode" | "modelId" | "model") {
+                            continue;
+                        }
+                        if v.is_boolean() || v.is_string() {
+                            config_entries.push((k.clone(), v.clone()));
+                        }
+                    }
+                }
+            }
+            if config_entries.is_empty() && mode_id.is_none() && model_id.is_none() {
+                return Err(DriverError::bad_request("ACP set_config requires configId, modeId, modelId, or option map"));
+            }
+
+            let live_host = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile));
+            let Some(host) = live_host else {
+                let pending = self.stage_offline_config(key, mode_id, model_id, &config_entries);
+                return Ok(json!({
+                    "ok": true,
+                    "deferred": true,
+                    "appliedWhen": "next_wake",
+                    "pendingConfig": pending,
+                }));
+            };
+
+            let exec_hint = patch["executionId"].as_str().or(ctx.instance_id.as_deref());
+            let mut results = Vec::new();
+            for (config_id, raw_val) in &config_entries {
+                let val = if let Some(b) = raw_val.as_bool() {
+                    AcpConfigValue::Boolean(b)
+                } else {
+                    AcpConfigValue::String(raw_val.as_str().unwrap_or_default().to_owned())
+                };
+                let frame = encode_set_config_option(1, &key.conversation_id, config_id, &val);
+                let resp = host
+                    .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/set_config_option", frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
+                    .await
+                    .map_err(Self::map_io_err);
+                match resp {
+                    Ok((_, res)) => {
+                        self.apply_session_setup_response(key, &res);
+                        results.push(res);
+                    }
+                    Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && results.is_empty() => {
+                        let pending = self.stage_offline_config(key, mode_id, model_id, &config_entries);
+                        return Ok(json!({
+                            "ok": true,
+                            "deferred": true,
+                            "appliedWhen": "next_wake",
+                            "pendingConfig": pending,
+                        }));
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+            if let Some(mid) = mode_id {
+                let resp = host
                     .rpc_request(
                         &ctx.profile,
                         Some(&key.conversation_id),
                         exec_hint,
                         "session/set_mode",
-                        json!({ "sessionId": key.conversation_id, "modeId": mode_id }),
+                        json!({ "sessionId": key.conversation_id, "modeId": mid }),
                         DEFAULT_RPC_TIMEOUT,
                     )
                     .await
-                    .map_err(Self::map_io_err)?;
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::NativeExtPatched { patch: json!({ "currentMode": mode_id }) },
-                );
-                results.push(res);
+                    .map_err(Self::map_io_err);
+                match resp {
+                    Ok((_, res)) => {
+                        self.store.apply_delta(
+                            key,
+                            SessionDelta::NativeExtPatched { patch: json!({ "currentMode": mid }) },
+                        );
+                        results.push(res);
+                    }
+                    Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && results.is_empty() => {
+                        let pending = self.stage_offline_config(key, mode_id, model_id, &config_entries);
+                        return Ok(json!({
+                            "ok": true,
+                            "deferred": true,
+                            "appliedWhen": "next_wake",
+                            "pendingConfig": pending,
+                        }));
+                    }
+                    Err(err) => return Err(err),
+                }
             }
-            if let Some(model_id) = patch["modelId"]
-                .as_str()
-                .or_else(|| patch["model"].as_str())
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(mid) = model_id {
                 let model_config_id = self.store.snapshot(key).and_then(|snap| {
                     snap.config_options
                         .iter()
                         .find(|opt| opt.category == "model" || opt.id == "model")
                         .map(|opt| opt.id.clone())
                 });
-                let (_, res) = if let Some(config_id) = model_config_id {
-                    let val = AcpConfigValue::String(model_id.to_owned());
+                let resp = if let Some(config_id) = model_config_id {
+                    let val = AcpConfigValue::String(mid.to_owned());
                     let frame = encode_set_config_option(1, &key.conversation_id, &config_id, &val);
                     host.rpc_request(
                         &ctx.profile,
@@ -607,51 +879,39 @@ impl ProviderDriver for AcpDriver {
                         DEFAULT_RPC_TIMEOUT,
                     )
                     .await
-                    .map_err(Self::map_io_err)?
+                    .map_err(Self::map_io_err)
                 } else {
                     host.rpc_request(
                         &ctx.profile,
                         Some(&key.conversation_id),
                         exec_hint,
                         "session/set_model",
-                        json!({ "sessionId": key.conversation_id, "modelId": model_id }),
+                        json!({ "sessionId": key.conversation_id, "modelId": mid }),
                         DEFAULT_RPC_TIMEOUT,
                     )
                     .await
-                    .map_err(Self::map_io_err)?
+                    .map_err(Self::map_io_err)
                 };
-                let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(model_id);
-                self.apply_session_setup_response(key, &res);
-                self.store.apply_delta(key, SessionDelta::NativeExtPatched {
-                    patch: json!({ "models": { "currentModelId": confirmed } }),
-                });
-                results.push(res);
-            }
-            if results.is_empty() {
-                if let Some(obj) = patch.as_object() {
-                    for (k, v) in obj {
-                        if matches!(k.as_str(), "executionId" | "configId" | "value" | "modeId" | "mode" | "modelId" | "model") {
-                            continue;
-                        }
-                        let val = if let Some(b) = v.as_bool() {
-                            AcpConfigValue::Boolean(b)
-                        } else if let Some(s) = v.as_str() {
-                            AcpConfigValue::String(s.to_owned())
-                        } else {
-                            continue;
-                        };
-                        let frame = encode_set_config_option(1, &key.conversation_id, k, &val);
-                        let (_, res) = host
-                            .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/set_config_option", frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
-                            .await
-                            .map_err(Self::map_io_err)?;
+                match resp {
+                    Ok((_, res)) => {
+                        let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(mid);
                         self.apply_session_setup_response(key, &res);
+                        self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                            patch: json!({ "models": { "currentModelId": confirmed } }),
+                        });
                         results.push(res);
                     }
+                    Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && results.is_empty() => {
+                        let pending = self.stage_offline_config(key, mode_id, model_id, &config_entries);
+                        return Ok(json!({
+                            "ok": true,
+                            "deferred": true,
+                            "appliedWhen": "next_wake",
+                            "pendingConfig": pending,
+                        }));
+                    }
+                    Err(err) => return Err(err),
                 }
-            }
-            if results.is_empty() {
-                return Err(DriverError::bad_request("ACP set_config requires configId, modeId, modelId, or option map"));
             }
             Ok(if results.len() == 1 { results.remove(0) } else { json!({ "results": results }) })
         })

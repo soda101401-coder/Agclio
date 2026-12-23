@@ -187,6 +187,10 @@ pub trait ProviderDriver: Send + Sync {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>>;
 
+    /// Enriches a cold/offline session snapshot with cached panel metadata
+    /// (models, modes, config options, slash commands) without spawning any CLI.
+    fn hydrate_offline_snapshot(&self, _snapshot: &mut SessionSnapshot) {}
+
     fn delete_session<'a>(
         &'a self,
         _ctx: &'a DriverContext,

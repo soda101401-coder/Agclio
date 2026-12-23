@@ -1,5 +1,73 @@
 use super::*;
 
+impl CodexDriver {
+    fn stage_offline_config(&self, key: &SessionKey, normalized: &Value) -> Value {
+        let mut pending = self
+            .store
+            .snapshot(key)
+            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        if let Some(obj) = normalized.as_object() {
+            for (k, v) in obj {
+                if k == "threadId" {
+                    continue;
+                }
+                pending.insert(k.clone(), v.clone());
+            }
+        }
+        let merged = Value::Object(pending);
+        merge_config_options(&self.store, key, extract_config_options(&merged));
+        self.store.apply_delta(
+            key,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "pendingConfig": merged.clone() }),
+            },
+        );
+        merged
+    }
+
+    async fn flush_pending_config(
+        &self,
+        ctx: &DriverContext,
+        key: &SessionKey,
+        override_pending: Option<Value>,
+    ) {
+        let pending = override_pending.or_else(|| {
+            self.store
+                .snapshot(key)
+                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+        });
+        let Some(mut payload) = pending.filter(|v| v.as_object().is_some_and(|m| !m.is_empty())) else {
+            return;
+        };
+        payload["threadId"] = json!(key.conversation_id);
+        if let Ok(reply) = self
+            .rpc(ctx, "thread/settings/update", payload.clone(), Duration::from_secs(15))
+            .await
+        {
+            if let Ok(result) = extract_rpc_result(&reply) {
+                let settings = if result["threadSettings"].is_object() {
+                    &result["threadSettings"]
+                } else {
+                    &payload
+                };
+                let mut opts = extract_config_options(settings);
+                if opts.is_empty() {
+                    opts = extract_config_options(&payload);
+                }
+                merge_config_options(&self.store, key, opts);
+                self.store.apply_delta(
+                    key,
+                    SessionDelta::NativeExtPatched {
+                        patch: json!({ "pendingConfig": Value::Null }),
+                    },
+                );
+            }
+        }
+    }
+}
+
 impl ProviderDriver for CodexDriver {
     fn id(&self) -> ProviderId {
         ProviderId::Codex
@@ -187,10 +255,21 @@ impl ProviderDriver for CodexDriver {
             if result["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
                 return Err(DriverError::internal("Codex resumed an unexpected thread"));
             }
+            let prior_pending = self
+                .store
+                .snapshot(key)
+                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+                .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let mut snapshot = build_codex_snapshot(key, result);
             self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
-            publish_codex_resume(&self.store, &codex.native_requests(), snapshot).await
-                .ok_or_else(|| DriverError::unavailable("Codex app-server stopped during resume"))
+            let published = publish_codex_resume(&self.store, &codex.native_requests(), snapshot)
+                .await
+                .ok_or_else(|| DriverError::unavailable("Codex app-server stopped during resume"))?;
+            if let Some(pending) = prior_pending {
+                self.flush_pending_config(ctx, key, Some(pending)).await;
+                return Ok(self.store.snapshot(key).unwrap_or(published));
+            }
+            Ok(published)
         })
     }
 
@@ -213,6 +292,24 @@ impl ProviderDriver for CodexDriver {
                 return Err(DriverError::bad_request(
                     "Codex send requires non-empty input or attachments",
                 ));
+            }
+            // Flush any settings changed while Codex was sleeping before starting the turn.
+            let pending_before = self
+                .store
+                .snapshot(key)
+                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+                .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
+            if let Some(ref pending) = pending_before {
+                self.flush_pending_config(ctx, key, Some(pending.clone())).await;
+                if let (Some(p_obj), Some(src)) = (params.as_object_mut(), pending.as_object()) {
+                    for field in ["model", "effort", "approvalPolicy", "sandboxPolicy", "collaborationMode"] {
+                        if !p_obj.contains_key(field) {
+                            if let Some(val) = src.get(field) {
+                                p_obj.insert(field.to_owned(), val.clone());
+                            }
+                        }
+                    }
+                }
             }
             params["threadId"] = json!(key.conversation_id);
             params["input"] = Value::Array(inputs);
@@ -309,14 +406,27 @@ impl ProviderDriver for CodexDriver {
             let mut normalized = normalize_codex_config_patch(&patch)?;
             if super::team::turn_denies_team(&normalized) { self.note_team_turn_policy(ctx, key, &normalized); }
             normalized["threadId"] = json!(key.conversation_id);
-            let reply = self
+            let reply = match self
                 .rpc(
                     ctx,
                     "thread/settings/update",
                     normalized.clone(),
                     Duration::from_secs(30),
                 )
-                .await?;
+                .await
+            {
+                Ok(r) => r,
+                Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE => {
+                    let pending = self.stage_offline_config(key, &normalized);
+                    return Ok(json!({
+                        "success": true,
+                        "deferred": true,
+                        "appliedWhen": "next_wake",
+                        "pendingConfig": pending,
+                    }));
+                }
+                Err(err) => return Err(err),
+            };
             let result = extract_rpc_result(&reply)?;
             let settings = if result["threadSettings"].is_object() {
                 &result["threadSettings"]

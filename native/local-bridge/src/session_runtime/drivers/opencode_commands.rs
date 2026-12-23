@@ -1,6 +1,236 @@
 use super::*;
 use super::super::opencode_approvals::{legacy_location, session_directory};
 
+impl OpenCodeDriver {
+    fn stage_offline_config(
+        &self,
+        key: &SessionKey,
+        obj: &serde_json::Map<String, Value>,
+        patch: &Value,
+    ) -> Result<Value, DriverError> {
+        let mut cfg = self.stored_config(key).unwrap_or_default();
+        let mut pending = self
+            .store
+            .snapshot(key)
+            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let mut handled_session_field = false;
+
+        if let Some(model_val) = obj.get("model") {
+            handled_session_field = true;
+            let variant = match obj.get("variant") {
+                Some(value) => value.as_str().map(str::to_owned),
+                None => cfg.variant.clone(),
+            };
+            let (model_ref, model_id_str) = build_model_ref(model_val, variant.as_deref())?;
+            cfg.model = Some(model_id_str.clone());
+            cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
+            pending.insert("model".to_owned(), Value::String(model_id_str));
+            if let Some(v) = cfg.variant.as_deref() {
+                pending.insert("variant".to_owned(), Value::String(v.to_owned()));
+            }
+        } else if let Some(variant_val) = obj.get("variant") {
+            handled_session_field = true;
+            cfg.variant = variant_val
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            pending.insert("variant".to_owned(), variant_val.clone());
+        }
+
+        if let Some(agent) = obj.get("agent").and_then(Value::as_str) {
+            handled_session_field = true;
+            cfg.agent = Some(agent.to_owned());
+            pending.insert("agent".to_owned(), Value::String(agent.to_owned()));
+        }
+
+        if let Some(mode) = obj.get("permissionMode").and_then(Value::as_str) {
+            handled_session_field = true;
+            if !opencode_perms::is_valid_mode(mode) {
+                return Err(DriverError::bad_request(format!(
+                    "Unknown OpenCode permission mode: {mode}"
+                )));
+            }
+            cfg.permission_mode = Some(mode.to_owned());
+            pending.insert("permissionMode".to_owned(), Value::String(mode.to_owned()));
+        } else if let Some(perms) = obj.get("permissions") {
+            handled_session_field = true;
+            pending.insert("permissions".to_owned(), perms.clone());
+        }
+
+        let runtime_patch = if let Some(rt) = obj.get("runtimeConfig").filter(|v| v.is_object()) {
+            Some(rt.clone())
+        } else if !handled_session_field {
+            Some(patch.clone())
+        } else {
+            None
+        };
+        if let Some(rt_patch) = runtime_patch {
+            pending.insert("runtimeConfig".to_owned(), rt_patch);
+            if obj.get("reload").and_then(Value::as_bool) == Some(true) {
+                pending.insert("reload".to_owned(), Value::Bool(true));
+            }
+        }
+
+        let merged = Value::Object(pending);
+        self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
+        self.emit_config_options(key, &cfg);
+        self.store.apply_delta(
+            key,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "pendingConfig": merged.clone() }),
+            },
+        );
+        Ok(merged)
+    }
+
+    async fn flush_pending_config(
+        &self,
+        key: &SessionKey,
+        base: &str,
+        password: &OpenCodeAuth,
+        client: &Client,
+        override_pending: Option<Value>,
+    ) {
+        let pending = override_pending.or_else(|| {
+            self.store
+                .snapshot(key)
+                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+        });
+        let Some(obj) = pending.and_then(|v| v.as_object().cloned()).filter(|m| !m.is_empty()) else {
+            return;
+        };
+        let sid = encode_seg(&key.conversation_id);
+        let mut cfg = self.stored_config(key).unwrap_or_default();
+        let mut all_ok = true;
+
+        if let Some(model_val) = obj.get("model") {
+            let variant = obj
+                .get("variant")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| cfg.variant.clone());
+            if let Ok((model_ref, model_id_str)) = build_model_ref(model_val, variant.as_deref()) {
+                cfg.model = Some(model_id_str);
+                cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
+                match Self::request_json(
+                    client,
+                    Method::POST,
+                    format!("{base}/session/{sid}/model"),
+                    password,
+                    Some(&json!({ "model": model_ref })),
+                    Duration::from_secs(15),
+                )
+                .await
+                {
+                    Ok((status, body)) if ensure_ok(status, &body, "set model").is_ok() => {}
+                    _ => all_ok = false,
+                }
+            }
+        } else if let Some(variant_val) = obj.get("variant") {
+            cfg.variant = variant_val
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if let Some(model) = cfg.model.clone() {
+                if let Ok((model_ref, _)) = build_model_ref(&json!(model), cfg.variant.as_deref()) {
+                    match Self::request_json(
+                        client,
+                        Method::POST,
+                        format!("{base}/session/{sid}/model"),
+                        password,
+                        Some(&json!({ "model": model_ref })),
+                        Duration::from_secs(15),
+                    )
+                    .await
+                    {
+                        Ok((status, body)) if ensure_ok(status, &body, "set variant").is_ok() => {}
+                        _ => all_ok = false,
+                    }
+                }
+            }
+        }
+
+        if let Some(agent) = obj.get("agent").and_then(Value::as_str) {
+            cfg.agent = Some(agent.to_owned());
+            match Self::request_json(
+                client,
+                Method::POST,
+                format!("{base}/session/{sid}/agent"),
+                password,
+                Some(&json!({ "agent": agent })),
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok((status, body)) if ensure_ok(status, &body, "set agent").is_ok() => {}
+                _ => all_ok = false,
+            }
+        }
+
+        if let Some(mode) = obj.get("permissionMode").and_then(Value::as_str) {
+            cfg.permission_mode = Some(mode.to_owned());
+            let rules = opencode_perms::session_rules(mode, cfg.agent.as_deref().unwrap_or(""))
+                .unwrap_or_default();
+            match Self::request_json(
+                client,
+                Method::PATCH,
+                format!("{base}/session/{sid}"),
+                password,
+                Some(&json!({ "permissions": rules })),
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok((status, body)) if ensure_ok(status, &body, "set permissions").is_ok() => {}
+                _ => all_ok = false,
+            }
+        } else if let Some(perms) = obj.get("permissions") {
+            match Self::request_json(
+                client,
+                Method::PATCH,
+                format!("{base}/session/{sid}"),
+                password,
+                Some(&json!({ "permissions": perms })),
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok((status, body)) if ensure_ok(status, &body, "set permissions").is_ok() => {}
+                _ => all_ok = false,
+            }
+        }
+
+        if let Some(rt_patch) = obj.get("runtimeConfig").filter(|v| v.is_object()) {
+            match Self::request_json(
+                client,
+                Method::PATCH,
+                format!("{base}/config"),
+                password,
+                Some(rt_patch),
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok((status, body)) if ensure_ok(status, &body, "config patch").is_ok() => {}
+                _ => all_ok = false,
+            }
+        }
+
+        self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
+        self.emit_config_options(key, &cfg);
+        if all_ok {
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "pendingConfig": Value::Null }),
+                },
+            );
+        }
+    }
+}
+
 impl ProviderDriver for OpenCodeDriver {
     fn id(&self) -> ProviderId {
         ProviderId::Opencode
@@ -128,14 +358,26 @@ impl ProviderDriver for OpenCodeDriver {
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
             let mut snap = self.store.snapshot_or_empty(key);
+            let prior_pending = snap
+                .native_ext
+                .get("pendingConfig")
+                .cloned()
+                .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let revision = snap.revision;
             let (base, auth, client) = self.upstream(ctx, Some(key))?;
             let items = recovery::load_transcript(&client, &auth, &base, key).await?;
             self.require_owner_claim(ctx, key)?;
             recovery::project_transcript(&mut snap, &items);
             if let Some(runtime) = self.runtime_for(ctx, key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
-            Ok(self.store.replace_snapshot_at_revision(snap, Some(revision))
-                .unwrap_or_else(|| self.store.snapshot_or_empty(key)))
+            let replaced = self
+                .store
+                .replace_snapshot_at_revision(snap, Some(revision))
+                .unwrap_or_else(|| self.store.snapshot_or_empty(key));
+            if let Some(pending) = prior_pending {
+                self.flush_pending_config(key, &base, &auth, &client, Some(pending)).await;
+                return Ok(self.store.snapshot(key).unwrap_or(replaced));
+            }
+            Ok(replaced)
         })
     }
 
@@ -154,6 +396,7 @@ impl ProviderDriver for OpenCodeDriver {
             }
             let (base, password, client) = self.upstream_ready(ctx, Some(key)).await?;
             self.require_owner_claim(ctx, key)?;
+            self.flush_pending_config(key, &base, &password, &client, None).await;
             let stored = self.stored_config(key);
             let body = build_opencode_prompt_body(&input, &attachments, &params, stored.as_ref())?;
             let dir = params["directory"]
@@ -302,7 +545,19 @@ impl ProviderDriver for OpenCodeDriver {
                     "OpenCode config patch must be a JSON object",
                 ));
             };
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let (base, password, client) = match self.upstream(ctx, Some(key)) {
+                Ok(up) => up,
+                Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE => {
+                    let pending = self.stage_offline_config(key, obj, &patch)?;
+                    return Ok(json!({
+                        "ok": true,
+                        "deferred": true,
+                        "appliedWhen": "next_wake",
+                        "pendingConfig": pending,
+                    }));
+                }
+                Err(err) => return Err(err),
+            };
             let sid = encode_seg(&key.conversation_id);
             let mut cfg = self.stored_config(key).unwrap_or_default();
             let mut handled_session_field = false;

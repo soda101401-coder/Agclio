@@ -1,5 +1,89 @@
 use super::*;
 
+impl ClaudeDriver {
+    fn stage_offline_config(&self, key: &SessionKey, requests: &[Value]) -> Value {
+        let mut pending = self
+            .store
+            .snapshot(key)
+            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let previous_mode = self.store.snapshot(key).and_then(|snap| {
+            snap.config_options
+                .into_iter()
+                .find(|opt| opt.id == "permission_mode")
+                .and_then(|opt| opt.value.as_str().map(str::to_owned))
+        });
+        for req in requests {
+            if let Some(sub) = req["subtype"].as_str().filter(|s| !s.is_empty()) {
+                pending.insert(sub.to_owned(), req.clone());
+            }
+            if req["subtype"] == "set_permission_mode" {
+                let new_mode = req["mode"].as_str().filter(|mode| *mode != "plan");
+                let prev = previous_mode.as_deref().filter(|mode| *mode != "plan");
+                if let Some(mode) = new_mode.or(prev) {
+                    self.store.apply_delta(
+                        key,
+                        SessionDelta::NativeExtPatched {
+                            patch: json!({ "previousPermissionMode": mode }),
+                        },
+                    );
+                }
+            }
+        }
+        let merged = Value::Object(pending);
+        apply_config_patch_to_store(&self.store, key, requests);
+        self.store.apply_delta(
+            key,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "pendingConfig": merged.clone() }),
+            },
+        );
+        merged
+    }
+
+    async fn flush_pending_config(&self, key: &SessionKey) {
+        let Some(pending) = self
+            .store
+            .snapshot(key)
+            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+            .and_then(|v| v.as_object().cloned())
+            .filter(|m| !m.is_empty())
+        else {
+            return;
+        };
+        let mut all_ok = true;
+        let mut confirmed_all = Vec::new();
+        for (_sub, req) in pending {
+            match self
+                .host()
+                .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                .await
+            {
+                Ok(resp) => {
+                    if let Ok(confirmed) = acknowledged_claude_control(&req, &resp) {
+                        confirmed_all.push(confirmed);
+                    }
+                }
+                Err(_) => {
+                    all_ok = false;
+                }
+            }
+        }
+        if !confirmed_all.is_empty() {
+            apply_config_patch_to_store(&self.store, key, &confirmed_all);
+        }
+        if all_ok {
+            self.store.apply_delta(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({ "pendingConfig": Value::Null }),
+                },
+            );
+        }
+    }
+}
+
 impl ProviderDriver for ClaudeDriver {
     fn id(&self) -> ProviderId {
         ProviderId::Claude
@@ -209,6 +293,10 @@ impl ProviderDriver for ClaudeDriver {
                 .hydrate_from_history_and_live(key, Some(&params), full)
                 .await;
             self.ensure_event_bridge(key).await;
+            if self.host().session_config_dir(&key.conversation_id).await.is_some() {
+                self.flush_pending_config(key).await;
+                return Ok(self.store.snapshot(key).unwrap_or(snapshot));
+            }
             Ok(snapshot)
         })
     }
@@ -272,6 +360,7 @@ impl ProviderDriver for ClaudeDriver {
                 );
             }
             self.ensure_event_bridge(key).await;
+            self.flush_pending_config(key).await;
             if let Err(error) = self.host().send_frame(&key.conversation_id, frame).await {
                 if was_running {
                     self.store.apply_delta(key, SessionDelta::NativeExtPatched {
@@ -384,11 +473,28 @@ impl ProviderDriver for ClaudeDriver {
                 } else {
                     None
                 };
-                let resp = self
+                let resp = match self
                     .host()
                     .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
                     .await
-                    .map_err(map_io_err)?;
+                    .map_err(map_io_err)
+                {
+                    Ok(r) => r,
+                    Err(err)
+                        if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE
+                            && responses.is_empty() =>
+                    {
+                        let pending = self.stage_offline_config(key, &requests);
+                        return Ok(json!({
+                            "written": false,
+                            "deferred": true,
+                            "appliedWhen": "next_wake",
+                            "requests": requests,
+                            "pendingConfig": pending,
+                        }));
+                    }
+                    Err(err) => return Err(err),
+                };
                 let confirmed = acknowledged_claude_control(req, &resp)?;
                 if confirmed["subtype"] == "set_permission_mode" {
                     let new_mode = confirmed["mode"].as_str().filter(|mode| *mode != "plan");
