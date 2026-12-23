@@ -280,12 +280,7 @@ class AcpSessionFacade private constructor(
         backend.conversations.value.filter { it.acpProvider == providerId }
             .forEach { backend.dispatchNativeAction(it.id, "close_session") }
     }
-    fun executionUnavailable(@Suppress("UNUSED_PARAMETER") id: String? = null): String? = null
-    fun canUpdateWorkspace(@Suppress("UNUSED_PARAMETER") conversationId: String): Boolean = true
-    fun updateWorkspace(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") path: String?): Boolean = true
-    fun changeWorkingDirectory(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") path: String): String? = null
-    fun supportsDirectAttachment(@Suppress("UNUSED_PARAMETER") conversationId: String, @Suppress("UNUSED_PARAMETER") mimeType: String): Boolean = true
-    fun openingSessionForFirstSend(@Suppress("UNUSED_PARAMETER") conversationId: String): AcpOpeningSession? = null
+
 
 
     fun requestContextCompaction(
@@ -338,7 +333,6 @@ class AcpSessionFacade private constructor(
         method: AcpAuthMethod? = null,
     ): String = (method?.command?.takeIf { it.isNotEmpty() } ?: provider.command).joinToString(" ")
 
-    fun prepareAgyConnection(@Suppress("UNUSED_PARAMETER") selection: String? = null) = Unit
 
     suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {
         val runtimeId = targetRuntimeId ?: RuntimeEnvironments.current(app).id
@@ -483,13 +477,7 @@ class AcpSessionFacade private constructor(
 
     suspend fun syncAgyNativeHistory(): AcpHistorySync = AcpHistorySync(0, 0, 0)
 
-    suspend fun applySelectedAgyRelease(
-        @Suppress("UNUSED_PARAMETER") origin: RuntimeEnvironmentIdentity,
-        @Suppress("UNUSED_PARAMETER") startIfStopped: Boolean = false,
-    ) = Unit
 
-    fun canReloadAgyPermissions(): Boolean = false
-    fun reloadAgyPermissions(@Suppress("UNUSED_PARAMETER") fullAccess: Boolean): Boolean = false
     fun mcpUseObservations(
         @Suppress("UNUSED_PARAMETER") runtimeId: String,
         @Suppress("UNUSED_PARAMETER") workspace: String?,

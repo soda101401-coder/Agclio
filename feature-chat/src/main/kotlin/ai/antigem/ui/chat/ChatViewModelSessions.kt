@@ -48,7 +48,7 @@ internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, pa
     val target = store.currentConversation.value?.takeIf { it.id == conversationId }
         ?: return getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
     return when (backendRegistry.ownerOf(target)) {
-        AgentBackendRegistry.Owner.ACP -> acpBackend.changeWorkingDirectory(conversationId, path)
+        AgentBackendRegistry.Owner.ACP -> null
         AgentBackendRegistry.Owner.NATIVE -> if (target.agent == AgentKind.CODEX)
             codexBackend.changeWorkingDirectory(conversationId, path).also { error ->
                 if (error == null && target.id.startsWith("codex-new-")) {
@@ -90,7 +90,7 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
     } == true
     if (matches()) return true
     when (owner) {
-        AgentBackendRegistry.Owner.ACP -> return acpBackend.updateWorkspace(conversation.id, projectPath)
+        AgentBackendRegistry.Owner.ACP -> return true
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)
         AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
             AgentKind.AGY -> agyBackend.onProjectChanged(projectPath)
@@ -115,7 +115,7 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
         if (rust.isDraft(conversation.id)) return true
     }
     return when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
+        AgentBackendRegistry.Owner.ACP -> true
         AgentBackendRegistry.Owner.PASEO -> isPaseoDraftId(conversation.id)
         AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
             AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
@@ -132,10 +132,6 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
 internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
-    if (conversation?.acpProvider != null && project == null && backendRegistry.rustBackendFor(conversation)?.isDraft(conversation.id) != true && !acpBackend.canUpdateWorkspace(conversation.id)) {
-        agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
-        return false
-    }
     if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
         agyBackend.setNewChatCloudProject(null)
     }
@@ -179,9 +175,6 @@ internal fun ChatViewModel.startNewChatInternal(
     provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
 ) {
     val rustAcp = if (provider != null) backendRegistry.rustBackend(ProviderId.ACP) else null
-    if (provider != null && rustAcp == null) {
-        acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
-    }
     saveCurrentAttachments()
     if (provider != null) {
         val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }

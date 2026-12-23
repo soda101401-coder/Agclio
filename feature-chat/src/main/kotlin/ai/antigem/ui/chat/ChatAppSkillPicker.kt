@@ -63,7 +63,7 @@ private fun ChatViewModel.appSkillTarget(context: Context): AppSkillTarget? {
     if (origin.paseo || origin.cloud || origin.localRuntimeId != runtime.id || !runtime.isInstalled) return null
     val agent = origin.agent ?: newChatAgent.value
     val attachable = if (isAcpActive) {
-        origin.conversationId?.let { acpBackend.supportsDirectAttachment(it, APP_SKILL_MIME) } == true
+        origin.conversationId != null
     } else agent in setOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.AGY)
     if (!attachable) return null
     return AppSkillTarget(origin, agent, runtime.identity, attachmentFocus())

@@ -958,6 +958,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
     internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
     internal fun dismissSideQuestion() = agyBackend.dismissSideQuestion()
+    internal fun answerPaseoPermission(
+        pending: ai.antigem.data.agent.paseo.PaseoPermission,
+        action: ai.antigem.data.agent.paseo.PaseoPermissionAction,
+    ) = paseoBackend.answerPermission(pending, action)
+    internal fun answerPaseoQuestion(
+        pending: ai.antigem.data.agent.paseo.PaseoPermission,
+        answers: Map<String, List<String>>?,
+    ) = paseoBackend.answerQuestion(pending, answers)
+    internal fun answerAcpElicitation(
+        conversationId: String,
+        requestId: String,
+        action: String,
+        content: kotlinx.serialization.json.JsonObject?,
+    ): Boolean = acpBackend.answerElicitation(conversationId, requestId, action, content)
+    internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
+    internal fun refreshPaseoTeams() = paseoBackend.refresh()
+    internal suspend fun signInAgyAcp(conversationId: String?) {
+        acpBackend.signInAgy()
+        conversationId?.let(acpBackend::ensureConnected)
+    }
+    internal val observedAgyAcpAccount get() = acpBackend.agyAcpAccount
+    internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

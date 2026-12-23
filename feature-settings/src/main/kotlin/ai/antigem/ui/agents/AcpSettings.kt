@@ -160,7 +160,6 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
             onSelect = { id ->
                 preferences.select(agent, id)
                 selected = id
-                if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
             },
         )
         val guide = builtInAcpDownloadInfo(agent)
@@ -594,16 +593,13 @@ fun AgyAcpPermissionControl() {
     if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
-    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val fullAccess by preferences.agyFullAccessState.collectAsState()
-    val sessions by backend.sessions.collectAsState()
-    val canChange = sessions.let { backend.canReloadAgyPermissions() }
+    val canChange = false
     var confirmEnable by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun apply(value: Boolean) {
-        error = if (backend.reloadAgyPermissions(value)) null
-            else context.getString(R.string.agclio_acp_detail_finish_tasks)
+    fun apply(@Suppress("UNUSED_PARAMETER") value: Boolean) {
+        error = context.getString(R.string.agclio_acp_detail_finish_tasks)
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

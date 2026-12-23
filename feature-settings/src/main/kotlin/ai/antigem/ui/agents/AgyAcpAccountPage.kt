@@ -385,10 +385,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         enabled = !busy && terminal == null,
                         onClick = {
                             run {
-                                backend.applySelectedAgyRelease(
-                                    runtime.identity,
-                                    startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true
-                                )
                                 LocalCliJobs.markAgyActivationApplied(runtime.id)
                                 backend.probeAgyAccount(targetRuntimeId = runtime.id)
                             }

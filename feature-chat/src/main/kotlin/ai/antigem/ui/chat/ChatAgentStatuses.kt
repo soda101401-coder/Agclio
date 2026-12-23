@@ -309,9 +309,9 @@ internal fun rememberChatAgentStatuses(
         ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp"
     val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
-    val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsStateWithLifecycle()
+    val observedAgyAcpAccount by viewModel.observedAgyAcpAccount.collectAsStateWithLifecycle()
     val focusedAgyAcpAccount by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
-    val agyAcpLoginUrl by viewModel.acpBackend.agyLoginUrl.collectAsStateWithLifecycle()
+    val agyAcpLoginUrl by viewModel.observedAgyAcpLoginUrl.collectAsStateWithLifecycle()
     var agyAcpSigningIn by remember { mutableStateOf(false) }
     val agyAcpLoginScope = rememberCoroutineScope()
     LaunchedEffect(agyAcpSigningIn, agyAcpLoginUrl) {
@@ -323,8 +323,7 @@ internal fun rememberChatAgentStatuses(
             agyAcpSigningIn = true
             agyAcpLoginScope.launch {
                 try {
-                    viewModel.acpBackend.signInAgy()
-                    currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
+                    viewModel.signInAgyAcp(currentConv?.id)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

@@ -207,7 +207,7 @@ internal fun ChatHistoryDrawerHost(
                 paseoConnected = paseoConnected,
                 paseoDirectoryReady = paseoDirectoryReady,
                 paseoError = paseoError,
-                onRefreshTeams = viewModel.paseoBackend::refresh,
+                onRefreshTeams = viewModel::refreshPaseoTeams,
                 onOpenPaseoSettings = { onOpenPaseoSettings(); scope.launch { drawerState.close() } },
                 onNewTeamChat = {
                     val agent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }

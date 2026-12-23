@@ -48,7 +48,7 @@ internal fun rememberChatLinkHandlers(
     val activeIdeProject by IdeDaemonManager.activeProject.collectAsState()
     val cloudProjectsForLinks by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsState()
     val linkRuntimeId = currentConv?.let { conversation ->
-        if (conversation.paseo) viewModel.paseoBackend.fileRuntimeId(conversation.id)
+        if (conversation.paseo) null
         else viewModel.workspaceRuntimeId(conversation)
     }
     val localFileLinks = currentConv?.let { !it.isCloud && (!it.paseo || linkRuntimeId != null) } == true &&

@@ -533,7 +533,6 @@ class PaseoV2Controller(
         @Suppress("UNUSED_PARAMETER") key: String,
         @Suppress("UNUSED_PARAMETER") value: Any,
     ) = Unit
-    fun fileRuntimeId(@Suppress("UNUSED_PARAMETER") conversationId: String): String? = null
 
     fun close() = Unit
 

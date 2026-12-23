@@ -171,7 +171,6 @@ internal fun AcpBuiltInModesCard(
                         onSelect = { id ->
                             preferences.select(agent, id)
                             selected = id
-                            if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
                         },
                     )
 

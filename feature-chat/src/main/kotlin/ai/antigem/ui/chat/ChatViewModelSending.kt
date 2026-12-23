@@ -125,9 +125,7 @@ internal fun ChatViewModel.sendMessageImpl(
     val runtimeIdentity = origin.localRuntimeId?.let { RuntimeEnvironments.current(app).identity }
     // Capture this particular attempt before suspending for uploads; a replacement
     // or a later reconnect must not receive the already-submitted message.
-    val opening = if (allowAcpConnectionWait && origin.acpProvider != null) {
-        origin.conversationId?.let { acpBackend.openingSessionForFirstSend(it) }
-    } else null
+    val opening: AcpOpeningSession? = null
     val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
     val acpUploadKey = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpUploadKey != null && acpUploadKey in pendingAcpUploads) {

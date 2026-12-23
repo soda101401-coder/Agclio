@@ -145,7 +145,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             if (attachmentFocus() != focus || !sameDestination()) return
             if (shrunk != null) {
                 // Use negotiated native image input; stage only when capability is unavailable.
-                if (isAcpActive && focus.first?.let { acpBackend.supportsDirectAttachment(it, shrunk.mimeType) } != true) {
+                if (isAcpActive && focus.first == null) {
                     val imageBase64 = withContext(Dispatchers.IO) {
                         android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
                     }
@@ -198,7 +198,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
         val origin = currentSendOrigin()
         val directText = !origin.cloud &&
             ai.antigem.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
-            if (isAcpActive) origin.conversationId?.let { acpBackend.supportsDirectAttachment(it, mimeType) } == true
+            if (isAcpActive) origin.conversationId != null
             else origin.agent in setOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
         if (directText && fileSize <= ai.antigem.data.files.AttachedFiles.INLINE_TEXT_BYTES) {
             val bytes = withContext(Dispatchers.IO) {

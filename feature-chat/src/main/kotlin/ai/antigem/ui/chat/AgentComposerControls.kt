@@ -342,7 +342,7 @@ internal fun AgentComposerRequests(
         state.isPaseoChat -> remember(state.activeConversationKey, currentConv?.agent, state.paseoPermission, viewModel, locales) {
             listOfNotNull(state.paseoPermission?.takeUnless { it.isQuestion }?.let { pending ->
                 pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources) { action ->
-                    viewModel.paseoBackend.answerPermission(pending, action)
+                    viewModel.answerPaseoPermission(pending, action)
                 }
             })
         }
@@ -534,9 +534,9 @@ internal fun AgentComposerRequests(
                         val answers = form.questionnaire.questions.zip(responses).associate { (q, r) ->
                             q.id to (r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() }))
                         }
-                        viewModel.paseoBackend.answerQuestion(pending, answers)
+                        viewModel.answerPaseoQuestion(pending, answers)
                     },
-                    onDismiss = { viewModel.paseoBackend.answerQuestion(pending, null) },
+                    onDismiss = { viewModel.answerPaseoQuestion(pending, null) },
                     submitting = pending.responding,
                     dismissLabel = form.dismissLabel,
                 )
@@ -546,7 +546,7 @@ internal fun AgentComposerRequests(
                     subtitle = stringResource(R.string.agclio_chat_native_question_unsupported),
                     actions = {
                         ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !pending.responding,
-                            onClick = { viewModel.paseoBackend.answerQuestion(pending, null) })
+                            onClick = { viewModel.answerPaseoQuestion(pending, null) })
                     }
                 ) {}
             }
@@ -604,7 +604,7 @@ internal fun AgentComposerRequests(
                 it != acpSessionId
             }
             if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
-                viewModel.acpBackend.answerElicitation(id, question.id, action, content)
+                viewModel.answerAcpElicitation(id, question.id, action, content)
             }
         }
     }

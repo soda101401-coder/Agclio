@@ -95,7 +95,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
         lastSlashRefresh = now
         when {
-            currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
+            currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel::ensureAcpConnected)
             isClaudeChat -> claudeBackend.refreshInfoForChat()
             isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
