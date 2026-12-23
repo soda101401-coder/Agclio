@@ -228,20 +228,9 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let codex = self.resolve_codex(ctx)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Cancelling,
-                        active_turn_id: self
-                            .store
-                            .snapshot(key)
-                            .and_then(|s| s.run_state.active_turn_id),
-                        status_text: Some("Cancelling".to_owned()),
-                        error: None,
-                    },
-                },
-            );
+            let turn = self.store.inspect_snapshot(key, |snap| {
+                (snap.revision, snap.run_state.active_turn_id.clone())
+            });
             let deadline = Instant::now() + Duration::from_secs(30);
             let reply = codex_stdio::session_routes::cancel_turn(
                 &codex,
@@ -255,12 +244,28 @@ impl ProviderDriver for CodexDriver {
                 ));
             }
             if reply["result"]["status"].as_str() == Some("alreadyIdle") {
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState::default(),
-                    },
-                );
+                if let Some((revision, _)) = turn {
+                    self.store.apply_delta_if(
+                        key,
+                        SessionDelta::RunStateChanged {
+                            run_state: RunState::default(),
+                        },
+                        |snapshot| {
+                            snapshot.is_some_and(|snap| {
+                                snap.revision == revision
+                                    && matches!(
+                                        snap.run_state.phase,
+                                        RunPhase::Starting
+                                            | RunPhase::Running
+                                            | RunPhase::WaitingApproval
+                                            | RunPhase::Cancelling
+                                    )
+                            })
+                        },
+                    );
+                }
+            } else {
+                self.store.mark_turn_cancelling(key, turn);
             }
             Ok(reply)
         })
