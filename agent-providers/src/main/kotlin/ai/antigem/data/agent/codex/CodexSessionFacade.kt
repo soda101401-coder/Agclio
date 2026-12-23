@@ -12,6 +12,7 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto

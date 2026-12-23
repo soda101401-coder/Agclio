@@ -107,9 +107,9 @@ internal fun CodexSessionFacade.validateExecutionDirectory(conversation: Convers
 }
 
 internal suspend fun CodexSessionFacade.ensureMemoryMcpAttached(binding: RustCodexRuntime.Binding?): Result<Boolean> = runCatching {
-    if (ai.antigem.data.remote.AuthPreferences.isRemoteEndpoint()) return@runCatching false
+    if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) return@runCatching false
     val configured = configuredMcpServers(binding).getOrThrow()
-    val existing = configured[ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME] as? JsonObject
+    val existing = configured[ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME] as? kotlinx.serialization.json.JsonObject
     val runtimeId = binding?.runtime?.id
         ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
     ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(

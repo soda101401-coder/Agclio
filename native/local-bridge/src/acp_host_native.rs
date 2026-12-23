@@ -449,7 +449,7 @@ mod tests {
     fn cold_binding_disallows_other_profiles_runtimes_providers_and_workspaces() {
         let (_, shutdown) = watch::channel(false);
         let host = Host::new("/unused".into(), shutdown);
-        let (input, _) = mpsc::channel(super::STDIN_CHANNEL_CAPACITY);
+        let (input, _) = mpsc::channel(crate::acp_host::STDIN_CHANNEL_CAPACITY);
         let (stop, _) = watch::channel(false);
         let mut ch = LiveChannel::new("execution-1".into(), "profile-a".into(), input);
         ch.native = Some(Owner {

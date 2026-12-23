@@ -63,7 +63,7 @@ internal fun CodexSessionFacade.sessionControlsKey(threadId: String): CodexSessi
     val owner = if (client.usesRustRuntime()) {
         val runtime = nativeRuntimeId(threadId) ?: return null
         RustCodexRuntime.existingBinding(application, runtime)?.bindingId ?: return null
-    } else "remote:${ai.antigem.data.remote.AuthPreferences.currentBridgeHttpUrl}"
+    } else "remote:${ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl}"
     return CodexSessionControlsKey(threadId, owner)
 }
 
@@ -85,7 +85,7 @@ internal fun CodexSessionFacade.rememberCodexSessionControls(
     threadId: String, raw: JsonObject?, binding: RustCodexRuntime.Binding?,
 ) {
     if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
-    val key = CodexSessionControlsKey(threadId, binding?.bindingId ?: "remote:${ai.antigem.data.remote.AuthPreferences.currentBridgeHttpUrl}")
+    val key = CodexSessionControlsKey(threadId, binding?.bindingId ?: "remote:${ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl}")
     sessionControls.update { active ->
         val next = mergeCodexSessionControls(active[key], raw)
         if (next == null || next == active[key]) active

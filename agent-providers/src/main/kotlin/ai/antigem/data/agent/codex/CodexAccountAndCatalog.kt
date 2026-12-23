@@ -260,7 +260,7 @@ internal fun CodexSessionFacade.finishSuccessfulLogin(binding: RustCodexRuntime.
             refreshAccountOn(binding, origin)
             if (origin == defaultAccountScope() && controlsDefault(binding)) refreshModels()
         }
-        rustBackend.refreshConversations()
+        rustBackend.refreshSessions()
     }
 }
 
