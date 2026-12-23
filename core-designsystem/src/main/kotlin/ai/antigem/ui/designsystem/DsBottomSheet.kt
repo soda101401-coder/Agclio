@@ -111,7 +111,7 @@ fun DsSheetScrollColumn(
     }
     val base = LocalDsSheetContainerColor.current ?: dsGroupedCanvasColor()
     // Record the sheet surface for edge blur without painting another fill over the live body.
-    DsMaterialHost(sourceFill = base) {
+    DsMaterialHost(sourceFill = base, provideWindowBackdrop = false) {
         Box(modifier.fillMaxWidth()) {
             val source = Modifier.dsMaterialSource()
             DsClearMaterialBackdrop {
