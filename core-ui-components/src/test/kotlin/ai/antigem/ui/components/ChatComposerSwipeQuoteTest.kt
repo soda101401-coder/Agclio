@@ -63,21 +63,15 @@ class ChatComposerSwipeQuoteTest {
     }
 
     @Test fun updateSnippetReplacesOnlyQuotedSpanAndTracksOriginal() {
-        val quote = ChatComposerSwipeQuote(4, encoded, "selected
-another line")
+        val quote = ChatComposerSwipeQuote(4, encoded, "selected\nanother line")
         val text = "prev" + encoded + "reply"
         val state = TextFieldState(text, TextRange(text.length))
         val updated = quote.updateSnippet(state, "trimmed quote")
         assertTrue(updated != null)
-        assertEquals("prev
-
-> trimmed quote
-
-reply", state.text.toString())
+        assertEquals("prev\n\n> trimmed quote\n\nreply", state.text.toString())
         assertTrue(updated!!.matches(state.text))
         assertTrue(updated.isModified)
-        assertEquals("selected
-another line", updated.originalSnippet)
+        assertEquals("selected\nanother line", updated.originalSnippet)
         val restored = updated.updateSnippet(state, updated.originalSnippet)
         assertTrue(restored != null)
         assertEquals(text, state.text.toString())

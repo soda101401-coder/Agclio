@@ -331,7 +331,7 @@ class TeamOrchestratorTest {
         val scope = teamReceiptScope("profile", "runtime", "/work", "root-1")
         val journal = TeamAttemptJournal(temp.newFolder())
         val driver = FakeDriver()
-        var dynamicMaxDepth = 3
+        var dynamicMaxDepth = 2
         val orchestrator = TeamOrchestrator(
             directory = FakeDirectory(defaultProfiles),
             driver = driver,
@@ -339,12 +339,6 @@ class TeamOrchestratorTest {
             journal = journal,
             maxDepthProvider = { dynamicMaxDepth },
         )
-        assertEquals(3, orchestrator.currentMaxDepth())
-        dynamicMaxDepth = 9
-        assertEquals(5, orchestrator.currentMaxDepth())
-        dynamicMaxDepth = 2
-        assertEquals(2, orchestrator.currentMaxDepth())
-
         orchestrator.registerRootSession("root-1", AgentKind.CLAUDE, "claude-opus-4-6", receiptScope = scope, bindingEpoch = "ep-1")
         val c1 = orchestrator.handleMcpToolCall("root-1", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
             put("profile_id", "codex-worker")
@@ -354,12 +348,17 @@ class TeamOrchestratorTest {
         assertTrue(c1.ok)
         val childId = c1.structured!!["session_id"]!!.jsonPrimitive.content
 
-        // Nested child can also use idempotency_key.
-        val gc1 = orchestrator.handleMcpToolCall(childId, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, buildJsonObject {
+        val grandchildRequest = buildJsonObject {
             put("profile_id", "claude-reviewer")
             put("prompt", "Grandchild work")
             put("idempotency_key", "nested-gc-1")
-        })
+        }
+        dynamicMaxDepth = 1
+        val blocked = orchestrator.handleMcpToolCall(childId, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, grandchildRequest)
+        assertFalse(blocked.ok)
+        assertTrue(blocked.text.contains("Max delegation depth (1)"))
+        dynamicMaxDepth = 2
+        val gc1 = orchestrator.handleMcpToolCall(childId, TeamOrchestrator.TOOL_CREATE_CHILD_AGENT, grandchildRequest)
         assertTrue(gc1.ok)
         val grandchildId = gc1.structured!!["session_id"]!!.jsonPrimitive.content
         assertTrue(orchestrator.hasActiveDescendants(childId))

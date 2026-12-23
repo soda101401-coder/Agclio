@@ -30,9 +30,10 @@ class DshTurnCostProjectionTest {
         val transcript = completedHistory()
         val usd = transcript.toChatMessagesImpl(pricing).single()
         val cny = transcript.toChatMessagesImpl(pricing.copy(currency = "CNY", language = "zh")).single()
-        check(cny.tokenUsage?.costCurrency == "CNY")
-        check(cny.tokenUsage.costDetail?.contains("估算") == true)
-        check(cny.tokenUsage.costUsd != usd.tokenUsage?.costUsd)
+        val cnyUsage = checkNotNull(cny.tokenUsage)
+        check(cnyUsage.costCurrency == "CNY")
+        check(cnyUsage.costDetail?.contains("估算") == true)
+        check(cnyUsage.costUsd != usd.tokenUsage?.costUsd)
         val pro = transcript.toChatMessagesImpl(pricing.copy(fallbackModelId = "deepseek-v4-pro")).single()
         check(pro.tokenUsage?.costUsd != usd.tokenUsage?.costUsd)
 
@@ -67,9 +68,9 @@ class DshTurnCostProjectionTest {
         )
         val peak = cached.enrichPrefix(pricing) { timestamp }.single()
         val offPeak = cached.enrichPrefix(pricing) { timestamp + 10 * 3_600_000L }.single()
-        check(peak.tokenUsage?.costUsd != null)
-        check(offPeak.tokenUsage?.costUsd != null)
-        check(peak.tokenUsage.costUsd != offPeak.tokenUsage.costUsd)
+        val peakCost = checkNotNull(peak.tokenUsage?.costUsd)
+        val offPeakCost = checkNotNull(offPeak.tokenUsage?.costUsd)
+        check(peakCost != offPeakCost)
     }
 
     private fun completedHistory() = DshTranscript("history").apply {

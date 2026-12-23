@@ -97,7 +97,7 @@ class ChatTailWorkingRowTest {
     @Test fun liveToolRecordsKeepTheSameTailStatusUntilTheRunEnds() {
         val user = message("user")
         val run = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.RUNNING_COMMAND)
-        val first = ToolCall(id = "A", toolType = ToolType.BASH, status = "RUNNING")
+        val first = ToolCall(id = "A", toolType = ToolType.BASH, command = "", status = "RUNNING")
         val second = first.copy(id = "B")
         val tools = listOf(first, second).map { tool ->
             StructuredBlock.ToolExecution(
@@ -147,7 +147,7 @@ class ChatTailWorkingRowTest {
         val doneThought = liveThought.copy(durationMs = 1200L, isStreaming = false)
         val runningEdit = StructuredBlock.ToolExecution(
             id = "e1", toolCallId = "e1", nativeEventId = "e1",
-            toolCall = ToolCall(id = "e1", toolType = ToolType.EDIT_FILE, status = "RUNNING")
+            toolCall = ToolCall(id = "e1", toolType = ToolType.EDIT_FILE, command = "", status = "RUNNING")
         )
         val mixedFeed = applyDisplayPolicyAndFolding(
             listOf(ChatFeedItem.User(user), doneThought) + ChatFeedCache.getOrParse(
