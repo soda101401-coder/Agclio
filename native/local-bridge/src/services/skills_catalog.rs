@@ -302,14 +302,26 @@ fn list(home: &Layout, agent: &str) -> io::Result<Value> {
                 let text = match read_small(&plugin.join("plugin.json"), 256 * 1024) {
                     Ok(text) => text,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        eprintln!("[skills_catalog] skipping unreadable plugin manifest for {id}: {e}");
+                        continue;
+                    }
                 };
-                let manifest: Value = serde_json::from_str(&text).map_err(io::Error::other)?;
+                let manifest: Value = match serde_json::from_str(&text) {
+                    Ok(value) => value,
+                    Err(e) => {
+                        eprintln!("[skills_catalog] skipping malformed plugin.json for {id}: {e}");
+                        continue;
+                    }
+                };
                 (manifest["name"].as_str().unwrap_or_default().to_owned(),
                     manifest["description"].as_str().unwrap_or_default().to_owned(), "plugin")
             },
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+            Err(e) => {
+                eprintln!("[skills_catalog] skipping unreadable SKILL.md for {id}: {e}");
+                continue;
+            }
         };
         if name.is_empty() { name = id.clone(); }
         let source = read_small(&path.join(".antigem-source.json"), 64 * 1024).ok()

@@ -8,11 +8,13 @@ use super::types::{now_ms, valid_profile, ProviderId};
 use crate::services::storage::resolve_profile;
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+
+const SIGNING_IN_TTL_MS: i64 = 5 * 60 * 1000;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -172,7 +174,10 @@ impl AuthCatalog {
 
     pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
         let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
-        guard.get(&(profile.to_owned(), provider)).cloned()
+        guard
+            .get(&(profile.to_owned(), provider))
+            .cloned()
+            .map(normalize_signing_in_timeout)
     }
 
     pub fn get_or_unknown(&self, profile: &str, provider: ProviderId) -> ProviderAuthStatus {
@@ -192,7 +197,7 @@ impl AuthCatalog {
         let mut items: Vec<ProviderAuthStatus> = guard
             .iter()
             .filter(|((p, _), _)| p == profile)
-            .map(|(_, v)| v.clone())
+            .map(|(_, v)| normalize_signing_in_timeout(v.clone()))
             .collect();
         items.sort_by(|a, b| a.provider.as_str().cmp(b.provider.as_str()));
         items
@@ -202,6 +207,7 @@ impl AuthCatalog {
         if status.updated_at_ms <= 0 {
             status.updated_at_ms = now_ms();
         }
+        status.native_ext = scrub_native_ext(status.native_ext);
         let key = (status.profile.clone(), status.provider);
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.insert(key, status.clone());
@@ -230,8 +236,10 @@ impl AuthCatalog {
                     entry.plan = None;
                     entry.balance = None;
                     entry.quotas.clear();
+                    entry.auth_mode = None;
                     entry.login_url = None;
                     entry.error = None;
+                    entry.native_ext = Value::Null;
                 }
                 _ => {}
             }
@@ -272,7 +280,7 @@ impl AuthCatalog {
     ) -> ProviderAuthStatus {
         let mut next = ProviderAuthStatus::unknown(profile, provider);
         next.phase = AuthPhase::SignedOut;
-        next.native_ext = native_ext.unwrap_or(Value::Null);
+        next.native_ext = native_ext.map(scrub_native_ext).unwrap_or(Value::Null);
         next.updated_at_ms = now_ms();
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.insert((profile.to_owned(), provider), next.clone());
@@ -296,8 +304,50 @@ fn non_empty(raw: String) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
+fn normalize_signing_in_timeout(mut status: ProviderAuthStatus) -> ProviderAuthStatus {
+    if status.phase == AuthPhase::SigningIn
+        && now_ms().saturating_sub(status.updated_at_ms) > SIGNING_IN_TTL_MS
+    {
+        status.phase = AuthPhase::Error;
+        status.login_url = None;
+        status.error = Some("Sign-in timed out".to_owned());
+    }
+    status
+}
+
+fn is_sensitive_ext_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    [
+        "token",
+        "secret",
+        "password",
+        "api_key",
+        "apikey",
+        "authorization",
+        "cookie",
+        "credential",
+        "private_key",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn scrub_native_ext(value: Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .filter(|(k, _)| !is_sensitive_ext_key(k))
+                .map(|(k, v)| (k, scrub_native_ext(v)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(scrub_native_ext).collect()),
+        other => other,
+    }
+}
+
 fn merge_native_ext(target: &mut Value, patch: Value) {
-    match (target, patch) {
+    let sanitized = scrub_native_ext(patch);
+    match (target, sanitized) {
         (slot, Value::Null) => *slot = Value::Null,
         (Value::Object(dst), Value::Object(src)) => {
             for (k, v) in src {
@@ -310,6 +360,15 @@ fn merge_native_ext(target: &mut Value, patch: Value) {
         }
         (slot, other) => *slot = other,
     }
+}
+
+fn no_store_response(body: Value) -> Response {
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store, private")],
+        Json(body),
+    )
+        .into_response()
 }
 
 fn resolve_request_profile(
@@ -360,7 +419,7 @@ async fn get_auth_status(
     } else {
         json!({ "success": true, "profile": profile, "statuses": statuses })
     };
-    Json(body).into_response()
+    no_store_response(body)
 }
 
 async fn post_auth_status(
@@ -372,7 +431,7 @@ async fn post_auth_status(
         return bad_request("Invalid profile");
     };
     let status = catalog.apply_update(&profile, req);
-    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
 }
 
 async fn post_auth_login(
@@ -384,7 +443,7 @@ async fn post_auth_login(
         return bad_request("Invalid profile");
     };
     let status = catalog.begin_login(&profile, req);
-    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
 }
 
 async fn post_auth_logout(
@@ -396,7 +455,7 @@ async fn post_auth_logout(
         return bad_request("Invalid profile");
     };
     let status = catalog.logout(&profile, req.provider, req.native_ext);
-    Json(json!({ "success": true, "profile": profile, "status": status })).into_response()
+    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
 }
 
 #[cfg(test)]

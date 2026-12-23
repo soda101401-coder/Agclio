@@ -128,7 +128,13 @@ impl ControlHost {
         status_query(self.clone(),plan).await
     }
     pub(crate) async fn logout(&self,plan:Plan)->io::Result<Value> {
-        let _permit=self.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        // ACP v2 / Codex pattern: logout preemptively cancels any pending login
+        // rather than failing behind a 900s interactive OAuth semaphore.
+        let _ = self.cancel_login_flow(None).await;
+        let _permit = timeout(Duration::from_secs(5), self.gate.clone().acquire_owned())
+            .await
+            .map_err(|_| invalid("Claude management busy"))?
+            .map_err(|_| invalid("Claude management closed"))?;
         if *self.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
         let (code,_)=cli(self,&plan,&["auth","logout"],Duration::from_secs(30)).await?;
         if code!=0{return Err(invalid("Native Claude logout failed"));}
@@ -168,8 +174,34 @@ struct Login {
     error:Option<String>,
     manual:String,
     automatic:String,
+    expected_state:Option<String>,
     started:Instant,
     code_sent:bool,
+}
+
+fn extract_oauth_state(manual: &str, automatic: &str) -> Option<String> {
+    for raw in [manual, automatic] {
+        if let Ok(parsed) = url::Url::parse(raw) {
+            if let Some((_, val)) = parsed.query_pairs().find(|(k, _)| k == "state") {
+                if !val.is_empty() {
+                    return Some(val.into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn state_matches_constant_time(expected: &str, actual: &str) -> bool {
+    let (a, b) = (expected.as_bytes(), actual.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 impl Login {
     fn value(&self)->Value {
@@ -250,7 +282,8 @@ async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
         return Err(e)
     }};
     let id=generation();
-    let entry=Login{id,method:req.method,proc:Some(proc.clone()),state:"pending",error:None,manual,automatic,started:Instant::now(),code_sent:false};
+    let expected_state=extract_oauth_state(&manual,&automatic);
+    let entry=Login{id,method:req.method,proc:Some(proc.clone()),state:"pending",error:None,manual,automatic,expected_state,started:Instant::now(),code_sent:false};
     let value=entry.value();
     *host.login.lock().await=Some(entry);
     tokio::spawn(async move {
@@ -299,6 +332,11 @@ async fn submit_code(host:ControlHost,id:u64,code:String)->io::Result<Value> {
         let mut login=host.login.lock().await;
         let entry=login.as_mut().filter(|v|v.id==id && v.state=="pending" && !v.code_sent && v.started.elapsed()<LOGIN_TIMEOUT)
             .ok_or_else(||invalid("Claude login is expired, completed or already submitted"))?;
+        if let Some(expected) = entry.expected_state.as_deref() {
+            if !state.is_empty() && !state_matches_constant_time(expected, state) {
+                return Err(invalid("Claude OAuth state mismatch"));
+            }
+        }
         entry.code_sent=true;
         entry.proc.clone().ok_or_else(||invalid("Claude login process missing"))?
     };

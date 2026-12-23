@@ -48,11 +48,17 @@ impl AccountScope {
     }
     fn root(&self) -> io::Result<PathBuf> {
         let _ = directory(&self.home, false)?;
-        Ok(self.home.join(".gemini"))
+        if self.profile.is_empty() || self.profile == "default" {
+            Ok(self.home.join(".gemini"))
+        } else {
+            let slug = hex::encode(&Sha256::digest(self.profile.as_bytes())[..8]);
+            Ok(self.home.join(".gemini").join("profiles").join(slug))
+        }
     }
     pub(crate) fn live_token_stamp(&self) -> Option<(u64, i64, i64, u64)> {
         use std::os::unix::fs::MetadataExt;
-        let meta = fs::symlink_metadata(self.home.join(".gemini").join(LIVE)).ok()?;
+        let root = self.root().ok()?;
+        let meta = fs::symlink_metadata(root.join(LIVE)).ok()?;
         Some((meta.ino(), meta.mtime(), meta.mtime_nsec(), meta.size()))
     }
 }
@@ -569,5 +575,21 @@ mod tests {
         let restored = clean(account.token().clone());
         assert!(restored.get("writer_id").is_none());
         assert_eq!(restored["extra"], true);
+    }
+
+    #[test]
+    fn non_default_profiles_use_isolated_roots_and_stamps() {
+        let dir = tempfile::tempdir().unwrap();
+        let default_scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let work_scope = AccountScope::for_profile(dir.path().to_path_buf(), "work".into()).unwrap();
+        let personal_scope = AccountScope::for_profile(dir.path().to_path_buf(), "personal".into()).unwrap();
+        assert_eq!(default_scope.root().unwrap(), dir.path().join(".gemini"));
+        assert_ne!(work_scope.root().unwrap(), default_scope.root().unwrap());
+        assert_ne!(work_scope.root().unwrap(), personal_scope.root().unwrap());
+        let token = json!({"id_token_email":"work@example.invalid","token":{"refresh_token":"r-work"}});
+        write(&work_scope.root().unwrap().join(LIVE), &token).unwrap();
+        assert!(work_scope.live_token_stamp().is_some());
+        assert!(personal_scope.live_token_stamp().is_none());
+        assert!(default_scope.live_token_stamp().is_none());
     }
 }

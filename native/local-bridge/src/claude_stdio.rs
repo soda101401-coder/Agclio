@@ -389,32 +389,32 @@ fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
     Ok(path)
 }
 impl Instance {
-    async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
-        if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err(invalid("Conflicting Claude execution records"));}
-        let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false)?)}else{plan.execution_id.as_deref().map(execution_record).transpose()?};
+    async fn start(core: &FsPath, id: &str, mut plan: Launch) -> Result<Self, (io::Error, bool)> {
+        if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err((invalid("Conflicting Claude execution records"), false));}
+        let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false).map_err(|e|(e,false))?)}else{plan.execution_id.as_deref().map(execution_record).transpose().map_err(|e|(e,false))?};
         let official_config=if !plan.model.as_deref().is_some_and(|m|m.starts_with('@')) {plan.provider_config.as_ref().map(|p|p.host_config_path().to_owned())}else{None};
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
-            let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
-            let (raw,overlay,env)=mapping.prepare(model,id,plan.android_local())?;
+            let mapping=plan.provider_config.as_ref().ok_or_else(||(invalid("Claude custom provider mapping missing"), false))?;
+            let (raw,overlay,env)=mapping.prepare(model,id,plan.android_local()).map_err(|e|(e,false))?;
             plan.model=Some(raw);
             if plan.execution_id.is_none(){plan.env.extend(env);}
             Some(overlay)
         } else {None};
-        let pending=native_history::pending_launch(&mut plan,id)?;
-        let frame = plan.frame(id,overlay.as_ref().map(|v|v.guest.as_str()))?;
+        let pending=native_history::pending_launch(&mut plan,id).map_err(|e|(e,false))?;
+        let frame = plan.frame(id,overlay.as_ref().map(|v|v.guest.as_str())).map_err(|e|(e,false))?;
         if plan.fork_from.is_some() || plan.resume_session_at.is_some() {
-            native_history::validate_resume(&plan,id)?;
+            native_history::validate_resume(&plan,id).map_err(|e|(e,false))?;
         }
         if let Some((marker,at))=&pending {
-            if at.is_empty(){native_history::backup_first_prompt(&plan,id,marker)?;}
+            if at.is_empty(){native_history::backup_first_prompt(&plan,id,marker).map_err(|e|(e,false))?;}
         }
-        let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+        let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose().map_err(|e|(e,false))?;
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
-        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await?;
+        let instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await.map_err(|e|(e,false))?;
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
-                let _=instance.stop().await;
-                return Err(error);
+                let cleanup_uncertain = instance.stop().await.is_err();
+                return Err((error, cleanup_uncertain));
             }
         }
         Ok(instance)
@@ -742,9 +742,11 @@ impl Host {
         let started = Instance::start(&self.core, &id, plan).await;
         let instance = match started {
             Ok(instance) => instance,
-            Err(error) => {
+            Err((error, cleanup_uncertain)) => {
                 self.starting.lock().await.remove(&id);
-                self.cleanup_unknown.store(true, Ordering::Release);
+                if cleanup_uncertain {
+                    self.cleanup_unknown.store(true, Ordering::Release);
+                }
                 return Err(error);
             }
         };

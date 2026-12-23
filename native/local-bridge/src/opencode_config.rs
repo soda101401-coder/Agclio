@@ -282,17 +282,86 @@ fn update_provider(previous: Value, p: &Value) -> Value {
     next["models"] = Value::Object(models);
     next
 }
+const REDACTED_SECRET: &str = "[REDACTED]";
+
+fn is_env_indirection(value: &str) -> bool {
+    let trimmed = value.trim();
+    (trimmed.starts_with("{env:") && trimmed.ends_with('}'))
+        || (trimmed.starts_with("${") && trimmed.ends_with('}'))
+}
+
+fn redact_secret_map(value: &Value) -> Value {
+    let Some(map) = value.as_object() else {
+        return value.clone();
+    };
+    let mut out = Map::new();
+    for (k, v) in map {
+        let redacted = match v.as_str() {
+            Some(s) if s.is_empty() || is_env_indirection(s) => Value::String(s.to_owned()),
+            Some(_) => Value::String(REDACTED_SECRET.to_owned()),
+            None => Value::String(REDACTED_SECRET.to_owned()),
+        };
+        out.insert(k.clone(), redacted);
+    }
+    Value::Object(out)
+}
+
+fn redact_mcp_servers(servers: &Value) -> Value {
+    let Some(map) = servers.as_object() else {
+        return json!({});
+    };
+    let mut out = Map::new();
+    for (id, entry) in map {
+        let mut sanitized = entry.clone();
+        if let Some(obj) = sanitized.as_object_mut() {
+            for field in ["headers", "environment"] {
+                if let Some(raw) = obj.get(field).cloned() {
+                    obj.insert(field.to_owned(), redact_secret_map(&raw));
+                }
+            }
+        }
+        out.insert(id.clone(), sanitized);
+    }
+    Value::Object(out)
+}
+
+fn restore_redacted_map(previous_map: Option<&Map<String, Value>>, incoming: &Value) -> Value {
+    let Some(map) = incoming.as_object() else {
+        return incoming.clone();
+    };
+    let mut out = Map::new();
+    for (k, v) in map {
+        if v.as_str() == Some(REDACTED_SECRET) {
+            if let Some(prev_val) = previous_map.and_then(|m| m.get(k)) {
+                out.insert(k.clone(), prev_val.clone());
+                continue;
+            }
+        }
+        out.insert(k.clone(), v.clone());
+    }
+    Value::Object(out)
+}
+
 fn update_mcp_server(previous: Option<&Value>, patch: Value) -> io::Result<Value> {
     let fields = patch.as_object().ok_or_else(|| err("Invalid MCP server configuration"))?;
     let kind = fields.get("type").and_then(Value::as_str).ok_or_else(|| err("Missing MCP transport"))?;
     if !matches!(kind, "local" | "remote") { return Err(err("Invalid MCP transport")); }
-    let mut next = previous.and_then(Value::as_object).cloned().unwrap_or_default();
+    let prev_obj = previous.and_then(Value::as_object);
+    let mut next = prev_obj.cloned().unwrap_or_default();
     // Remove transport-specific fields only if they cannot apply to the selected transport.
     let incompatible: &[&str] = if kind == "local" { &["url", "headers", "oauth"] } else { &["command", "environment", "cwd"] };
     for key in incompatible { next.remove(*key); }
     // An omitted editable map means the user cleared it; unknown native fields stay intact.
-    next.remove(if kind == "local" { "environment" } else { "headers" });
-    for (key, value) in fields { next.insert(key.clone(), value.clone()); }
+    let map_field = if kind == "local" { "environment" } else { "headers" };
+    let prev_secret_map = prev_obj.and_then(|o| o.get(map_field)).and_then(Value::as_object);
+    next.remove(map_field);
+    for (key, value) in fields {
+        if key == map_field {
+            next.insert(key.clone(), restore_redacted_map(prev_secret_map, value));
+        } else {
+            next.insert(key.clone(), value.clone());
+        }
+    }
     Ok(Value::Object(next))
 }
 
@@ -309,8 +378,10 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
             providers.sort_by_key(|p| p["name"].as_str().unwrap_or("").to_lowercase());
             return Ok(json!({"success":true,"providers":providers}));
         }
-        "mcp.list" => return Ok(json!({"success":true,"servers":
-            config.get("mcp").and_then(|m| m.get("servers")).cloned().unwrap_or_else(|| json!({}))})),
+        "mcp.list" => {
+            let raw = config.get("mcp").and_then(|m| m.get("servers")).cloned().unwrap_or_else(|| json!({}));
+            return Ok(json!({"success":true,"servers": redact_mcp_servers(&raw)}));
+        }
         "providers.add" | "providers.update" => {
             let mut p = normalize_provider(c.value)?;
             let providers = object_field(&mut config, "providers")?;

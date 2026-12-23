@@ -362,7 +362,6 @@ impl SessionStore {
             slot.last_touch_ms = ts;
             let mut checkpoint_needed = false;
             if delta_is_durable {
-                slot.unpersisted_stream_bytes = 0;
                 slot.last_persist_ms = ts;
             } else if stream_bytes > 0 {
                 slot.unpersisted_stream_bytes = slot.unpersisted_stream_bytes.saturating_add(stream_bytes);
@@ -370,7 +369,6 @@ impl SessionStore {
                     && (slot.unpersisted_stream_bytes >= STREAM_CHECKPOINT_BYTES
                         || ts.saturating_sub(slot.last_persist_ms) >= STREAM_CHECKPOINT_INTERVAL_MS)
                 {
-                    slot.unpersisted_stream_bytes = 0;
                     slot.last_persist_ms = ts;
                     checkpoint_needed = true;
                 }
@@ -493,6 +491,16 @@ impl SessionStore {
         let Some(dir) = &self.persist_dir else {
             return;
         };
+        // Monotonic revision gate under the per-session persistence lock: never
+        // let a delayed throttled checkpoint overwrite a newer durable revision.
+        {
+            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(slot) = guard.get(&snapshot.key) {
+                if snapshot.revision <= slot.durable_revision {
+                    return;
+                }
+            }
+        }
         let path = snapshot_file_path(dir, &snapshot.key);
         match write_json_atomic(&path, snapshot) {
             Ok(()) => {
