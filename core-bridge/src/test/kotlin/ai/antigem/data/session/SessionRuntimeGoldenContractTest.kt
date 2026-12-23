@@ -146,4 +146,60 @@ class SessionRuntimeGoldenContractTest {
         assertEquals("acp_permission_options", acp.permissionModel)
         assertTrue(!acp.supportsCompact)
     }
+
+    @Test
+    fun unknownFutureDeltaDegradesCleanlyAndAdvancesRevision() {
+        val raw = """
+            {"type":"delta","event":{"key":{"profile":"work","provider":"codex","conversationId":"conv-future"},"bridgeEpoch":3,"revision":9,"tsMs":1735000001234,"delta":{"kind":"futureFeatureAdded","value":42}}}
+        """.trimIndent()
+        val frame = strictJson.decodeFromString(WsServerFrame.serializer(), raw) as WsServerFrame.Delta
+        val unknown = frame.event.delta as SessionDelta.Unknown
+        assertEquals("futureFeatureAdded", unknown.kind)
+
+        val initial = SessionSnapshot(
+            key = SessionKey("work", ProviderId.CODEX, "conv-future"),
+            bridgeEpoch = 3L,
+            revision = 8L,
+        )
+        val next = initial.applyEnvelope(frame.event)
+        assertEquals(9L, next.revision)
+    }
+
+    @Test
+    fun terminalRunStateClearsApprovalsSealsStreamingAndClearsCompacting() {
+        val key = SessionKey("work", ProviderId.CODEX, "conv-term")
+        val initial = SessionSnapshot(
+            key = key,
+            bridgeEpoch = 1L,
+            revision = 4L,
+            messages = listOf(
+                SessionMessage(
+                    id = "m1",
+                    role = "assistant",
+                    text = "partial",
+                    streaming = true,
+                )
+            ),
+            runState = RunState(phase = RunPhase.WAITING_APPROVAL, activeTurnId = "t1"),
+            pendingApprovals = listOf(
+                ApprovalItem(requestId = "req-1", kind = "exec", title = "Run")
+            ),
+            canonicalMeta = SessionCanonicalMeta(compacting = true),
+        )
+        val next = initial.applyEnvelope(
+            SessionEventEnvelope(
+                key = key,
+                bridgeEpoch = 1L,
+                revision = 5L,
+                tsMs = 100L,
+                delta = SessionDelta.RunStateChanged(
+                    RunState(phase = RunPhase.ERROR, activeTurnId = null, error = "upstream closed")
+                ),
+            )
+        )
+        assertEquals(5L, next.revision)
+        assertTrue(next.pendingApprovals.isEmpty())
+        assertTrue(!next.messages.single().streaming)
+        assertTrue(!next.canonicalMeta.compacting)
+    }
 }

@@ -214,6 +214,7 @@ class AgclioSessionClient(
         params: JsonElement = JsonObject(emptyMap()),
         timeoutMs: Long? = null,
         clientTxnId: String? = null,
+        deliveryMode: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
@@ -234,6 +235,7 @@ class AgclioSessionClient(
                 put("params", params)
                 timeoutMs?.let { put("timeoutMs", it) }
                 clientTxnId?.takeIf { it.isNotBlank() }?.let { put("clientTxnId", it) }
+                deliveryMode?.takeIf { it.isNotBlank() }?.let { put("deliveryMode", it) }
             }
             postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
         }

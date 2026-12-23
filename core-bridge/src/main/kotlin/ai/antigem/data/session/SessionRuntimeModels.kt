@@ -1,14 +1,25 @@
 package ai.antigem.data.session
 
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 val SessionRuntimeJson = Json {
     ignoreUnknownKeys = true
@@ -219,9 +230,86 @@ data class SessionSnapshot(
     val plans: List<SessionPlan> = emptyList(),
 )
 
-@OptIn(ExperimentalSerializationApi::class)
-@Serializable
-@JsonClassDiscriminator("kind")
+/**
+ * ACP v2 open-tagged-union serializer for [SessionDelta]:
+ * - Known discriminators decode strictly (malformed payloads still fail fast).
+ * - Unknown future discriminators degrade to [SessionDelta.Unknown] so WS
+ *   streams keep advancing their monotonic revision cursor without dropping frames.
+ */
+object SessionDeltaSerializer : KSerializer<SessionDelta> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SessionDelta")
+
+    override fun deserialize(decoder: Decoder): SessionDelta {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: throw SerializationException("SessionDeltaSerializer requires JSON decoding")
+        val obj = jsonDecoder.decodeJsonElement().jsonObject
+        val kind = obj["kind"]?.jsonPrimitive?.content
+            ?: throw SerializationException("Missing 'kind' discriminator on SessionDelta")
+        val payload = JsonObject(obj.filterKeys { it != "kind" })
+        val json = jsonDecoder.json
+        return when (kind) {
+            "messageUpsert" -> json.decodeFromJsonElement(SessionDelta.MessageUpsert.serializer(), payload)
+            "messageAppend" -> json.decodeFromJsonElement(SessionDelta.MessageAppend.serializer(), payload)
+            "messageFinish" -> json.decodeFromJsonElement(SessionDelta.MessageFinish.serializer(), payload)
+            "thoughtAppend" -> json.decodeFromJsonElement(SessionDelta.ThoughtAppend.serializer(), payload)
+            "toolRecordUpsert" -> json.decodeFromJsonElement(SessionDelta.ToolRecordUpsert.serializer(), payload)
+            "toolOutputAppend" -> json.decodeFromJsonElement(SessionDelta.ToolOutputAppend.serializer(), payload)
+            "runStateChanged" -> json.decodeFromJsonElement(SessionDelta.RunStateChanged.serializer(), payload)
+            "approvalAdded" -> json.decodeFromJsonElement(SessionDelta.ApprovalAdded.serializer(), payload)
+            "approvalResolved" -> json.decodeFromJsonElement(SessionDelta.ApprovalResolved.serializer(), payload)
+            "contextUpdated" -> json.decodeFromJsonElement(SessionDelta.ContextUpdated.serializer(), payload)
+            "usageUpdated" -> json.decodeFromJsonElement(SessionDelta.UsageUpdated.serializer(), payload)
+            "configUpdated" -> json.decodeFromJsonElement(SessionDelta.ConfigUpdated.serializer(), payload)
+            "slashCommandsUpdated" -> json.decodeFromJsonElement(SessionDelta.SlashCommandsUpdated.serializer(), payload)
+            "planUpdated" -> json.decodeFromJsonElement(SessionDelta.PlanUpdated.serializer(), payload)
+            "planRemoved" -> json.decodeFromJsonElement(SessionDelta.PlanRemoved.serializer(), payload)
+            "canonicalMetaUpdated" -> json.decodeFromJsonElement(SessionDelta.CanonicalMetaUpdated.serializer(), payload)
+            "nativeExtPatched" -> json.decodeFromJsonElement(SessionDelta.NativeExtPatched.serializer(), payload)
+            "snapshotReplaced" -> json.decodeFromJsonElement(SessionDelta.SnapshotReplaced.serializer(), payload)
+            else -> SessionDelta.Unknown(kind = kind, raw = obj)
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: SessionDelta) {
+        val jsonEncoder = encoder as? JsonEncoder
+            ?: throw SerializationException("SessionDeltaSerializer requires JSON encoding")
+        val json = jsonEncoder.json
+        if (value is SessionDelta.Unknown) {
+            jsonEncoder.encodeJsonElement(value.raw)
+            return
+        }
+        val (kind, body) = when (value) {
+            is SessionDelta.MessageUpsert -> "messageUpsert" to json.encodeToJsonElement(SessionDelta.MessageUpsert.serializer(), value)
+            is SessionDelta.MessageAppend -> "messageAppend" to json.encodeToJsonElement(SessionDelta.MessageAppend.serializer(), value)
+            is SessionDelta.MessageFinish -> "messageFinish" to json.encodeToJsonElement(SessionDelta.MessageFinish.serializer(), value)
+            is SessionDelta.ThoughtAppend -> "thoughtAppend" to json.encodeToJsonElement(SessionDelta.ThoughtAppend.serializer(), value)
+            is SessionDelta.ToolRecordUpsert -> "toolRecordUpsert" to json.encodeToJsonElement(SessionDelta.ToolRecordUpsert.serializer(), value)
+            is SessionDelta.ToolOutputAppend -> "toolOutputAppend" to json.encodeToJsonElement(SessionDelta.ToolOutputAppend.serializer(), value)
+            is SessionDelta.RunStateChanged -> "runStateChanged" to json.encodeToJsonElement(SessionDelta.RunStateChanged.serializer(), value)
+            is SessionDelta.ApprovalAdded -> "approvalAdded" to json.encodeToJsonElement(SessionDelta.ApprovalAdded.serializer(), value)
+            is SessionDelta.ApprovalResolved -> "approvalResolved" to json.encodeToJsonElement(SessionDelta.ApprovalResolved.serializer(), value)
+            is SessionDelta.ContextUpdated -> "contextUpdated" to json.encodeToJsonElement(SessionDelta.ContextUpdated.serializer(), value)
+            is SessionDelta.UsageUpdated -> "usageUpdated" to json.encodeToJsonElement(SessionDelta.UsageUpdated.serializer(), value)
+            is SessionDelta.ConfigUpdated -> "configUpdated" to json.encodeToJsonElement(SessionDelta.ConfigUpdated.serializer(), value)
+            is SessionDelta.SlashCommandsUpdated -> "slashCommandsUpdated" to json.encodeToJsonElement(SessionDelta.SlashCommandsUpdated.serializer(), value)
+            is SessionDelta.PlanUpdated -> "planUpdated" to json.encodeToJsonElement(SessionDelta.PlanUpdated.serializer(), value)
+            is SessionDelta.PlanRemoved -> "planRemoved" to json.encodeToJsonElement(SessionDelta.PlanRemoved.serializer(), value)
+            is SessionDelta.CanonicalMetaUpdated -> "canonicalMetaUpdated" to json.encodeToJsonElement(SessionDelta.CanonicalMetaUpdated.serializer(), value)
+            is SessionDelta.NativeExtPatched -> "nativeExtPatched" to json.encodeToJsonElement(SessionDelta.NativeExtPatched.serializer(), value)
+            is SessionDelta.SnapshotReplaced -> "snapshotReplaced" to json.encodeToJsonElement(SessionDelta.SnapshotReplaced.serializer(), value)
+            is SessionDelta.Unknown -> value.kind to value.raw
+        }
+        val merged = buildJsonObject {
+            put("kind", JsonPrimitive(kind))
+            for ((k, v) in body.jsonObject) {
+                if (k != "kind") put(k, v)
+            }
+        }
+        jsonEncoder.encodeJsonElement(merged)
+    }
+}
+
+@Serializable(with = SessionDeltaSerializer::class)
 sealed class SessionDelta {
     @Serializable
     @SerialName("messageUpsert")
@@ -316,6 +404,11 @@ sealed class SessionDelta {
     @Serializable
     @SerialName("snapshotReplaced")
     data class SnapshotReplaced(val snapshot: SessionSnapshot) : SessionDelta()
+
+    data class Unknown(
+        val kind: String,
+        val raw: JsonObject = JsonObject(emptyMap()),
+    ) : SessionDelta()
 }
 
 @Serializable
@@ -458,11 +551,35 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
-        is SessionDelta.RunStateChanged -> copy(
-            revision = envelope.revision,
-            runState = delta.runState,
-            updatedAtMs = ts,
-        )
+        is SessionDelta.RunStateChanged -> {
+            val isTerminal = (delta.runState.phase == RunPhase.IDLE || delta.runState.phase == RunPhase.ERROR) &&
+                delta.runState.activeTurnId == null
+            if (isTerminal) {
+                val markAborted = delta.runState.phase == RunPhase.ERROR
+                val sealedMessages = messages.map { msg ->
+                    if (msg.streaming) {
+                        val nextMeta = if (markAborted) {
+                            mergeJson(msg.meta, buildJsonObject { put("aborted", JsonPrimitive(true)) })
+                        } else msg.meta
+                        msg.copy(streaming = false, meta = nextMeta, updatedAtMs = ts)
+                    } else msg
+                }
+                copy(
+                    revision = envelope.revision,
+                    runState = delta.runState,
+                    messages = sealedMessages,
+                    pendingApprovals = emptyList(),
+                    canonicalMeta = canonicalMeta.copy(compacting = false),
+                    updatedAtMs = ts,
+                )
+            } else {
+                copy(
+                    revision = envelope.revision,
+                    runState = delta.runState,
+                    updatedAtMs = ts,
+                )
+            }
+        }
         is SessionDelta.ApprovalAdded -> {
             val next = pendingApprovals.toMutableList()
             val idx = next.indexOfFirst { it.requestId == delta.approval.requestId }
@@ -536,6 +653,10 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         is SessionDelta.SnapshotReplaced -> delta.snapshot.copy(
             key = key,
             bridgeEpoch = nextEpoch,
+            revision = envelope.revision,
+            updatedAtMs = ts,
+        )
+        is SessionDelta.Unknown -> copy(
             revision = envelope.revision,
             updatedAtMs = ts,
         )
