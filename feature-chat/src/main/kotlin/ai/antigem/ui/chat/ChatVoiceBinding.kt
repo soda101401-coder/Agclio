@@ -230,23 +230,6 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    fun isAgyDictationReadyNow(): Boolean {
-        val auth = viewModel.agyAuthInfo.value
-        val enabled = viewModel.agyBackend.enabledModels.value
-        val available = viewModel.agyBackend.availableModels.value
-        val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
-        val modelIds = (enabled.ifEmpty { available }).map { it.id }
-        return AgyVoiceClient.isAgyDictationAvailable(
-            isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-            isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-            teamsTier = auth.teamsTier,
-            userTier = auth.userTier,
-            planName = auth.planName,
-            enabledModelIds = modelIds,
-            modelsLoaded = modelsLoaded
-        )
-    }
-
     fun hasExternalSttConfigured(s: VoiceSettings): Boolean =
         s.dictationBaseUrl.isNotBlank() &&
             !OpenAiAudioClient.isLoopbackUrl(s.dictationBaseUrl) &&

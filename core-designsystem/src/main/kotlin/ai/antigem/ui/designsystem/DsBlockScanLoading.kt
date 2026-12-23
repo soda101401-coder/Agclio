@@ -150,31 +150,6 @@ fun DsBlockScanIndicator(
 }
 
 /**
- * Anti-flash helper that keeps a loading surface visible for at least [minimumDisplayMillis]
- * once shown, avoiding abrupt single-frame flicker on fast local or cached responses.
- */
-@Composable
-fun rememberMinimumLoadingVisible(
-    loading: Boolean,
-    minimumDisplayMillis: Int = 400,
-): Boolean {
-    var visible by remember { mutableStateOf(loading) }
-    var shownAtMs by remember { mutableLongStateOf(if (loading) System.currentTimeMillis() else 0L) }
-    LaunchedEffect(loading, minimumDisplayMillis) {
-        if (loading) {
-            if (!visible) shownAtMs = System.currentTimeMillis()
-            visible = true
-        } else if (visible) {
-            val elapsed = System.currentTimeMillis() - shownAtMs
-            val remaining = minimumDisplayMillis.toLong() - elapsed
-            if (remaining > 0L) delay(remaining)
-            visible = false
-        }
-    }
-    return visible
-}
-
-/**
  * Centered full-page / empty-card geometric loading state:
  * compact 4-block rounded scan indicator with calm muted status label.
  */

@@ -109,7 +109,6 @@ fun Modifier.dsHeldImePadding(): Modifier {
     }
 }
 
-
 /**
  * Analytical UIKit sheet-spring departure math matching FlClash `prism_ui/lib/keyboard_departure.dart`
  * (`mass = 3, stiffness = 1000` => normalized `k = 1000 / 3`, critically damped `zeta = 1.0`).
@@ -216,56 +215,3 @@ class DsDepartureGlide {
     fun isAt(target: Float): Boolean = abs(value - target) < DsKeyboardDepartureMath.ARRIVAL_TOLERANCE_PX
 }
 
-/**
- * Tracks early keyboard dismissal inside a sheet or floating surface: the instant [hasFocus]
- * drops while `WindowInsets.ime` is raised, glides the bottom inset toward `0` along the
- * critically damped UIKit sheet spring instead of waiting for Android's delayed IME drop.
- * Returns `null` when live `WindowInsets.ime` should be used directly.
- */
-@Composable
-fun rememberDsKeyboardDepartureBottomPx(
-    hasFocus: Boolean,
-    enabled: Boolean = true,
-): Int? {
-    val density = LocalDensity.current
-    val liveBottomPx = WindowInsets.ime.getBottom(density)
-    val latestLiveBottomPx by rememberUpdatedState(liveBottomPx)
-    val state = remember { DsKeyboardDepartureState() }
-    val glide = remember { DsDepartureGlide() }
-    var isLeaving by remember { mutableStateOf(false) }
-    var glidingPx by remember { mutableStateOf<Int?>(null) }
-
-    SideEffect {
-        state.onKeyboardInset(liveBottomPx.toFloat())
-        state.onTypingChanged(hasFocus)
-        isLeaving = enabled && state.isLeaving
-    }
-
-    LaunchedEffect(isLeaving) {
-        if (!isLeaving) {
-            glide.end()
-            glidingPx = null
-            return@LaunchedEffect
-        }
-        val startPx = state.leavingFromPx ?: latestLiveBottomPx.toFloat()
-        if (startPx <= 0f) {
-            glide.end()
-            glidingPx = 0
-            return@LaunchedEffect
-        }
-        glide.begin(startPx)
-        glidingPx = startPx.roundToInt().coerceIn(0, latestLiveBottomPx.coerceAtLeast(0))
-        while (state.isLeaving) {
-            val frameNanos = withFrameNanos { it }
-            val current = glide.at(0f, frameNanos)
-            val clamped = current.roundToInt().coerceIn(0, latestLiveBottomPx.coerceAtLeast(0))
-            glidingPx = clamped
-            if (glide.isAt(0f) || clamped <= 0) {
-                glidingPx = 0
-                break
-            }
-        }
-    }
-
-    return if (isLeaving) glidingPx else null
-}

@@ -42,23 +42,6 @@ internal object TeamDotEffortPolicy {
         return complexSignalPattern.containsMatchIn(trimmed)
     }
 
-    fun resolveChoiceId(option: TeamDotReasoningOption, targetEffort: String): String? {
-        if (option.choices.isEmpty()) return null
-        val wantHigh = targetEffort == EFFORT_HIGH
-        val keys = if (wantHigh) {
-            listOf("high", "max", "deep", "heavy", "xhigh")
-        } else {
-            listOf("low", "minimal", "fast", "light", "off", "none")
-        }
-        val matched = keys.firstNotNullOfOrNull { key ->
-            option.choices.firstOrNull { choice ->
-                val idNorm = choice.id.lowercase()
-                val labelNorm = choice.label.lowercase()
-                idNorm == key || idNorm.contains(key) || labelNorm.contains(key)
-            }
-        }
-        return matched?.id ?: if (wantHigh) option.choices.last().id else option.choices.first().id
-    }
 }
 
 /**
@@ -147,35 +130,6 @@ internal object TeamDotModelRouter {
         AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value.firstOrNull()?.id.orEmpty()
         AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value.firstOrNull()?.id.orEmpty()
         AgentKind.DSH -> viewModel.dshBackend.availableModels.value.firstOrNull()?.id.orEmpty()
-    }
-
-    /**
-     * Applies Dot's concrete model + reasoning tier to the target backend without exposing or altering permissions.
-     */
-    fun applyDotProfile(
-        viewModel: ChatViewModel,
-        config: TeamDotConfig,
-        fallbackAgent: AgentKind,
-        targetConversationId: String?,
-    ) {
-        val conversation = viewModel.currentConversation.value ?: return
-        if (conversation.id != targetConversationId || conversation.agent != fallbackAgent || conversation.readOnly ||
-            conversation.acpProvider != null || conversation.paseo || config.dotAgent != fallbackAgent
-        ) return
-        val convId = conversation.id
-        val backend = viewModel.backendRegistry.backendOf(fallbackAgent)
-        val modelId = config.dotModelId
-        if (modelId.isNotBlank()) viewModel.selectModelForConversation(convId, modelId)
-        val optionId = config.dotReasoningOptionId
-        val choiceId = config.dotReasoningChoiceId
-        if (optionId.isNotBlank() && choiceId.isNotBlank()) {
-            (backend as? AgentChatOptionsBackend)?.selectChatOption(
-                conversationId = convId,
-                modelId = modelId,
-                optionId = optionId,
-                choiceId = choiceId,
-            )
-        }
     }
 
     /**

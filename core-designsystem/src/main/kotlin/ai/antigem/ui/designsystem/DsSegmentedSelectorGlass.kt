@@ -314,35 +314,6 @@ internal fun DrawScope.drawPrismaticBevelDispersion(
     )
 }
 
-/** Shape-generalized prismatic rainbow bevel fringe for floating circular buttons and capsules. */
-internal fun DrawScope.drawPrismaticBevelDispersionForShape(
-    shape: Shape,
-    liftProgress: Float,
-    isDark: Boolean,
-    dispersionStrength: Float = DsLiquidGlassPressSpec.DISPERSION,
-) {
-    val clampedDisp = dispersionStrength.coerceIn(0f, 1f)
-    if (clampedDisp <= 0.02f || liftProgress <= 0.01f) return
-    val insetPx = 1.3.dp.toPx()
-    val innerW = size.width - insetPx * 2f
-    val innerH = size.height - insetPx * 2f
-    if (innerW <= 1f || innerH <= 1f) return
-    val innerOutline = shape.createOutline(Size(innerW, innerH), layoutDirection, this)
-    val strokeW = 2.0.dp.toPx()
-    val basePeak = if (isDark) 0.44f else 0.32f
-    val peak = (basePeak * clampedDisp * liftProgress).coerceIn(0f, 0.46f)
-    val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
-    val dispersionBrush = prismaticBevelBrush(Offset(innerW * 0.5f, innerH * 0.5f), peak)
-    inset(insetPx) {
-        drawOutline(
-            outline = innerOutline,
-            brush = dispersionBrush,
-            style = Stroke(width = strokeW),
-            blendMode = blend,
-        )
-    }
-}
-
 /**
  * Sibling optical glass loupe rendered ABOVE the captured track + labels in [GlassMaterialStyle.LIQUID_GLASS].
  * Uses the single unified crystal-clear droplet refraction + prismatic rainbow bevel dispersion preset.

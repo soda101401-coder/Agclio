@@ -190,22 +190,6 @@ object IdeApiClient {
         }
     }
 
-    suspend fun removeSavedProject(path: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("path", path)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/projects/remove")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            Log.e(TAG, "removeSavedProject failed: ${e.message}")
-            false
-        }
-    }
-
     suspend fun createProject(name: String, template: String, path: String? = null): ProjectItem? = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
@@ -422,27 +406,6 @@ object IdeApiClient {
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
-            false
-        }
-        }
-    }
-
-    suspend fun copyFileOrDir(sourcePath: String, targetPath: String): Boolean {
-        val marker = ideHomeMarker(listOf(sourcePath, targetPath))
-        return withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("sourcePath", sourcePath)
-                put("targetPath", targetPath)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/file/copy")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            Log.e(TAG, "copyFileOrDir failed: ${e.message}")
             false
         }
         }

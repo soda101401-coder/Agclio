@@ -265,7 +265,6 @@ internal fun ChatTopBar(
                 else -> ai.antigem.domain.model.AgentNames.chat(activeAgent)
             }
 
-
             val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
                 if (agent == ai.antigem.domain.model.AgentKind.DSH && agent !in enabledAgents && dshAcpProvider != null) {
                     if (dshAcpProvider.id != currentConv?.acpProvider) {
@@ -527,31 +526,6 @@ internal fun ChatTopBar(
         },
         containerColor = Color.Transparent
     )
-}
-
-/** Fit all enabled agents into the measured header. Keep natural widths when space permits. */
-internal fun allocateAgentCapsuleWidths(available: Int, minimum: List<Int>, preferred: List<Int>): List<Int> {
-    if (minimum.isEmpty()) return emptyList()
-    require(minimum.size == preferred.size)
-    val budget = available.coerceAtLeast(0)
-    if (preferred.sum() <= budget) return preferred
-    if (minimum.sum() > budget) {
-        return List(minimum.size) { index -> budget / minimum.size + if (index < budget % minimum.size) 1 else 0 }
-    }
-    val extra = budget - minimum.sum()
-    val room = preferred.zip(minimum) { p, m -> p - m }
-    val totalRoom = room.sum()
-    if (totalRoom <= 0) return minimum
-    val allocated = minimum.mapIndexed { index, width -> width + (extra.toLong() * room[index] / totalRoom).toInt() }.toMutableList()
-    var remaining = budget - allocated.sum()
-    for (index in allocated.indices) {
-        if (remaining == 0) break
-        if (allocated[index] < preferred[index]) {
-            allocated[index]++
-            remaining--
-        }
-    }
-    return allocated
 }
 
 @Composable

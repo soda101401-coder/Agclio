@@ -58,7 +58,6 @@ val LocalMaterialPageActive = compositionLocalOf<Boolean?> { null }
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
 
-
 /**
  * One capture coordinator per host. Required for progressive edge blur and glass controls.
  * With the standard material and blur at zero, neither capture engine is allocated.
@@ -697,34 +696,3 @@ fun Modifier.dsEdgeMaterial(
 fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean = true): Modifier =
     dsEdgeMaterial(base = base, edge = DsEdge.Top, backdrop = backdrop, solidFraction = 0.56f)
 
-/**
- * Whisper-light translucent edge veil for screens whose top/bottom chrome consists entirely of
- * floating glass capsules (e.g. main chat stage).
- * Keeps scrolled messages crisp around the floating capsules while gently protecting status-bar
- * and gesture-bar legibility without full-width blur or an opaque shelf.
- */
-@Composable
-fun Modifier.dsFloatingChromeEdgeScrim(
-    base: Color,
-    edge: DsEdge = DsEdge.Top
-): Modifier {
-    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
-    val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else base
-    val peakAlpha = if (deepChromaActive) 0.42f else 0.56f
-    val midAlpha = if (deepChromaActive) 0.16f else 0.24f
-    val veil = remember(effectiveBase, edge, peakAlpha, midAlpha) {
-        when (edge) {
-            DsEdge.Top -> Brush.verticalGradient(
-                0f to effectiveBase.copy(alpha = peakAlpha),
-                0.48f to effectiveBase.copy(alpha = midAlpha),
-                1f to effectiveBase.copy(alpha = 0f)
-            )
-            DsEdge.Bottom -> Brush.verticalGradient(
-                0f to effectiveBase.copy(alpha = 0f),
-                0.52f to effectiveBase.copy(alpha = midAlpha),
-                1f to effectiveBase.copy(alpha = peakAlpha)
-            )
-        }
-    }
-    return background(veil)
-}

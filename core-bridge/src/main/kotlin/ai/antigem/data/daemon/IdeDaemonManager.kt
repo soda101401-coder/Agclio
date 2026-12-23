@@ -483,7 +483,6 @@ object IdeDaemonManager {
         _activeTabPath.value = path
     }
 
-
     fun openDiffTab(
         filePath: String, diffContent: String, isStaged: Boolean, commitHash: String? = null,
         agentEventId: String? = null, diffReviewOrigin: String? = null, diffReviewWorkspace: String? = null
@@ -530,32 +529,4 @@ object IdeDaemonManager {
         _logs.value = emptyList()
     }
 
-    suspend fun checkHealthAndReconnect(isSilent: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        val previousStatus = _status.value
-        val isHealthy = IdeApiClient.checkHealth()
-        val rustActive = !AuthPreferences.isRemoteEndpoint()
-        val displayEndpoint = if (rustActive) {
-            LocalServerManager.rustHostConnection().baseUrl
-                ?.removePrefix("http://")?.removePrefix("https://")
-                ?: "本地 Rust 宿主"
-        } else {
-            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-        }
-        if (isHealthy) {
-            _status.value = DaemonStatus.RUNNING
-            _statusMessage.value = if (rustActive) "本地 Rust 公共服务运行中" else "运行于 $displayEndpoint"
-            if (previousStatus != DaemonStatus.RUNNING) {
-                log("✅ Unified Bridge & IDE Daemon is online on $displayEndpoint!")
-                _serverReconnectedEvent.tryEmit(Unit)
-            }
-            true
-        } else {
-            _status.value = DaemonStatus.ERROR
-            _statusMessage.value = if (rustActive) "本地 Rust 公共服务离线" else "服务器离线（$displayEndpoint）"
-            if (!isSilent || previousStatus == DaemonStatus.RUNNING) {
-                log("❌ Server is offline on $displayEndpoint")
-            }
-            false
-        }
-    }
 }

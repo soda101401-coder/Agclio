@@ -96,21 +96,6 @@ class DotIsolatedSessionRegistry private constructor(appContext: Context) {
         return true
     }
 
-    /** Filters out all Dot-isolated conversations before publishing to the main Workspace branch. */
-    fun filterMainBranch(conversations: List<Conversation>): List<Conversation> {
-        if (conversations.isEmpty()) return conversations
-        var anyFiltered = false
-        val kept = ArrayList<Conversation>(conversations.size)
-        for (conv in conversations) {
-            if (isIsolated(conv)) {
-                anyFiltered = true
-            } else {
-                kept.add(conv)
-            }
-        }
-        return if (anyFiltered) kept else conversations
-    }
-
     companion object {
         private const val PREFS_NAME = "dot_isolated_sessions"
         private const val KEY_IDS = "session_ids"

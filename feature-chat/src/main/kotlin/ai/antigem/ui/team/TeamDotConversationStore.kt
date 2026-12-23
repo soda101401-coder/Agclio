@@ -222,33 +222,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    /**
-     * Promotes an ephemeral waiting/typing bubble ([fromId]) in-place into [item] so the UI
-     * can morph the exact same bubble container without a pop-out / pop-in flicker.
-     */
-    fun promoteMessage(threadId: String, fromId: String, item: TeamDotThreadItem, persist: Boolean = true) = synchronized(lock) {
-        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
-        val isActive = id == _activeThreadId.value
-        val current = if (isActive) readActiveMessagesLocked() else messagesOfThreadLocked(id)
-        val existingIdx = current.indexOfFirst { it.id == item.id }
-        val fromIdx = current.indexOfFirst { it.id == fromId }
-        val updated = when {
-            existingIdx >= 0 -> current.toMutableList().also { list ->
-                list[existingIdx] = item
-                if (fromIdx >= 0 && fromIdx != existingIdx) list.removeAt(fromIdx)
-            }
-            fromIdx >= 0 -> current.toMutableList().also { it[fromIdx] = item }
-            else -> (current + item).takeLast(MAX_PERSISTED_MESSAGES)
-        }
-        messagesCache[id] = updated
-        if (isActive) _activeMessages.value = updated
-        if (persist) {
-            updateThreadSummaryLocked(id, item)
-            saveMessagesLocked(id, updated)
-            saveIndexLocked()
-        }
-    }
-
     fun removeMessage(threadId: String, itemId: String, persist: Boolean = false) = synchronized(lock) {
         val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
         val isActive = id == _activeThreadId.value

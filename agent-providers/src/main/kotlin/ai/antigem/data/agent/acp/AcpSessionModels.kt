@@ -198,16 +198,6 @@ data class AcpCatalogResult(
     val registryAvailable: Boolean,
 )
 
-data class AcpQuotaState(
-    val loading: Boolean = false,
-    val data: JsonObject? = null,
-    val error: String? = null,
-    val runtimeId: String? = null,
-    val accountIdentity: String? = null,
-    val observedAtMs: Long? = null,
-    val creditsEnabled: Boolean? = null,
-)
-
 data class AgyAcpAccount(
     val runtimeId: String,
     val state: String?,

@@ -322,46 +322,6 @@ internal fun ChatHistoryV5WorkspaceDetailHeader(
             )
         }
 
-
     }
 }
 
-@Composable
-private fun WorkspaceDetailQuickPill(
-    icon: ImageVector,
-    label: String,
-    card: Color,
-    colors: ColorScheme,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .pressScaleFeedback(interaction, pressedScale = 0.95f)
-            .clip(CircleShape)
-            .background(card)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.onSurface,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface,
-            maxLines = 1,
-        )
-    }
-}

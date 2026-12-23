@@ -189,33 +189,6 @@ object AcpRegistry {
         }
     }
 
-    /**
-     * Well-known ACP CLI local binary entrypoints used as offline/PATH discovery fallback.
-     * Discovery only surfaces entries whose executable actually exists on the local runtime PATH.
-     */
-    fun builtInCliPresets(): List<AcpProvider> = listOf(
-        AcpProvider("", "Gemini CLI", listOf("gemini", "--acp"), registryId = "gemini"),
-        AcpProvider("", "Claude Code (ACP)", listOf("claude-agent-acp"), registryId = "claude-acp"),
-        AcpProvider("", "Qwen Code", listOf("qwen", "--acp"), registryId = "qwen-code"),
-        AcpProvider("", "Kimi CLI", listOf("kimi", "acp"), registryId = "kimi"),
-        AcpProvider("", "DeepSeek Harness", listOf("dsh", "acp"), registryId = "deepseek-harness"),
-        AcpProvider("", "CodeBuddy", listOf("codebuddy", "--acp"), registryId = "codebuddy"),
-        AcpProvider("", "Cursor CLI", listOf("cursor-agent", "acp"), registryId = "cursor"),
-        AcpProvider("", "GitHub Copilot CLI", listOf("copilot", "--acp", "--stdio"), registryId = "github-copilot"),
-        AcpProvider("", "Kiro CLI", listOf("kiro-cli", "acp"), registryId = "kiro"),
-        AcpProvider("", "Factory Droid", listOf("droid", "exec", "--output-format", "acp"), registryId = "factory-droid"),
-        AcpProvider("", "iFlow CLI", listOf("iflow", "--experimental-acp"), registryId = "iflow"),
-        AcpProvider("", "Kilocode", listOf("kilocode", "acp"), registryId = "kilocode"),
-        AcpProvider("", "Pi Coding Agent", listOf("pi-acp"), registryId = "pi"),
-        AcpProvider("", "Goose", listOf("goose", "acp"), registryId = "goose"),
-        AcpProvider("", "Auggie CLI", listOf("auggie", "--acp"), registryId = "auggie"),
-        AcpProvider("", "Mistral Vibe", listOf("vibe-acp"), registryId = "mistral-vibe"),
-        AcpProvider("", "JetBrains Junie", listOf("junie", "--acp", "true"), registryId = "junie"),
-        AcpProvider("", "Cline", listOf("cline", "--acp"), registryId = "cline"),
-        AcpProvider("", "Trae CLI", listOf("traecli", "acp", "serve"), registryId = "traecli"),
-        AcpProvider("", "Devin CLI", listOf("devin", "acp"), registryId = "devin"),
-    )
-
     private val AGENT_ID = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
     private val COMMAND = Regex("[A-Za-z0-9._-]+")
     private val SHA256_HEX = Regex("^[0-9a-f]{64}$")

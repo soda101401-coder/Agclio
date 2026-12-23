@@ -387,46 +387,6 @@ internal fun ChatHistoryV5WorkbenchCard(
     }
 }
 
-/** Centered animated page indicator dots for horizontal engine switching. */
-@Composable
-internal fun ChatHistoryV5EngineDots(
-    count: Int,
-    selectedIndex: Int,
-    modifier: Modifier = Modifier,
-) {
-    if (count <= 1) return
-    val reducedMotion = AgclioDesign.reducedMotion
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(count) { idx ->
-            val active = idx == selectedIndex
-            val width by animateDpAsState(
-                targetValue = if (active) 18.dp else 5.dp,
-                animationSpec = AppMotion.Springs.snappy(reducedMotion),
-                label = "drawer_v5_dot_width",
-            )
-            val dotColor by animateColorAsState(
-                targetValue = if (active) colors.onSurface else colors.onSurface.copy(alpha = 0.18f),
-                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
-                label = "drawer_v5_dot_color",
-            )
-            Box(
-                modifier = Modifier
-                    .height(5.dp)
-                    .width(width)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-        }
-    }
-}
-
 private enum class ChatHistoryDrawerModeTab {
     RECENT,
     PROJECTS,
