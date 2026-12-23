@@ -10,7 +10,7 @@ impl ProviderDriver for OpenCodeDriver {
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, None)?;
             let (status, body) = Self::request_json(
                 &client,
                 Method::GET,
@@ -34,6 +34,7 @@ impl ProviderDriver for OpenCodeDriver {
                 let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Opencode, id) else {
                     continue;
                 };
+                if !self.claim_owner(ctx, &key) { continue; }
                 let title = row["title"].as_str().unwrap_or("OpenCode").to_owned();
                 let cwd = row["location"]["directory"]
                     .as_str()
@@ -57,7 +58,7 @@ impl ProviderDriver for OpenCodeDriver {
                         "archived": row["time"]["archived"].is_number() || row["archived"].as_bool() == Some(true),
                         "parentID": row["parentID"],
                         "agent": row["agent"],
-                        "model": row["model"],
+                        "model": row["model"], "openCodeRuntimeId": ctx.instance_id,
                     }),
                 });
             }
@@ -71,7 +72,7 @@ impl ProviderDriver for OpenCodeDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, None)?;
             if !params.is_object() {
                 params = json!({});
             }
@@ -85,12 +86,7 @@ impl ProviderDriver for OpenCodeDriver {
                     params["location"] = json!({ "directory": d });
                 }
             }
-            if let Some(mode) = params["permissionMode"].as_str() {
-                let agent = params["agent"].as_str().unwrap_or("");
-                if let Some(rules) = opencode_perms::session_rules(mode, agent) {
-                    params["permissions"] = json!(rules);
-                }
-            }
+            let config = Self::native_create_config(&mut params)?;
             let url = append_directory_query(&format!("{base}/session"), dir.as_deref());
             let (status, body) = Self::request_json(
                 &client,
@@ -109,8 +105,13 @@ impl ProviderDriver for OpenCodeDriver {
                 .ok_or_else(|| DriverError::internal("OpenCode returned no session id"))?;
             let key = SessionKey::validated(&ctx.profile, ProviderId::Opencode, id)
                 .map_err(DriverError::internal)?;
+            self.require_owner_claim(ctx, &key)?;
+            let config_options = Self::config_options(&config);
+            self.configs.lock().unwrap().insert(key.clone(), config);
             let mut snap = SessionSnapshot::empty(key);
             snap.native_ext = created.clone();
+            if let Some(runtime) = ctx.instance_id.as_deref() { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
+            snap.config_options = config_options;
             Ok(self.store.replace_snapshot(snap))
         })
     }
@@ -122,7 +123,7 @@ impl ProviderDriver for OpenCodeDriver {
         _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let (status, body) = Self::request_json(
                 &client,
                 Method::GET,
@@ -138,7 +139,9 @@ impl ProviderDriver for OpenCodeDriver {
                 .or_else(|| body.as_array())
                 .cloned()
                 .unwrap_or_default();
-            let snap = parse_opencode_messages(key, &items);
+            self.require_owner_claim(ctx, key)?;
+            let mut snap = parse_opencode_messages(key, &items);
+            if let Some(runtime) = self.runtime_for(ctx, key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
             Ok(self.store.replace_snapshot(snap))
         })
     }
@@ -153,16 +156,17 @@ impl ProviderDriver for OpenCodeDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            if attachments.is_empty() && input.as_str().is_some_and(|text| text.trim() == "/compact") {
+                return self.compact_session(ctx, key, params).await;
+            }
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let stored = self.stored_config(key);
             let body = build_opencode_prompt_body(&input, &attachments, &params, stored.as_ref())?;
             let dir = params["directory"]
                 .as_str()
                 .or_else(|| params["cwd"].as_str());
-            let url = append_directory_query(
-                &format!("{base}/session/{}/prompt", encode_seg(&key.conversation_id)),
-                dir,
-            );
+            let (tail, body) = Self::native_input(&base, &password, &client, dir, body).await?;
+            let url = append_directory_query(&format!("{base}/session/{}/{tail}", encode_seg(&key.conversation_id)), dir);
             self.store.apply_delta(
                 key,
                 SessionDelta::RunStateChanged {
@@ -206,7 +210,7 @@ impl ProviderDriver for OpenCodeDriver {
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let url = format!(
                 "{base}/session/{}/interrupt",
                 encode_seg(&key.conversation_id)
@@ -240,7 +244,29 @@ impl ProviderDriver for OpenCodeDriver {
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            if let Some(kind) = self.store.snapshot(key).and_then(|snap| snap.pending_approvals.into_iter()
+                .find(|item| item.request_id == request_id).map(|item| item.kind)) {
+                let reply = match kind.as_str() {
+                    "form.created" if error.is_some() => Some(("form_cancel", json!({ "formId": request_id }))),
+                    "form.created" => {
+                        let answer = result.as_ref().and_then(|body| body.get("answer")).filter(|value| value.is_object())
+                            .ok_or_else(|| DriverError::bad_request("OpenCode form requires an answer object"))?;
+                        Some(("form_reply", json!({ "formId": request_id, "answer": answer })))
+                    }
+                    "question.asked" if error.is_some() => Some(("question_reject", json!({ "questionId": request_id }))),
+                    "question.asked" => {
+                        let answers = result.as_ref().and_then(|body| body.get("answers")).and_then(Value::as_array)
+                            .filter(|rows| rows.iter().all(|row| row.as_array().is_some_and(|values| values.iter().all(Value::is_string))))
+                            .ok_or_else(|| DriverError::bad_request("OpenCode question requires ordered answer arrays"))?;
+                        Some(("question_reply", json!({ "questionId": request_id, "answers": answers })))
+                    }
+                    _ => None,
+                };
+                if let Some((action, params)) = reply {
+                    return self.native_action(ctx, key, action, params).await;
+                }
+            }
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let payload = normalize_permission_reply(result, error);
             let sid = encode_seg(&key.conversation_id);
             let rid = encode_seg(request_id);
@@ -256,12 +282,16 @@ impl ProviderDriver for OpenCodeDriver {
             .await?;
             if status == StatusCode::NOT_FOUND {
                 let fallback = format!("{base}/permission/{rid}/reply");
+                let mut v1_payload = json!({ "reply": payload["decision"] });
+                if let Some(message) = payload.get("message") {
+                    v1_payload["message"] = message.clone();
+                }
                 (status, body) = Self::request_json(
                     &client,
                     Method::POST,
                     fallback,
                     &password,
-                    Some(&payload),
+                    Some(&v1_payload),
                     Duration::from_secs(20),
                 )
                 .await?;
@@ -289,7 +319,7 @@ impl ProviderDriver for OpenCodeDriver {
                     "OpenCode config patch must be a JSON object",
                 ));
             };
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let mut cfg = self.stored_config(key).unwrap_or_default();
             let mut handled_session_field = false;
@@ -297,11 +327,10 @@ impl ProviderDriver for OpenCodeDriver {
 
             if let Some(model_val) = obj.get("model") {
                 handled_session_field = true;
-                let variant = obj
-                    .get("variant")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .or_else(|| cfg.variant.clone());
+                let variant = match obj.get("variant") {
+                    Some(value) => value.as_str().map(str::to_owned),
+                    None => cfg.variant.clone(),
+                };
                 let (model_ref, model_id_str) = build_model_ref(model_val, variant.as_deref())?;
                 cfg.model = Some(model_id_str);
                 cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
@@ -435,7 +464,7 @@ impl ProviderDriver for OpenCodeDriver {
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -459,7 +488,7 @@ impl ProviderDriver for OpenCodeDriver {
         title: String,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -492,7 +521,7 @@ impl ProviderDriver for OpenCodeDriver {
         archived: bool,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -525,7 +554,7 @@ impl ProviderDriver for OpenCodeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let payload = if params.is_object() {
                 params
             } else {
@@ -549,8 +578,14 @@ impl ProviderDriver for OpenCodeDriver {
                 .ok_or_else(|| DriverError::internal("OpenCode fork returned no session id"))?;
             let new_key = SessionKey::validated(&ctx.profile, ProviderId::Opencode, new_id)
                 .map_err(DriverError::internal)?;
+            self.require_owner_claim(ctx, &new_key)?;
+            if ctx.opencode_generation.is_none() {
+                let mut owners = self.owners.lock().unwrap();
+                if let Some(owner) = owners.get(key).cloned() { owners.entry(new_key.clone()).or_insert(owner); }
+            }
             let mut snap = SessionSnapshot::empty(new_key);
             snap.native_ext = forked.clone();
+            if let Some(runtime) = self.runtime_for(ctx, &snap.key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
             Ok(self.store.replace_snapshot(snap))
         })
     }
@@ -562,7 +597,7 @@ impl ProviderDriver for OpenCodeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let prefer_summarize = params.get("providerID").is_some()
                 || params.get("modelID").is_some()
@@ -624,7 +659,7 @@ impl ProviderDriver for OpenCodeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let action = params["action"].as_str().unwrap_or("");
             let cancel = params["unrevert"].as_bool() == Some(true)
@@ -709,7 +744,7 @@ impl ProviderDriver for OpenCodeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx)?;
+            let (base, password, client) = self.upstream(ctx, Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let dir = params["directory"]
                 .as_str()
@@ -791,7 +826,7 @@ impl ProviderDriver for OpenCodeDriver {
                         Method::POST,
                         url,
                         &password,
-                        Some(&params),
+                        Some(&json!({ "answers": params["answers"] })),
                         timeout,
                     )
                     .await?;

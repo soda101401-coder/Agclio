@@ -1,0 +1,109 @@
+package ai.antigem.data.session
+
+import ai.antigem.data.local.RustAcpRuntime
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+
+internal fun draftCreateParams(
+    provider: ProviderId,
+    selectedModel: String,
+    openCodeDraft: JsonObject?,
+    resolvedCwd: String?,
+    providerId: String?,
+    bound: RustAcpRuntime.Bound?,
+    focused: Conversation?,
+    text: String,
+    attachments: List<SessionAttachment>,
+): JsonObject = buildJsonObject {
+    if (selectedModel.isNotBlank()) put("model", selectedModel)
+    openCodeDraft?.forEach { (id, value) -> put(id, value) }
+    (bound?.cwd ?: resolvedCwd)?.let { put("cwd", it) }
+    if (provider == ProviderId.ACP) {
+        providerId?.let { put("providerId", it) }
+        bound?.let {
+            put("runtimeId", it.runtimeId)
+            put("executionId", it.executionId)
+        }
+    }
+    if (provider == ProviderId.PASEO) {
+        focused?.paseoProvider?.takeIf(String::isNotBlank)?.let { put("provider", it) }
+        focused?.paseoWorkspaceId?.takeIf(String::isNotBlank)?.let { put("workspaceId", it) }
+        if (text.isNotEmpty()) put("initialPrompt", text)
+        if (attachments.isNotEmpty()) put("attachments", SessionRuntimeJson.encodeToJsonElement(attachments))
+    }
+}
+
+internal fun promoteSessionDraft(
+    created: SessionSnapshot,
+    provider: ProviderId,
+    kind: AgentKind,
+    focused: Conversation?,
+    modelId: String,
+    text: String,
+    attachmentName: String?,
+): Conversation {
+    val paseoMetadata = (created.nativeExt as? JsonObject)?.takeIf { provider == ProviderId.PASEO }
+    val createdCwd = (paseoMetadata?.get("cwd") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    val createdWorkspace = (paseoMetadata?.get("workspaceId") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    return Conversation(
+        id = created.key.conversationId,
+        title = text.ifEmpty { attachmentName ?: provider.wire }.take(40),
+        modelId = modelId,
+        sessionId = created.key.conversationId,
+        agent = kind,
+        workspaceUri = focused?.workspaceUri?.takeIf(String::isNotBlank) ?: createdCwd.orEmpty(),
+        workingDirectory = createdCwd ?: focused?.workingDirectory,
+        paseo = provider == ProviderId.PASEO,
+        paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
+        paseoWorkspaceId = if (provider == ProviderId.PASEO) createdWorkspace ?: focused?.paseoWorkspaceId else null,
+        acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
+    )
+}
+
+internal fun turnConfigParams(provider: ProviderId, modelId: String, paseoTurnBehavior: String?): JsonObject =
+    buildJsonObject {
+        if (modelId.isNotBlank()) put("model", modelId)
+        if (provider == ProviderId.PASEO) paseoTurnBehavior?.let { put("activeTurnBehavior", it) }
+    }
+
+internal fun newSessionDraft(
+    id: String,
+    provider: ProviderId,
+    kind: AgentKind,
+    workspace: String,
+    modelId: String,
+    acpProvider: String?,
+    paseoProvider: String?,
+    paseoWorkspaceId: String?,
+): Conversation {
+    val cleanWorkspace = workspace.trim()
+    return Conversation(
+        id = id,
+        title = "New Chat",
+        modelId = modelId,
+        sessionId = id,
+        agent = kind,
+        workspaceUri = cleanWorkspace,
+        workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
+        paseo = provider == ProviderId.PASEO,
+        paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
+        paseoWorkspaceId = if (provider == ProviderId.PASEO) paseoWorkspaceId else null,
+        acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
+    )
+}
+
+internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kind: AgentKind): Conversation =
+    Conversation(
+        id = id,
+        title = provider.wire,
+        sessionId = id,
+        agent = kind,
+        paseo = provider == ProviderId.PASEO,
+        acpProvider = if (provider == ProviderId.ACP) "acp" else null,
+    )

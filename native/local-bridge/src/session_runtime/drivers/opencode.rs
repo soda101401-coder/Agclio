@@ -1,7 +1,7 @@
 //! Direct native HTTP OpenCode ProviderDriver (zero intermediate layers).
 //! Speaks OpenCode's native `/api/...` HTTP and `/api/event` SSE contract.
 
-use super::opencode_projection::{parse_opencode_messages, project_opencode_sse_event};
+use super::opencode_projection::{opencode_event_key, parse_opencode_messages, project_opencode_sse_event};
 use crate::{
     opencode_proxy::OpenCodeProxy,
     permissions::opencode as opencode_perms,
@@ -33,11 +33,18 @@ struct OpenCodeSessionConfig {
     permission_mode: Option<String>,
 }
 
+#[derive(Clone)]
+struct OpenCodeOwner {
+    generation: String,
+    runtime_id: Option<String>,
+}
+
 pub struct OpenCodeDriver {
     proxy: OpenCodeProxy,
     store: SessionStore,
-    attached_sse: Arc<Mutex<HashSet<(u16, String)>>>,
+    attached_sse: Arc<Mutex<HashSet<(u16, String, Option<String>)>>>,
     configs: Arc<Mutex<HashMap<SessionKey, OpenCodeSessionConfig>>>,
+    owners: Arc<Mutex<HashMap<SessionKey, OpenCodeOwner>>>,
 }
 
 impl OpenCodeDriver {
@@ -47,22 +54,58 @@ impl OpenCodeDriver {
             store,
             attached_sse: Arc::new(Mutex::new(HashSet::new())),
             configs: Arc::new(Mutex::new(HashMap::new())),
+            owners: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
-    fn upstream(&self, ctx: &DriverContext) -> Result<(String, String, Client), DriverError> {
-        let (port, password, client) = self
-            .proxy
-            .resolve_upstream(ctx.opencode_generation.as_deref())
+    fn owner_matches(owner: &OpenCodeOwner, ctx: &DriverContext) -> bool {
+        match (owner.runtime_id.as_deref(), ctx.instance_id.as_deref()) {
+            (Some(owner_id), Some(request_id)) => owner_id == request_id,
+            _ => ctx.opencode_generation.as_deref().is_none_or(|generation| generation == owner.generation),
+        }
+    }
+
+    fn claim_owner(&self, ctx: &DriverContext, key: &SessionKey) -> bool {
+        let Some(generation) = ctx.opencode_generation.as_ref() else { return true; };
+        let mut owners = self.owners.lock().unwrap();
+        if owners.get(key).is_some_and(|owner| !Self::owner_matches(owner, ctx)) { return false; }
+        let runtime_id = ctx.instance_id.clone()
+            .or_else(|| owners.get(key).and_then(|owner| owner.runtime_id.clone()));
+        owners.insert(key.clone(), OpenCodeOwner { generation: generation.clone(), runtime_id });
+        true
+    }
+
+    fn require_owner_claim(&self, ctx: &DriverContext, key: &SessionKey) -> Result<(), DriverError> {
+        if !self.claim_owner(ctx, key) {
+            return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
+        }
+        Ok(())
+    }
+
+    fn runtime_for(&self, ctx: &DriverContext, key: &SessionKey) -> Option<String> {
+        self.owners.lock().unwrap().get(key).and_then(|owner| owner.runtime_id.clone())
+            .or_else(|| ctx.instance_id.clone())
+    }
+
+    fn upstream(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, String, Client), DriverError> {
+        let bound = key.and_then(|key| self.owners.lock().unwrap().get(key).cloned());
+        if bound.as_ref().is_some_and(|owner| !Self::owner_matches(owner, ctx)) {
+            return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
+        }
+        let generation = ctx.opencode_generation.as_deref()
+            .or_else(|| bound.as_ref().map(|owner| owner.generation.as_str()));
+        if self.proxy.requires_generation() && generation.is_none() {
+            return Err(DriverError::unavailable("OpenCode session owner has not been established"));
+        }
+        let (port, password, client) = self.proxy.resolve_upstream(generation)
             .ok_or_else(|| DriverError::unavailable("OpenCode upstream is not active"))?;
-        self.ensure_sse_bridge(port, &password, &client, &ctx.profile);
+        self.ensure_sse_bridge(port, &password, &client, &ctx.profile, generation);
         Ok((format!("http://127.0.0.1:{port}/api"), password, client))
     }
 
-    /// Spawns at most one background SSE reader per (OpenCode port, profile) and projects
-    /// live native OpenCode events directly into `SessionStore`.
-    fn ensure_sse_bridge(&self, port: u16, password: &str, client: &Client, profile: &str) {
-        let key = (port, profile.to_owned());
+    /// The native stream belongs to an exact runtime generation and profile.
+    fn ensure_sse_bridge(&self, port: u16, password: &str, client: &Client, profile: &str, generation: Option<&str>) {
+        let key = (port, profile.to_owned(), generation.map(str::to_owned));
         {
             let mut guard = self.attached_sse.lock().unwrap();
             if !guard.insert(key.clone()) {
@@ -74,7 +117,16 @@ impl OpenCodeDriver {
         let client = client.clone();
         let password = password.to_owned();
         let profile = profile.to_owned();
+        let generation = generation.map(str::to_owned);
+        let owners = self.owners.clone();
         tokio::spawn(async move {
+            let project = |event: &Value| {
+                if let Some(generation) = generation.as_ref() {
+                    let Some(key) = opencode_event_key(&profile, event) else { return; };
+                    if !owners.lock().unwrap().get(&key).is_some_and(|owner| &owner.generation == generation) { return; }
+                }
+                project_opencode_sse_event(&store, &profile, event);
+            };
             let url = format!("http://127.0.0.1:{port}/api/event");
             if let Ok(resp) = client
                 .get(&url)
@@ -98,7 +150,7 @@ impl OpenCodeDriver {
                         if line.iter().all(|&b| b == b'\r') {
                             if !data_buf.is_empty() {
                                 if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                                    project_opencode_sse_event(&store, &profile, &ev);
+                                    project(&ev);
                                 }
                                 data_buf.clear();
                             }
@@ -115,12 +167,71 @@ impl OpenCodeDriver {
                 }
                 if !data_buf.is_empty() {
                     if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                        project_opencode_sse_event(&store, &profile, &ev);
+                        project(&ev);
                     }
                 }
             }
             attached.lock().unwrap().remove(&key);
         });
+    }
+
+    fn native_create_config(params: &mut Value) -> Result<OpenCodeSessionConfig, DriverError> {
+        let mut cfg = OpenCodeSessionConfig {
+            agent: params["agent"].as_str().map(str::to_owned),
+            permission_mode: params["permissionMode"].as_str().map(str::to_owned),
+            ..OpenCodeSessionConfig::default()
+        };
+        if let Some(model) = params.get("model").filter(|value| !value.is_null()) {
+            let (model, id) = build_model_ref(model, params["variant"].as_str())?;
+            cfg.model = Some(id);
+            cfg.variant = model["variant"].as_str().map(str::to_owned);
+            params["model"] = model;
+        }
+        if let Some(mode) = cfg.permission_mode.as_deref() {
+            if !opencode_perms::is_valid_mode(mode) {
+                return Err(DriverError::bad_request(format!("Unknown OpenCode permission mode: {mode}")));
+            }
+            if let Some(rules) = opencode_perms::session_rules(mode, cfg.agent.as_deref().unwrap_or("")) {
+                params["permissions"] = json!(rules);
+            }
+        }
+        if let Some(fields) = params.as_object_mut() {
+            for key in ["cwd", "directory", "variant", "permissionMode"] { fields.remove(key); }
+        }
+        Ok(cfg)
+    }
+
+    // The catalog is the source of truth: only an advertised slash command may use the command route.
+    async fn native_input(
+        base: &str, password: &str, client: &Client, dir: Option<&str>, mut body: Value,
+    ) -> Result<(&'static str, Value), DriverError> {
+        let text = body["text"].as_str().unwrap_or_default();
+        let Some(command) = text.trim_start().strip_prefix('/') else { return Ok(("prompt", body)); };
+        let split = command.find(char::is_whitespace).unwrap_or(command.len());
+        let (name, args) = command.split_at(split);
+        if name.is_empty() || name.contains('/') || name.contains('\\') {
+            return Ok(("prompt", body));
+        }
+        let read = |tail: &'static str| async move {
+            Self::request_json(client, Method::GET, append_directory_query(&format!("{base}/{tail}"), dir),
+                password, None, Duration::from_secs(12)).await
+        };
+        let (status, response) = read("command").await?;
+        ensure_ok(status, &response, "command catalog")?;
+        let entries = unwrap_data(&response).as_array().ok_or_else(|| DriverError::internal("Invalid OpenCode command catalog"))?;
+        if entries.iter().any(|row| matches!(row["name"].as_str(), Some(actual) if actual.trim_start_matches('/') == name)) {
+            let mut command_body = json!({ "name": name, "text": args.trim() });
+            if let Some(files) = body.get("files") { command_body["files"] = files.clone(); }
+            return Ok(("command", command_body));
+        }
+        let (status, response) = read("skill").await?;
+        ensure_ok(status, &response, "skill catalog")?;
+        let Some(id) = unwrap_data(&response).as_array().and_then(|entries| entries.iter()
+            .find_map(|row| row["id"].as_str().filter(|id| *id == name))) else {
+            return Err(DriverError::bad_request(format!("OpenCode has no /{name} command or skill in this workspace")));
+        };
+        body["skills"] = json!([{ "id": id }]);
+        Ok(("prompt", body))
     }
 
     async fn request_json(
@@ -159,7 +270,7 @@ impl OpenCodeDriver {
         self.configs.lock().unwrap().get(key).cloned()
     }
 
-    fn emit_config_options(&self, key: &SessionKey, cfg: &OpenCodeSessionConfig) {
+    fn config_options(cfg: &OpenCodeSessionConfig) -> Vec<ConfigOption> {
         let mut opts = Vec::new();
         if let Some(model) = &cfg.model {
             opts.push(ConfigOption {
@@ -197,12 +308,11 @@ impl OpenCodeDriver {
                 choices: Vec::new(),
             });
         }
-        self.store.apply_delta(
-            key,
-            SessionDelta::ConfigUpdated {
-                config_options: opts,
-            },
-        );
+        opts
+    }
+
+    fn emit_config_options(&self, key: &SessionKey, cfg: &OpenCodeSessionConfig) {
+        self.store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: Self::config_options(cfg) });
     }
 }
 

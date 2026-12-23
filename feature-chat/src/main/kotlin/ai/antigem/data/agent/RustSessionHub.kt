@@ -28,6 +28,8 @@ class RustSessionHub(
     private val store: ChatSessionStore,
     private val scope: CoroutineScope,
     private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
+    private val openCodeDraftOptions: (() -> kotlinx.serialization.json.JsonObject)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
     private val profileProvider: () -> String = { "default" },
 ) {
@@ -72,6 +74,8 @@ class RustSessionHub(
             RustAgentChatBackend(
                 provider = provider,
                 preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
+                prepareOpenCodeSession = prepareOpenCodeSession.takeIf { provider == ProviderId.OPENCODE },
+                openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
                 acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },
                 client = client,
                 store = store,

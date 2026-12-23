@@ -143,3 +143,81 @@ async fn uses_fixed_opencode_paths_attachments_lifecycle_and_native_actions() {
     assert_eq!(prompt_call.2["model"]["variant"], "high");
     assert_eq!(prompt_call.2["agent"], "code");
 }
+
+#[tokio::test]
+async fn native_questions_and_forms_resolve_only_through_their_own_routes() {
+    use crate::session_runtime::types::ApprovalItem;
+    let (driver, calls) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    for (id, kind) in [("form-1", "form.created"), ("q-native", "question.asked"), ("form-2", "form.created")] {
+        driver.store.apply_delta(&key, SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: id.to_owned(),
+                kind: kind.to_owned(),
+                title: id.to_owned(),
+                payload: json!({ "id": id, "sessionID": "ses-1" }),
+            },
+        });
+    }
+    assert!(driver.respond_approval(&ctx, &key, "q-native", Some(json!({"answers":[42]})), None).await.is_err());
+    assert_eq!(driver.store.snapshot(&key).unwrap().pending_approvals.len(), 3);
+    driver.respond_approval(&ctx, &key, "q-native", Some(json!({"answers":[["Yes"],[]]})), None).await.unwrap();
+    driver.respond_approval(&ctx, &key, "form-1", Some(json!({"answer":{"passes":true}})), None).await.unwrap();
+    driver.respond_approval(&ctx, &key, "form-2", None, Some(json!({"cancelled":true}))).await.unwrap();
+    assert!(driver.store.snapshot(&key).unwrap().pending_approvals.is_empty());
+    let rows = calls.lock().unwrap();
+    assert!(rows.iter().any(|(method, path, body)| method == "POST" && path == "/api/question/q-native/reply"
+        && body == &json!({"answers":[["Yes"],[]]})));
+    assert!(rows.iter().any(|(method, path, body)| method == "POST" && path == "/api/session/ses-1/form/form-1/reply"
+        && body == &json!({"answer":{"passes":true}})));
+    assert!(rows.iter().any(|(method, path, _)| method == "DELETE" && path == "/api/session/ses-1/form/form-2"));
+    assert!(!rows.iter().any(|(_, path, _)| path.contains("/permission/")));
+}
+
+#[tokio::test]
+async fn binds_opencode_owner_by_profile_session_and_runtime_not_default_slot() {
+    let (driver, _) = spawn_mock_opencode().await;
+    let initial = DriverContext {
+        profile: "default".to_owned(), opencode_generation: Some("gen-1".to_owned()),
+        instance_id: Some("linux-runtime-a".to_owned()), ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    let other = SessionKey::validated("other", ProviderId::Opencode, "ses-1").unwrap();
+    assert!(driver.upstream(&DriverContext::default(), Some(&key)).is_err());
+    assert!(driver.claim_owner(&initial, &key));
+    assert!(driver.upstream(&DriverContext::default(), Some(&key)).is_ok());
+    assert!(driver.upstream(&DriverContext::default(), Some(&other)).is_err());
+
+    let same_generation_wrong_runtime = DriverContext {
+        instance_id: Some("runtime-b".to_owned()), ..initial.clone()
+    };
+    assert!(driver.upstream(&same_generation_wrong_runtime, Some(&key)).is_err());
+    let port = driver.proxy.resolve_upstream(Some("gen-1")).unwrap().0;
+    driver.proxy.publish(port, "secret", "gen-2").unwrap();
+    let restart = DriverContext { opencode_generation: Some("gen-2".to_owned()), ..initial };
+    assert!(driver.upstream(&restart, Some(&key)).is_ok());
+    assert!(driver.claim_owner(&restart, &key));
+    assert_eq!(driver.owners.lock().unwrap().get(&key).unwrap().generation, "gen-2");
+}
+
+#[tokio::test]
+async fn slash_compact_uses_the_native_compaction_route_without_catalog_lookup() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(), opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    driver.send_turn(&ctx, &key, json!("/compact"), Vec::new(), json!({}), None)
+        .await.unwrap();
+    let calls = recorded.lock().unwrap();
+    assert!(calls.iter().any(|(method, path, body)| method == "POST"
+        && path == "/api/session/ses-1/compact" && body["delivery"] == "steer"));
+    assert!(!calls.iter().any(|(_, path, _)| path == "/api/command"
+        || path == "/api/skill" || path.ends_with("/prompt")));
+}

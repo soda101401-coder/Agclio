@@ -209,28 +209,25 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
 }
 
 /// Projects a native OpenCode `/api/event` (or legacy `/event`) SSE JSON payload into `SessionStore`.
-pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Value) {
-    let props = if ev["properties"].is_object() {
-        &ev["properties"]
-    } else if ev["data"].is_object() {
-        &ev["data"]
-    } else {
-        ev
-    };
+fn event_payload(event: &Value) -> &Value {
+    if event["properties"].is_object() { &event["properties"] }
+    else if event["data"].is_object() { &event["data"] }
+    else { event }
+}
 
-    let session_id = props["sessionID"]
-        .as_str()
+pub(super) fn opencode_event_key(profile: &str, ev: &Value) -> Option<SessionKey> {
+    let props = event_payload(ev);
+    let session_id = props["sessionID"].as_str()
         .or_else(|| props["part"]["sessionID"].as_str())
         .or_else(|| props["info"]["sessionID"].as_str())
         .or_else(|| props["form"]["sessionID"].as_str())
-        .or_else(|| props["session"]["id"].as_str())
-        .filter(|s| !s.is_empty());
-    let Some(session_id) = session_id else {
-        return;
-    };
-    let Ok(key) = SessionKey::validated(profile, ProviderId::Opencode, session_id) else {
-        return;
-    };
+        .or_else(|| props["session"]["id"].as_str())?;
+    SessionKey::validated(profile, ProviderId::Opencode, session_id).ok()
+}
+
+pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Value) {
+    let Some(key) = opencode_event_key(profile, ev) else { return; };
+    let props = event_payload(ev);
 
     let Some(ev_type) = ev["type"].as_str() else {
         return;

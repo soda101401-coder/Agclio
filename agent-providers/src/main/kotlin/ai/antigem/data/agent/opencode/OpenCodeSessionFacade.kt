@@ -1,32 +1,53 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.activeWorkspaceUri
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
+import ai.antigem.data.local.RustOpenCodeRuntime
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.ApprovalItem
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.ToolCall
 import android.app.Application
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,8 +58,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * provider/MCP/PTY management stays wired to [client] and [v2Services].
  */
 class OpenCodeSessionFacade(
-    private val application: Application,
-    private val scope: CoroutineScope,
+    internal val application: Application,
+    internal val scope: CoroutineScope,
     val prefs: OpenCodePreferences,
     val rustBackend: RustAgentChatBackend,
     private val v2Services: AgclioV2ServicesClient = AgclioV2ServicesClient.forSharedBridge(),
@@ -138,9 +159,16 @@ class OpenCodeSessionFacade(
     val currentConversation: StateFlow<Conversation?> = rustBackend.currentConversation
     val isStreaming: StateFlow<Boolean> = rustBackend.isStreaming
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
-    val availableModels: StateFlow<List<AiModel>> = rustBackend.availableModels
-    val allModels: StateFlow<List<AiModel>> = rustBackend.availableModels
-    val chatAvailableModels: StateFlow<List<AiModel>> = rustBackend.availableModels
+    private val settingsCatalog = MutableStateFlow(OpenCodeCatalog())
+    private val chatCatalog = MutableStateFlow(OpenCodeCatalog())
+    val allModels: StateFlow<List<AiModel>> = settingsCatalog.map { it.models }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val availableModels: StateFlow<List<AiModel>> = combine(allModels, prefs.hiddenModels, prefs.hiddenProviders) { models, hidden, providers ->
+        models.filterNot { it.id in hidden || providerOf(it.id) in providers }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val chatAvailableModels: StateFlow<List<AiModel>> = combine(chatCatalog, prefs.hiddenModels, prefs.hiddenProviders) { catalog, hidden, providers ->
+        catalog.models.filterNot { it.id in hidden || providerOf(it.id) in providers }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val selectedModelId: StateFlow<String> = rustBackend.selectedModelId
 
     val hiddenModels: StateFlow<Set<String>> = prefs.hiddenModels
@@ -158,23 +186,55 @@ class OpenCodeSessionFacade(
     private val _providerSignIns = MutableStateFlow<List<ProviderLogin>>(emptyList())
     val providerSignIns: StateFlow<List<ProviderLogin>> = _providerSignIns.asStateFlow()
 
-    private val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
-    val pendingPermissions: StateFlow<List<OpenCodeTranscript.Permission>> = _pendingPermissions.asStateFlow()
-
-    private val _pendingForms = MutableStateFlow<List<OpenCodeTranscript.Form>>(emptyList())
-    val pendingForms: StateFlow<List<OpenCodeTranscript.Form>> = _pendingForms.asStateFlow()
+    private data class PendingCards(
+        val permissions: List<Pair<ApprovalItem, OpenCodeTranscript.Permission>> = emptyList(),
+        val forms: List<Pair<ApprovalItem, OpenCodeTranscript.Form>> = emptyList(),
+    )
 
     private val _submittingForms = MutableStateFlow<Set<Pair<String, String>>>(emptySet())
     val submittingForms: StateFlow<Set<Pair<String, String>>> = _submittingForms.asStateFlow()
 
+    private val openCodeSessionId = currentConversation.map { conversation ->
+        conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo }?.id
+    }.distinctUntilChanged()
+
+    private val pendingCards = combine(openCodeSessionId, rustBackend.pendingApprovals) { sessionId, items ->
+        if (sessionId == null) PendingCards()
+        else PendingCards(
+            items.mapNotNull { approval -> approval.openCodePermission(sessionId)?.let { approval to it } },
+            items.mapNotNull { approval -> approval.openCodeForm(sessionId)?.let { approval to it } },
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, PendingCards())
+    val pendingPermissions = pendingCards.map { state -> state.permissions.map { it.second } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val pendingForms = pendingCards.map { state -> state.forms.map { it.second } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        scope.launch {
+            pendingCards.collect { current ->
+                val live = current.forms.mapTo(HashSet()) { (_, form) ->
+                    form.sessionId to OpenCodeTranscript.formToolId(form.id)
+                }
+                _submittingForms.value = _submittingForms.value.intersect(live)
+            }
+        }
+    }
+
     private val _childInteractions = MutableStateFlow<List<ChildInteraction>>(emptyList())
     val childInteractions: StateFlow<List<ChildInteraction>> = _childInteractions.asStateFlow()
 
-    private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
+    val queuedMessages: StateFlow<List<QueuedMessage>> = combine(openCodeSessionId, rustBackend.nativeExt) { id, native ->
+        if (id == null) emptyList()
+        else native.obj().o("inbox").orEmpty().values.mapNotNull { raw ->
+            val item = raw.obj() ?: return@mapNotNull null
+            val key = item.str("id") ?: return@mapNotNull null
+            QueuedMessage(key, item.str("text").orEmpty(),
+                canSendNow = item.str("delivery") == "queue", canDelete = true)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    private val _isLoadingConversation = MutableStateFlow(false)
-    val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
+    val isLoadingConversation: StateFlow<Boolean> = rustBackend.isLoadingConversation
 
     private val _focusedEventStreamConnected = MutableStateFlow(true)
     val focusedEventStreamConnected: StateFlow<Boolean> = _focusedEventStreamConnected.asStateFlow()
@@ -188,13 +248,13 @@ class OpenCodeSessionFacade(
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
 
-    private val _nativeRevert = MutableStateFlow<NativeRevertState?>(null)
+    internal val _nativeRevert = MutableStateFlow<NativeRevertState?>(null)
     val nativeRevert: StateFlow<NativeRevertState?> = _nativeRevert.asStateFlow()
 
-    private val _nativeCompactionRequest = MutableStateFlow<String?>(null)
+    internal val _nativeCompactionRequest = MutableStateFlow<String?>(null)
     val nativeCompactionRequest: StateFlow<String?> = _nativeCompactionRequest.asStateFlow()
 
-    private val _nativePluginRevision = MutableStateFlow(0)
+    internal val _nativePluginRevision = MutableStateFlow(0)
     val nativePluginRevision: StateFlow<Int> = _nativePluginRevision.asStateFlow()
 
     private val _mcpRevision = MutableStateFlow(0)
@@ -203,27 +263,108 @@ class OpenCodeSessionFacade(
     private val _cliJob = MutableStateFlow<OpenCodeCliJob?>(null)
     val cliJob: StateFlow<OpenCodeCliJob?> = _cliJob.asStateFlow()
 
-    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
 
     internal val teamSessionEvents = MutableSharedFlow<OpenCodeTeamEvent>(extraBufferCapacity = 64)
 
-    override fun observeChatOptions(@Suppress("UNUSED_PARAMETER") modelId: String): Flow<List<AgentControl>> =
-        flowOf(emptyList())
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
+        combine(rustBackend.configOptions, chatCatalog, prefs.agent, prefs.permissionMode) { native, catalog, agent, permission ->
+            val byId = native.associateBy { it.id }
+            val variants = catalog.variants[modelId].orEmpty()
+            buildList {
+                if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "模式",
+                    (byId["agent"]?.value as? JsonPrimitive)?.content ?: agent, catalog.agents, category = "mode"))
+                if (variants.isNotEmpty()) add(AgentControl("reasoning", "模型变体",
+                    (byId["variant"]?.value as? JsonPrimitive)?.content ?: prefs.variantFor(modelId) ?: "default-model-variant",
+                    listOf(AgentControlChoice("default-model-variant", "默认")) + variants.map { AgentControlChoice(it, it) },
+                    category = "model_config"))
+                add(AgentControl("permission", "权限",
+                    (byId["permission"]?.value as? JsonPrimitive)?.content ?: permission,
+                    permissionChoices(), category = "permission"))
+            }
+        }.distinctUntilChanged()
 
-    override fun selectChatOption(
-        @Suppress("UNUSED_PARAMETER") conversationId: String?,
-        @Suppress("UNUSED_PARAMETER") modelId: String,
-        @Suppress("UNUSED_PARAMETER") optionId: String,
-        @Suppress("UNUSED_PARAMETER") choiceId: String,
-    ) = Unit
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val current = focusedOpenCode()
+        if (current?.id != conversationId || (current == null && conversationId != null)) return
+        if (current == null || rustBackend.isDraft(current.id)) {
+            if (optionId == "reasoning" && modelId == selectedModelId.value &&
+                (choiceId == "default-model-variant" || choiceId in chatCatalog.value.variants[modelId].orEmpty()))
+                prefs.setVariant(modelId, choiceId.takeUnless { it == "default-model-variant" })
+            else selectDefaultChatOption(optionId, choiceId)
+            return
+        }
+        val wire = when (optionId) {
+            "mode" -> if (chatCatalog.value.agents.any { it.id == choiceId }) "agent" else return
+            "permission" -> if (permissionChoices().any { it.id == choiceId }) "permissionMode" else return
+            "reasoning" -> if (modelId == selectedModelId.value &&
+                (choiceId == "default-model-variant" || choiceId in chatCatalog.value.variants[modelId].orEmpty())) "variant" else return
+            else -> return
+        }
+        rustBackend.updateConfig(buildJsonObject {
+            put(wire, if (choiceId == "default-model-variant") JsonNull else JsonPrimitive(choiceId))
+        })
+    }
 
-    fun observeDefaultChatOptions(): Flow<List<AgentControl>> = flowOf(emptyList())
-    fun selectDefaultChatOption(@Suppress("UNUSED_PARAMETER") optionId: String, @Suppress("UNUSED_PARAMETER") choiceId: String) = Unit
-    fun observeSpeedBaseIds(): Flow<Map<String, String>> = flowOf(emptyMap())
+    fun draftOptions(): JsonObject = buildJsonObject {
+        val model = selectedModelId.value.ifBlank { prefs.model.value }
+        if (model.isNotBlank()) {
+            put("model", model)
+            prefs.variantFor(model)?.let { put("variant", it) }
+        }
+        prefs.agent.value.takeIf(String::isNotBlank)?.let { put("agent", it) }
+        prefs.permissionMode.value.takeIf(String::isNotBlank)?.let { put("permissionMode", it) }
+    }
 
-    fun start() { scope.launch { refreshStatus() } }
-    fun stop() = Unit
+    private fun permissionChoices() = listOf(
+        AgentControlChoice(OpenCodePreferences.MODE_DEFAULT, "跟随 OpenCode 规则"),
+        AgentControlChoice(OpenCodePreferences.MODE_ASK, "先询问"),
+        AgentControlChoice(OpenCodePreferences.MODE_AUTO, "自动允许"),
+    )
+
+    fun observeDefaultChatOptions(): Flow<List<AgentControl>> =
+        combine(settingsCatalog, prefs.agent, prefs.permissionMode) { catalog, agent, permission ->
+            buildList {
+                if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "默认模式", agent,
+                    catalog.agents, category = "mode", scope = AgentControlScope.GLOBAL))
+                add(AgentControl("permission", "默认审批", permission, permissionChoices(),
+                    category = "permission", scope = AgentControlScope.GLOBAL))
+            }
+        }
+
+    fun selectDefaultChatOption(optionId: String, choiceId: String) {
+        when (optionId) {
+            "mode" -> if ((chatCatalog.value.agents + settingsCatalog.value.agents).any { it.id == choiceId }) prefs.setAgent(choiceId)
+            "permission" -> if (permissionChoices().any { it.id == choiceId }) prefs.setPermissionMode(choiceId)
+        }
+    }
+    fun observeSpeedBaseIds(): Flow<Map<String, String>> = chatCatalog.map { it.speedBases }
+
+    private var revertReadJob: kotlinx.coroutines.Job? = null
+
+    fun start() {
+        if (revertReadJob?.isActive != true) revertReadJob = scope.launch {
+            openCodeSessionId.collectLatest { id ->
+                if (id == null || rustBackend.isDraft(id)) {
+                    _nativeRevert.value = null
+                    return@collectLatest
+                }
+                try {
+                    refreshNativeRevert(id, locationForNativeSession(id))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (isCurrentNativeSession(id)) _nativeRevert.value = null
+                }
+            }
+        }
+        scope.launch { refreshStatus() }
+    }
+    fun stop() {
+        revertReadJob?.cancel()
+        revertReadJob = null
+    }
     fun onAppForegrounded() = rustBackend.onAppForegrounded()
     fun retryConnections() = rustBackend.retryConnections()
     fun onDefaultRuntimeChanged() { scope.launch { refreshStatus() } }
@@ -232,43 +373,168 @@ class OpenCodeSessionFacade(
     fun selectModel(modelId: String) {
         prefs.setModel(modelId)
         rustBackend.selectModel(modelId)
+        val conversation = focusedOpenCode()
+        if (conversation != null && !rustBackend.isDraft(conversation.id)) {
+            rustBackend.updateConfig(buildJsonObject {
+                put("model", modelId)
+                put("variant", prefs.variantFor(modelId)?.let(::JsonPrimitive) ?: JsonNull)
+            })
+        }
     }
 
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
-    fun nativeRuntimeId(sessionId: String): String? = client.sessionRuntimeId(sessionId)
-    suspend fun nativeSessionState(@Suppress("UNUSED_PARAMETER") sessionId: String): OpenCodeState? = _state.value
+    fun nativeRuntimeId(sessionId: String): String? = rustBackend.openCodeRuntimeId(sessionId) ?: client.sessionRuntimeId(sessionId)
 
-    suspend fun refreshStatus(@Suppress("UNUSED_PARAMETER") showProgress: Boolean = false) {
-        _state.value = OpenCodeState.CHECKING
-        v2Services.getAuthStatus(ProviderId.OPENCODE)
-            .onSuccess { auth ->
-                _state.value = when (auth.phase) {
-                    AuthPhase.SIGNED_IN -> OpenCodeState.READY
-                    AuthPhase.SIGNING_IN -> OpenCodeState.CHECKING
-                    AuthPhase.ERROR -> OpenCodeState.ERROR
-                    AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.UNKNOWN -> OpenCodeState.INACTIVE
-                }
+    suspend fun prepareNativeSessionHeaders(conversationId: String?, ownerRuntimeId: String?, start: Boolean): Map<String, String> {
+        if (!client.usesRustRuntime()) return emptyMap()
+        val knownOwner = ownerRuntimeId ?: conversationId?.let(client::sessionRuntimeId)
+        check(conversationId == null || knownOwner != null) { "OpenCode 会话所属运行环境未确认，请先刷新会话列表。" }
+        val runtimeId = knownOwner ?: RuntimeEnvironments.current(application).id
+        val connection = if (start) RustOpenCodeRuntime.bindForRuntime(application, runtimeId)
+            else RustOpenCodeRuntime.activeConnection(application, runtimeId) ?: error("OpenCode 未运行。")
+        check(client.usesRustRuntime() && connection.runtimeId == runtimeId &&
+            (knownOwner != null || RuntimeEnvironments.current(application).id == runtimeId)) { "OpenCode 运行环境已切换。" }
+        if (conversationId != null) client.rememberSessionRuntime(conversationId, runtimeId)
+        return mapOf("x-agclio-opencode-generation" to connection.generation, AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
+    }
+    private fun focusedOpenCode(): Conversation? = currentConversation.value?.takeIf {
+        it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null
+    }
+
+    suspend fun nativeSessionState(sessionId: String): OpenCodeState? {
+        if (client.usesRustRuntime() && nativeRuntimeId(sessionId) == null) return null
+        return when (client.nativeSessionRunning(sessionId)) {
+            true -> OpenCodeState.READY
+            false -> OpenCodeState.INACTIVE
+            null -> _state.value
+        }
+    }
+
+    suspend fun refreshStatus(showProgress: Boolean = false) {
+        if (showProgress || _status.value == null) _state.value = OpenCodeState.CHECKING
+        client.status().onSuccess { actual ->
+            _status.value = actual
+            _state.value = when {
+                actual.starting -> OpenCodeState.CHECKING
+                actual.running -> OpenCodeState.READY
+                !actual.installed -> OpenCodeState.NOT_INSTALLED
+                !actual.error.isNullOrBlank() -> OpenCodeState.ERROR
+                else -> OpenCodeState.INACTIVE
             }
-            .onFailure { _state.value = OpenCodeState.OFFLINE }
-        rustBackend.refreshSessions()
+            if (actual.running) rustBackend.refreshSessions()
+        }.onFailure {
+            if (it is CancellationException) throw it
+            _state.value = when {
+                it is OpenCodeUnavailableException && it.disabled -> OpenCodeState.DISABLED
+                it is OpenCodeUnavailableException && it.outdated -> OpenCodeState.OUTDATED
+                else -> OpenCodeState.OFFLINE
+            }
+        }
     }
 
     fun restartServer(onDone: (String?) -> Unit = {}) {
         scope.launch {
-            refreshStatus(showProgress = true)
-            onDone(null)
+            _state.value = OpenCodeState.CHECKING
+            val failure = client.restart().exceptionOrNull()
+            if (failure is CancellationException) throw failure
+            refreshStatus()
+            onDone(failure?.message)
         }
     }
 
-    fun refreshModels() { scope.launch { rustBackend.refreshSessions() } }
-    fun refreshChatModels() = refreshModels()
+    private suspend fun catalogLocation(conversation: Conversation?): OpenCodeBridgeClient.McpLocation {
+        val dir = conversation?.workingDirectory?.takeIf { it.startsWith("/") }
+            ?: conversation?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        if (!client.usesRustRuntime()) return client.mcpLocation(dir)
+        val realId = conversation?.id?.takeUnless(rustBackend::isDraft)
+        val owner = realId?.let(::nativeRuntimeId)
+        val headers = prepareNativeSessionHeaders(realId, owner, start = true)
+        val runtimeId = checkNotNull(headers[AgclioSessionClient.INSTANCE_ID_HEADER])
+        val binding = checkNotNull(RustOpenCodeRuntime.activeConnection(application, runtimeId))
+        check(binding.generation == headers["x-agclio-opencode-generation"]) { "OpenCode 运行环境已切换。" }
+        return OpenCodeBridgeClient.McpLocation(dir, binding.host.baseUrl, true, runtimeId, binding)
+    }
+
+    internal suspend fun locationForNativeSession(id: String): OpenCodeBridgeClient.McpLocation {
+        if (client.usesRustRuntime()) {
+            val runtimeId = nativeRuntimeId(id) ?: error("OpenCode 会话所属运行环境尚未确认，请刷新会话列表。")
+            val binding = RustOpenCodeRuntime.activeConnection(application, runtimeId)
+                ?: error("OpenCode 原生会话服务未运行。")
+            return OpenCodeBridgeClient.McpLocation(null, binding.host.baseUrl, true, runtimeId, binding)
+        }
+        return client.mcpLocation(null, id)
+    }
+
+    private var settingsCatalogAttempt: Any? = null
+    private var chatCatalogAttempt: Any? = null
+    private var slashAttempt: Any? = null
+
+    fun refreshModels() = refreshCatalog(chat = false)
+    fun refreshChatModels() = refreshCatalog(chat = true)
+
+    private fun refreshCatalog(chat: Boolean) {
+        val request = Any()
+        val conversation = if (chat) focusedOpenCode() else null
+        if (chat) chatCatalogAttempt = request else settingsCatalogAttempt = request
+        fun current() = if (chat) chatCatalogAttempt === request &&
+            focusedOpenCode()?.let { it.id to it.workspaceUri } == conversation?.let { it.id to it.workspaceUri }
+        else settingsCatalogAttempt === request
+        scope.launch {
+            if (chat) {
+                _chatIsRefreshingModels.value = true
+                _chatModelsError.value = null
+            }
+            try {
+                val location = catalogLocation(conversation)
+                val catalog = coroutineScope {
+                    val default = async { client.get("/model/default", location).getOrNull() }
+                    val agents = async { client.get("/agent", location).getOrNull() }
+                    val providers = async { client.get("/provider", location).getOrNull() }
+                    val integrations = async { client.get("/integration", location).getOrNull() }
+                    val models = client.get("/model", location).getOrThrow()
+                    readOpenCodeCatalog(models, default.await(), agents.await(), providers.await(), integrations.await())
+                }
+                client.verifyLocation(location)
+                if (!current()) return@launch
+                if (chat) chatCatalog.value = catalog else settingsCatalog.value = catalog
+                _connectedProviders.value = catalog.connected
+                if (chat && catalog.models.isEmpty()) _chatModelsError.value = "OpenCode 未返回可用模型。"
+                if (selectedModelId.value.isBlank()) {
+                    val suggested = prefs.model.value.takeIf { saved -> catalog.models.any { it.id == saved } }
+                        ?: catalog.models.firstOrNull { it.isDefault }?.id
+                    if (suggested != null) rustBackend.selectModel(suggested)
+                }
+                rustBackend.refreshSessions()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                if (current() && chat) _chatModelsError.value = failure.message
+            } finally {
+                if (chat && current()) _chatIsRefreshingModels.value = false
+            }
+        }
+    }
 
     fun refreshSlashCommands() {
+        val request = Any()
+        slashAttempt = request
+        val conversation = focusedOpenCode()
+        _slashCommands.value = emptyList()
         scope.launch {
-            v2Services.getSlashCommands().onSuccess { resp ->
-                _slashCommands.value = resp.commands.map {
-                    SlashCommandItem(name = it.name, command = "/${it.name.removePrefix("/")}", description = it.description, type = "opencode")
+            try {
+                val location = catalogLocation(conversation)
+                val commands = client.get("/command", location).getOrThrow()
+                val skills = client.get("/skill", location).getOrNull()
+                client.verifyLocation(location)
+                val now = focusedOpenCode()
+                if (slashAttempt === request && now?.id == conversation?.id && now?.workspaceUri == conversation?.workspaceUri) {
+                    val native = readNativeOpenCodeCommands(commands, skills)
+                    val compact = conversation?.takeUnless { rustBackend.isDraft(it.id) }?.let {
+                        SlashCommandItem("compact", "/compact", "原生上下文压缩", type = "command")
+                    }
+                    _slashCommands.value = (listOfNotNull(compact) + native).distinctBy(SlashCommandItem::command)
                 }
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
             }
         }
     }
@@ -294,7 +560,7 @@ class OpenCodeSessionFacade(
     }
 
     fun setProviderModelsEnabled(providerId: String, enabled: Boolean) {
-        val ids = availableModels.value.filter { providerOf(it.id) == providerId }.map { it.id }
+        val ids = allModels.value.filter { providerOf(it.id) == providerId }.map { it.id }
         val next = prefs.hiddenModels.value.toMutableSet()
         if (enabled) next.removeAll(ids.toSet()) else next.addAll(ids)
         prefs.setHiddenModels(next)
@@ -310,43 +576,219 @@ class OpenCodeSessionFacade(
         location: OpenCodeBridgeClient.McpLocation,
         integrationId: String,
         methodId: String,
-        @Suppress("UNUSED_PARAMETER") answer: Map<String, JsonElement>,
+        answer: Map<String, JsonElement>,
     ) {
-        val entry = ProviderLogin(location, integrationId, methodId, starting = false, error = "请在设置中直接完成提供商登录")
-        _providerSignIns.value = _providerSignIns.value.filterNot { it.location == location && it.integrationId == integrationId } + entry
+        if (providerSignIn(location, integrationId)?.active == true) return
+        fun replace(previous: ProviderLogin?, next: ProviderLogin) {
+            _providerSignIns.value = _providerSignIns.value.filterNot { it === previous } + next
+        }
+        val previous = providerSignIn(location, integrationId)
+        val starting = ProviderLogin(location, integrationId, methodId)
+        replace(previous, starting)
+        scope.launch {
+            val opened = client.startOAuth(integrationId, methodId, answer, location)
+            if (providerSignIn(location, integrationId) !== starting) return@launch
+            val failure = opened.exceptionOrNull()
+            if (failure is CancellationException) throw failure
+            val attempt = opened.getOrNull()
+            if (attempt == null) {
+                replace(starting, starting.copy(starting = false, error = failure?.message ?: "OpenCode 未开始登录。"))
+                return@launch
+            }
+            val pending = starting.copy(attempt = attempt, starting = false)
+            replace(starting, pending)
+            while (providerSignIn(location, integrationId) === pending) {
+                val observed = client.oauthStatus(integrationId, attempt.id, location)
+                if (providerSignIn(location, integrationId) !== pending) return@launch
+                val error = observed.exceptionOrNull()
+                if (error is CancellationException) throw error
+                when (val actual = observed.getOrNull()) {
+                    OpenCodeAuth.AttemptStatus.Complete -> {
+                        replace(pending, pending.copy(completed = true))
+                        refreshModels()
+                        return@launch
+                    }
+                    is OpenCodeAuth.AttemptStatus.Failed -> {
+                        replace(pending, pending.copy(error = actual.message))
+                        return@launch
+                    }
+                    else -> if (error is OpenCodeLocationChangedException) {
+                        replace(pending, pending.copy(error = error.message))
+                        return@launch
+                    }
+                }
+                delay(1_500)
+            }
+        }
     }
 
     fun forgetProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String) {
-        _providerSignIns.value = _providerSignIns.value.filterNot { it.location == location && it.integrationId == integrationId }
+        val entry = providerSignIn(location, integrationId)?.takeUnless { it.active } ?: return
+        _providerSignIns.value = _providerSignIns.value.filterNot { it === entry }
     }
 
     fun cancelProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String) {
-        forgetProviderSignIn(location, integrationId)
+        val entry = providerSignIn(location, integrationId) ?: return
+        val attempt = entry.attempt ?: return
+        scope.launch {
+            client.cancelOAuth(integrationId, attempt.id, location).onSuccess {
+                _providerSignIns.value = _providerSignIns.value.filterNot { it === entry }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                if (providerSignIn(location, integrationId) === entry) _toasts.tryEmit(error.message ?: "无法取消登录。")
+            }
+        }
     }
 
-    fun replyPermission(requestId: String, @Suppress("UNUSED_PARAMETER") decision: String, @Suppress("UNUSED_PARAMETER") message: String? = null) {
-        _pendingPermissions.value = _pendingPermissions.value.filterNot { it.id == requestId }
+    internal val revertLock = Mutex()
+    @Volatile internal var revertScope: OpenCodeBridgeClient.McpLocation? = null
+    @Volatile internal var revertRecord: JsonObject? = null
+
+    internal fun activeOpenCodeSessionId(): String? = focusedOpenCode()?.id?.takeUnless(rustBackend::isDraft)
+    internal fun isCurrentNativeSession(id: String): Boolean = activeOpenCodeSessionId() == id
+
+    internal fun nativeTransferDirectory(): String? = activeWorkspaceUri().removePrefix("file://")
+        .takeIf { it.startsWith("/") }
+        ?.let { RuntimeEnvironments.projectPathForCurrent(application, it) }
+
+    fun replyPermission(permission: OpenCodeTranscript.Permission, decision: String, message: String? = null) {
+        if (decision != "once" && decision != "always" && decision != "reject") return
+        val (approval, _) = pendingCards.value.permissions.firstOrNull { (_, item) -> item === permission } ?: return
+        rustBackend.respondCurrentApproval(permission.sessionId, approval, result = buildJsonObject {
+            put("decision", decision)
+            if (!message.isNullOrBlank()) put("message", message)
+        }) { _toasts.tryEmit(it) }
     }
 
-    fun approveTool(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall) = Unit
-    fun rejectTool(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") reason: String? = null) = Unit
-    fun submitChoices(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall, @Suppress("UNUSED_PARAMETER") responses: List<AskQuestionResponseItemDto>) = Unit
-    fun cancelChoices(@Suppress("UNUSED_PARAMETER") toolCall: ToolCall) = Unit
-
-    fun replyNativeForm(form: OpenCodeTranscript.Form, @Suppress("UNUSED_PARAMETER") answer: JsonObject?) {
-        _pendingForms.value = _pendingForms.value.filterNot { it.id == form.id }
+    fun replyPermission(requestId: String, decision: String, message: String? = null) {
+        pendingCards.value.permissions.firstOrNull { (_, item) -> item.id == requestId }
+            ?.second?.let { replyPermission(it, decision, message) }
     }
 
-    fun sendQueuedNow(id: String) { _queuedMessages.value = _queuedMessages.value.filterNot { it.id == id } }
-    fun deleteQueued(id: String) { _queuedMessages.value = _queuedMessages.value.filterNot { it.id == id } }
-    fun editMessage(@Suppress("UNUSED_PARAMETER") userMessageId: String, @Suppress("UNUSED_PARAMETER") restoreFiles: Boolean, @Suppress("UNUSED_PARAMETER") onRestored: (String) -> Unit) = Unit
-    fun regenerate(@Suppress("UNUSED_PARAMETER") assistantMessageId: String) = Unit
-    fun canChangeWorkspace(@Suppress("UNUSED_PARAMETER") conversationId: String): Boolean = true
-    fun setWorkspaceOfNewChat(@Suppress("UNUSED_PARAMETER") path: String) = Unit
-    suspend fun loadMessages(@Suppress("UNUSED_PARAMETER") id: String): List<ChatMessage> = emptyList()
-    suspend fun discoverNativeChild(@Suppress("UNUSED_PARAMETER") parentId: String, @Suppress("UNUSED_PARAMETER") childId: String): Result<Unit> = Result.success(Unit)
-    suspend fun exportNativeSession(@Suppress("UNUSED_PARAMETER") id: String, @Suppress("UNUSED_PARAMETER") sanitize: Boolean): Result<String> =
-        Result.failure(UnsupportedOperationException("Session export moved to Rust v2"))
+    private fun permissionForTool(toolCall: ToolCall) = pendingCards.value.permissions.firstOrNull { (_, item) ->
+        item.toolCallId?.let(OpenCodeTranscript::safeId) == toolCall.id
+    }?.second
+
+    fun approveTool(toolCall: ToolCall) {
+        permissionForTool(toolCall)?.let { replyPermission(it, "once") }
+    }
+
+    fun rejectTool(toolCall: ToolCall, reason: String? = null) {
+        permissionForTool(toolCall)?.let { replyPermission(it, "reject", reason) }
+    }
+
+    private fun formForTool(toolCall: ToolCall) = pendingCards.value.forms.firstOrNull { (_, item) ->
+        OpenCodeTranscript.formToolId(item.id) == toolCall.id
+    }?.second
+
+    fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>) {
+        val form = formForTool(toolCall) ?: return
+        val answer = form.openCodeAnswer(responses) ?: run {
+            _toasts.tryEmit("表单已变化，请重新检查。")
+            return
+        }
+        replyNativeForm(form, answer)
+    }
+
+    fun cancelChoices(toolCall: ToolCall) {
+        formForTool(toolCall)?.let { replyNativeForm(it, null) }
+    }
+
+    fun replyNativeForm(form: OpenCodeTranscript.Form, answer: JsonObject?) {
+        val (approval, _) = pendingCards.value.forms.firstOrNull { (_, item) -> item === form } ?: return
+        if (answer != null &&
+            ai.antigem.data.agent.acp.AcpElicitationForm.fromOpenCode(form.title, form.fields)?.accepts(answer) != true) {
+            _toasts.tryEmit("表单内容无效，请检查原生字段。")
+            return
+        }
+        val key = form.sessionId to OpenCodeTranscript.formToolId(form.id)
+        if (key in _submittingForms.value) return
+        _submittingForms.value += key
+        if (!rustBackend.respondCurrentApproval(form.sessionId, approval,
+                result = approval.openCodeFormReply(form, answer),
+                error = if (answer == null) buildJsonObject { put("cancelled", true) } else null,
+            ) { error ->
+                _submittingForms.value -= key
+                _toasts.tryEmit(error)
+            }) {
+            _submittingForms.value -= key
+        }
+    }
+
+    fun sendQueuedNow(id: String) {
+        val sid = activeOpenCodeSessionId() ?: return
+        if (queuedMessages.value.none { it.id == id && it.canSendNow }) return
+        rustBackend.dispatchNativeAction(sid, "inbox_steer", buildJsonObject {
+            put("itemId", id)
+            put("delivery", "steer")
+        })
+    }
+
+    fun deleteQueued(id: String) {
+        val sid = activeOpenCodeSessionId() ?: return
+        if (queuedMessages.value.none { it.id == id && it.canDelete }) return
+        rustBackend.dispatchNativeAction(sid, "inbox_delete", buildJsonObject { put("itemId", id) })
+    }
+
+    fun editMessage(userMessageId: String, restoreFiles: Boolean, onRestored: (String) -> Unit) {
+        val sid = activeOpenCodeSessionId() ?: return
+        val target = rustBackend.messages.value.firstOrNull { it.id == userMessageId && it.role == MessageRole.USER } ?: return
+        scope.launch {
+            rustBackend.revertCurrentOpenCode(sid, buildJsonObject {
+                put("messageID", target.id)
+                put("files", restoreFiles)
+            }).onSuccess {
+                if (isCurrentNativeSession(sid)) onRestored(target.content)
+            }.onFailure { failure -> if (isCurrentNativeSession(sid)) _toasts.tryEmit(failure.message ?: "OpenCode 未确认回退。") }
+        }
+    }
+
+    fun regenerate(assistantMessageId: String) {
+        val sid = activeOpenCodeSessionId() ?: return
+        val messages = rustBackend.messages.value
+        val index = messages.indexOfFirst { it.id == assistantMessageId && it.role == MessageRole.ASSISTANT }
+        if (index <= 0) return
+        val target = messages.subList(0, index).lastOrNull { it.role == MessageRole.USER } ?: return
+        if (target.content.isBlank() && target.attachments.isEmpty()) return
+        scope.launch {
+            rustBackend.revertCurrentOpenCode(sid, buildJsonObject {
+                put("messageID", target.id)
+                put("files", false)
+            }).onSuccess {
+                if (isCurrentNativeSession(sid)) rustBackend.sendMessageWithAttachments(
+                    content = target.content, attachments = target.attachments, conversationId = sid,
+                )
+            }.onFailure { failure -> if (isCurrentNativeSession(sid)) _toasts.tryEmit(failure.message ?: "OpenCode 未确认回退。") }
+        }
+    }
+
+    fun canChangeWorkspace(conversationId: String): Boolean =
+        focusedOpenCode()?.id == conversationId && rustBackend.isDraft(conversationId)
+
+    fun setWorkspaceOfNewChat(path: String) {
+        val id = focusedOpenCode()?.id ?: return
+        rustBackend.selectDraftWorkspace(id, path)
+    }
+
+    suspend fun loadMessages(id: String): List<ChatMessage> {
+        if (isCurrentNativeSession(id) && !rustBackend.isLoadingConversation.value) return rustBackend.messages.value
+        return rustBackend.readOpenCodeMessages(id).getOrElse { failure ->
+            _toasts.tryEmit(failure.message ?: "OpenCode 会话读取失败。")
+            emptyList()
+        }
+    }
+
+    suspend fun discoverNativeChild(parentId: String, childId: String): Result<Unit> = runCatching {
+        require(childId.isNotBlank() && childId != parentId)
+        val location = locationForNativeSession(parentId)
+        val data = client.get("/session/${java.net.URLEncoder.encode(childId, "UTF-8").replace("+", "%20")}", location).getOrThrow().obj().o("data")
+        client.verifyLocation(location)
+        check(data.str("id") == childId && data.str("parentID") == parentId) { "OpenCode 尚未确认该子会话。" }
+        location.runtimeId?.let { client.rememberSessionRuntime(childId, it) }
+        rustBackend.refreshSessions()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun exportNativeSession(id: String, sanitize: Boolean) = exportNativeSessionImpl(id, sanitize)
 
     internal fun modelRefJson(modelId: String, variant: String? = null): JsonObject? {
         val provider = modelId.substringBefore('/', "")
@@ -375,42 +817,18 @@ class OpenCodeSessionFacade(
         return client.mcpLocation(dir)
     }
 
-    suspend fun readNativeContext(@Suppress("UNUSED_PARAMETER") id: String): Result<NativeContextSnapshot> =
-        Result.failure(UnsupportedOperationException("Native context inspection moved to Rust v2"))
-
-    fun requestNativeCompaction(snapshot: NativeContextSnapshot) { _nativeCompactionRequest.value = snapshot.sessionId }
-    fun settleNativeRevert(
-        @Suppress("UNUSED_PARAMETER") sessionId: String,
-        @Suppress("UNUSED_PARAMETER") messageId: String,
-        @Suppress("UNUSED_PARAMETER") reviewId: String,
-        @Suppress("UNUSED_PARAMETER") commit: Boolean,
-    ) { _nativeRevert.value = null }
-
-    suspend fun prepareNativeImport(@Suppress("UNUSED_PARAMETER") text: String): Result<NativeImportReview> =
-        Result.failure(UnsupportedOperationException("Session import moved to Rust v2"))
-
-    suspend fun confirmNativeImport(@Suppress("UNUSED_PARAMETER") review: NativeImportReview): Result<String> =
-        Result.failure(UnsupportedOperationException("Session import moved to Rust v2"))
-
-    suspend fun prepareNativeMove(@Suppress("UNUSED_PARAMETER") id: String): Result<NativeMoveReview> =
-        Result.failure(UnsupportedOperationException("Session move moved to Rust v2"))
-
-    suspend fun confirmNativeMove(@Suppress("UNUSED_PARAMETER") review: NativeMoveReview): Result<Boolean> =
-        Result.failure(UnsupportedOperationException("Session move moved to Rust v2"))
-
-    suspend fun readNativePlugins(
-        @Suppress("UNUSED_PARAMETER") previous: NativePluginInventory? = null,
-        @Suppress("UNUSED_PARAMETER") checkUpdates: Boolean = false,
-    ): Result<NativePluginInventory> =
-        Result.failure(UnsupportedOperationException("Plugin inventory moved to Rust v2"))
-
-    suspend fun updateNativePlugin(
-        @Suppress("UNUSED_PARAMETER") snapshot: NativePluginInventory,
-        @Suppress("UNUSED_PARAMETER") reviewed: OpenCodeBridgeClient.NativePlugin,
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Plugin updates moved to Rust v2"))
-
-    suspend fun installNativePlugin(
-        @Suppress("UNUSED_PARAMETER") snapshot: NativePluginInventory,
-        @Suppress("UNUSED_PARAMETER") packageSpec: String,
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Plugin installs moved to Rust v2"))
+    suspend fun readNativeContext(id: String) = readNativeContextImpl(id)
+    fun requestNativeCompaction(snapshot: NativeContextSnapshot) = requestNativeCompactionImpl(snapshot)
+    fun settleNativeRevert(sessionId: String, messageId: String, reviewId: String, commit: Boolean) =
+        settleNativeRevertImpl(sessionId, messageId, reviewId, commit)
+    suspend fun prepareNativeImport(text: String) = prepareNativeImportImpl(text)
+    suspend fun confirmNativeImport(review: NativeImportReview) = confirmNativeImportImpl(review)
+    suspend fun prepareNativeMove(id: String) = prepareNativeMoveImpl(id)
+    suspend fun confirmNativeMove(review: NativeMoveReview) = confirmNativeMoveImpl(review)
+    suspend fun readNativePlugins(previous: NativePluginInventory? = null, checkUpdates: Boolean = false) =
+        readNativePluginsImpl(previous, checkUpdates)
+    suspend fun updateNativePlugin(snapshot: NativePluginInventory, reviewed: OpenCodeBridgeClient.NativePlugin) =
+        updateNativePluginImpl(snapshot, reviewed)
+    suspend fun installNativePlugin(snapshot: NativePluginInventory, packageSpec: String) =
+        installNativePluginImpl(snapshot, packageSpec)
 }

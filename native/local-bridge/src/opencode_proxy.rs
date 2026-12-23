@@ -200,6 +200,10 @@ impl OpenCodeProxy {
         Ok(endpoint)
     }
 
+    pub(crate) fn requires_generation(&self) -> bool {
+        matches!(&self.upstream, Upstream::Instances(_))
+    }
+
     pub(crate) fn resolve_upstream(&self, generation: Option<&str>) -> Option<(u16, String, Client)> {
         let endpoint = match (&self.upstream, generation) {
             (Upstream::Instances(instances), None) => {

@@ -41,7 +41,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import java.util.UUID
 
@@ -52,22 +51,24 @@ import java.util.UUID
  */
 class RustAgentChatBackend(
     val provider: ProviderId,
-    private val client: AgclioSessionClient,
-    private val store: ChatSessionStore = ChatSessionStore(),
+    internal val client: AgclioSessionClient,
+    internal val store: ChatSessionStore = ChatSessionStore(),
     private val profileProvider: () -> String = { "default" },
-    private val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
+    internal val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
     private val preparePaseoSession: (suspend () -> String?)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
+    private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
+    private val openCodeDraftOptions: (() -> JsonObject)? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
-    private val scope = CoroutineScope(
+    internal val scope = CoroutineScope(
         (parentScope?.coroutineContext ?: Dispatchers.IO) + SupervisorJob(parentScope?.coroutineContext?.get(Job))
     )
 
     override val kind: AgentKind = provider.toAgentKind()
-    private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
+    internal val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
     override val messages: StateFlow<List<ChatMessage>> = store.messages.asStateFlow()
@@ -111,22 +112,23 @@ class RustAgentChatBackend(
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
-    private class Route(val profile: String, val scope: String, @Volatile var generation: String?)
-    private class Focus(val key: SessionKey, val route: Route)
+    internal class Route(val profile: String, val scope: String, @Volatile var generation: String?)
+    internal class Focus(val key: SessionKey, val route: Route)
 
-    private var focus: Focus? = null
+    internal var focus: Focus? = null
     private var streamRoute: Route? = null
     private var streamAttempt: Any? = null
     private var catalogRoute: Route? = null
     private var catalogAttempt: Any? = null
-    private val activeKey: SessionKey? get() = focus?.takeIf(::isCurrentFocus)?.key
+    private var openCodeCatalogOwners = emptyMap<String, String>()
+    internal val activeKey: SessionKey? get() = focus?.takeIf(::isCurrentFocus)?.key
 
-    private fun currentRoute(): Route {
+    internal fun currentRoute(): Route {
         val (scope, generation) = connectionIdentity()
         return Route(profileProvider(), scope, generation)
     }
 
-    private fun isCurrentRoute(route: Route): Boolean {
+    internal fun isCurrentRoute(route: Route): Boolean {
         val (scope, generation) = connectionIdentity()
         if (route.scope != scope || route.profile != profileProvider()) return false
         // Before first host startup no generation exists. Bind once, rather than
@@ -137,7 +139,7 @@ class RustAgentChatBackend(
         }
     }
 
-    private fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
+    internal fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
 
     private val acpRestore = acpLaunch?.let { RustAcpSessionRestore(client, it) }
 
@@ -145,18 +147,30 @@ class RustAgentChatBackend(
         acpRestore?.resume(owner.key, headers, { owner.route.generation }) { isCurrentFocus(owner) }
             ?: client.resumeSession(owner.key, extraHeaders = headers)
 
-    private suspend fun sessionCommandHeaders(): Map<String, String> {
-        val runtimeId = preparePaseoSession?.invoke()
+    private suspend fun sessionCommandHeaders(conversationId: String? = null, start: Boolean = true): Map<String, String> {
         val headers = extraHeadersProvider()
+        prepareOpenCodeSession?.let { prepare ->
+            val owner = conversationId?.let(::openCodeRuntimeId)
+            return headers + prepare(conversationId, owner, start)
+        }
+        val runtimeId = preparePaseoSession?.invoke()
         return if (runtimeId == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
     }
 
-    private fun selectFocus(key: SessionKey, route: Route): Focus {
+    internal fun selectFocus(key: SessionKey, route: Route): Focus {
         if (focus?.key != key || focus?.route?.let(::isCurrentRoute) != true) clearProjection()
         return Focus(key, route).also { focus = it }
     }
-    private var draftId: String? = null
+    internal var draftId: String? = null
     private var lastSnapshot: SessionSnapshot? = null
+
+    fun openCodeRuntimeId(conversationId: String): String? {
+        if (provider != ProviderId.OPENCODE) return null
+        val snapshot = lastSnapshot?.takeIf { activeKey == it.key && it.key.conversationId == conversationId }
+        return ((snapshot?.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive)
+            ?.contentOrNull ?: conversationId.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
+            ?.let(openCodeCatalogOwners::get)
+    }
 
     fun agyHubRuntimeId(conversationId: String): String? {
         val owner = focus ?: return null
@@ -173,10 +187,26 @@ class RustAgentChatBackend(
         if (catalogRoute?.let(::isCurrentRoute) != true) _conversations.value = emptyList()
         scope.launch {
             if (!isCurrentRoute(route)) return@launch
-            client.listSessions(profile = route.profile, provider = provider, extraHeaders = extraHeadersProvider())
+            val headers = if (prepareOpenCodeSession != null) {
+                try {
+                    sessionCommandHeaders(start = false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@launch
+                }
+            } else extraHeadersProvider()
+            if (!isCurrentRoute(route)) return@launch
+            client.listSessions(profile = route.profile, provider = provider, extraHeaders = headers)
                 .onSuccess { rows ->
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
+                        if (prepareOpenCodeSession != null) {
+                            openCodeCatalogOwners = rows.mapNotNull { row ->
+                                val value = (row.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive
+                                value?.contentOrNull?.let { row.key.conversationId to it }
+                            }.toMap()
+                        }
                         _conversations.value = rows.map { it.toConversation() }
                     }
                 }
@@ -233,21 +263,8 @@ class RustAgentChatBackend(
         if (!modelId.isNullOrBlank()) _selectedModelId.value = modelId
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
-        val cleanWorkspace = workspace.trim()
-        val draft = Conversation(
-            id = id,
-            title = "New Chat",
-            modelId = _selectedModelId.value,
-            sessionId = id,
-            agent = kind,
-            workspaceUri = cleanWorkspace,
-            workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
-            paseo = provider == ProviderId.PASEO,
-            paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
-            paseoWorkspaceId = if (provider == ProviderId.PASEO) paseoWorkspaceId else null,
-            acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
-        )
-        store.currentConversation.value = draft
+        store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
+            _selectedModelId.value, acpProvider, paseoProvider, paseoWorkspaceId)
         clearProjection()
         _isLoadingConversation.value = false
         store.conversationError.value = null
@@ -276,20 +293,13 @@ class RustAgentChatBackend(
         store.conversationError.value = null
         store.currentConversation.value = conversations.value
             .takeIf { catalogRoute?.let(::isCurrentRoute) == true }?.firstOrNull { it.id == id }
-            ?: Conversation(
-                id = id,
-                title = provider.wire,
-                sessionId = id,
-                agent = kind,
-                paseo = provider == ProviderId.PASEO,
-                acpProvider = if (provider == ProviderId.ACP) "acp" else null,
-            )
+            ?: unresolvedSessionConversation(id, provider, kind)
 
         attachStream(owner)
         scope.launch {
             if (!isCurrentFocus(owner)) return@launch
             val headers = try {
-                sessionCommandHeaders()
+                sessionCommandHeaders(key.conversationId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -344,20 +354,21 @@ class RustAgentChatBackend(
         val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
         if (conversationId.isNullOrBlank() && currentKey == null &&
             focused?.id?.let(::isDraft) != true) return false
+        val openCodeDraft = if (focused?.id?.let(::isDraft) == true) openCodeDraftOptions?.invoke() else null
         scope.launch {
             if (!isCurrentRoute(route)) {
                 onNotSent("The active storage profile changed")
                 return@launch
             }
             val headers = try {
-                sessionCommandHeaders()
+                sessionCommandHeaders(conversationId?.takeIf { it.isNotBlank() } ?: currentKey?.conversationId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (isCurrentRoute(route)) onNotSent(failure.message ?: "Paseo local service could not start")
+                if (isCurrentRoute(route)) onNotSent(failure.message ?: "Local service could not start")
                 return@launch
             }
-            if (!isCurrentRoute(route) || (preparePaseoSession != null && conversationId.isNullOrBlank() &&
+            if (!isCurrentRoute(route) || ((preparePaseoSession != null || prepareOpenCodeSession != null) && conversationId.isNullOrBlank() &&
                     (focus !== originalFocus || currentConversation.value?.id != focused?.id))) {
                 onNotSent("The active conversation changed before sending")
                 return@launch
@@ -366,8 +377,8 @@ class RustAgentChatBackend(
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
-            var initialTurnDispatched = false
             val existing = explicitKey ?: currentKey
+            val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
                 val owner = focus?.takeIf { it.key == existing && isCurrentFocus(it) }
                 if (owner != null) {
@@ -408,26 +419,8 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = buildJsonObject {
-                        if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
-                        (bound?.cwd ?: resolvedCwd)?.let { put("cwd", it) }
-                        if (provider == ProviderId.ACP) {
-                            providerId?.let { put("providerId", it) }
-                            bound?.let {
-                                put("runtimeId", it.runtimeId)
-                                put("executionId", it.executionId)
-                            }
-                        }
-                        if (provider == ProviderId.PASEO) {
-                            focused?.paseoProvider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
-                            focused?.paseoWorkspaceId?.takeIf(String::isNotBlank)?.let { put("workspaceId", it) }
-                            if (text.isNotEmpty()) put("initialPrompt", text)
-                            if (sessionAttachments.isNotEmpty()) {
-                                put("attachments", SessionRuntimeJson.encodeToJsonElement(sessionAttachments))
-                            }
-                            initialTurnDispatched = true
-                        }
-                    },
+                    params = draftCreateParams(provider, _selectedModelId.value, openCodeDraft, resolvedCwd,
+                        providerId, bound, focused, text, sessionAttachments),
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     releaseUnclaimedAcp()
@@ -444,22 +437,8 @@ class RustAgentChatBackend(
                 if (created.key.profile != route.profile || created.key.provider != provider) return@launch
                 draftId = null
                 val owner = selectFocus(created.key, route)
-                val paseoMetadata = (created.nativeExt as? JsonObject)?.takeIf { provider == ProviderId.PASEO }
-                val createdCwd = (paseoMetadata?.get("cwd") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-                val createdWorkspace = (paseoMetadata?.get("workspaceId") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-                store.currentConversation.value = Conversation(
-                    id = created.key.conversationId,
-                    title = text.ifEmpty { attachments.firstOrNull()?.name ?: provider.wire }.take(40),
-                    modelId = _selectedModelId.value,
-                    sessionId = created.key.conversationId,
-                    agent = kind,
-                    workspaceUri = focused?.workspaceUri?.takeIf(String::isNotBlank) ?: createdCwd.orEmpty(),
-                    workingDirectory = createdCwd ?: focused?.workingDirectory,
-                    paseo = provider == ProviderId.PASEO,
-                    paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
-                    paseoWorkspaceId = if (provider == ProviderId.PASEO) createdWorkspace ?: focused?.paseoWorkspaceId else null,
-                    acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
-                )
+                store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
+                    _selectedModelId.value, text, attachments.firstOrNull()?.name)
                 attachStream(owner)
                 applySnapshot(created)
                 created.key
@@ -474,12 +453,7 @@ class RustAgentChatBackend(
                 key = key,
                 input = JsonPrimitive(text),
                 attachments = sessionAttachments,
-                params = buildJsonObject {
-                    if (_selectedModelId.value.isNotBlank()) put("model", _selectedModelId.value)
-                    if (provider == ProviderId.PASEO) {
-                        paseoTurnBehavior?.let { put("activeTurnBehavior", it) }
-                    }
-                },
+                params = turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior),
                 extraHeaders = headers,
             ).onSuccess {
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
@@ -597,140 +571,39 @@ class RustAgentChatBackend(
         closeStream()
     }
 
-    override fun deleteConversation(id: String) {
-        val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.deleteSession(key, extraHeaders = extraHeadersProvider())
-                .onSuccess {
-                    if (!isCurrentRoute(route)) return@onSuccess
-                    _conversations.value = _conversations.value.filterNot { it.id == id }
-                    if (focus === owner && activeKey == key) startNewChat()
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+    override fun deleteConversation(id: String) = deleteNativeConversation(id)
+    override fun forkConversation(id: String) = forkNativeConversation(id)
+    override fun renameConversation(id: String, title: String) = renameNativeConversation(id, title)
+    override fun setArchived(id: String, archived: Boolean) = archiveNativeConversation(id, archived)
 
-    override fun forkConversation(id: String) {
-        val route = currentRoute()
-        val owner = focus
-        val originalDraft = draftId
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.forkSession(key, extraHeaders = extraHeadersProvider())
-                .onSuccess { forked ->
-                    if (!isCurrentRoute(route)) return@onSuccess
-                    if (focus === owner && draftId == originalDraft &&
-                        forked.key.profile == route.profile && forked.key.provider == provider) {
-                        val next = selectFocus(forked.key, route)
-                        attachStream(next)
-                        applySnapshot(forked)
-                    }
-                    refreshSessions()
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+    fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap()), onFailure: (String) -> Unit = {}): Boolean =
+        compactNativeConversation(id, params, onFailure)
 
-    override fun renameConversation(id: String, title: String) {
-        val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.renameSession(key, title = title, extraHeaders = extraHeadersProvider())
-                .onSuccess {
-                    if (!isCurrentRoute(route)) return@onSuccess
-                    _conversations.value = _conversations.value.map { row ->
-                        if (row.id == id) row.copy(title = title) else row
-                    }
-                    if (focus === owner && activeKey == key) {
-                        store.currentConversation.value = store.currentConversation.value?.copy(title = title)
-                    }
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+    fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) = revertNativeConversation(id, params)
 
-    override fun setArchived(id: String, archived: Boolean) {
-        val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.archiveSession(key, archived = archived, extraHeaders = extraHeadersProvider())
-                .onSuccess {
-                    if (!isCurrentRoute(route)) return@onSuccess
-                    _conversations.value = _conversations.value.map { row ->
-                        if (row.id == id) row.copy(archived = archived) else row
-                    }
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+    suspend fun revertCurrentOpenCode(id: String, params: JsonElement): Result<JsonElement> = runCatching {
+        val owner = focus?.takeIf { provider == ProviderId.OPENCODE && it.key.conversationId == id && isCurrentFocus(it) }
+            ?: error("OpenCode 会话已切换。")
+        val headers = sessionCommandHeaders(id)
+        check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
+        val response = client.revertSession(owner.key, params, headers).getOrThrow()
+        check(isCurrentFocus(owner)) { "OpenCode 会话已切换。" }
+        response
+    }.onFailure { if (it is CancellationException) throw it }
 
-    fun compactConversation(
-        id: String,
-        params: JsonElement = JsonObject(emptyMap()),
-        onFailure: (String) -> Unit = {},
-    ): Boolean {
-        val owner = focus?.takeIf { it.key.conversationId == id && isCurrentFocus(it) } ?: return false
-        scope.launch {
-            if (!isCurrentFocus(owner)) return@launch
-            client.compactSession(owner.key, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (!isCurrentFocus(owner)) return@onFailure
-                    val message = err.message ?: "Failed to compact session"
-                    store.conversationError.value = message
-                    onFailure(message)
-                }
-        }
-        return true
-    }
-
-    fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
+    suspend fun readOpenCodeMessages(id: String): Result<List<ChatMessage>> = runCatching {
+        check(provider == ProviderId.OPENCODE)
         val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.revertSession(key, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+        val key = SessionKey(route.profile, provider, id)
+        val headers = sessionCommandHeaders(id)
+        check(isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
+        val snapshot = client.resumeSession(key, extraHeaders = headers).getOrThrow()
+        check(snapshot.key == key && isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
+        snapshot.messages.map { it.toChatMessage(id) }
+    }.onFailure { if (it is CancellationException) throw it }
 
-    fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) {
-        val route = currentRoute()
-        val owner = focus
-        val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-        scope.launch {
-            if (!isCurrentRoute(route)) return@launch
-            client.nativeAction(key, action = action, params = params, extraHeaders = extraHeadersProvider())
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-                }
-        }
-    }
+    fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) =
+        dispatchNativeConversationAction(id, action, params)
 
     override fun retryConnections() {
         val owner = reconnectFocus() ?: return
@@ -899,7 +772,7 @@ class RustAgentChatBackend(
         if (provider == ProviderId.ACP) refreshAcpControls()
     }
 
-    private fun attachStream(owner: Focus) {
+    internal fun attachStream(owner: Focus) {
         val existing = stream
         // A → B → A must not reuse a subscription that can still deliver the
         // first A's late frames. Reuse only while the selected key is unchanged.
@@ -942,7 +815,7 @@ class RustAgentChatBackend(
         }
     }
 
-    private fun applySnapshot(incoming: SessionSnapshot) {
+    internal fun applySnapshot(incoming: SessionSnapshot) {
         val previous = lastSnapshot
         val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
         if (sameApprovalScope && previous.revision > incoming.revision) return

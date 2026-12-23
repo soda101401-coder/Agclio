@@ -76,11 +76,11 @@ fun openCodeApprovalItems(res: Resources, pending: List<OpenCodeTranscript.Permi
                 !diff.isNullOrBlank() -> diff.lines().take(60).joinToString("\n")
                 else -> null
             },
-            primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) { backend.replyPermission(p.id, "once") },
-            always = if (p.save.isEmpty()) listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.action)) { backend.replyPermission(p.id, "always") })
-            else listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.save.joinToString(", ")), res.getString(R.string.agclio_chat_opencode_approval_remember)) { backend.replyPermission(p.id, "always") }),
+            primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) { backend.replyPermission(p, "once") },
+            always = if (p.save.isEmpty()) listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.action)) { backend.replyPermission(p, "always") })
+            else listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.save.joinToString(", ")), res.getString(R.string.agclio_chat_opencode_approval_remember)) { backend.replyPermission(p, "always") }),
             denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "OpenCode"),
-            onDeny = { backend.replyPermission(p.id, "reject", it) }
+            onDeny = { backend.replyPermission(p, "reject", it) }
         )
     }
 

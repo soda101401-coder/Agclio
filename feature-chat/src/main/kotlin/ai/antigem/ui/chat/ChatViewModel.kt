@@ -48,6 +48,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val store = ai.antigem.data.agent.ChatSessionStore()
     val rustSessionHub = ai.antigem.data.agent.RustSessionHub(
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
+        prepareOpenCodeSession = { conversationId, runtimeId, start ->
+            openCodeBackend.prepareNativeSessionHeaders(conversationId, runtimeId, start)
+        },
+        openCodeDraftOptions = { openCodeBackend.draftOptions() },
         acpLaunch = { profile, providerId, cwd, runtimeId ->
             ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, providerId, cwd, runtimeId)
         },
