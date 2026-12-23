@@ -5,6 +5,7 @@ pub mod auth_catalog;
 pub mod driver;
 pub mod drivers;
 pub(crate) mod provider_capabilities;
+pub mod screen_view;
 pub mod store;
 pub mod stream;
 pub mod sync;
@@ -189,6 +190,7 @@ impl SessionRuntime {
             .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route("/api/v2/sessions/screen", get(get_screen_view))
             .route(
                 "/api/v2/sessions/command",
                 post(dispatch_command).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
@@ -406,6 +408,31 @@ async fn get_snapshot(
     };
     let snapshot = runtime.store.snapshot_or_empty(&key);
     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+}
+
+async fn get_screen_view(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<SnapshotQuery>,
+) -> Response {
+    let ctx = match extract_context(&headers, query.profile) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    let Some(provider) = ProviderId::parse(&query.provider) else {
+        return err_response(DriverError::bad_request("Unsupported provider"));
+    };
+    let key = match SessionKey::validated(&ctx.profile, provider, query.conversation_id) {
+        Ok(k) => k,
+        Err(e) => return err_response(DriverError::bad_request(e)),
+    };
+    let snapshot = runtime.store.snapshot_or_empty(&key);
+    let caps = runtime
+        .driver(provider)
+        .ok()
+        .map(|d| d.session_capabilities(&key).unwrap_or_else(|| d.capabilities()));
+    let screen = screen_view::build_screen_view(&snapshot, caps.as_ref());
+    Json(json!({ "success": true, "screen": screen })).into_response()
 }
 
 #[derive(Deserialize)]
