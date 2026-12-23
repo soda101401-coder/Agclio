@@ -58,6 +58,7 @@ pub(crate) struct PaseoServerInfo {
 
 pub(crate) struct Connection {
     writer: Arc<AsyncMutex<WsWriter>>,
+    pub(super) timeline: Arc<super::timeline::TimelineSync>,
     pending: PendingRequests,
     reader_task: tokio::task::JoinHandle<()>,
     pub(super) execution_id: String,
@@ -113,7 +114,7 @@ impl Connection {
             let writer = Arc::new(AsyncMutex::new(writer));
             let mut hello = json!({
                 "type": "hello", "clientId": operation_id(), "clientType": "mobile", "protocolVersion": 1,
-                "capabilities": {"hello_rejection": true, "explicit_event_subscriptions": true, "selective_agent_timeline": true, "all_providers": true},
+                "capabilities": {"hello_rejection": true, "explicit_event_subscriptions": true, "selective_agent_timeline": true, "timeline_rewind_operations": true, "all_providers": true},
             });
             if let Some(obj) = hello.as_object_mut() {
                 match endpoint.auth {
@@ -175,18 +176,23 @@ impl Connection {
             let pending: PendingRequests = Arc::default();
             let reader_pending = pending.clone();
             let reader_writer = writer.clone();
+            let timeline = Arc::new(super::timeline::TimelineSync::default());
+            let reader_timeline = timeline.clone();
             let reader_task = tokio::spawn(async move {
                 while let Ok(Some(packet)) = read_json(&mut reader, &reader_writer).await {
                     if packet["type"] != "session" { continue; }
                     let msg = &packet["message"];
                     if let (Some(store), Some(key)) = (&store, &key) {
-                        super::project_daemon_message(store, key, msg);
+                        if !reader_timeline.observe(store, key, msg) {
+                            super::project_daemon_message(store, key, msg);
+                        }
                     }
                     complete_request(&reader_pending, msg, store.as_ref().zip(key.as_ref()));
                 }
                 reader_pending.lock().unwrap().clear();
+                reader_timeline.close();
             });
-            Ok(Self { writer, pending, reader_task, execution_id: endpoint.execution_id, binary_upload, server_info })
+            Ok(Self { writer, pending, reader_task, timeline, execution_id: endpoint.execution_id, binary_upload, server_info })
         }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))
     }
 
@@ -324,6 +330,7 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.reader_task.abort();
+        self.timeline.close();
     }
 }
 
@@ -399,7 +406,9 @@ fn complete_request(
     if let (Ok(reply), Some(touched), Some((store, key))) = (&result, touched, session) {
         // Still on this socket's reader, so newer live permission events cannot
         // interleave with the recovered snapshot.
-        super::reconcile_paseo_approvals(store, key, &reply["agent"], &touched);
+        if reply["direction"] != "before" {
+            super::reconcile_paseo_approvals(store, key, &reply["agent"], &touched);
+        }
     }
     let _ = sender.send(result);
 }

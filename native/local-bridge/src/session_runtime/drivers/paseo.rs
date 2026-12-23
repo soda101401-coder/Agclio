@@ -3,6 +3,10 @@
 pub(crate) mod connection;
 #[path = "paseo_workspace.rs"]
 mod workspace;
+#[path = "paseo_timeline.rs"]
+mod timeline;
+
+pub(crate) use timeline::project_paseo_event;
 
 use crate::{
     protocols::paseo::{self, PaseoAgentSettings, PaseoRequestSpec},
@@ -12,7 +16,7 @@ use crate::{
         store::SessionStore,
         types::{
             ApprovalItem, ProviderId, RunPhase, RunState, SessionAttachment, SessionDelta, SessionKey,
-            SessionMessage, SessionSnapshot, SessionSummary, now_ms,
+            SessionSnapshot, SessionSummary,
         },
     },
 };
@@ -40,11 +44,11 @@ impl PaseoDriver {
         let evict_target = connections.clone();
         manager.register_evict_hook(Arc::new(move || {
             if let Ok(mut guard) = evict_target.try_lock() {
-                guard.clear();
+                guard.drain().for_each(|(_, conn)| conn.timeline.close());
             } else {
                 let target = evict_target.clone();
                 tokio::spawn(async move {
-                    target.lock().await.clear();
+                    target.lock().await.drain().for_each(|(_, conn)| conn.timeline.close());
                 });
             }
         }));
@@ -81,7 +85,12 @@ impl PaseoDriver {
         let conn = Arc::new(
             Connection::open(endpoint, Some(self.store.clone()), key.cloned()).await?,
         );
-        connections.insert(slot, conn.clone());
+        if let Some(key) = key {
+            timeline::watch(&conn, self.store.clone(), key.clone());
+        }
+        if let Some(previous) = connections.insert(slot, conn.clone()) {
+            previous.timeline.close();
+        }
         Ok(conn)
     }
 
@@ -347,16 +356,7 @@ impl ProviderDriver for PaseoDriver {
         Box::pin(async move {
             let conn = self.connection(ctx, Some(key)).await?;
             self.subscribe(&conn, key).await?;
-            let reply = conn.call(request("fetch_agent_timeline_request", "fetch_agent_timeline_response",
-                json!({"agentId":key.conversation_id,"direction":"tail","limit":0,"projection":"projected"})), REQUEST_TIMEOUT).await?;
-            for entry in reply["entries"].as_array().into_iter().flatten() {
-                project_timeline_row(
-                    &self.store,
-                    key,
-                    entry.get("item").unwrap_or(entry),
-                    entry["seqStart"].as_u64(),
-                );
-            }
+            timeline::refresh(&conn, &self.store, key).await?;
             Ok(self.store.snapshot_or_empty(key))
         })
     }
@@ -632,35 +632,11 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
         resolve_pending_approval(store, key, payload);
         return;
     }
-    if matches!(
-        msg["type"].as_str(),
-        Some("agent.timeline.replacement" | "agent.timeline.rewind")
-    ) {
-        store.apply_delta(
-            key,
-            SessionDelta::NativeExtPatched {
-                patch: json!({
-                    "timelineNeedsRefresh": true,
-                    "lastTimelineSyncEvent": {
-                        "type": msg["type"],
-                        "epoch": payload["epoch"],
-                    }
-                }),
-            },
-        );
-        return;
-    }
     if msg["type"] != "agent_stream" {
         return;
     }
     let event = &payload["event"];
     match event["type"].as_str() {
-        Some("timeline") => project_timeline_row(
-            store,
-            key,
-            &event["item"],
-            payload["seq"].as_u64().or_else(|| event["seq"].as_u64()),
-        ),
         Some("permission_requested") => {
             let mut request = event["request"].clone();
             if let Some(fields) = request.as_object_mut() {
@@ -784,147 +760,5 @@ fn project_usage(store: &SessionStore, key: &SessionKey, usage: &Value) {
                 context_state: next,
             },
         );
-    }
-}
-
-fn project_timeline_row(store: &SessionStore, key: &SessionKey, item: &Value, seq: Option<u64>) {
-    let mut item = item.clone();
-    let Some(fields) = item.as_object_mut() else {
-        return;
-    };
-    let preferred_id = fields
-        .get("clientMessageId")
-        .filter(|_| {
-            fields
-                .get("type")
-                .is_some_and(|kind| kind == "user_message")
-        })
-        .or_else(|| fields.get("messageId"))
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned);
-    if let Some(id) = preferred_id {
-        fields.insert("id".into(), json!(id));
-    } else if let Some(seq) = seq {
-        fields
-            .entry("id")
-            .or_insert_with(|| json!(format!("paseo-{seq}")));
-    }
-    if let Some(id) = fields.get("id").cloned() {
-        fields.entry("messageId").or_insert(id);
-    }
-    project_paseo_event(store, key, &item);
-}
-/// Projects native Paseo timeline events into `SessionStore`
-/// (user/assistant messages, reasoning, tool_call, compaction, permission_request, status).
-pub(crate) fn project_paseo_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    match ev["type"].as_str() {
-        Some("message") | Some("assistant_message") | Some("user_message") => {
-            let default_role = if ev["type"].as_str() == Some("user_message") {
-                "user"
-            } else {
-                "assistant"
-            };
-            let mut meta = ev["meta"].as_object().cloned().unwrap_or_default();
-            for field in ["attachments", "clientMessageId", "timestamp"] {
-                if let Some(value) = ev.get(field) {
-                    meta.insert(field.into(), value.clone());
-                }
-            }
-            store.apply_delta(
-                key,
-                SessionDelta::MessageUpsert {
-                    message: SessionMessage {
-                        id: ev["id"].as_str().unwrap_or("paseo-msg").to_owned(),
-                        role: ev["role"].as_str().unwrap_or(default_role).to_owned(),
-                        text: ev["text"].as_str().unwrap_or("").to_owned(),
-                        thought: None,
-                        tool_calls: Vec::new(),
-                        turn_id: None,
-                        streaming: false,
-                        meta: Value::Object(meta),
-                        updated_at_ms: now_ms(),
-                        blocks: Vec::new(),
-                        content_rev: 0,
-                    },
-                },
-            );
-        }
-        Some("reasoning") => {
-            if let Some(delta) = ev["text"].as_str().or_else(|| ev["delta"].as_str()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ThoughtAppend {
-                        message_id: ev["messageId"].as_str().unwrap_or("paseo-live").to_owned(),
-                        turn_id: None,
-                        delta: delta.to_owned(),
-                    },
-                );
-            }
-        }
-        Some("tool_call") => {
-            if let Some(tool_id) = ev["callId"].as_str().or_else(|| ev["id"].as_str()) {
-                store.apply_delta(
-                    key,
-                    SessionDelta::ToolRecordUpsert {
-                        message_id: ev["messageId"].as_str().unwrap_or("paseo-live").to_owned(),
-                        turn_id: None,
-                        tool: crate::session_runtime::types::ToolRecord {
-                            id: tool_id.to_owned(),
-                            kind: ev["kind"].as_str().unwrap_or("mcp").to_owned(),
-                            name: ev["name"].as_str().unwrap_or("tool").to_owned(),
-                            status: ev["status"].as_str().unwrap_or("RUNNING").to_owned(),
-                            command: ev["command"].as_str().map(str::to_owned),
-                            output: ev["output"].as_str().unwrap_or("").to_owned(),
-                            exit_code: ev["exitCode"].as_i64().map(|v| v as i32),
-                            meta: ev["meta"].clone(),
-                        },
-                    },
-                );
-            }
-        }
-        Some("compaction") => {
-            store.apply_delta(
-                key,
-                SessionDelta::MessageUpsert {
-                    message: SessionMessage {
-                        id: ev["id"].as_str().unwrap_or("paseo-compact").to_owned(),
-                        role: "summary".to_owned(),
-                        text: ev["summary"]
-                            .as_str()
-                            .unwrap_or("Context compacted")
-                            .to_owned(),
-                        thought: None,
-                        tool_calls: Vec::new(),
-                        turn_id: None,
-                        streaming: false,
-                        meta: ev.clone(),
-                        updated_at_ms: now_ms(),
-                        blocks: Vec::new(),
-                        content_rev: 0,
-                    },
-                },
-            );
-        }
-        Some("permission_request") => {
-            if let Some(approval) = paseo_approval(ev) {
-                store.apply_delta(key, SessionDelta::ApprovalAdded { approval });
-            }
-        }
-        Some("status") | Some("agent_status") => {
-            let phase = native_phase(ev["status"].as_str());
-            store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase,
-                        active_turn_id: None,
-                        status_text: ev["detail"].as_str().map(str::to_owned),
-                        error: ev["error"].as_str().map(str::to_owned),
-                    },
-                },
-            );
-        }
-        _ => {}
     }
 }

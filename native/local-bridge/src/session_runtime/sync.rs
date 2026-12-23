@@ -29,7 +29,7 @@ impl SessionSync {
         &self.home_dir
     }
 
-    pub fn sync_snapshot(&self, snapshot: &SessionSnapshot) {
+    pub fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) {
         let profile = snapshot.key.profile.as_str();
         let id = snapshot.key.conversation_id.clone();
         let primary_agent = snapshot.key.provider.as_str().to_owned();
@@ -100,7 +100,7 @@ impl SessionSync {
         };
         let _ = conversation_catalog::sync_session_row(&self.home_dir, profile, row);
 
-        if !snapshot.messages.is_empty() {
+        if replace_empty_messages || !snapshot.messages.is_empty() {
             let messages: Vec<UnifiedMessage> = snapshot
                 .messages
                 .iter()
@@ -128,6 +128,7 @@ impl SessionSync {
                 workspace_uri,
                 snapshot.updated_at_ms,
                 messages,
+                replace_empty_messages,
             );
         }
 

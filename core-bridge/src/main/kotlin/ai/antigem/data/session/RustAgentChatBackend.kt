@@ -146,7 +146,6 @@ class RustAgentChatBackend(
     val claudeActiveHookNotice: StateFlow<String?> = _claudeActiveHookNotice.asStateFlow()
     private val _acpPromptSuggestions = MutableStateFlow<List<String>>(emptyList())
     val acpPromptSuggestions: StateFlow<List<String>> = _acpPromptSuggestions.asStateFlow()
-    @Volatile private var lastSyncedTimelineToken: String? = null
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -1005,12 +1004,9 @@ class RustAgentChatBackend(
         val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
         if (sameApprovalScope && previous.revision > incoming.revision) return
         // Equal StateFlow values retain their published DTOs; reply admission tests identity.
-        val incomingLiveApprovals = incoming.activePendingApprovals()
         val published = _pendingApprovals.value
-        val snap = if (sameApprovalScope && published !== incomingLiveApprovals && published == incomingLiveApprovals) {
+        val snap = if (sameApprovalScope && published !== incoming.pendingApprovals && published == incoming.pendingApprovals) {
             incoming.copy(pendingApprovals = published)
-        } else if (incomingLiveApprovals !== incoming.pendingApprovals) {
-            incoming.copy(pendingApprovals = incomingLiveApprovals)
         } else {
             incoming
         }
@@ -1037,12 +1033,6 @@ class RustAgentChatBackend(
         _openCodeRevertStaged.value = snap.openCodeRevertStaged()
         _claudeActiveHookNotice.value = snap.claudeActiveHookNotice()
         _acpPromptSuggestions.value = snap.acpPromptSuggestions()
-        snap.paseoTimelineSyncToken()?.let { token ->
-            if (token != lastSyncedTimelineToken) {
-                lastSyncedTimelineToken = token
-                syncPaseoTimelineIfFocused(snap.key)
-            }
-        }
         snap.acpSessionTitle()?.let { updatedTitle ->
             val current = store.currentConversation.value
             if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
@@ -1077,22 +1067,10 @@ class RustAgentChatBackend(
         _openCodeRevertStaged.value = false
         _claudeActiveHookNotice.value = null
         _acpPromptSuggestions.value = emptyList()
-        lastSyncedTimelineToken = null
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""
             _acpControls.value = null
-        }
-    }
-    private fun syncPaseoTimelineIfFocused(key: SessionKey) {
-        val owner = focus?.takeIf { isCurrentFocus(it) && it.key == key } ?: return
-        scope.launch {
-            if (!isCurrentFocus(owner)) return@launch
-            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrNull() ?: return@launch
-            if (!isCurrentFocus(owner)) return@launch
-            client.resumeSession(key, extraHeaders = headers).onSuccess { fresh ->
-                if (isCurrentFocus(owner) && fresh.key == owner.key) applySnapshot(fresh)
-            }
         }
     }
     private fun refreshAcpControls() {

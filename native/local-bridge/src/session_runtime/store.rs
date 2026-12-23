@@ -279,7 +279,13 @@ impl SessionStore {
     }
 
     /// Replaces the full snapshot for `key` while monotonically advancing revision.
-    pub fn replace_snapshot(&self, mut snapshot: SessionSnapshot) -> SessionSnapshot {
+    pub fn replace_snapshot(&self, snapshot: SessionSnapshot) -> SessionSnapshot {
+        self.replace_snapshot_at_revision(snapshot, None).expect("unconditional replacement")
+    }
+
+    pub(crate) fn replace_snapshot_at_revision(
+        &self, mut snapshot: SessionSnapshot, expected: Option<u64>,
+    ) -> Option<SessionSnapshot> {
         let key = snapshot.key.clone();
         let persistence = self.lock_persistence(&key);
         let epoch = self.bridge_epoch;
@@ -289,6 +295,9 @@ impl SessionStore {
             let slot = guard
                 .entry(key.clone())
                 .or_insert_with(|| self.restore_slot(&key));
+            if expected.is_some_and(|revision| revision != slot.snapshot.revision) {
+                return None;
+            }
             let next_rev = slot.snapshot.revision.max(snapshot.revision).saturating_add(1);
             let ts = now_ms();
             snapshot.bridge_epoch = epoch;
@@ -311,11 +320,11 @@ impl SessionStore {
             snapshot
         };
         self.persist_snapshot(&stored);
-        drop(persistence);
         if let Some(sync) = &self.sync {
-            sync.sync_snapshot(&stored);
+            sync.sync_snapshot(&stored, expected.is_some());
         }
-        stored
+        drop(persistence);
+        Some(stored)
     }
 
     /// Applies an incremental delta to `key`, updates the authoritative snapshot,
@@ -396,12 +405,12 @@ impl SessionStore {
                 persistence = self.lock_persistence(key);
             }
             self.persist_snapshot(&snap);
-            drop(persistence);
             if delta_is_durable {
                 if let Some(sync) = &self.sync {
-                    sync.sync_snapshot(&snap);
+                    sync.sync_snapshot(&snap, false);
                 }
             }
+            drop(persistence);
         }
         Some(event)
     }
@@ -419,10 +428,10 @@ impl SessionStore {
             }
             guard.remove(key);
         }
-        drop(persistence);
         if let Some(sync) = &self.sync {
             sync.sync_delete(key);
         }
+        drop(persistence);
         Ok(())
     }
 
@@ -785,7 +794,7 @@ fn bound_tool_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Sess
     delta
 }
 
-fn apply_delta_to_snapshot(
+pub(super) fn apply_delta_to_snapshot(
     snapshot: &mut SessionSnapshot,
     delta: &SessionDelta,
     revision: u64,

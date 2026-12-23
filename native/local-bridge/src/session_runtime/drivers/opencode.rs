@@ -14,6 +14,9 @@ use crate::{
         },
     },
 };
+#[path = "opencode_recovery.rs"]
+mod recovery;
+
 use base64::Engine as _;
 use futures_util::StreamExt;
 use reqwest::{Client, Method, StatusCode};
@@ -148,6 +151,7 @@ impl OpenCodeDriver {
         let profile = profile.to_owned();
         let generation = generation.map(str::to_owned);
         let owners = self.owners.clone();
+        let proxy = self.proxy.clone();
         tokio::spawn(async move {
             let project = |event: &Value| {
                 if let Some(generation) = generation.as_ref() {
@@ -160,20 +164,16 @@ impl OpenCodeDriver {
             const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
             const MAX_UNOWNED_RECONNECT_ATTEMPTS: u32 = 8;
             let mut attempt: u32 = 0;
-            let mut last_event_id: Option<String> = None;
+            let mut subscribed = false;
             loop {
                 let mut saw_shutdown = false;
                 let mut connected_ok = false;
-                let mut req = client
+                let req = client
                     .get(&url)
                     .basic_auth(&auth.username, Some(&auth.password))
                     .header("accept", "text/event-stream")
                     .header("accept-encoding", "gzip");
-                if let Some(id) = last_event_id.as_deref() {
-                    req = req.header("last-event-id", id);
-                }
-                match req.send().await
-                {
+                match req.send().await {
                     Ok(resp) if !resp.status().is_success() => {
                         let status = resp.status();
                         eprintln!("[opencode_driver] SSE bridge rejected with HTTP {status}");
@@ -193,7 +193,25 @@ impl OpenCodeDriver {
                         let mut stream = resp.bytes_stream();
                         let mut buf = Vec::new();
                         let mut data_buf = Vec::new();
-                        while let Some(Ok(chunk)) = stream.next().await {
+                        let recover = subscribed;
+                        subscribed = true;
+                        let recovery = async {
+                            if recover {
+                                recovery::reconcile(&store, &proxy, &owners, &key, &client, &auth).await;
+                            }
+                        };
+                        tokio::pin!(recovery);
+                        let mut recovering = recover;
+                        loop {
+                            let chunk = tokio::select! {
+                                chunk = stream.next() => chunk,
+                                _ = &mut recovery, if recovering => {
+                                    recovering = false;
+                                    continue;
+                                }
+                            };
+                            let Some(Ok(chunk)) = chunk else { break; };
+
                             let decoded_chunk: Vec<u8>;
                             let bytes: &[u8] = if let Some(decoder) = gz_decoder.as_mut() {
                                 if decoder.write_all(&chunk).is_err() || decoder.flush().is_err() {
@@ -229,13 +247,6 @@ impl OpenCodeDriver {
                                         }
                                         data_buf.clear();
                                     }
-                                } else if let Some(id_bytes) = line.strip_prefix(b"id:") {
-                                    if let Ok(id_str) = std::str::from_utf8(id_bytes) {
-                                        let trimmed = id_str.trim();
-                                        if !trimmed.is_empty() && trimmed.len() <= 256 {
-                                            last_event_id = Some(trimmed.to_owned());
-                                        }
-                                    }
                                 } else if let Some(data) = line.strip_prefix(b"data:") {
                                     let data = std::str::from_utf8(data)
                                         .map_or(data, |text| text.trim().as_bytes());
@@ -251,14 +262,6 @@ impl OpenCodeDriver {
                                 }
                             }
                             buf.drain(..consumed);
-                        }
-                        if !data_buf.is_empty() {
-                            if let Ok(ev) = serde_json::from_slice::<Value>(&data_buf) {
-                                if ev["type"].as_str() == Some("location.shutdown") {
-                                    saw_shutdown = true;
-                                }
-                                project(&ev);
-                            }
                         }
                     }
                     Err(_) => {}

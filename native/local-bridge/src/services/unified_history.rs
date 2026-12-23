@@ -135,6 +135,7 @@ pub(crate) fn sync_thread_snapshot(
     workspace_uri: String,
     updated_at: i64,
     messages: Vec<UnifiedMessage>,
+    replace_empty_messages: bool,
 ) -> io::Result<UnifiedThreadSummary> {
     let candidate = profile.strip_prefix("shared:").unwrap_or(profile);
     if !shared_profile(candidate) {
@@ -165,6 +166,7 @@ pub(crate) fn sync_thread_snapshot(
             engine_bindings,
             messages,
         },
+        replace_empty_messages,
     )
 }
 
@@ -333,7 +335,9 @@ fn summarize_thread(thread: &UnifiedThread) -> UnifiedThreadSummary {
     }
 }
 
-fn upsert_thread_in_root(root: &Path, req: UpsertRequest) -> io::Result<UnifiedThreadSummary> {
+fn upsert_thread_in_root(
+    root: &Path, req: UpsertRequest, replace_empty_messages: bool,
+) -> io::Result<UnifiedThreadSummary> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let id = req.id.trim().to_owned();
     let file_path = root.join("threads").join(thread_file_key(&id)?);
@@ -388,7 +392,11 @@ fn upsert_thread_in_root(root: &Path, req: UpsertRequest) -> io::Result<UnifiedT
     };
 
     let messages = if req.messages.is_empty() {
-        existing.map(|t| t.messages).unwrap_or_default()
+        let mut messages = existing.map(|t| t.messages).unwrap_or_default();
+        if replace_empty_messages {
+            messages.retain(|message| message.agent != primary_agent);
+        }
+        messages
     } else {
         let skip = req.messages.len().saturating_sub(MAX_STORED_MESSAGES);
         req.messages
@@ -610,7 +618,7 @@ async fn upsert_thread(
 ) -> Response {
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
         let root = resolve_conversations_root(&state.home_dir, &headers)?;
-        let summary = upsert_thread_in_root(&root, req)?;
+        let summary = upsert_thread_in_root(&root, req, false)?;
         Ok(json!({ "success": true, "summary": summary }))
     })
     .await
@@ -715,6 +723,7 @@ mod tests {
                     },
                 ],
             },
+            false,
         )
         .unwrap();
         assert_eq!(summary.message_count, 2);
@@ -733,6 +742,7 @@ mod tests {
                 engine_bindings: BTreeMap::from([("codex".into(), "codex-thread-9".into())]),
                 messages: vec![],
             },
+            false,
         )
         .unwrap();
         assert_eq!(updated.engines, vec!["claude", "codex"]);

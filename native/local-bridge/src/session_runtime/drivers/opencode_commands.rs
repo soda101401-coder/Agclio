@@ -126,22 +126,8 @@ impl ProviderDriver for OpenCodeDriver {
         _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
-            let (status, body) = Self::request_json(
-                &client,
-                Method::GET,
-                format!("{base}/session/{}/message", encode_seg(&key.conversation_id)),
-                &password,
-                None,
-                Duration::from_secs(30),
-            )
-            .await?;
-            ensure_ok(status, &body, "resume session")?;
-            let items = body["data"]
-                .as_array()
-                .or_else(|| body.as_array())
-                .cloned()
-                .unwrap_or_default();
+            let (base, auth, client) = self.upstream(ctx, Some(key))?;
+            let items = recovery::load_transcript(&client, &auth, &base, key).await?;
             self.require_owner_claim(ctx, key)?;
             let mut snap = parse_opencode_messages(key, &items);
             if let Some(runtime) = self.runtime_for(ctx, key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }

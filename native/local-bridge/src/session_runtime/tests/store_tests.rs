@@ -458,3 +458,17 @@ fn crash_recovery_normalizes_non_terminal_snapshots_and_checkpoints_long_streams
     assert!(!restored.messages[0].streaming);
     assert_eq!(restored.messages[0].meta["aborted"], true);
 }
+
+#[test]
+fn recovery_snapshot_cannot_overwrite_a_newer_live_revision() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Opencode, "session").unwrap();
+    let stale = store.snapshot_or_empty(&key);
+    let revision = stale.revision;
+    store.apply_delta(&key, SessionDelta::RunStateChanged {
+        run_state: RunState { phase: RunPhase::Running, ..RunState::default() },
+    });
+
+    assert!(store.replace_snapshot_at_revision(stale, Some(revision)).is_none());
+    assert_eq!(store.snapshot_or_empty(&key).run_state.phase, RunPhase::Running);
+}

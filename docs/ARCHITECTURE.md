@@ -67,6 +67,8 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 - 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话与外围业务契约：会话运行时（`GET /api/v2/sessions`、`GET /api/v2/sessions/snapshot`、`POST /api/v2/sessions/command`、`POST /api/v2/sessions/ingest`、`GET /api/v2/sessions/ws`）、统一账号与配额（`GET/POST /api/v2/auth/status`、`POST /api/v2/auth/login|logout`）、只读 ACP 本地发现与持久化注册表（`GET /api/v2/acp/discover`、`GET/POST /api/v2/acp/registry`）以及斜杠命令/全局上下文/提示词展开管道（`GET/POST /api/v2/prompts/slash|context`、`POST /api/v2/prompts/expand`）。所有状态与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime` 且全部挂接 Rust 后台实时事件泵（stdio / stdout / SSE / NDJSON），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。
 
+- Android 聊天从统一会话快照读取消息与待审批请求。审批由各原生适配器按请求回执更新。Paseo 时间线替换、回退和补页由 Rust 连接处理，完整读取后按会话更新历史。OpenCode 的原生事件流重连后读取同一宿主代际的消息与活动会话，旧回读不能覆盖较新的会话修订。
+- 共享 MCP 目录管理定义和分配，加载状态由各 CLI 回读。内置 Memory 和 Team 共用 MCP 握手版本协商，使用其实现的 `initialize` 生命周期，最高协商到 `2025-11-25`。
 - 本地与远端共享项目目录统一由 Rust `/api/projects` 枚举；自定义项目名称及顺序以服务回执为准。Android 不另扫项目根目录，会话目录仅补充历史中的工作区，设备上的选中项仍是 UI 偏好。
 
 - Codex 普通本机会话的 `session-runtime-v2` 命令由 Android 按原会话绑定 app-server 代际；建会话、恢复和发送可按需启动，取消与审批不启动服务。会话操作和原生事件由 Rust 管理，设备端只准备宿主工作目录、已确认的界面选项及运行绑定。

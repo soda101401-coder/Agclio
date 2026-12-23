@@ -11,7 +11,7 @@ import org.junit.Test
 class CliHostRuntimeParityTest {
 
     @Test
-    fun staleApprovalFilteredWhenToolAlreadyTerminal() {
+    fun approvalCountUsesRuntimeSnapshot() {
         val snap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-hygiene"),
             messages = listOf(
@@ -39,13 +39,11 @@ class CliHostRuntimeParityTest {
                 ),
             ),
         )
-        val live = snap.activePendingApprovals()
-        assertEquals(listOf("req-live"), live.map(ApprovalItem::requestId))
-        assertEquals(1, snap.toAgentRunSnapshot().pendingApprovalCount)
+        assertEquals(2, snap.toAgentRunSnapshot().pendingApprovalCount)
     }
 
     @Test
-    fun acpCompactionPromptSuggestionsAndPaseoTimelineSyncProjected() {
+    fun acpCompactionAndPromptSuggestionsProjected() {
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-29"),
             runState = RunState(phase = RunPhase.RUNNING),
@@ -62,17 +60,5 @@ class CliHostRuntimeParityTest {
         assertTrue(acpSnap.toContextWindowState().isCompacting)
         assertEquals(AgentRunPhase.COMPACTING, acpSnap.toAgentRunSnapshot().phase)
         assertEquals(listOf("Run unit tests", "Summarize diff"), acpSnap.acpPromptSuggestions())
-
-        val paseoRewind = SessionSnapshot(
-            key = SessionKey(profile = "default", provider = ProviderId.PASEO, conversationId = "paseo-sync"),
-            nativeExt = buildJsonObject {
-                put("timelineNeedsRefresh", JsonPrimitive(true))
-                put("lastTimelineSyncEvent", buildJsonObject {
-                    put("type", JsonPrimitive("agent.timeline.rewind"))
-                    put("epoch", JsonPrimitive(42))
-                })
-            },
-        )
-        assertEquals("agent.timeline.rewind:42", paseoRewind.paseoTimelineSyncToken())
     }
 }

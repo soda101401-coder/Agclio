@@ -23,6 +23,15 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                 .unwrap_or_default();
             let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
             rec.lock().unwrap().push((method.clone(), path.clone(), body));
+            if method == "GET" && path.starts_with("/api/session/paged/message?") {
+                let second = path.contains("cursor=second");
+                let id = if second { "m2" } else { "m1" };
+                let next = if second { Value::Null } else { json!("second") };
+                return (StatusCode::OK, Json(json!({
+                    "data": [{"info": {"id": id, "role": "user"}, "parts": []}],
+                    "cursor": {"next": next}
+                })));
+            }
             if path.ends_with("/event") {
                 return (StatusCode::OK, Json(json!({})));
             }
@@ -222,4 +231,22 @@ async fn slash_compact_uses_the_native_compaction_route_without_catalog_lookup()
         && path == "/api/session/ses-1/compact" && body["delivery"] == "steer"));
     assert!(!calls.iter().any(|(_, path, _)| path == "/api/command"
         || path == "/api/skill" || path.ends_with("/prompt")));
+}
+
+#[tokio::test]
+async fn recovery_follows_native_message_cursors_before_replacing_history() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "paged").unwrap();
+    let snapshot = driver.resume_session(&ctx, &key, Value::Null).await.unwrap();
+    let ids: Vec<_> = snapshot.messages.iter().map(|message| message.id.as_str()).collect();
+
+    assert_eq!(ids, ["m1", "m2"]);
+    assert!(recorded.lock().unwrap().iter().any(|(_, path, _)| {
+        path == "/api/session/paged/message?cursor=second&limit=200"
+    }));
 }

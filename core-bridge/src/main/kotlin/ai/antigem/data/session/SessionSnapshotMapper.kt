@@ -534,37 +534,6 @@ fun SessionSnapshot.acpPromptSuggestions(): List<String> {
     }.distinct().take(4)
 }
 
-fun SessionSnapshot.paseoTimelineSyncToken(): String? {
-    if (key.provider != ProviderId.PASEO) return null
-    val ext = nativeExt.objOrNull() ?: return null
-    if (ext.bool("timelineNeedsRefresh") != true) return null
-    val ev = ext["lastTimelineSyncEvent"]?.objOrNull()
-    val type = ev?.str("type") ?: "refresh"
-    val epoch = (ev?.get("epoch") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        ?: revision.toString()
-    return "$type:$epoch"
-}
-
-fun SessionSnapshot.activePendingApprovals(): List<ApprovalItem> {
-    if (pendingApprovals.isEmpty()) return emptyList()
-    val terminalToolIds = buildSet {
-        messages.forEach { msg ->
-            msg.toolCalls.forEach { tool ->
-                if (ExecutionState.fromLegacyStatus(tool.status).isTerminal) add(tool.id)
-            }
-        }
-    }
-    if (terminalToolIds.isEmpty()) return pendingApprovals
-    return pendingApprovals.filterNot { approval ->
-        val payloadObj = approval.payload.objOrNull()
-        val toolCallId = payloadObj?.str("toolCallId")
-            ?: payloadObj?.str("tool_call_id")
-            ?: payloadObj?.get("toolCall")?.objOrNull()?.str("toolCallId")
-            ?: payloadObj?.get("toolCall")?.objOrNull()?.str("id")
-        toolCallId != null && toolCallId in terminalToolIds
-    }
-}
-
 fun SessionSnapshot.isCompacting(): Boolean {
     if (canonicalMeta.compacting) return true
     val ext = nativeExt.objOrNull() ?: return false
@@ -587,7 +556,6 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     }
     val effectiveTurnId = runState.activeTurnId
         ?: if (phase == AgentRunPhase.IDLE) paseoLastSettledTurnId() else null
-    val liveApprovals = activePendingApprovals()
     return AgentRunSnapshot(
         conversationId = key.conversationId,
         agent = key.provider.toAgentKind(),
@@ -598,7 +566,7 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         notice = runState.error,
         foregroundActive = phase.isActive,
         allTasksIdle = !phase.isActive,
-        pendingApprovalCount = liveApprovals.size,
+        pendingApprovalCount = pendingApprovals.size,
         turnId = effectiveTurnId,
         terminalConfirmed = phase == AgentRunPhase.FAILED || phase == AgentRunPhase.IDLE,
         isCanceling = runState.phase == RunPhase.CANCELLING,
