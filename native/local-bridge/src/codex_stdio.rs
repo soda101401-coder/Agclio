@@ -1,5 +1,5 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
-use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime_inherited_stderr, reset_protocol_read_buffer, terminate}};
+use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate}};
 use axum::{
     body::Bytes,
     extract::{
@@ -34,6 +34,7 @@ const STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const STOP_REAP_TIMEOUT: Duration = Duration::from_secs(15);
+const STDERR_TAIL_MAX: usize = 8192;
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 fn next_generation() -> u64 {
@@ -275,6 +276,9 @@ impl Codex {
     pub(crate) async fn running(&self) -> bool {
         self.inner.lock().await.running && !*self.stop_requested.borrow()
     }
+    pub(crate) fn is_running_fast(&self) -> bool {
+        self.running.load(Ordering::Acquire) && !*self.stop_requested.borrow()
+    }
 
     pub(crate) async fn start(
         core: &str,
@@ -306,9 +310,25 @@ impl Codex {
         if launch.len() > 256 * 1024 {
             return Err(io::Error::other("Codex launch request is too large"));
         }
-        let (mut child, writer, mut reader) = launch_runtime_inherited_stderr(
+        let (mut child, writer, mut reader, mut errors) = launch_runtime(
             std::path::Path::new(core), std::path::Path::new(&plan.cwd), &launch, record.as_deref()
         ).await?;
+        let stderr_tail: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+        let tail_sink = stderr_tail.clone();
+        let drain = tokio::spawn(async move {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = errors.read(&mut buf).await {
+                if n == 0 {
+                    break;
+                }
+                let mut tail = tail_sink.lock().await;
+                tail.extend_from_slice(&buf[..n]);
+                if tail.len() > STDERR_TAIL_MAX {
+                    let excess = tail.len() - STDERR_TAIL_MAX;
+                    tail.drain(..excess);
+                }
+            }
+        });
 
         let (events, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let (reaped_tx, reaped) = watch::channel(false);
@@ -378,7 +398,19 @@ impl Codex {
             drop((reader, line));
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
-            if terminate(&mut child).await.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {
+            let term_result = terminate(&mut child).await;
+            drain.abort();
+            if let Some(exit_reason) = reason {
+                let raw_tail = stderr_tail.lock().await;
+                if !raw_tail.is_empty() {
+                    let redacted = crate::daemon_host::redact_secrets(&String::from_utf8_lossy(&raw_tail));
+                    let snippet = redacted.trim();
+                    if !snippet.is_empty() {
+                        eprintln!("[codex_stdio] exited ({exit_reason}); stderr tail:\n{snippet}");
+                    }
+                }
+            }
+            if term_result.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {
                 reaped_tx.send_replace(true);
             }
         });
@@ -633,6 +665,7 @@ impl Codex {
         }
         let seq = session.next_seq;
         let mut frame = json!({"type": "bridge_line", "seq": seq});
+        let mut recycle_after_relogin = false;
         if let Some(id) = value.get("id") {
             let supported = matches!(
                 method,
@@ -666,6 +699,9 @@ impl Codex {
                 session.login_start = None;
             }
             session.login_completion = Some(completion.clone());
+            if completion["success"].as_bool() == Some(true) {
+                recycle_after_relogin = true;
+            }
         } else if method == "thread/started" {
             if let Some(id) = thread_id(&value["params"]) {
                 session.subscribed.insert(id.to_owned());
@@ -687,6 +723,25 @@ impl Codex {
             }
         }
         let _ = self.events.send(frame);
+        drop(session);
+        if recycle_after_relogin {
+            let codex = self.clone();
+            tokio::spawn(async move {
+                // Give clients a brief window to receive `account/login/completed`, then
+                // retire the old app-server process so subsequent requests wake a fresh
+                // daemon with the new OAuth token (prevents codex #69820 401 token_revoked).
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                for _ in 0..10 {
+                    if *codex.stop_requested.borrow() {
+                        return;
+                    }
+                    if codex.stop_if_idle().await.unwrap_or(false) {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+            });
+        }
     }
 
     fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Utf8Bytes {

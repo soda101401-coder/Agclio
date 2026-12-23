@@ -177,6 +177,7 @@ struct DaemonEntry<M> {
     service_label: &'static str,
     stop: watch::Sender<bool>,
     exit: watch::Receiver<Option<bool>>,
+    last_activity: Arc<Mutex<std::time::Instant>>,
 }
 
 impl<M: DaemonMetadata> DaemonEntry<M> {
@@ -185,6 +186,18 @@ impl<M: DaemonMetadata> DaemonEntry<M> {
             && self.exit.borrow().is_none()
             && self.exit.has_changed().is_ok()
             && !*self.stop.borrow()
+    }
+
+    fn touch(&self) {
+        *self.last_activity.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+    }
+
+    fn idle_for(&self, idle_after: Duration) -> bool {
+        self.last_activity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+            >= idle_after
     }
 
     fn bound(&self, runtime_id: &str) -> Option<BoundDaemon<M>> {
@@ -281,6 +294,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             match spec.reuse_policy {
                 ReusePolicy::ReuseLive => {
                     if daemon.live() {
+                        daemon.touch();
                         if daemon.execution_id != spec.execution_id {
                             seal_failed_unstarted(&self.core, &spec.execution_id).await;
                         }
@@ -394,6 +408,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                         service_label: spec.service_label,
                         stop,
                         exit,
+                        last_activity: Arc::new(Mutex::new(std::time::Instant::now())),
                     });
                     return Err(io::Error::other(format!(
                         "{error}; {} process cleanup not confirmed",
@@ -434,6 +449,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             service_label: spec.service_label,
             stop,
             exit,
+            last_activity: Arc::new(Mutex::new(std::time::Instant::now())),
         };
         let bound = entry.bound(&spec.runtime_id).expect("live daemon metadata present");
         *current = Some(entry);
@@ -453,7 +469,49 @@ impl<M: DaemonMetadata> DaemonHost<M> {
     ) -> Option<T> {
         let slot = self.slot(runtime_id)?;
         let current = slot.lock().await;
-        current.as_ref().filter(|daemon| daemon.live()).and_then(|daemon| daemon.bound(runtime_id)).map(inspect)
+        current
+            .as_ref()
+            .filter(|daemon| daemon.live())
+            .and_then(|daemon| {
+                daemon.touch();
+                daemon.bound(runtime_id)
+            })
+            .map(inspect)
+    }
+
+    pub(crate) fn active_count(&self) -> usize {
+        self.daemons
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|slot| {
+                slot.try_lock()
+                    .is_ok_and(|entry| entry.as_ref().is_some_and(DaemonEntry::live))
+            })
+            .count()
+    }
+
+    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
+        let slots: Vec<_> = self
+            .daemons
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        let mut stopped = 0usize;
+        for slot in slots {
+            let Ok(mut current) = slot.try_lock() else {
+                continue;
+            };
+            let should_reap = current
+                .as_ref()
+                .is_some_and(|daemon| daemon.live() && daemon.idle_for(idle_after));
+            if should_reap && Self::retire(&mut current, None).await.unwrap_or(false) {
+                stopped += 1;
+            }
+        }
+        stopped
     }
 
     /// Resolve an implicit runtime only when exactly one slot is observably live.
@@ -584,6 +642,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                 service_label,
                 stop,
                 exit,
+                last_activity: Arc::new(Mutex::new(std::time::Instant::now())),
             }))),
         );
         (stopped, done)

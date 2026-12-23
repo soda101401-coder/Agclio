@@ -14,8 +14,10 @@ use axum::{
     Json, Router,
 };
 
-const SIGNING_IN_TTL_MS: i64 = 5 * 60 * 1000;
-const SIGNING_IN_TTL: Duration = Duration::from_secs(5 * 60);
+// Match Claude's interactive OAuth LOGIN_TIMEOUT (900s) so auth_catalog does not
+// falsely expire a still-active sign-in attempt at the 5-minute mark.
+const SIGNING_IN_TTL_MS: i64 = 15 * 60 * 1000;
+const SIGNING_IN_TTL: Duration = Duration::from_secs(15 * 60);
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{

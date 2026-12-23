@@ -104,6 +104,7 @@ fn test_codex() -> Codex {
         subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         stop_requested,
         reaped,
+        last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     }
 }
 

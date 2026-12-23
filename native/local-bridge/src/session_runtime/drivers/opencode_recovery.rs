@@ -272,7 +272,7 @@ pub(super) async fn load_transcript(
         encode_seg(&key.conversation_id)
     );
     let mut url = format!("{endpoint}?order=asc&limit=200");
-    let mut seen = HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut messages = Vec::new();
     for _ in 0..1024 {
         let (status, mut body) = OpenCodeDriver::request_json(

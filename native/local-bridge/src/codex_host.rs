@@ -151,7 +151,7 @@ impl Host {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .values()
-            .filter(|inst| inst.current().is_some())
+            .filter(|inst| inst.current().is_some_and(|c| c.is_running_fast()))
             .count()
     }
 

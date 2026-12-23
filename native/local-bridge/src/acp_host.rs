@@ -455,11 +455,14 @@ impl Host {
         if let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() {
             use crate::session_runtime::types::{RunPhase, RunState, SessionDelta};
             for (profile, session_id, request_id) in detached_approvals {
-                let key = SessionKey::new(profile, ProviderId::Acp, session_id);
-                store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id });
+                if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
+                    store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id });
+                }
             }
             for (profile, session_id) in detached_sessions {
-                let key = SessionKey::new(profile, ProviderId::Acp, session_id);
+                let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) else {
+                    continue;
+                };
                 let non_terminal = store
                     .inspect_snapshot(&key, |snap| {
                         matches!(

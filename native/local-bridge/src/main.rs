@@ -695,6 +695,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let codex_status = local_codex_cleanup.clone();
             let claude_status = local_claude_cleanup.clone();
             let opencode_status = local_opencode_cleanup.clone();
+            let dsh_status = dsh_cleanup.clone();
             session_builder = session_builder.with_runtime_status(Arc::new(move || {
                 let row = |count: usize| {
                     serde_json::json!({
@@ -706,6 +707,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     "codex": row(codex_status.as_ref().map_or(0, |h| h.active_count())),
                     "claude": row(claude_status.as_ref().map_or(0, |h| h.active_count())),
                     "opencode": row(opencode_status.as_ref().map_or(0, |h| h.active_count())),
+                    "dsh": row(dsh_status.as_ref().map_or(0, |h| h.active_count())),
                 })
             }));
         }
@@ -747,6 +749,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         let codex_reaper = local_codex_cleanup.clone();
         let claude_reaper = local_claude_cleanup.clone();
         let opencode_reaper = local_opencode_cleanup.clone();
+        let dsh_reaper = dsh_cleanup.clone();
         let reaper_shutdown = shutdown.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_secs(15));
@@ -768,6 +771,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             let _ = host.reap_idle(idle_after).await;
                         }
                         if let Some(ref host) = opencode_reaper {
+                            let _ = host.reap_idle(idle_after).await;
+                        }
+                        if let Some(ref host) = dsh_reaper {
                             let _ = host.reap_idle(idle_after).await;
                         }
                     }

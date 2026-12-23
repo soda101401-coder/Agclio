@@ -333,7 +333,7 @@ async fn submit_code(host:ControlHost,id:u64,code:String)->io::Result<Value> {
         let entry=login.as_mut().filter(|v|v.id==id && v.state=="pending" && !v.code_sent && v.started.elapsed()<LOGIN_TIMEOUT)
             .ok_or_else(||invalid("Claude login is expired, completed or already submitted"))?;
         if let Some(expected) = entry.expected_state.as_deref() {
-            if !state.is_empty() && !state_matches_constant_time(expected, state) {
+            if state.is_empty() || !state_matches_constant_time(expected, state) {
                 return Err(invalid("Claude OAuth state mismatch"));
             }
         }

@@ -179,6 +179,14 @@ impl Host {
         }, "DSH")
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        self.inner.active_count()
+    }
+
+    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
+        self.inner.reap_idle(idle_after).await
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         self.inner.stop_all().await
     }

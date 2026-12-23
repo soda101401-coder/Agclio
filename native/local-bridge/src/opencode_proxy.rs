@@ -455,16 +455,32 @@ where
         .with_state(upstream)
 }
 
+fn failure_coded(status: StatusCode, code: &'static str, wake_required: bool, error: &str) -> Response {
+    let mut body = json!({
+        "success": false,
+        "code": code,
+        "error": error,
+        "opencode_unavailable": status.is_server_error()
+    });
+    if wake_required {
+        body["wakeRequired"] = json!(true);
+    }
+    (status, Json(body)).into_response()
+}
+
 fn failure(status: StatusCode, error: &str) -> Response {
-    (
-        status,
-        Json(json!({
-            "success": false,
-            "error": error,
-            "opencode_unavailable": status.is_server_error()
-        })),
-    )
-        .into_response()
+    let code = match status {
+        StatusCode::BAD_REQUEST => "BAD_REQUEST",
+        StatusCode::UNAUTHORIZED => "AUTH_REQUIRED",
+        StatusCode::CONFLICT => "CONFLICT",
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE => "UNAVAILABLE",
+        _ => "INTERNAL",
+    };
+    failure_coded(status, code, false, error)
+}
+
+fn sleeping_failure(status: StatusCode, error: &str) -> Response {
+    failure_coded(status, "RUNTIME_SLEEPING", true, error)
 }
 
 fn info_version(info: &serde_json::Value) -> Option<&str> {
@@ -474,10 +490,10 @@ fn info_version(info: &serde_json::Value) -> Option<&str> {
 async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Response {
     let endpoint = match upstream.request_endpoint(&headers) {
         Ok(endpoint) => endpoint,
-        Err(status) => return failure(status, "OpenCode binding is unavailable"),
+        Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
     };
     let Some(_lease) = endpoint.admit_read() else {
-        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+        return sleeping_failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
     };
     match upstream.observed_version(&endpoint).await {
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
@@ -503,10 +519,10 @@ async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
 async fn credentials(State(upstream):State<OpenCodeProxy>, headers: HeaderMap)->Response {
     let endpoint = match upstream.request_endpoint(&headers) {
         Ok(endpoint) => endpoint,
-        Err(status) => return failure(status, "OpenCode binding is unavailable"),
+        Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
     };
     let Some(_lease) = endpoint.admit_read() else {
-        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+        return sleeping_failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
     };
     let result=async{
         let mut response=upstream.client.get(format!("http://127.0.0.1:{}/api/credential",endpoint.port))
@@ -537,10 +553,10 @@ struct Callback {url:String}
 async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,Json(req):Json<Callback>)->Response{
     let endpoint = match upstream.request_endpoint(&headers) {
         Ok(endpoint) => endpoint,
-        Err(status) => return failure(status, "OpenCode binding is unavailable"),
+        Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
     };
     let Some(_activity) = endpoint.admit_activity() else {
-        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+        return sleeping_failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
     };
     let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
     if target.scheme()!="http" || !matches!(target.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")) ||
@@ -580,10 +596,10 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
     let endpoint = match upstream.request_endpoint(request.headers()) {
         Ok(endpoint) => endpoint,
-        Err(status) => return failure(status, "OpenCode binding is unavailable"),
+        Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
     };
     let Some(_activity) = endpoint.admit_activity() else {
-        return failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
+        return sleeping_failure(StatusCode::CONFLICT, "OpenCode binding is retiring");
     };
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");

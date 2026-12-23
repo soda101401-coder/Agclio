@@ -80,13 +80,6 @@ pub(crate) async fn launch_runtime_with_admission(core:&FsPath,cwd:&FsPath,frame
     Ok((child, input, reader, errors.expect("piped runtime errors")))
 }
 
-// Codex already uses the host's stderr stream.
-pub(crate) async fn launch_runtime_inherited_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>)
-    -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>)> {
-    let (child, input, reader, _) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::inherit(), STARTUP_TIMEOUT, |_| Ok(())).await?;
-    Ok((child, input, reader))
-}
-
 async fn launch_runtime_with_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
     stderr: Stdio, startup_timeout: Duration, admit: impl FnOnce(u32) -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,Option<tokio::process::ChildStderr>)> {
         let parent = std::process::id();
