@@ -141,6 +141,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         services::team_control::run_roles_tool()?;
         return Ok(());
     }
+    if args.as_slice() == ["team-group-files-tool"] {
+        services::team_control::run_group_files_tool()?;
+        return Ok(());
+    }
     // The CLI invokes feedback hooks as one-shot commands, not a new host.
     // Dispatch before creating the asynchronous server runtime.
     if args.first().is_some_and(|mode| mode == "native-feedback-v1") {

@@ -618,22 +618,7 @@ fn execute(store: &ControlStore, request: Request) -> io::Result<Value> {
 /// The Settings editor is local even when the selected development endpoint is remote.
 /// Use the same native command and lock without booting a server or any Agent.
 pub(crate) fn run_roles_tool() -> io::Result<()> {
-    const INPUT_LIMIT: usize = 2 * 1024 * 1024;
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .ok_or_else(|| invalid("Missing local Team home"))?;
-    let mut input = Vec::new();
-    io::stdin()
-        .lock()
-        .take(INPUT_LIMIT as u64 + 1)
-        .read_to_end(&mut input)?;
-    if input.len() > INPUT_LIMIT {
-        return Err(invalid("Team role request is too large"));
-    }
-    let request = serde_json::from_slice(&input).map_err(io::Error::other)?;
-    let reply = execute(&ControlStore::new(&home), request)?;
-    serde_json::to_writer(io::stdout().lock(), &reply).map_err(io::Error::other)
+    super::store::run_local_data_tool(execute)
 }
 
 pub(super) async fn handle(

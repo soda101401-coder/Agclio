@@ -3,7 +3,7 @@ use super::model::{
     TeamNodeStatus,
 };
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -189,7 +189,7 @@ impl ControlStore {
             || stats.recovered_messages > 0
             || stats.recovered_tasks > 0
         {
-            self.write_atomic_locked(&state)?;
+            self.write_atomic_locked(&self.state_path(), &state)?;
         }
 
         Ok((state, stats))
@@ -197,10 +197,14 @@ impl ControlStore {
 
     pub fn save(&self, state: &PersistedControlState) -> io::Result<()> {
         let _guard = self.acquire_lock()?;
-        self.write_atomic_locked(state)
+        self.write_atomic_locked(&self.state_path(), state)
     }
 
-    fn write_atomic_locked(&self, state: &PersistedControlState) -> io::Result<()> {
+    pub(super) fn data_dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(super) fn write_atomic_locked(&self, path: &Path, data: &impl serde::Serialize) -> io::Result<()> {
         self.ensure_dir()?;
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let ts = SystemTime::now()
@@ -209,9 +213,7 @@ impl ControlStore {
             .unwrap_or(0);
         let tmp_name = format!(".state-{}-{ts}-{seq}.tmp", std::process::id());
         let tmp_path = self.dir.join(tmp_name);
-        let final_path = self.state_path();
-
-        let serialized = serde_json::to_vec_pretty(state)
+        let serialized = serde_json::to_vec_pretty(data)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
         let mut opts = OpenOptions::new();
@@ -225,7 +227,7 @@ impl ControlStore {
         }
         drop(tmp_file);
 
-        if let Err(err) = fs::rename(&tmp_path, &final_path) {
+        if let Err(err) = fs::rename(&tmp_path, path) {
             let _ = fs::remove_file(&tmp_path);
             return Err(err);
         }
@@ -247,7 +249,7 @@ fn sync_dir(dir: &Path) {
     let _ = dir;
 }
 
-fn read_file_nofollow(path: &Path) -> io::Result<String> {
+pub(super) fn read_file_nofollow(path: &Path) -> io::Result<String> {
     use std::io::Read;
     let mut opts = OpenOptions::new();
     opts.read(true);
@@ -257,4 +259,25 @@ fn read_file_nofollow(path: &Path) -> io::Result<String> {
     let mut buf = String::new();
     file.read_to_string(&mut buf)?;
     Ok(buf)
+}
+
+pub(super) fn run_local_data_tool<Request: serde::de::DeserializeOwned>(
+    apply: impl FnOnce(&ControlStore, Request) -> io::Result<serde_json::Value>,
+) -> io::Result<()> {
+    const INPUT_LIMIT: usize = 2 * 1024 * 1024;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing local Team home"))?;
+    let mut input = Vec::new();
+    io::stdin()
+        .lock()
+        .take(INPUT_LIMIT as u64 + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > INPUT_LIMIT {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Team data request is too large"));
+    }
+    let request = serde_json::from_slice(&input).map_err(io::Error::other)?;
+    let reply = apply(&ControlStore::new(&home), request)?;
+    serde_json::to_writer(io::stdout().lock(), &reply).map_err(io::Error::other)
 }

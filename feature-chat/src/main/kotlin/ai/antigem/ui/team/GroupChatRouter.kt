@@ -32,6 +32,7 @@ internal class GroupChatRouter(
     private val runtime: NativeTeamRuntime,
     private val store: TeamDotConversationStore,
     private val scope: CoroutineScope,
+    private val loadGroupFiles: suspend (String) -> List<TeamDotGroupFile>?,
 ) {
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
@@ -147,10 +148,11 @@ internal class GroupChatRouter(
     private suspend fun runSingleUserWave(
         roomId: String,
         user: TeamDotThreadItem.UserBubble,
-        config: TeamDotConfig,
+        baseConfig: TeamDotConfig,
         members: List<GroupMemberConfig>,
         attachments: List<ChatAttachment> = emptyList(),
     ) {
+        val config = configWithGroupFiles(roomId, baseConfig)
         val lastSpeaker = store.messagesOfThread(roomId)
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
             .lastOrNull { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
@@ -262,6 +264,9 @@ internal class GroupChatRouter(
         }
     }
 
+    private suspend fun configWithGroupFiles(roomId: String, config: TeamDotConfig): TeamDotConfig =
+        loadGroupFiles(roomId)?.let { config.copy(groupFiles = it) } ?: config
+
     fun nudge(
         roomId: String,
         member: GroupMemberConfig,
@@ -283,7 +288,7 @@ internal class GroupChatRouter(
                         user = syntheticUser,
                         member = member,
                         members = members,
-                        config = config,
+                        config = configWithGroupFiles(roomId, config),
                         policy = GroupRoutingPolicy.MENTION_ONLY,
                     )
                 } finally {

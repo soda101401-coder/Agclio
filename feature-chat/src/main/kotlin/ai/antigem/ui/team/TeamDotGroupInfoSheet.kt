@@ -96,7 +96,7 @@ internal fun TeamDotGroupInfoSheet(
     onUpdateMember: (memberId: String, (GroupMemberConfig) -> GroupMemberConfig) -> Unit,
     onRemoveMember: (memberId: String) -> Unit,
     onUnpinMessage: (String) -> Unit,
-    onAddGroupFile: (title: String, content: String) -> Unit,
+    onAddGroupFile: suspend (title: String, content: String) -> Boolean,
     onRemoveGroupFile: (String) -> Unit,
     onSummarizeGroup: (saveToAnnouncement: Boolean) -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,

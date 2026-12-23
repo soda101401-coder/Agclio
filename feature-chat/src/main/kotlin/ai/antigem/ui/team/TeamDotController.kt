@@ -74,7 +74,7 @@ internal class TeamDotController(
 ) {
     internal val prefs = TeamDotPreferences.get(appContext)
     internal val convStore = TeamDotConversationStore.get(appContext)
-    internal val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope)
+    internal val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope, ::groupFilesForRoom)
     internal val groupActions = TeamDotGroupActions(
         appContext = appContext,
         viewModel = viewModel,
@@ -99,6 +99,8 @@ internal class TeamDotController(
     internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
+    private suspend fun groupFilesForRoom(roomId: String) = groupActions.groupFileSnapshot(roomId)
+
     private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
     }
@@ -136,6 +138,15 @@ internal class TeamDotController(
     init {
         scope.launch {
             channel.events.collect { onControlEvent(it) }
+        }
+        scope.launch {
+            combine(convStore.activeThreadId, channel.connected) { roomId, connected -> roomId to connected }
+                .distinctUntilChanged()
+                .collect { (roomId, _) ->
+                    if (convStore.threads.value.any { it.id == roomId && it.mode == TeamDotMode.GROUP_CHAT }) {
+                        groupActions.groupFileSnapshot(roomId)
+                    }
+                }
         }
         observeReasoningControl()
         observeUnifiedState()
@@ -197,7 +208,7 @@ internal class TeamDotController(
     fun removeGroupMember(memberId: String) = groupActions.removeGroupMember(memberId)
     fun togglePinMessage(target: TeamDotMessageMenuTarget) = groupActions.togglePinMessage(target)
     fun unpinMessage(pinId: String) = groupActions.unpinMessage(pinId)
-    fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)
+    suspend fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)
     fun removeGroupFile(fileId: String) = groupActions.removeGroupFile(fileId)
     fun nudgeGroupMember(memberId: String) = groupActions.nudgeGroupMember(memberId)
     fun summarizeGroupDiscussion(saveToAnnouncement: Boolean) =

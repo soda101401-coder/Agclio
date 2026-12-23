@@ -28,10 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /**
  * Shared Group Files / Knowledge subpage: documents, specs, or code snippets visible to every member.
@@ -41,13 +43,15 @@ internal fun TeamDotGroupFilesContent(
     threadId: String,
     files: List<TeamDotGroupFile>,
     onBack: () -> Unit,
-    onAddFile: (title: String, content: String) -> Unit,
+    onAddFile: suspend (title: String, content: String) -> Boolean,
     onRemoveFile: (String) -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var pendingRemovalId by remember(threadId) { mutableStateOf<String?>(null) }
+    var saving by remember(threadId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     DsSheetHeader(
         title = stringResource(R.string.team_dot_group_files_title),
@@ -111,17 +115,31 @@ internal fun TeamDotGroupFilesContent(
             DsActionPair(
                 secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
                 primaryLabel = stringResource(R.string.team_dot_action_save),
-                primaryEnabled = title.isNotBlank() && content.isNotBlank(),
+                primaryEnabled = !saving && title.isNotBlank() && content.isNotBlank(),
                 onSecondary = {
                     adding = false
                     title = ""
                     content = ""
                 },
                 onPrimary = {
-                    onAddFile(title, content)
-                    adding = false
-                    title = ""
-                    content = ""
+                    if (!saving) {
+                        val submittedTitle = title
+                        val submittedContent = content
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (onAddFile(submittedTitle, submittedContent) &&
+                                    title == submittedTitle && content == submittedContent
+                                ) {
+                                    adding = false
+                                    title = ""
+                                    content = ""
+                                }
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
                 },
             )
         }

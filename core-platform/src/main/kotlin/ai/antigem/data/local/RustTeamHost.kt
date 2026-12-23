@@ -199,15 +199,22 @@ private fun encodeQueryParam(value: String): String =
 
 suspend fun RustPublicServices.teamRoles(
     context: Context, body: JSONObject, expectedHost: RustLocalBridge.Session?,
+): JSONObject? = teamDataRequest(
+    context, body, "/api/local/team/control/roles", "team-roles-tool", expectedHost,
+)
+
+private suspend fun RustPublicServices.teamDataRequest(
+    context: Context, body: JSONObject, path: String, localCommand: String,
+    expectedHost: RustLocalBridge.Session? = null,
 ): JSONObject? {
     val host = expectedHost ?: LocalServerManager.activeRustHost()?.takeIf { "team-control-v1" in it.capabilities }
     // Never retry a dispatched edit over a second transport if its receipt is lost.
-    if (host != null) return teamControlPostImpl(context, "/api/local/team/control/roles", body, host)
+    if (host != null) return teamControlPostImpl(context, path, body, host)
     return kotlinx.coroutines.withContext(Dispatchers.IO) {
         val app = context.applicationContext
         try {
             val request = RuntimeLaunchRequest(
-                listOf(RustLocalBridge.componentExecutable(app).absolutePath, "team-roles-tool"),
+                listOf(RustLocalBridge.componentExecutable(app).absolutePath, localCommand),
                 redirectErrorStream = true,
             )
             val runtime = RuntimeEnvironments.native(app)
@@ -253,6 +260,9 @@ internal suspend fun RustPublicServices.teamControlGetImpl(
         null
     }
 }
+
+suspend fun RustPublicServices.teamGroupFiles(context: Context, body: JSONObject): JSONObject? =
+    teamDataRequest(context, body, "/api/local/team/control/group-files", "team-group-files-tool")
 
 internal suspend fun RustPublicServices.teamControlPostImpl(
     context: Context,

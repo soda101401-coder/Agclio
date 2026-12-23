@@ -48,8 +48,17 @@ internal data class TeamDotConfig(
 internal class TeamDotPreferences private constructor(appContext: Context) {
     private val dir = File(appContext.filesDir, "team_dot")
     private val file = File(dir, "team_dot_prefs.json")
-    private val _config = MutableStateFlow(loadFromDisk())
-    val config: StateFlow<TeamDotConfig> = _config.asStateFlow()
+    // Only preserve the original migration input; never save a Rust projection here.
+    private val legacyGroupFiles: JSONArray?
+    private val _config: MutableStateFlow<TeamDotConfig>
+    val config: StateFlow<TeamDotConfig>
+
+    init {
+        val storedConfig = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+        legacyGroupFiles = storedConfig?.optJSONArray("groupFiles")
+        _config = MutableStateFlow(loadFromDisk(storedConfig))
+        config = _config.asStateFlow()
+    }
 
     fun update(transform: (TeamDotConfig) -> TeamDotConfig) {
         val next = transform(_config.value)
@@ -187,30 +196,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    fun addGroupFile(
-        title: String,
-        content: String,
-        nowMs: Long = System.currentTimeMillis(),
-    ): TeamDotGroupFile? {
-        val cleanTitle = title.trim().take(MAX_GROUP_FILE_TITLE_CHARS)
-        val cleanContent = content.trim().take(MAX_GROUP_FILE_CONTENT_CHARS)
-        if (cleanTitle.isBlank() || cleanContent.isBlank()) return null
-        val fileItem = TeamDotGroupFile(
-            id = "file-${UUID.randomUUID().toString().take(8)}",
-            title = cleanTitle,
-            content = cleanContent,
-            updatedAtMs = nowMs,
-        )
-        update { prev ->
-            prev.copy(groupFiles = (listOf(fileItem) + prev.groupFiles).take(MAX_GROUP_FILES))
-        }
-        return fileItem
-    }
-
-    fun removeGroupFile(fileId: String) {
-        update { prev ->
-            prev.copy(groupFiles = prev.groupFiles.filterNot { it.id == fileId })
-        }
+    fun projectGroupFiles(files: List<TeamDotGroupFile>) {
+        _config.value = _config.value.copy(groupFiles = files)
     }
 
     fun togglePinnedModel(modelKey: String) {
@@ -342,10 +329,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    private fun loadFromDisk(): TeamDotConfig {
-        if (!file.exists()) return TeamDotConfig()
+    private fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
+        if (obj == null) return TeamDotConfig()
         return runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
             TeamDotConfig(
                 dotAgent = obj.optString("dotAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 dotModelId = obj.optString("dotModelId", ""),
@@ -374,22 +360,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                                 senderName = p.optString("senderName", "").ifBlank { "Dot" },
                                 content = content,
                                 pinnedAtMs = p.optLong("pinnedAtMs", 0L),
-                            ),
-                        )
-                    }
-                },
-                groupFiles = buildList {
-                    val arr = obj.optJSONArray("groupFiles") ?: return@buildList
-                    for (i in 0 until minOf(arr.length(), MAX_GROUP_FILES)) {
-                        val f = arr.optJSONObject(i) ?: continue
-                        val id = f.optString("id", "").ifBlank { continue }
-                        val title = f.optString("title", "").take(MAX_GROUP_FILE_TITLE_CHARS).ifBlank { continue }
-                        add(
-                            TeamDotGroupFile(
-                                id = id,
-                                title = title,
-                                content = f.optString("content", "").take(MAX_GROUP_FILE_CONTENT_CHARS),
-                                updatedAtMs = f.optLong("updatedAtMs", 0L),
                             ),
                         )
                     }
@@ -485,18 +455,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     )
                 }
                 put("pinnedMessages", pinnedMsgsArr)
-                val filesArr = JSONArray()
-                cfg.groupFiles.take(MAX_GROUP_FILES).forEach { f ->
-                    filesArr.put(
-                        JSONObject().apply {
-                            put("id", f.id)
-                            put("title", f.title.take(MAX_GROUP_FILE_TITLE_CHARS))
-                            put("content", f.content.take(MAX_GROUP_FILE_CONTENT_CHARS))
-                            put("updatedAtMs", f.updatedAtMs)
-                        },
-                    )
-                }
-                put("groupFiles", filesArr)
+                legacyGroupFiles?.let { put("groupFiles", it) }
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)
@@ -550,7 +509,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         const val MAX_GROUP_ANNOUNCEMENT_CHARS = 2_000
         const val MAX_PINNED_MESSAGES = 20
         const val MAX_PINNED_CONTENT_CHARS = 1_000
-        const val MAX_GROUP_FILES = 20
         const val MAX_GROUP_FILE_TITLE_CHARS = 80
         const val MAX_GROUP_FILE_CONTENT_CHARS = 8_000
 

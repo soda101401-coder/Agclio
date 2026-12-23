@@ -3,7 +3,11 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.DotIsolatedSessionRegistry
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.teamGroupFiles
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.chat.ChatViewModel
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -28,11 +35,15 @@ internal class TeamDotGroupActions(
 ) {
     private val _isSummarizing = MutableStateFlow(false)
     val isSummarizing: StateFlow<Boolean> = _isSummarizing.asStateFlow()
+    private val groupFileRequests = Mutex()
 
-    fun appendNotice(text: String, kind: SystemNoticeKind = SystemNoticeKind.INFO) {
+    fun appendNotice(
+        text: String,
+        kind: SystemNoticeKind = SystemNoticeKind.INFO,
+        threadId: String = convStore.activeThreadId.value,
+    ) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        val threadId = convStore.activeThreadId.value
         convStore.appendMessage(
             threadId = threadId,
             item = TeamDotThreadItem.SystemNotice(
@@ -133,17 +144,67 @@ internal class TeamDotGroupActions(
         prefs.unpinMessage(pinId)
     }
 
-    fun addGroupFile(title: String, content: String): TeamDotGroupFile? {
-        val created = prefs.addGroupFile(title, content) ?: return null
-        appendNotice(
-            appContext.getString(R.string.team_dot_notice_file_added, created.title),
-            SystemNoticeKind.FILE_UPDATE,
-        )
-        return created
+    suspend fun groupFileSnapshot(roomId: String): List<TeamDotGroupFile>? =
+        groupFileRequests.withLock {
+            groupFileRequest(roomId, JSONObject().put("action", "list"))?.first
+        }
+
+    suspend fun addGroupFile(title: String, content: String): Boolean {
+        val roomId = currentGroupRoom() ?: return false
+        return groupFileRequests.withLock {
+            val result = groupFileRequest(roomId, JSONObject()
+                .put("action", "add").put("title", title).put("content", content))
+            val created = result?.second
+            if (created == null) {
+                showFileFailure()
+                return@withLock false
+            }
+            appendNotice(
+                appContext.getString(R.string.team_dot_notice_file_added, created.title),
+                SystemNoticeKind.FILE_UPDATE,
+                roomId,
+            )
+            true
+        }
     }
 
     fun removeGroupFile(fileId: String) {
-        prefs.removeGroupFile(fileId)
+        val roomId = currentGroupRoom() ?: return
+        scope.launch {
+            groupFileRequests.withLock {
+                if (groupFileRequest(roomId, JSONObject().put("action", "remove").put("id", fileId)) == null) {
+                    showFileFailure()
+                }
+            }
+        }
+    }
+
+    private suspend fun groupFileRequest(
+        roomId: String,
+        request: JSONObject,
+    ): Pair<List<TeamDotGroupFile>, TeamDotGroupFile?>? {
+        val response = RustPublicServices.teamGroupFiles(appContext, request.put("root_session_id", roomId))
+            ?: return null
+        val raw = response.optJSONArray("files") ?: return null
+        val files = List(raw.length()) { i -> raw.optJSONObject(i)?.toGroupFile() ?: return null }
+        // The only Dot Group has its own room; a late acknowledgement must not
+        // change a different room. Android keeps a projection, not a second store.
+        if (currentGroupRoom() == roomId) prefs.projectGroupFiles(files)
+        return files to response.optJSONObject("created")?.toGroupFile()
+    }
+
+    private fun JSONObject.toGroupFile(): TeamDotGroupFile? {
+        val id = optString("id").takeIf(String::isNotBlank) ?: return null
+        return TeamDotGroupFile(id, optString("title"), optString("content"), optLong("updatedAtMs"))
+    }
+
+    private fun currentGroupRoom(): String? =
+        convStore.activeThreadId.value.takeIf { id ->
+            convStore.threads.value.any { it.id == id && it.mode == TeamDotMode.GROUP_CHAT }
+        }
+
+    private fun showFileFailure() {
+        AppToastHelper.showToast(appContext.getString(R.string.team_dot_file_save_failed), ChatToastType.ERROR)
     }
 
     fun nudgeGroupMember(memberId: String) {

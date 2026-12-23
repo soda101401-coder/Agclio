@@ -8,6 +8,7 @@
 pub mod events;
 mod roles;
 mod role_templates;
+pub(crate) use group_files::run_group_files_tool;
 pub(crate) use roles::run_roles_tool;
 pub mod graph;
 pub mod mailbox;
@@ -15,6 +16,7 @@ pub mod model;
 mod dispatch;
 mod nodes;
 mod rooms;
+mod group_files;
 mod chat_routing;
 mod chat_context;
 pub mod store;
@@ -347,6 +349,7 @@ impl TeamControlPlane {
                 post(handle_subscriptions),
             )
             .route("/api/local/team/control/tasks", post(handle_tasks))
+            .route("/api/local/team/control/group-files", post(group_files::handle))
             .route(
                 "/api/local/team/control/checkpoints",
                 post(handle_checkpoints),
