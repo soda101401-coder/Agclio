@@ -39,6 +39,7 @@ internal fun AgentWebConsoleHeader(
             navigationDescription = stringResource(R.string.accounts_ui_cancel),
             onNavigateBack = onDismiss,
             containerColor = MaterialTheme.colorScheme.background,
+            applyEdgeMaterial = false,
             centerContent = {
                 Column {
                     Text(title, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)

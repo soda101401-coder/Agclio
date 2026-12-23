@@ -125,10 +125,30 @@ fun DsPageFrame(
             }
         } else {
             DsMaterialHost(sourceFill = containerColor) {
-                Column(Modifier.fillMaxSize().windowInsetsPadding(insets).dsMaterialSource(visible = true)) {
+                val columnInsets = if (header != null) {
+                    insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                } else {
+                    insets
+                }
+                Column(Modifier.fillMaxSize().windowInsetsPadding(columnInsets)) {
+                    if (header != null) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .dsTopEdgeMaterial(base = containerColor, backdrop = true)
+                                .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
+                        ) {
+                            CompositionLocalProvider(LocalDsTopBarEdgeMaterialProvided provides true) {
+                                header()
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().dsMaterialSource(visible = true)) {
+                        DsClearMaterialBackdrop {
+                            content()
+                        }
+                    }
                     DsClearMaterialBackdrop {
-                        header?.invoke()
-                        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
                         footer?.invoke()
                     }
                 }
