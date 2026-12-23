@@ -417,7 +417,9 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             };
             drop(input);
             if P::READINESS_FROM_OUTPUT {
-                log_task.abort();
+                if tokio::time::timeout(Duration::from_millis(200), &mut log_task).await.is_err() {
+                    log_task.abort();
+                }
             }
             drop(log_task);
             exited.send_replace(Some(status.is_ok_and(cleanup_confirmed)));
@@ -685,7 +687,7 @@ fn is_secret_delim(b: u8) -> bool {
         || matches!(b, b'&' | b'"' | b'\'' | b')' | b']' | b'}' | b',' | b';' | b'>' | b'#')
 }
 
-fn redact_secrets(input: &str) -> String {
+pub(crate) fn redact_secrets(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for line in input.split_inclusive('\n') {
         let trimmed_start = line.trim_start();

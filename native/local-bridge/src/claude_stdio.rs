@@ -422,9 +422,17 @@ impl Instance {
 
     async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>, record:Option<&FsPath>) -> io::Result<Self> {
         let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame,record).await?;
+        let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let drain_tail = stderr_tail.clone();
         let drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
-            while let Ok(n) = errors.read(&mut buf).await { if n == 0 { break; } }
+            while let Ok(n) = errors.read(&mut buf).await {
+                if n == 0 { break; }
+                let mut tail = drain_tail.lock().await;
+                tail.extend_from_slice(&buf[..n]);
+                let excess = tail.len().saturating_sub(4096);
+                if excess > 0 { drop(tail.drain(..excess)); }
+            }
         });
         let (stop, stopping) = watch::channel(false);
         let (done, reaped) = watch::channel(false);
@@ -476,6 +484,16 @@ impl Instance {
             drop((reader, line));
             let result = terminate(&mut child).await;
             drain.abort();
+            if reason != "stopped" {
+                let raw_tail = stderr_tail.lock().await;
+                if !raw_tail.is_empty() {
+                    let redacted = crate::daemon_host::redact_secrets(&String::from_utf8_lossy(&raw_tail));
+                    let snippet = redacted.trim();
+                    if !snippet.is_empty() {
+                        eprintln!("[claude_stdio] exited ({reason}); stderr tail:\n{snippet}");
+                    }
+                }
+            }
             owner.writer.lock().await.take();
             drop(_overlay);
             if let Ok(status) = result {

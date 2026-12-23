@@ -23,13 +23,14 @@ fn append_startup_tail(tail: &mut Vec<u8>, chunk: &[u8]) {
 
 fn startup_error(error: io::Error, tail: &[u8], password: &str) -> io::Error {
     let raw = String::from_utf8_lossy(tail);
-    let diagnostic = raw.lines().filter(|line| {
-        let lower = line.to_ascii_lowercase();
-        !["token", "authorization", "api_key", "apikey", "password", "secret", "cookie", "://"]
-            .iter().any(|key| lower.contains(*key))
-    }).map(|line| line.chars().filter(|ch| !ch.is_control()).collect::<String>())
-        .collect::<Vec<_>>().join("\n");
-    let diagnostic = if password.is_empty() { diagnostic } else { diagnostic.replace(password, "[redacted]") };
+    let diagnostic = raw.lines()
+        .map(|line| {
+            let clean = line.chars().filter(|ch| !ch.is_control()).collect::<String>();
+            let masked = if password.is_empty() { clean } else { clean.replace(password, "[redacted]") };
+            crate::daemon_host::redact_secrets(&masked)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     if diagnostic.trim().is_empty() { error } else {
         io::Error::new(error.kind(), format!("{error}; CLI stderr:\n{}", diagnostic.trim()))
     }

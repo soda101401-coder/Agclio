@@ -341,7 +341,11 @@ pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<Stri
 }
 
 pub(crate) fn err_response(err: DriverError) -> Response {
-    let mut body = json!({ "success": false, "error": err.message });
+    let mut body = json!({
+        "success": false,
+        "code": err.error_code(),
+        "error": err.message,
+    });
     if let Some(outcome) = err.outcome {
         body["outcome"] = json!(outcome);
     }

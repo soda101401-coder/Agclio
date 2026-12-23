@@ -54,6 +54,40 @@ impl DriverError {
             outcome: Some("notSupported"),
         }
     }
+
+    /// Returns a stable machine-readable error code for clients so UI layers
+    /// do not need to substring-match localized or free-form error text.
+    pub fn error_code(&self) -> &'static str {
+        let lower = self.message.to_ascii_lowercase();
+        if self.status == StatusCode::UNAUTHORIZED
+            || lower.contains("-32000")
+            || lower.contains("authentication required")
+            || lower.contains("unauthorized")
+            || lower.contains("not signed in")
+            || lower.contains("revoked")
+        {
+            return "AUTH_REQUIRED";
+        }
+        if lower.contains("cleanup not confirmed") {
+            return "CLEANUP_UNCONFIRMED";
+        }
+        if lower.contains("timed out") || lower.contains("timeout") {
+            return "STARTUP_TIMEOUT";
+        }
+        if lower.contains("not found") || lower.contains("no such file") || lower.contains("not installed") {
+            return "CLI_NOT_FOUND";
+        }
+        if lower.contains("-32002") || lower.contains("invalid json") || lower.contains("protocol") {
+            return "PROTOCOL_ERROR";
+        }
+        match self.status {
+            StatusCode::BAD_REQUEST => "BAD_REQUEST",
+            StatusCode::SERVICE_UNAVAILABLE => "UNAVAILABLE",
+            StatusCode::CONFLICT => "CONFLICT",
+            StatusCode::NOT_IMPLEMENTED => "NOT_IMPLEMENTED",
+            _ => "INTERNAL",
+        }
+    }
 }
 
 /// Request-scoped routing metadata extracted from HTTP headers.
