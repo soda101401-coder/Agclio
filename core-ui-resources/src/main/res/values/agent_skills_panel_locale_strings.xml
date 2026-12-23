@@ -30,4 +30,6 @@
         <item quantity="one">Added %1$d skill (%2$d replaced). Start a new chat to use it.</item>
         <item quantity="other">Added %1$d skills (%2$d replaced). Start a new chat to use them.</item>
     </plurals>
+    <string name="agent_skills_panel_target_agents">All agents (.agents/skills)</string>
+    <string name="agent_skills_panel_discovery_timed_out">Skill scan timed out after 60 seconds. Check large folders and try again.</string>
 </resources>

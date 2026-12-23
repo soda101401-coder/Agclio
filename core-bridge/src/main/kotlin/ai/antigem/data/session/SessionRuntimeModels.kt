@@ -469,7 +469,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             val idx = next.indexOfFirst { it.id == delta.messageId }
             if (idx >= 0) {
                 val cur = next[idx]
-                next[idx] = cur.copy(text = cur.text + delta.delta, streaming = true, updatedAtMs = ts)
+                val updatedBlocks = if (cur.blocks.isNotEmpty() && delta.delta.isNotEmpty()) {
+                    val last = cur.blocks.last()
+                    if (last is MessageBlock.Text) cur.blocks.dropLast(1) + MessageBlock.Text(last.text + delta.delta)
+                    else cur.blocks + MessageBlock.Text(delta.delta)
+                } else cur.blocks
+                next[idx] = cur.copy(
+                    text = cur.text + delta.delta,
+                    blocks = updatedBlocks,
+                    contentRev = if (cur.blocks.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
+                    streaming = true,
+                    updatedAtMs = ts,
+                )
             } else {
                 next.add(
                     SessionMessage(
@@ -487,7 +498,12 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
         is SessionDelta.MessageFinish -> {
             val next = messages.map { msg ->
                 if (msg.id == delta.messageId) {
-                    msg.copy(text = delta.finalText ?: msg.text, streaming = false, updatedAtMs = ts)
+                    msg.copy(
+                        text = delta.finalText ?: msg.text,
+                        contentRev = if (msg.blocks.isNotEmpty()) msg.contentRev + 1uL else msg.contentRev,
+                        streaming = false,
+                        updatedAtMs = ts,
+                    )
                 } else msg
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
@@ -497,7 +513,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             val idx = next.indexOfFirst { it.id == delta.messageId }
             if (idx >= 0) {
                 val cur = next[idx]
-                next[idx] = cur.copy(thought = (cur.thought ?: "") + delta.delta, streaming = true, updatedAtMs = ts)
+                val updatedBlocks = if (cur.blocks.isNotEmpty() && delta.delta.isNotEmpty()) {
+                    val last = cur.blocks.last()
+                    if (last is MessageBlock.Reasoning) cur.blocks.dropLast(1) + MessageBlock.Reasoning(last.text + delta.delta)
+                    else cur.blocks + MessageBlock.Reasoning(delta.delta)
+                } else cur.blocks
+                next[idx] = cur.copy(
+                    thought = (cur.thought ?: "") + delta.delta,
+                    blocks = updatedBlocks,
+                    contentRev = if (cur.blocks.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
+                    streaming = true,
+                    updatedAtMs = ts,
+                )
             } else {
                 next.add(
                     SessionMessage(
@@ -534,7 +561,15 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             } else {
                 tools.add(delta.tool)
             }
-            val updated = cur.copy(toolCalls = tools, updatedAtMs = ts)
+            val updatedBlocks = if (cur.blocks.isNotEmpty() &&
+                cur.blocks.none { it is MessageBlock.ToolCall && it.toolId == delta.tool.id }
+            ) cur.blocks + MessageBlock.ToolCall(delta.tool.id) else cur.blocks
+            val updated = cur.copy(
+                toolCalls = tools,
+                blocks = updatedBlocks,
+                contentRev = if (cur.blocks.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
+                updatedAtMs = ts,
+            )
             if (idx >= 0) next[idx] = updated else next.add(updated)
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }

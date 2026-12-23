@@ -73,8 +73,10 @@ internal fun AgentConnectionStrip(
     }
     val looksLikeAuthError = remember(connectionError) {
         val lower = connectionError?.lowercase().orEmpty()
-        listOf("auth", "login", "token", "api key", "apikey", "401", "unauthorized", "登录", "认证")
-            .any { it in lower }
+        listOf(
+            "auth", "login", "token", "api key", "apikey", "401", "http 403", "403 ",
+            "unauthorized", "forbidden", "revoked", "invalid_credential", "登录", "认证"
+        ).any { it in lower }
     }
     if (connection == AgentConnection.READY) return
     if (connection == AgentConnection.DISCONNECTED && connectionError.isNullOrBlank()) return
@@ -88,9 +90,14 @@ internal fun AgentConnectionStrip(
             missingExecutable != null -> null
             looksLikeAuthError -> resources.getString(R.string.onboarding_chat_auth_required_detail, providerLabel)
             connectionError.isNullOrBlank() -> null
-            connectionError.contains('\n') || connectionError.length > 160 ->
-                resources.getString(R.string.onboarding_chat_connection_error_summary)
-            else -> connectionError.trim()
+            else -> {
+                val normalized = connectionError.replace(Regex("\\s+"), " ").trim()
+                when {
+                    normalized.isEmpty() -> resources.getString(R.string.onboarding_chat_connection_error_summary)
+                    normalized.length <= 220 -> normalized
+                    else -> normalized.take(217).trimEnd() + "…"
+                }
+            }
         }
     }
     when (connection) {

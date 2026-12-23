@@ -154,7 +154,13 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         loading = true
         AgentSkillsClient.list(agent, skillsTarget)
             .onSuccess { skills = it.skills; dir = it.dir; loadError = null }
-            .onFailure { loadError = it.message ?: context.getString(R.string.agent_skills_panel_read_failed) }
+            .onFailure {
+                loadError = if (AgentSkillsClient.isDiscoveryTimeout(it)) {
+                    context.getString(R.string.agent_skills_panel_discovery_timed_out)
+                } else {
+                    it.message ?: context.getString(R.string.agent_skills_panel_read_failed)
+                }
+            }
         loading = false
     }
     LaunchedEffect(agent, inventoryRevision) { reload() }
@@ -454,26 +460,36 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     )
                 }
                 if (agent == null) {
-                    // The local Skills service does not support assigning to DSH.
-                    val targets = AgentKind.entries.filter { skillsTarget.remoteUrl != null || it != AgentKind.DSH }
+                    // The local Skills service does not support assigning to DSH; Wave 24 adds cross-client .agents/skills ("agents").
+                    val agentTargets = AgentKind.entries.filter { skillsTarget.remoteUrl != null || it != AgentKind.DSH }
+                    val includeAgentsDir = skillsTarget.remoteUrl == null || AgentSkillsClient.SHARED_AGENTS_TARGET_ID in s.assigned
+                    val totalTargets = agentTargets.size + if (includeAgentsDir) 1 else 0
                     DsSettingsGroup(
-                        count = targets.size,
+                        count = totalTargets,
                         modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
                     ) { idx ->
-                        val target = targets[idx]
-                        val enabled = AgentSkillsClient.agentId(target) in s.assigned
+                        val isSharedAgentsDir = idx == agentTargets.size
+                        val target = if (isSharedAgentsDir) null else agentTargets[idx]
+                        val targetId = if (isSharedAgentsDir) AgentSkillsClient.SHARED_AGENTS_TARGET_ID else AgentSkillsClient.agentId(target)
+                        val enabled = targetId in s.assigned
                         val label = when (target) {
                             AgentKind.CLAUDE -> "Claude Code"
                             AgentKind.CODEX -> "Codex"
                             AgentKind.AGY -> "Antigravity"
                             AgentKind.OPENCODE -> "OpenCode"
                             AgentKind.DSH -> "DeepSeek Harness"
+                            null -> stringResource(R.string.agent_skills_panel_target_agents)
                         }
                         val toggleAssign: () -> Unit = {
                             if (busy[s.id] == null) {
                                 busy[s.id] = "assign"
                                 scope.launch {
-                                    AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
+                                    val result = if (target != null) {
+                                        AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
+                                    } else {
+                                        AgentSkillsClient.assignSharedById(targetId, s.id, !enabled, target = skillsTarget)
+                                    }
+                                    result
                                         .onSuccess { reload(); onChanged() }
                                         .onFailure { toast(it.message ?: context.getString(R.string.agent_skills_panel_assignment_failed), ok = false) }
                                     busy.remove(s.id)

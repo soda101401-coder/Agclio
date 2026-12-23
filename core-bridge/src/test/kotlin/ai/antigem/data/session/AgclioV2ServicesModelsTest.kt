@@ -219,4 +219,30 @@ class AgclioV2ServicesModelsTest {
         )
         assertEquals(5173, preview.sessions.single().port)
     }
+
+    @Test
+    fun providerAuthStatusWave24RetryableAndTimeoutHelpers() {
+        val revoked = SessionRuntimeJson.decodeFromString(
+            ProviderAuthStatus.serializer(),
+            """{"provider":"codex","profile":"default","phase":"expired","error":"OAuth error: invalid_grant","nativeExt":{"retryable":false}}""",
+        )
+        assertEquals(false, revoked.isRetryable)
+        assertTrue(revoked.isRevokedOrNonRetryable)
+        assertTrue(!revoked.isSignInTimedOut)
+
+        val transient = SessionRuntimeJson.decodeFromString(
+            ProviderAuthStatus.serializer(),
+            """{"provider":"claude","profile":"default","phase":"error","accountLabel":"Alice","email":"alice@example.com","error":"Network offline"}""",
+        )
+        assertEquals(null, transient.isRetryable)
+        assertTrue(!transient.isRevokedOrNonRetryable)
+        assertTrue(transient.hasAccountMetadata)
+
+        val timedOut = SessionRuntimeJson.decodeFromString(
+            ProviderAuthStatus.serializer(),
+            """{"provider":"codex","profile":"default","phase":"error","error":"Sign-in timed out","nativeExt":{"retryable":"yes"}}""",
+        )
+        assertTrue(timedOut.isSignInTimedOut)
+        assertEquals(null, timedOut.isRetryable)
+    }
 }

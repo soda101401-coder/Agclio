@@ -228,4 +228,8 @@
     <string name="composer_delivery_mode_queue">Queue for next turn</string>
     <string name="composer_delivery_mode_steer">Steer active turn</string>
     <string name="composer_scroll_pill_queued">%1$d queued</string>
+    <string name="composer_live_phase_compacting">Compacting context…</string>
+    <string name="composer_live_phase_reconnecting">Reconnecting to agent…</string>
+    <string name="composer_live_phase_retrying">Retrying request…</string>
+    <string name="composer_live_phase_rate_limited">Rate limited, waiting to continue…</string>
 </resources>

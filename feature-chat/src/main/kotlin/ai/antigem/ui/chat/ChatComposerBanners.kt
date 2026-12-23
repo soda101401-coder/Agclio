@@ -10,6 +10,7 @@ import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
@@ -183,6 +184,7 @@ internal fun ChatComposerLiveStrips(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
     collapseLightStrips: Boolean = false,
+    serverQueuedCount: Int = 0,
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
@@ -229,6 +231,38 @@ internal fun ChatComposerLiveStrips(
         PendingThreadContextStrip(
             contexts = pendingThreadContexts,
             onRemove = viewModel::removePendingThreadContext,
+        )
+    }
+
+    val activeConnection = state.routedControls
+        ?.takeIf { it.conversationId == state.currentConv?.id }
+        ?.connection
+    val livePhase = state.activeRunState
+        .takeIf { it.conversationId == state.currentConv?.id }
+        ?.phase
+    val livePhaseNotice: Pair<Int, DsStatusTone>? = when (livePhase) {
+        AgentRunPhase.COMPACTING -> R.string.composer_live_phase_compacting to DsStatusTone.NEUTRAL
+        AgentRunPhase.RECONNECTING -> if (activeConnection == AgentConnection.CONNECTING) null
+            else R.string.composer_live_phase_reconnecting to DsStatusTone.WARNING
+        AgentRunPhase.RETRYING -> R.string.composer_live_phase_retrying to DsStatusTone.WARNING
+        AgentRunPhase.RATE_LIMITED -> R.string.composer_live_phase_rate_limited to DsStatusTone.WARNING
+        else -> null
+    }
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && livePhaseNotice != null) {
+        livePhaseNotice?.let { (resId, tone) ->
+            DsHintBanner(
+                text = stringResource(resId),
+                tone = tone,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && serverQueuedCount > 0) {
+        DsHintBanner(
+            text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),
+            tone = DsStatusTone.NEUTRAL,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
     }
 }

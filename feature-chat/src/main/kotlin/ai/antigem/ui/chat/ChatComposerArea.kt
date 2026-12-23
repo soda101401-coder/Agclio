@@ -401,6 +401,7 @@ internal fun ChatComposerArea(
         viewModel = viewModel,
         state = state,
         collapseLightStrips = scrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
+        serverQueuedCount = serverQueuedCount,
     )
 
     val executionStatus: (@Composable () -> Unit)? = if (

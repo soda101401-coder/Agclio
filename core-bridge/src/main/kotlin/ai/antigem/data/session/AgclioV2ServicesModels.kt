@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // 1. Auth Catalog (/api/v2/auth) — camelCase wire schema
 
@@ -43,7 +45,19 @@ data class ProviderAuthStatus(
     val error: String? = null,
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
-)
+) {
+    val isRetryable: Boolean?
+        get() = ((nativeExt as? JsonObject)?.get("retryable") as? JsonPrimitive)?.booleanOrNull
+
+    val isRevokedOrNonRetryable: Boolean
+        get() = isRetryable == false
+
+    val hasAccountMetadata: Boolean
+        get() = !accountLabel.isNullOrBlank() || !email.isNullOrBlank()
+
+    val isSignInTimedOut: Boolean
+        get() = phase == AuthPhase.ERROR && error.equals("Sign-in timed out", ignoreCase = true)
+}
 
 @Serializable
 data class AuthStatusUpdateRequest(

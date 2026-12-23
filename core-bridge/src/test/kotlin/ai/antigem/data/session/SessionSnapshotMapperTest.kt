@@ -147,4 +147,92 @@ class SessionSnapshotMapperTest {
         ).toAgentApproval()
         assertEquals(null, approval.denyId)
     }
+
+    @Test
+    fun orderedMessageBlocksProjectToStructuredBlocksWithLegacyFallback() {
+        val tool1 = ToolRecord(id = "t1", kind = "shell", name = "Bash", status = "completed", command = "ls")
+        val tool2 = ToolRecord(id = "t2", kind = "file", name = "Read", status = "running")
+        val msg = SessionMessage(
+            id = "m-ordered",
+            role = "assistant",
+            text = "mid\ndone",
+            thought = "think",
+            toolCalls = listOf(tool1, tool2),
+            blocks = listOf(
+                MessageBlock.Reasoning("think"),
+                MessageBlock.ToolCall("t1"),
+                MessageBlock.Text("mid"),
+                MessageBlock.ToolCall("missing-id"),
+                MessageBlock.Text("done"),
+            ),
+            streaming = false,
+            updatedAtMs = 100L,
+        )
+        val mapped = msg.toChatMessage("conv-1")
+        assertEquals(5, mapped.structuredBlocks.size)
+        assertTrue(mapped.structuredBlocks[0] is ai.antigem.domain.model.StructuredBlock.Thinking)
+        assertTrue(mapped.structuredBlocks[1] is ai.antigem.domain.model.StructuredBlock.ToolExecution)
+        val midText = mapped.structuredBlocks[2] as ai.antigem.domain.model.StructuredBlock.Text
+        assertTrue(midText.isIntermediate)
+        val finalText = mapped.structuredBlocks[3] as ai.antigem.domain.model.StructuredBlock.Text
+        assertTrue(finalText.isFinal)
+        val trailingTool = mapped.structuredBlocks[4] as ai.antigem.domain.model.StructuredBlock.ToolExecution
+        assertEquals("t2", trailingTool.toolCallId)
+
+        val legacy = msg.copy(blocks = emptyList()).toChatMessage("conv-1")
+        assertTrue(legacy.structuredBlocks.isEmpty())
+    }
+
+    @Test
+    fun acpCostProjectionAndIncrementalBlockDeltas() {
+        val base = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "conv-cost"),
+            messages = listOf(
+                SessionMessage(
+                    id = "m1",
+                    role = "assistant",
+                    text = "Hi",
+                    blocks = listOf(MessageBlock.Text("Hi")),
+                    contentRev = 1uL,
+                    streaming = true,
+                )
+            ),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put(
+                    "cost",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("amount", kotlinx.serialization.json.JsonPrimitive(0.25))
+                        put("currency", kotlinx.serialization.json.JsonPrimitive("USD"))
+                    },
+                )
+            },
+            updatedAtMs = 200L,
+        )
+        val usageWithCost = base.toSessionUsageSummary()
+        assertEquals(0.25, usageWithCost.totalCostUsd!!, 1e-6)
+        assertEquals("USD", usageWithCost.costCurrency)
+
+        val cleared = base.applyEnvelope(
+            SessionEventEnvelope(
+                revision = 2L,
+                tsMs = 210L,
+                delta = SessionDelta.NativeExtPatched(
+                    patch = kotlinx.serialization.json.buildJsonObject {
+                        put("cost", kotlinx.serialization.json.JsonNull)
+                    },
+                ),
+            )
+        )
+        assertEquals(null, cleared.toSessionUsageSummary().totalCostUsd)
+
+        val appended = base.applyEnvelope(
+            SessionEventEnvelope(
+                revision = 3L,
+                tsMs = 220L,
+                delta = SessionDelta.MessageAppend(messageId = "m1", delta = " there"),
+            )
+        )
+        assertEquals(2uL, appended.messages.single().contentRev)
+        assertEquals(listOf(MessageBlock.Text("Hi there")), appended.messages.single().blocks)
+    }
 }

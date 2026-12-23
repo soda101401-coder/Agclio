@@ -14,10 +14,12 @@ import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import exa.language_server_pb.PermissionScope
@@ -28,6 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -197,13 +200,16 @@ fun SessionMessage.toChatMessage(
         else -> MessageRole.ASSISTANT
     }
     val metaObj = meta.objOrNull()
+    val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls)
     return ChatMessage(
         id = id,
         conversationId = conversationId,
         role = mappedRole,
         content = text,
         thoughtText = thought,
-        toolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) },
+        toolCalls = mappedToolCalls,
+        structuredBlocks = mappedBlocks,
         isStreaming = streaming,
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),
@@ -212,6 +218,78 @@ fun SessionMessage.toChatMessage(
         nativeTurnId = turnId,
         nativeEventId = metaObj?.str("nativeEventId"),
     )
+}
+
+private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
+    if (blocks.isEmpty()) return emptyList()
+    val toolsById = mappedToolCalls.associateBy(ToolCall::id)
+    val seenToolIds = LinkedHashSet<String>()
+    val lastIndex = blocks.lastIndex
+    val result = ArrayList<StructuredBlock>(blocks.size)
+    var seq = 0
+    blocks.forEachIndexed { index, block ->
+        val isTailStreaming = streaming && index == lastIndex
+        when (block) {
+            is MessageBlock.Reasoning -> {
+                result.add(
+                    StructuredBlock.Thinking(
+                        id = "$id:reasoning:$seq",
+                        sequence = seq++,
+                        timestampMs = updatedAtMs,
+                        status = if (isTailStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
+                        text = block.text,
+                        isStreaming = isTailStreaming,
+                    )
+                )
+            }
+            is MessageBlock.Text -> {
+                val hasLaterTool = blocks.subList(index + 1, blocks.size).any { it is MessageBlock.ToolCall }
+                result.add(
+                    StructuredBlock.Text(
+                        id = "$id:text:$seq",
+                        sequence = seq++,
+                        timestampMs = updatedAtMs,
+                        status = if (isTailStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
+                        markdown = block.text,
+                        isIntermediate = hasLaterTool,
+                        isFinal = !streaming && !hasLaterTool && index == lastIndex,
+                        isStreaming = isTailStreaming,
+                    )
+                )
+            }
+            is MessageBlock.ToolCall -> {
+                val tool = toolsById[block.toolId] ?: return@forEachIndexed
+                seenToolIds.add(tool.id)
+                result.add(
+                    StructuredBlock.ToolExecution(
+                        id = "$id:tool:${tool.id}:$seq",
+                        sequence = seq++,
+                        timestampMs = updatedAtMs,
+                        status = ExecutionState.fromLegacyStatus(tool.status),
+                        toolCallId = tool.id,
+                        toolCall = tool,
+                        argumentsRaw = tool.inputRaw,
+                    )
+                )
+            }
+        }
+    }
+    for (tool in mappedToolCalls) {
+        if (tool.id !in seenToolIds) {
+            result.add(
+                StructuredBlock.ToolExecution(
+                    id = "$id:tool:${tool.id}:$seq",
+                    sequence = seq++,
+                    timestampMs = updatedAtMs,
+                    status = ExecutionState.fromLegacyStatus(tool.status),
+                    toolCallId = tool.id,
+                    toolCall = tool,
+                    argumentsRaw = tool.inputRaw,
+                )
+            )
+        }
+    }
+    return result
 }
 
 fun SessionSummary.toConversation(): Conversation {
@@ -396,8 +474,19 @@ fun SessionSnapshot.toContextWindowState(): ContextWindowState {
     )
 }
 
+private fun JsonObject.double(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+
 fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
-    if (usage.totalTokens <= 0L && usage.inputTokens <= 0L && usage.outputTokens <= 0L) {
+    val costObj = nativeExt.objOrNull()?.get("cost")?.objOrNull()
+    val costAmount = costObj?.double("amount")?.takeIf { it >= 0.0 }
+    val costCurrency = costObj?.str("currency")
+    if (
+        usage.totalTokens <= 0L &&
+        usage.inputTokens <= 0L &&
+        usage.outputTokens <= 0L &&
+        costAmount == null
+    ) {
         return SessionUsageSummary.EMPTY
     }
     return SessionUsageSummary(
@@ -405,6 +494,8 @@ fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
         totalInputTokens = usage.inputTokens,
         totalOutputTokens = usage.outputTokens,
         totalCacheReadTokens = usage.cachedInputTokens,
+        totalCostUsd = costAmount,
+        costCurrency = costCurrency,
         source = MetricSource.EXACT,
         updatedAtMs = updatedAtMs,
     )

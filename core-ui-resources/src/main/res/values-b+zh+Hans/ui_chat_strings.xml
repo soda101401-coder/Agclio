@@ -228,4 +228,8 @@
     <string name="composer_delivery_mode_queue">排队等待下轮</string>
     <string name="composer_delivery_mode_steer">实时引导当前轮</string>
     <string name="composer_scroll_pill_queued">排队中 %1$d</string>
+    <string name="composer_live_phase_compacting">正在压缩上下文…</string>
+    <string name="composer_live_phase_reconnecting">正在重连 Agent…</string>
+    <string name="composer_live_phase_retrying">正在重试请求…</string>
+    <string name="composer_live_phase_rate_limited">已触发限流，等待继续…</string>
 </resources>

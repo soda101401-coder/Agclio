@@ -89,6 +89,8 @@ private data class SimpleReply(val success: Boolean = false, val error: String? 
  * work where the agents run (this phone, or the PC in server mode).
  */
 object AgentSkillsClient {
+    const val SHARED_AGENTS_TARGET_ID = "agents"
+
     data class Target(val runtimeId: String?, val remoteUrl: String?)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -201,12 +203,25 @@ object AgentSkillsClient {
         if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
     }
 
-    suspend fun assignShared(agent: AgentKind, id: String, enabled: Boolean, target: Target? = null): Result<Unit> = runCatching {
+    fun isDiscoveryTimeout(error: Throwable?): Boolean =
+        error?.message?.contains("timed out", ignoreCase = true) == true
+
+    suspend fun assignShared(agent: AgentKind, id: String, enabled: Boolean, target: Target? = null): Result<Unit> =
+        assignSharedById(agentId(agent), id, enabled, target = target, notifyAgent = agent)
+
+    suspend fun assignSharedById(
+        agentId: String,
+        id: String,
+        enabled: Boolean,
+        target: Target? = null,
+        notifyAgent: AgentKind? = null,
+    ): Result<Unit> = runCatching {
         val res: SimpleReply = post("/assign", buildJsonObject {
-            put("agent", agentId(agent)); put("id", id); put("enabled", enabled)
+            put("agent", agentId); put("id", id); put("enabled", enabled)
         }, slow = false, target = target)
         if (!res.success) error(res.error ?: "Could not change skill assignment")
-        _changes.tryEmit(agent)
+        if (notifyAgent != null) _changes.tryEmit(notifyAgent)
+        else AgentKind.entries.forEach { _changes.tryEmit(it) }
     }
 
     /** Downloads the repository and runs `agy plugin install <folder>`; returns agy's output. */
