@@ -112,7 +112,7 @@ class SessionRuntimeGoldenContractTest {
         for (frame in frames) {
             state = state.applyEnvelope((frame as WsServerFrame.Delta).event)
         }
-        assertEquals(17L, state.revision)
+        assertEquals(18L, state.revision)
         assertEquals(1, state.slashCommands.size)
         assertEquals("review", state.slashCommands.first().name)
         assertEquals(1, state.plans.size)
