@@ -170,14 +170,67 @@ object GlobalContext {
         }?.apply()
     }
 
+    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+
+    private fun canSyncWithRust(): Boolean =
+        AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+
+    private fun Entry.toV2Dto(): ai.antigem.data.session.GlobalContextEntryDto =
+        ai.antigem.data.session.GlobalContextEntryDto(
+            id = id,
+            title = title,
+            content = text,
+            enabled = enabled,
+            frequency = if (everyMessage) ai.antigem.data.session.ContextFrequency.EVERY_TURN
+                else ai.antigem.data.session.ContextFrequency.FIRST_TURN,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+
+    /** Syncs user global context entries with Rust `/api/v2/prompts/context`. */
+    suspend fun syncFromRust(profile: String = "default") {
+        if (!canSyncWithRust()) return
+        val remote = v2Client.getGlobalContexts(profile = profile).getOrNull() ?: return
+        val local = entries.value
+        if (remote.entries.isNotEmpty()) {
+            val localById = local.associateBy { it.id }
+            val merged = remote.entries.map { dto ->
+                val existing = localById[dto.id]
+                Entry(
+                    id = dto.id,
+                    title = dto.title,
+                    text = dto.content,
+                    enabled = dto.enabled,
+                    everyMessage = dto.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
+                    nativeOnly = existing?.nativeOnly ?: false,
+                    targetAgents = existing?.targetAgents ?: emptySet(),
+                    targetModels = existing?.targetModels ?: emptySet(),
+                    workspaceUri = existing?.workspaceUri,
+                )
+            }
+            saveEntries(merged)
+        } else if (local.isNotEmpty()) {
+            v2Client.replaceGlobalContexts(local.map { it.toV2Dto() }, profile = profile)
+        }
+    }
+
     fun upsert(entry: Entry) {
         val list = entries.value.toMutableList()
         val i = list.indexOfFirst { it.id == entry.id }
         if (i >= 0) list[i] = entry else list += entry
         saveEntries(list)
+        if (canSyncWithRust()) {
+            val dto = entry.toV2Dto()
+            persistScope.launch { v2Client.upsertGlobalContext(dto) }
+        }
     }
 
-    fun delete(id: String) = saveEntries(entries.value.filter { it.id != id })
+    fun delete(id: String) {
+        saveEntries(entries.value.filter { it.id != id })
+        if (canSyncWithRust()) {
+            persistScope.launch { v2Client.deleteGlobalContext(id) }
+        }
+    }
 
     private fun saveEntries(list: List<Entry>) {
         _entries.value = list

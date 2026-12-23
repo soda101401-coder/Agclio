@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import kotlinx.coroutines.launch
 
 /**
  * A slash command the user defines in Settings → Slash Commands. Sending `/name args` sends [expansion]
@@ -64,6 +65,49 @@ object CustomSlashCommands {
 
     val commands = mutableStateListOf<CustomSlashCommand>()
     private var appContext: Context? = null
+    private val syncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+
+    private fun canSyncWithRust(): Boolean =
+        ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+
+    private fun CustomSlashCommand.toDto(): ai.antigem.data.session.SlashCommandEntryDto =
+        ai.antigem.data.session.SlashCommandEntryDto(
+            name = name,
+            description = description,
+            template = expansion,
+            builtin = isDefault(name),
+        )
+
+    /** Syncs custom slash commands with Rust `/api/v2/prompts/slash` (Rust-first when populated, seeds Rust otherwise). */
+    suspend fun syncFromRust(profile: String = "default") {
+        if (!canSyncWithRust()) return
+        val remote = v2Client.getSlashCommands(profile = profile).getOrNull() ?: return
+        if (remote.commands.isNotEmpty()) {
+            val localByName = commands.associateBy { it.name.lowercase() }
+            val merged = remote.commands.map { dto ->
+                val existing = localByName[dto.name.lowercase()]
+                CustomSlashCommand(
+                    name = dto.name,
+                    description = dto.description,
+                    expansion = dto.template,
+                    pluginId = existing?.pluginId.orEmpty(),
+                    skill = existing?.skill.orEmpty(),
+                )
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                commands.clear()
+                commands.addAll(merged)
+                persist()
+            }
+        } else if (commands.isNotEmpty()) {
+            val snapshot = commands.map { it.toDto() }
+            v2Client.replaceSlashCommands(snapshot, profile = profile)
+        }
+    }
 
     private fun sha256(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
@@ -121,6 +165,10 @@ object CustomSlashCommands {
             if (index >= 0) commands[index] = d else commands.add(d)
         }
         persist()
+        if (canSyncWithRust()) {
+            val snapshot = commands.map { it.toDto() }
+            syncScope.launch { v2Client.replaceSlashCommands(snapshot) }
+        }
     }
 
     /** Adds [command], or replaces the one named [previousName]. Throws with a readable message if invalid. */
@@ -132,11 +180,22 @@ object CustomSlashCommands {
         val index = commands.indexOfFirst { it.name.equals(previousName, ignoreCase = true) }
         if (index >= 0) commands[index] = command else commands.add(command)
         persist()
+        if (canSyncWithRust()) {
+            val renamed = previousName != null && !previousName.equals(command.name, ignoreCase = true)
+            val dto = command.toDto()
+            syncScope.launch {
+                if (renamed) v2Client.deleteSlashCommand(previousName!!)
+                v2Client.upsertSlashCommand(dto)
+            }
+        }
     }
 
     fun delete(name: String) {
         commands.removeAll { it.name == name }
         persist()
+        if (canSyncWithRust()) {
+            syncScope.launch { v2Client.deleteSlashCommand(name) }
+        }
     }
 
     fun find(name: String): CustomSlashCommand? = commands.firstOrNull { it.name.equals(name, ignoreCase = true) }

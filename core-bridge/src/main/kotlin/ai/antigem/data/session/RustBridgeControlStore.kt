@@ -56,6 +56,9 @@ object RustBridgeControlStore {
     private val _runtimeSlots = MutableStateFlow<Map<String, RuntimeSlotState>>(emptyMap())
     val runtimeSlots: StateFlow<Map<String, RuntimeSlotState>> = _runtimeSlots.asStateFlow()
 
+    private val _dshPricing = MutableStateFlow<DshPricingV2Response?>(null)
+    val dshPricing: StateFlow<DshPricingV2Response?> = _dshPricing.asStateFlow()
+
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -78,6 +81,7 @@ object RustBridgeControlStore {
         _authStatuses.value = emptyMap()
         _preflight.value = null
         _runtimeSlots.value = emptyMap()
+        _dshPricing.value = null
         _lastUpdatedAtMs.value = 0L
     }
 
@@ -105,6 +109,9 @@ object RustBridgeControlStore {
                         val preflightDef = async { client.getPreflight(profile = profile) }
                         val authDef = async { client.getAuthStatuses(profile = profile) }
                         val lifecycleDef = async { client.getRuntimeLifecycleWithStatus() }
+                        val dshPricingDef = async { client.dshPricing() }
+                        val slashSyncDef = async { runCatching { ai.antigem.data.remote.CustomSlashCommands.syncFromRust(profile ?: "default") } }
+                        val contextSyncDef = async { runCatching { ai.antigem.data.context.GlobalContext.syncFromRust(profile ?: "default") } }
 
                         var anySuccess = false
                         preflightDef.await().onSuccess { resp ->
@@ -121,6 +128,12 @@ object RustBridgeControlStore {
                             _runtimeSlots.value = resp.runtimes
                             anySuccess = true
                         }
+                        dshPricingDef.await().onSuccess { resp ->
+                            _dshPricing.value = resp
+                            anySuccess = true
+                        }
+                        slashSyncDef.await()
+                        contextSyncDef.await()
                         if (anySuccess) {
                             lastRefreshScope = scopeKey
                             _lastUpdatedAtMs.value = System.currentTimeMillis()
@@ -137,6 +150,14 @@ object RustBridgeControlStore {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
         return client.getAuthStatuses(profile = profile).onSuccess { resp ->
             applyAuthList(resp)
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun refreshDshPricing(currency: String = "CNY"): Result<DshPricingV2Response> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.dshPricing(currency = currency).onSuccess { resp ->
+            _dshPricing.value = resp
             _lastUpdatedAtMs.value = System.currentTimeMillis()
         }
     }

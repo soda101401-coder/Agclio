@@ -117,9 +117,11 @@ fun DshSettingsGroup(
     val defaultPerm by backend.defaultPermissionPreset.collectAsStateWithLifecycle()
 
     val routeSettled by rememberRouteMotionSettled()
+    val dshPricing by ai.antigem.data.session.RustBridgeControlStore.dshPricing.collectAsStateWithLifecycle()
     LaunchedEffect(routeSettled, backend) {
         if (!routeSettled) return@LaunchedEffect
         backend.refreshAccountInfo()
+        ai.antigem.data.session.RustBridgeControlStore.refreshDshPricing()
     }
 
     val accountValue: String = when (accountState.phase) {
@@ -195,8 +197,15 @@ fun DshSettingsGroup(
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 header?.invoke()
+                val pricingLabel = dshPricing?.window?.let { win ->
+                    if (win.isPeak) "Peak" else "Off-Peak"
+                }
+                val combinedBalance = listOfNotNull(
+                    formatDshBalance(accountState.balance),
+                    pricingLabel,
+                ).joinToString(" · ").takeIf { it.isNotBlank() }
                 DshSettingsStatusCard(
-                    balanceSummary = formatDshBalance(accountState.balance),
+                    balanceSummary = combinedBalance,
                     phase = runtimeStatus.phase,
                     statusLabel = engineValue,
                     cardBg = cardBg,

@@ -99,7 +99,30 @@ class AgyNativePluginManager(context: Context) {
         }
         return runtime.id to result.output
     }
+    private fun ai.antigem.data.session.AgyNativePluginV2.toNativePlugin(): AgyNativePlugin = AgyNativePlugin(
+        name = name,
+        version = version,
+        enabled = enabled,
+        source = source,
+        components = components,
+        path = path,
+        disabledByAdmin = disabledByAdmin,
+        killSwitched = killSwitched,
+        disabledReason = disabledReason,
+    )
+
+    private fun canUseRustAgyPlugins(): Boolean =
+        !AuthPreferences.currentRemoteMode &&
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+
     private suspend fun list(expectedRuntime: String? = null, sessionRuntime: RuntimeEnvironment? = null): AgyNativePluginSnapshot {
+        if (sessionRuntime == null && canUseRustAgyPlugins()) {
+            val targetId = expectedRuntime ?: RuntimeEnvironments.current(app).id
+            val rustPlugins = marketplaceService.agyPlugins(runtimeId = targetId).getOrNull()
+            if (rustPlugins != null) {
+                return AgyNativePluginSnapshot(targetId, rustPlugins.map { it.toNativePlugin() })
+            }
+        }
         val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime,
             timeoutSeconds = if (sessionRuntime == null) 120 else 30, sessionRuntime = sessionRuntime)
         return AgyNativePluginSnapshot(id, parseNativePlugins(output))
@@ -150,8 +173,23 @@ class AgyNativePluginManager(context: Context) {
                         targetPlugin.qualifiedId
                     else -> baseName
                 }
-                run(listOf("plugin", action, cliTarget), snapshot.runtimeId)
-                val after = list(snapshot.runtimeId)
+                val rustAfter = if (canUseRustAgyPlugins()) {
+                    marketplaceService.mutateAgyPlugin(
+                        ai.antigem.data.session.AgyPluginActionV2Request(
+                            action = action,
+                            target = cliTarget,
+                            marketplace = marketplace,
+                            runtimeId = snapshot.runtimeId,
+                        )
+                    ).getOrNull()?.takeIf { it.success }?.let { resp ->
+                        if (resp.plugins.isNotEmpty()) AgyNativePluginSnapshot(snapshot.runtimeId, resp.plugins.map { it.toNativePlugin() })
+                        else list(snapshot.runtimeId)
+                    }
+                } else null
+                val after = rustAfter ?: run {
+                    run(listOf("plugin", action, cliTarget), snapshot.runtimeId)
+                    list(snapshot.runtimeId)
+                }
                 val actual = after.plugins.singleOrNull { plugin ->
                     plugin.name == baseName && (marketplace == null || plugin.source == marketplace)
                 }

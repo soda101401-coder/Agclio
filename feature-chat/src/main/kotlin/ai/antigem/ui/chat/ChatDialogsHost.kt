@@ -623,7 +623,10 @@ internal fun ChatWorkspacePicker(
         activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
     val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsStateWithLifecycle()
     LaunchedEffect(nativeCodex) {
-        if (nativeCodex) ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
+        if (nativeCodex) {
+            ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
+            ai.antigem.data.agent.codex.CodexCloudWorkspace.syncFromRust(pickerContext)
+        }
     }
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
     val cloudError = if (cloudAvailable && !nativeCodex)

@@ -119,18 +119,36 @@ class ClaudeSessionFacade(
     private val _pendingProviderSwitch = MutableStateFlow<ProviderSwitch?>(null)
     val pendingProviderSwitch: StateFlow<ProviderSwitch?> = _pendingProviderSwitch.asStateFlow()
 
-    val liveQuotaGroups = combine(currentConversation, rustBackend.nativeExt) { conversation, value ->
-        val ext = value as? JsonObject ?: return@combine null
-        val id = conversation?.id?.takeIf { rustBackend.claudeInteractionOwner(it) != null } ?: return@combine null
-        if ((ext["quotaSessionId"] as? JsonPrimitive)?.contentOrNull != id ||
-            (ext["quotaProfile"] as? JsonPrimitive)?.contentOrNull !=
+    private val _v2QuotaGroups = MutableStateFlow<List<ai.antigem.domain.model.QuotaGroup>?>(null)
+
+    fun refreshV2QuotaGroups() {
+        val bridgeReady = AuthPreferences.isRemoteEndpoint() ||
+            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+        if (!bridgeReady) return
+        scope.launch {
+            v2Services.claudeQuotaGroups().onSuccess { resp ->
+                if (resp.success && resp.groups.isNotEmpty()) {
+                    _v2QuotaGroups.value = ClaudeQuotaGroups.fromNative(resp.groups)
+                }
+            }
+        }
+    }
+
+    val liveQuotaGroups = combine(currentConversation, rustBackend.nativeExt, _v2QuotaGroups) { conversation, value, v2Fallback ->
+        val ext = value as? JsonObject
+        val id = conversation?.id?.takeIf { rustBackend.claudeInteractionOwner(it) != null }
+        val fromExt = if (ext != null && id != null &&
+            (ext["quotaSessionId"] as? JsonPrimitive)?.contentOrNull == id &&
+            (ext["quotaProfile"] as? JsonPrimitive)?.contentOrNull ==
                 (if (AuthPreferences.isRemoteEndpoint()) "default"
                  else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))
-        ) return@combine null
-        val rows = ext["quotaGroups"] as? kotlinx.serialization.json.JsonArray ?: return@combine null
-        ClaudeQuotaGroups.fromNative(rows.mapNotNull { row ->
-            runCatching { ClaudeJson.decodeFromJsonElement<ai.antigem.data.session.ClaudeQuotaGroupV2>(row) }.getOrNull()
-        })
+        ) {
+            val rows = ext["quotaGroups"] as? kotlinx.serialization.json.JsonArray
+            rows?.mapNotNull { row ->
+                runCatching { ClaudeJson.decodeFromJsonElement<ai.antigem.data.session.ClaudeQuotaGroupV2>(row) }.getOrNull()
+            }?.let(ClaudeQuotaGroups::fromNative)
+        } else null
+        fromExt ?: v2Fallback
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun publishQuotaUsage(id: String, usage: ClaudeUsageInfo, preferAccount: Boolean = false) {
@@ -185,7 +203,10 @@ class ClaudeSessionFacade(
 
     fun stop() = Unit
     fun retryConnections() = rustBackend.retryConnections()
-    fun onAppForegrounded() = rustBackend.onAppForegrounded()
+    fun onAppForegrounded() {
+        rustBackend.onAppForegrounded()
+        refreshV2QuotaGroups()
+    }
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> = combine(
         currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions, modelInfos,
     ) { conversation, options, draft, models ->
@@ -318,6 +339,7 @@ class ClaudeSessionFacade(
     fun refreshInfoForChat() = refreshInfo(force = false)
 
     fun refreshInfo(force: Boolean = true) {
+        refreshV2QuotaGroups()
         val origin = client.settingsScope()
         scope.launch {
             if (origin != client.settingsScope()) return@launch
