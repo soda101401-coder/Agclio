@@ -1,0 +1,98 @@
+package ai.antigem.data.agent.codex
+
+import ai.antigem.data.context.DotSessionProfileRegistry
+import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.domain.model.AgentKind
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.io.IOException
+
+/**
+ * Supplies the existing on-device app-server binding to the shared v2 session gateway.
+ * Commands, request IDs and event projection are owned by the Rust Codex driver.
+ */
+internal suspend fun CodexChatBackend.prepareRustChatCommand(
+    profile: String,
+    command: String,
+    id: String?,
+    params: JsonObject,
+): AgclioSessionClient.CodexCommandBinding? {
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    val route = RustPublicServices.sharedBridgeScope()
+    val focused = currentConversation.value?.takeIf {
+        it.agent == AgentKind.CODEX && (id == null || it.id == id)
+    }
+    // Dot, cloud, Paseo and ACP keep their current specialized owners.
+    if (focused != null && (focused.paseo || focused.acpProvider != null || focused.isCloud ||
+            DotSessionProfileRegistry.resolve(focused) != null)) return null
+    val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)
+
+    // Stop and answer only on a live owner. Neither is a request to start Codex.
+    val binding = if (command == "cancel" || command == "approve") {
+        val runtime = thread?.let(this::nativeRuntimeId)
+            ?: throw IOException("无法确认 Codex 会话的原运行环境。")
+        RustCodexRuntime.existingBinding(application, runtime)
+    } else client.captureLocalBinding(thread)
+    if (binding == null || binding.profile != profile ||
+        AgclioSessionClient.CAPABILITY !in binding.session.capabilities) {
+        throw IOException("Codex 原运行环境不可用，请重新打开会话。")
+    }
+
+    val checksTurn = command == "create" || command == "send"
+    val permissionRevision = permissionSelectionRevision.get()
+    val choice = focused?.id?.let(sessionPermissionChoices::get)
+    val mode = choice?.mode ?: "inherit"
+    fun permissionFailure(): String? = focused?.let {
+        if (choice == null && requestedPermission.value != "inherit") {
+            application.getString(ai.antigem.core.resources.R.string.composer_codex_scope)
+        } else permissionDispatchError(it.id, mode, choice?.scope, permissionRevision)
+    }
+    fun current(): Boolean = !AuthPreferences.isRemoteEndpoint() &&
+        route == RustPublicServices.sharedBridgeScope() &&
+        RustCodexRuntime.isActiveBinding(application, binding) &&
+        (!checksTurn || focused == null ||
+            (currentConversation.value?.id == focused.id && permissionFailure() == null))
+    if (!current()) throw IOException(permissionFailure() ?: "Codex 会话已切换，请重新操作。")
+
+    val mapped = params.toMutableMap()
+    if (command == "create" || command == "send") {
+        val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull
+        if (command == "create" || !cwd.isNullOrBlank()) {
+            mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application, binding.runtime, cwd))
+        }
+        val isTurn = command == "send"
+        val model = (params["model"] as? JsonPrimitive)?.contentOrNull
+            ?.takeIf(String::isNotBlank) ?: focused?.let { _selectedModelId.value.takeIf(String::isNotBlank) }
+        val pendingPlan = if (isTurn) focused?.id?.let(this::stagedCodexPlan) else null
+        val effort = if (isTurn && focused != null && model != null) {
+            scopedCodexEffort(focused.id, model)
+        } else null
+        val controls = resolveRustTurnControls(mode, isTurn, model, effort, pendingPlan).getOrThrow()
+        if (model != null) mapped.putIfAbsent("model", JsonPrimitive(model))
+        if (!effort.isNullOrBlank()) mapped.putIfAbsent("effort", JsonPrimitive(effort))
+        if (pendingPlan != null) controls.collaborationMode?.let { mapped["collaborationMode"] = it }
+        mapped.putAll(controls.params)
+        if (command == "create") mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
+    }
+
+    return AgclioSessionClient.CodexCommandBinding(
+        binding.generation, JsonObject(mapped), ::current,
+        onCreated = { threadId ->
+            // Only persist the existing host association after Rust confirms a native thread ID.
+            client.rememberThreadBinding(threadId, binding)
+            if (thread != null && isCodexDraftId(thread)) {
+                promotePreparedCodexControls(thread, threadId)
+                sessionPermissionChoices.remove(thread)?.let {
+                    sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
+                }
+                client.forgetDraftRuntime(thread)
+                ai.antigem.data.files.AttachedFiles.moveCopies(application, thread, threadId)
+            }
+        },
+    )
+}

@@ -318,21 +318,16 @@ class CodexBridgeClient(
 
     internal suspend fun cancelViaRustSession(threadId: String): Result<Unit>? {
         if (!usesRustRuntime()) return null
-        val binding = runCatching { captureLocalBinding(threadId) }.getOrElse {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-            return Result.failure(it)
-        } ?: return null
-        if (ai.antigem.data.session.AgclioSessionClient.CAPABILITY !in binding.session.capabilities) return null
         return runCatching {
-            val body = buildJsonObject {
-                put("command", "cancel")
-                put("provider", "codex")
-                put("conversationId", threadId)
+            val app = checkNotNull(context)
+            val runtime = runtimeIdForThread(threadId) ?: error("无法确认 Codex 会话的原运行环境。")
+            val owner = RustCodexRuntime.existingBinding(app, runtime) ?: error("Codex 原运行环境不可用。")
+            check(ai.antigem.data.session.AgclioSessionClient.CAPABILITY in owner.session.capabilities) {
+                "Codex 会话控制不可用。"
             }
-            val request = post("/rpc", body, binding.session.baseUrl + "/api/v2/sessions/command")
-                .newBuilder().header(ai.antigem.data.session.AgclioSessionClient.PROFILE_HEADER, binding.profile).build()
-            val reply = execute(request, binding = binding)
-            withContext(Dispatchers.Default) { decodeRpcEnvelope(reply) }
+            sessionClient(owner).cancelTurn(
+                ai.antigem.data.session.SessionKey(owner.profile, ai.antigem.data.session.ProviderId.CODEX, threadId),
+            ).getOrThrow()
             Unit
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }

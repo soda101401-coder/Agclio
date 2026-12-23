@@ -404,6 +404,9 @@ class CodexChatBackend(
 
     fun nativeRuntimeId(threadId: String): String? = client.runtimeIdForThread(threadId)
 
+    suspend fun prepareRustCommand(profile: String, command: String, id: String?, params: JsonObject) =
+        prepareRustChatCommand(profile, command, id, params)
+
     data class NativeThreadAccount(val state: CodexState, val account: CodexAccount?, val limits: CodexRateLimits?)
 
     /** Query account and limits on one owning service, never the selected environment. */

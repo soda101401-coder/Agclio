@@ -74,6 +74,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, providerId, cwd, runtimeId)
         },
         profileProvider = ::chatStorageProfile,
+        prepareCodexCommand = { profile, command, id, params ->
+            codexBackend.prepareRustCommand(profile, command, id, params)
+        },
     )
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {

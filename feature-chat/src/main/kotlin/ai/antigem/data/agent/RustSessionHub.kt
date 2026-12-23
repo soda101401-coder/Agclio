@@ -37,9 +37,12 @@ class RustSessionHub(
     private val openCodeDraftOptions: (() -> kotlinx.serialization.json.JsonObject)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
     private val profileProvider: () -> String = { "default" },
+    private val prepareCodexCommand: (suspend (String, String, String?, kotlinx.serialization.json.JsonObject)
+        -> AgclioSessionClient.CodexCommandBinding?)? = null,
 ) {
     val client: AgclioSessionClient = AgclioSessionClient(
         baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+        prepareCodexCommand = prepareCodexCommand,
         requestAuthorizer = { req ->
             RustPublicServices.routeSharedBridge(
                 req,

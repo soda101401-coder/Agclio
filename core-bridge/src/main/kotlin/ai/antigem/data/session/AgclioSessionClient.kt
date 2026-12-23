@@ -42,7 +42,16 @@ class AgclioSessionClient(
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
     private val requestAuthorizer: (suspend (Request) -> Request)? = null,
     httpClient: OkHttpClient? = null,
+    private val prepareCodexCommand: (suspend (String, String, String?, JsonObject) -> CodexCommandBinding?)? = null,
 ) {
+    /** A per-command Android host binding, not a second Codex protocol client. */
+    data class CodexCommandBinding(
+        val generation: Long,
+        val params: JsonObject,
+        val isCurrent: () -> Boolean,
+        val onCreated: (String) -> Unit = {},
+    )
+
     companion object {
         const val CAPABILITY = "session-runtime-v2"
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
@@ -407,16 +416,45 @@ class AgclioSessionClient(
         body: JsonObject,
         extraHeaders: Map<String, String>,
     ): JsonObject {
-        val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), body)
+        val destination = baseUrl()
+        val command = (body["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val codex = if ((body["provider"] as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
+            extraHeaders.keys.none { it.equals(CODEX_GENERATION_HEADER, ignoreCase = true) }) {
+            try {
+                prepareCodexCommand?.invoke(
+                    profile, command, (body["conversationId"] as? JsonPrimitive)?.contentOrNull,
+                    body["params"] as? JsonObject ?: JsonObject(emptyMap()),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                throw SessionCommandFailure(error.message ?: "Codex runtime unavailable", "notDispatched", error)
+            }
+        } else null
+        val params = if (codex != null && (body.containsKey("params") || codex.params.isNotEmpty())) {
+            JsonObject(body + ("params" to codex.params))
+        } else body
+        val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
         val req = Request.Builder()
-            .url(baseUrl() + "/api/v2/sessions/command")
+            .url(destination + "/api/v2/sessions/command")
             .applyHeaders(profile, extraHeaders)
+            .apply { codex?.let { header(CODEX_GENERATION_HEADER, it.generation.toString()) } }
             .post(raw.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return executeJson(req)
+        val response = executeJson(req) {
+            destination == baseUrl() && (codex?.isCurrent?.invoke() != false)
+        }
+        if (codex != null && command == "create" && codex.isCurrent()) {
+            val key = (response["snapshot"] as? JsonObject)?.get("key") as? JsonObject
+            if ((key?.get("profile") as? JsonPrimitive)?.contentOrNull == profile &&
+                (key?.get("provider") as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire) {
+                (key?.get("conversationId") as? JsonPrimitive)?.contentOrNull?.let(codex.onCreated)
+            }
+        }
+        return response
     }
 
-    private suspend fun executeJson(request: Request): JsonObject {
+    private suspend fun executeJson(request: Request, isCurrent: () -> Boolean = { true }): JsonObject {
         val routed = try {
             requestAuthorizer?.invoke(request) ?: request
         } catch (error: CancellationException) {
@@ -424,6 +462,7 @@ class AgclioSessionClient(
         } catch (error: IOException) {
             throw SessionCommandFailure(error.message ?: "SessionRuntime unavailable", "notDispatched", error)
         }
+        if (!isCurrent()) throw SessionCommandFailure("The session runtime changed before dispatch", "notDispatched")
         http.newCall(routed).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
