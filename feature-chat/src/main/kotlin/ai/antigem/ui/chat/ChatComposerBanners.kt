@@ -8,7 +8,6 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.local.LocalServerManager
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.Conversation
@@ -134,7 +133,7 @@ internal fun ChatComposerAgentBanners(
                 state = claudeChatState,
                 onSignIn = { callbacks.onOpenClaudeLogin() },
                 onSetup = openClaudeSetup,
-                onRestartServer = { LocalServerManager.restartServer(context) },
+                autoWake = state.canWakeLocalCli,
                 onRetry = { viewModel.claudeAccount.refreshStatus() }
             )
         }
@@ -155,7 +154,7 @@ internal fun ChatComposerAgentBanners(
                 agent = currentConv?.agent ?: state.draftAgent,
                 connection = controls.connection,
                 connectionError = acpError,
-                onConnect = viewModel::reconnectChatControls,
+                onConnect = if (state.canWakeLocalCli) null else viewModel::reconnectChatControls,
                 acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
                 onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
             )

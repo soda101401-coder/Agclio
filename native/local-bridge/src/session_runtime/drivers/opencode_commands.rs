@@ -152,6 +152,7 @@ impl ProviderDriver for OpenCodeDriver {
                 return self.compact_session(ctx, key, params).await;
             }
             let (base, password, client) = self.upstream(ctx, Some(key))?;
+            self.require_owner_claim(ctx, key)?;
             let stored = self.stored_config(key);
             let body = build_opencode_prompt_body(&input, &attachments, &params, stored.as_ref())?;
             let dir = params["directory"]

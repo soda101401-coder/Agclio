@@ -29,6 +29,8 @@ import org.json.JSONObject
 class RustSessionHub(
     private val store: ChatSessionStore,
     private val scope: CoroutineScope,
+    private val prepareChatHost: suspend () -> Unit = {},
+    private val prepareAgySession: (suspend (String?) -> String?)? = null,
     private val preparePaseoSession: (suspend () -> String?)? = null,
     private val prepareDshSession: (suspend (String?) -> String?)? = null,
     private val dshRuntimeId: () -> String? = { null },
@@ -95,6 +97,8 @@ class RustSessionHub(
         backends.getOrPut(provider) {
             RustAgentChatBackend(
                 provider = provider,
+                prepareChatHost = prepareChatHost,
+                prepareAgySession = prepareAgySession.takeIf { provider == ProviderId.AGY },
                 preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
                 prepareDshSession = prepareDshSession.takeIf { provider == ProviderId.DSH },
                 dshDraftOptions = dshDraftOptions.takeIf { provider == ProviderId.DSH },

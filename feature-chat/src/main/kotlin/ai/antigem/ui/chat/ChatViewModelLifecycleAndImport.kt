@@ -68,9 +68,8 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
     if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
     if (AgentKind.DSH in agents) {
-        if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app) ||
-            store.currentConversation.value?.agent == AgentKind.DSH) {
-            dshBackend.start(userInitiated = firstChoice || AgentKind.DSH !in before)
+        if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
+            dshBackend.start(userInitiated = false)
         }
     } else dshBackend.stop(stopLocalEngine = true)
     val cur = store.currentConversation.value

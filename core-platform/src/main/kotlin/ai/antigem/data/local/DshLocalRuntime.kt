@@ -539,15 +539,17 @@ object DshLocalRuntime {
         preferredPort: Int = DEFAULT_PORT,
         autoInstallIfMissing: Boolean = false,
         userInitiated: Boolean = true,
+        runtimeId: String? = null,
         stillRequested: () -> Boolean = { true },
     ): RunningSession = startGate.start(userInitiated, {
         stillRequested() && (userInitiated || mayConnectPassively(context))
     }) {
-        if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, RuntimeEnvironments.current(context).id)
+        if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, runtimeId ?: RuntimeEnvironments.current(context).id)
         daemon.ensureStarted(
             context = context,
             preferredPort = preferredPort,
             autoInstallIfMissing = autoInstallIfMissing,
+            runtimeId = runtimeId,
         ).toRunningSession()
     } ?: throw ExplicitlyStopped()
 

@@ -13,6 +13,7 @@ import ai.antigem.data.agent.AgentMessageDeliveryBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.local.RustAcpRuntime
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -68,6 +69,8 @@ class RustAgentChatBackend(
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
     private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
     private val openCodeDraftOptions: (() -> JsonObject)? = null,
+    private val prepareChatHost: (suspend () -> Unit)? = null,
+    private val prepareAgySession: (suspend (String?) -> String?)? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     internal val scope = CoroutineScope(
@@ -189,7 +192,16 @@ class RustAgentChatBackend(
             val owner = conversationId?.let(::openCodeRuntimeId)
             return headers + prepare(conversationId, owner, start)
         }
+        if (!start) return dshHostId()?.let { headers + (AgclioSessionClient.INSTANCE_ID_HEADER to it) } ?: headers
+        val agyOwner = conversationId?.let { id ->
+            agyHubRuntimeId(id) ?: lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == id }
+                ?.nativeExt?.let { dshText(dshObject(it, "agyHub"), "runtimeId") }
+        }
+        check(prepareAgySession == null || AuthPreferences.isRemoteEndpoint() || conversationId == null || agyOwner != null) {
+            "AGY 会话所属运行环境尚未确认。"
+        }
         val runtimeId = preparePaseoSession?.invoke() ?: prepareDshSession?.invoke(dshHostId())
+            ?: prepareAgySession?.invoke(agyOwner)
         return if (runtimeId == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
     }
 
@@ -391,20 +403,22 @@ class RustAgentChatBackend(
         if (provider != ProviderId.DSH) attachStream(owner)
         scope.launch {
             if (!isCurrentFocus(owner)) return@launch
-            val headers = try {
-                sessionCommandHeaders(key.conversationId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (isCurrentFocus(owner)) {
-                    store.conversationError.value = failure.message
-                    _isLoadingConversation.value = false
+            val local = !AuthPreferences.isRemoteEndpoint()
+            val readCached = local && provider == ProviderId.ACP
+            runCatching {
+                if (readCached) {
+                    client.snapshot(key, extraHeaders = extraHeadersProvider()).getOrThrow()
+                } else {
+                    val headers = sessionCommandHeaders(key.conversationId, start = !local)
+                    if (!isCurrentFocus(owner)) return@launch
+                    (if (provider == ProviderId.ACP) resumeAcp(owner, headers)
+                    else client.resumeSession(key, extraHeaders = headers)).getOrThrow()
                 }
-                return@launch
+            }.recoverCatching { failure ->
+                if (failure is CancellationException) throw failure
+                if (!local || readCached) throw failure
+                client.snapshot(key, extraHeaders = extraHeadersProvider()).getOrThrow()
             }
-            if (!isCurrentFocus(owner)) return@launch
-            (if (provider == ProviderId.ACP) resumeAcp(owner, headers)
-                else client.resumeSession(key, extraHeaders = headers))
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key) {
                         if (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.bridgeEpoch?.let { it != snap.bridgeEpoch } != true) applySnapshot(snap)
@@ -462,10 +476,13 @@ class RustAgentChatBackend(
             claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused },
                 _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
         } else JsonObject(emptyMap())
-        val pendingDraft = focused?.id?.takeIf { isDraft(it) && (provider == ProviderId.ACP || claudeDraft != null) }
+        val pendingDraft = focused?.id?.takeIf { isDraft(it) && (conversationId.isNullOrBlank() || conversationId == it) }
         if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
         val sending = scope.launch {
-            fun sameFocus() = focus === originalFocus && currentConversation.value?.id == focused?.id
+            fun sameFocus() = focus === originalFocus && currentConversation.value.let { current ->
+                current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
+                    current?.workingDirectory == focused?.workingDirectory
+            }
             suspend fun prepareClaude(key: SessionKey, existing: Boolean, requireFocus: Boolean): Boolean {
                 val prepare = prepareClaudeSession ?: return true
                 return try {
@@ -488,16 +505,20 @@ class RustAgentChatBackend(
                 return@launch
             }
             val headers = try {
+                prepareChatHost?.invoke()
+                if (!isCurrentRoute(route) || (pendingDraft != null && !sameFocus())) {
+                    onNotSent("The active conversation changed before sending")
+                    return@launch
+                }
                 sessionCommandHeaders(conversationId?.takeIf { it.isNotBlank() && claudeDraft == null }
                     ?: currentKey?.conversationId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (isCurrentRoute(route)) onNotSent(failure.message ?: "Local service could not start")
+                onNotSent(failure.message ?: "Local service could not start")
                 return@launch
             }
-            if (!isCurrentRoute(route) || ((preparePaseoSession != null || prepareOpenCodeSession != null) &&
-                    conversationId.isNullOrBlank() && !sameFocus()) || (pendingDraft != null && !sameFocus())) {
+            if (!isCurrentRoute(route) || (conversationId.isNullOrBlank() && !sameFocus()) || (pendingDraft != null && !sameFocus())) {
                 onNotSent("The active conversation changed before sending")
                 return@launch
             }
@@ -508,6 +529,7 @@ class RustAgentChatBackend(
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
             val existing = explicitKey ?: currentKey
+            if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
                 val owner = focus?.takeIf { it.key == existing && isCurrentFocus(it) }
@@ -971,7 +993,7 @@ class RustAgentChatBackend(
             val next = try {
                 client.openStream(
                     initialKey = owner.key,
-                    extraHeaders = if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId) else extraHeadersProvider(),
+                    extraHeaders = if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId, start = false) else extraHeadersProvider(),
                 )
             } catch (error: CancellationException) {
                 throw error

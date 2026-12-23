@@ -418,6 +418,10 @@ fun ChatScreen(
     val composerUiState = ChatComposerUiState(
         swipeQuote = composerQuote.preview,
         currentConv = currentConv,
+        canWakeLocalCli = !AuthPreferences.isRemoteEndpoint() && currentConv?.isCloud != true &&
+            statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) &&
+            (!mode.isPaseo || (paseoConfig.enabled &&
+                paseoConfig.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)),
         draftAgent = newChatAgent,
         routedControls = backendControls,
         messages = messages,

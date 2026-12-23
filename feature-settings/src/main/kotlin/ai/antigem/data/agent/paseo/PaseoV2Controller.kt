@@ -165,7 +165,7 @@ class PaseoV2Controller(
     fun startOnAppLaunch() {
         val config = _connectionConfig.value
         if (!config.enabled) return
-        scope.launch { reconnectSelected(startManagedDaemon = config.startupPolicy == PaseoStartupPolicy.MANAGED) }
+        scope.launch { reconnectSelected() }
     }
 
     fun refreshIfInUse() {
@@ -194,7 +194,7 @@ class PaseoV2Controller(
         scope.launch { reconnectSelected() }
     }
 
-    private suspend fun reconnectSelected(startManagedDaemon: Boolean = true, enable: Boolean = false): Boolean {
+    private suspend fun reconnectSelected(enable: Boolean = false, wakeLocalDaemon: Boolean = false): Boolean {
         val config = _connectionConfig.value
         if (!config.enabled) return false
         val bridge = AuthPreferences.currentBridgeHttpUrl
@@ -213,9 +213,7 @@ class PaseoV2Controller(
         _startupError.value = null
         _error.value = null
         try {
-            if (startManagedDaemon && !remote && config.mode == PaseoConnectionMode.AUTO) {
-                RustPaseoRuntime.ensureStarted(app, runtime)
-            }
+            if (wakeLocalDaemon && !remote && config.mode == PaseoConnectionMode.AUTO) RustPaseoRuntime.ensureStarted(app, runtime)
             if (!stillCurrent()) return false
             if (enable) {
                 val updated = v2.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled = true)).getOrThrow()
@@ -286,11 +284,6 @@ class PaseoV2Controller(
         }
     }
 
-    fun setStartupPolicy(policy: PaseoStartupPolicy) {
-        val next = _connectionConfig.value.copy(startupPolicy = policy)
-        prefs.save(next)
-        _connectionConfig.value = next
-    }
 
     fun saveConnectionConfig(config: PaseoConnectionConfig) {
         clearDirectory()
@@ -332,11 +325,12 @@ class PaseoV2Controller(
         check(current.enabled && current.mode == config.mode &&
             !AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridge &&
             RuntimeEnvironments.current(app).identity == runtime.identity) { "Paseo 运行环境已切换。" }
+        scope.launch { refreshStatusAndConfig(); if (_connected.value) refreshDirectory() }
         return runtime.id
     }
 
     suspend fun prepareTeam(providerId: String): Boolean {
-        if (!_connected.value && !reconnectSelected()) {
+        if (!_connected.value && !reconnectSelected(wakeLocalDaemon = true)) {
             throw IllegalStateException(_startupError.value ?: "Paseo 未连接。")
         }
         val runtimeId = if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(app).id

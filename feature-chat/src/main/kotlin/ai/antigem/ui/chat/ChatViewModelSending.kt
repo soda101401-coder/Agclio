@@ -268,11 +268,6 @@ internal fun ChatViewModel.sendNow(
     if (content.isBlank() && batchAttachments.isEmpty()) {
         return SendMessageResult.REJECTED
     }
-    if (!AuthPreferences.isRemoteEndpoint() &&
-        ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Error
-    ) {
-        onAppForegroundedImpl(forceReconnect = true)
-    }
     val memoryAgent = origin.agent ?: newChatAgent.value
     val memoryStartedAt = System.currentTimeMillis()
     val memoryScope = if (voiceTurn != null || !ai.antigem.data.memory.AgentMemory.enabled.value ||
@@ -378,7 +373,9 @@ internal fun ChatViewModel.sendNow(
     }
     if (origin.paseo) {
         val conv = store.currentConversation.value
-        if (isPaseoDraftId(conv?.id) && conv?.modelId.isNullOrBlank()) {
+        val localPaseo = !AuthPreferences.isRemoteEndpoint() &&
+            paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
+        if (!localPaseo && isPaseoDraftId(conv?.id) && conv?.modelId.isNullOrBlank()) {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
             return SendMessageResult.REJECTED
         }
@@ -394,7 +391,7 @@ internal fun ChatViewModel.sendNow(
                     attachments = batchAttachments,
                     paseoTurnBehavior = paseoTurnBehavior,
                     deliveryMode = deliveryMode,
-                    onNotSent = recoverUnsent,
+                    onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
                     onAccepted = { acceptedId -> armMemory(acceptedId) },
                 )
             }.getOrDefault(false)
@@ -515,7 +512,7 @@ internal fun ChatViewModel.sendNow(
                 content = prompt,
                 attachments = batchAttachments,
                 deliveryMode = deliveryMode,
-                onNotSent = recoverUnsent,
+                onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true) },
                 onAccepted = receipt,
             )
         } else if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {

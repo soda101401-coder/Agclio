@@ -3,7 +3,6 @@ package ai.antigem.ui.settings
 import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RuntimeEnvironments
@@ -244,24 +243,11 @@ internal fun PortForwardsCard(
 @Composable
 internal fun AgyHubOwnerControls() {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
-    val scope = rememberCoroutineScope()
     val statuses by LocalServerManager.agyHubStatuses.collectAsState()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context) })
-    val currentRuntimeLabel = when (currentRuntime.identity.type) {
-        ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
-        ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX ->
-            RuntimeEnvironments.independentDistro(currentRuntime)?.title ?: currentRuntime.id
-        ai.antigem.data.local.RuntimeEnvironmentType.ANDROID_NATIVE -> "Android Native"
-    }
     val state = statuses[currentRuntime.id] ?: LocalServerManager.AgyHubPreviewStatus(runtimeId = currentRuntime.id)
-    val available = LocalServerManager.agyHubSelectionAvailable(context)
-    val pageOperation = rememberSettingsOperation(currentRuntime.id)
-    val busy by pageOperation.busy
-    var action by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
-    var error by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     val phase = when (state.phase) {
         LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) stringResource(R.string.agclio_hub_controls_authenticated) else stringResource(R.string.agclio_hub_controls_pending_login)
         LocalServerManager.AgyHubPreviewPhase.STARTING -> stringResource(R.string.agclio_hub_controls_starting)
@@ -319,7 +305,6 @@ internal fun AgyHubOwnerControls() {
                 DsHintBanner(text = it, tone = DsStatusTone.WARNING)
             }
         }
-        var hasRowAbove = false
         state.cliPath?.takeIf { it.isNotBlank() }?.let { cliPath ->
             DsHairlineDivider()
             AgentSettingsDetails(
@@ -331,62 +316,7 @@ internal fun AgyHubOwnerControls() {
                     Text(cliPath, style = AgclioDesign.typography.codeInline)
                 }
             }
-            hasRowAbove = true
         }
-        val showRecovery = (available || state.selected) && state.phase in setOf(
-            LocalServerManager.AgyHubPreviewPhase.FAILED,
-            LocalServerManager.AgyHubPreviewPhase.UNREACHABLE,
-        )
-        if (showRecovery) {
-            val startLabel = if (state.selected) stringResource(R.string.agclio_hub_controls_restart) else stringResource(R.string.agclio_hub_controls_start)
-            if (hasRowAbove) DsInsetDivider() else DsHairlineDivider()
-            DsSettingsRow(
-                title = startLabel,
-                icon = if (state.selected) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
-                showChevron = true,
-                enabled = !busy,
-                onClick = { action = "restart" },
-            )
-        }
-    }
-    if (busy) DsLoadingRow(label = stringResource(R.string.agclio_hub_controls_wait_confirmation))
-    error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-    action?.let { requested ->
-        DsConfirmDialog(title = when {
-            requested == "stop" -> stringResource(R.string.agclio_hub_controls_stop)
-            state.selected -> stringResource(R.string.agclio_hub_controls_restart)
-            else -> stringResource(R.string.agclio_hub_controls_start)
-        }, message = if (!state.selected && requested != "stop") {
-            stringResource(R.string.agclio_hub_controls_start_message, currentRuntimeLabel)
-        } else {
-            stringResource(R.string.agclio_hub_controls_scope_message, currentRuntimeLabel)
-        },
-            confirmLabel = stringResource(R.string.agclio_hub_controls_continue), dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = requested == "stop",
-            confirmEnabled = !busy, onDismiss = { action = null },
-            onConfirm = {
-                action = null
-                if (ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(currentRuntime.id) ||
-                    ai.antigem.data.remote.AgyAccounts.busyForRuntime(currentRuntime.id)) {
-                    error = resources.getString(R.string.agclio_hub_controls_active_tasks)
-                } else {
-                    pageOperation.launch(scope, onStart = { error = null }) {
-                        try {
-                            val lifecycle = ai.antigem.data.local.LocalAgentLifecycleSignal
-                            val agent = ai.antigem.domain.model.AgentKind.AGY
-                            if (requested == "stop") {
-                                lifecycle.manualStop(context, agent, currentRuntime.id)
-                                LocalServerManager.stopSelectedAgyHub(currentRuntime.id)
-                            } else {
-                                lifecycle.userStart(context, agent, currentRuntime.id)
-                                LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
-                            }
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                        catch (failure: Exception) {
-                            error = failure.message?.take(200) ?: resources.getString(R.string.agclio_hub_controls_hub_action_unconfirmed)
-                        }
-                    }
-                }
-            })
     }
 }
 

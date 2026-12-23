@@ -163,7 +163,6 @@ fun OpenCodeSettingsScreen(
     val models by backend.availableModels.collectAsState()
     var customs by remember { mutableStateOf<List<OpenCodeCustomProvider>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    var restarting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
     var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
     var webConsoleSession by remember { mutableStateOf<OpenCodeWebConsoleSession?>(null) }
@@ -216,8 +215,6 @@ fun OpenCodeSettingsScreen(
             }
             SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
                 val showInstallOrUpdate = nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY
-                val showRestart = nativeJobsAvailable && status?.installed == true &&
-                    state in setOf(OpenCodeState.OFFLINE, OpenCodeState.ERROR)
                 val hasJobFeedback = nativeJob != null || job != null
                 val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
                 val managedVersion = if (showInstallOrUpdate && nativeJobsAvailable) {
@@ -229,7 +226,7 @@ fun OpenCodeSettingsScreen(
                         if (installed) {
                             ai.antigem.ui.settings.AgentCliUpdateAction(
                                 "opencode", settingsRuntime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                                enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning,
+                                enabled = !jobRunning && status?.starting != true, busy = jobRunning,
                                 revision = nativeJob?.inventoryRevision ?: job?.exit_code,
                                 local = nativeJob,
                             ) {
@@ -238,7 +235,7 @@ fun OpenCodeSettingsScreen(
                         } else {
                             AgentSettingAction(
                                 stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
-                                enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning
+                                enabled = !jobRunning && status?.starting != true, busy = jobRunning
                             ) {
                                 backend.startCliJob("install")
                             }
@@ -257,32 +254,11 @@ fun OpenCodeSettingsScreen(
                             ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_connect), it)
                         }
                     }
-                    if (showRestart) {
-                        if (showInstallOrUpdate) DsInsetDivider()
-                        var confirmRestart by remember(settingsRuntime.id, settingsEndpoint) { mutableStateOf(false) }
-                        val action = stringResource(if (status?.running == true) R.string.open_code_settings_screen_restart_opencode else R.string.open_code_settings_screen_start_opencode)
-                        val restart = {
-                            restarting = true
-                            backend.restartServer { err ->
-                                restarting = false
-
-                                if (err == null) openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restarted)) else openCodeSettingsToast(settingsContext.getString(R.string.agclio_opencode_setup_restart_failed, err), ok = false)
-                            }
-                            Unit
-                        }
-                        AgentSettingAction(action, DsRoundedIcons.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
-                            if (status?.running == true) confirmRestart = true else restart()
-                        }
-                        if (confirmRestart) DsConfirmDialog(title = action,
-                            message = stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
-                            confirmLabel = action, dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                            onConfirm = { confirmRestart = false; restart() }, onDismiss = { confirmRestart = false })
-                    }
                 }
             }
             AgentCliPath(status?.binary, popup = true)
 
-            val canOpenWebConsole = !settingsRemote && !restarting && !jobRunning &&
+            val canOpenWebConsole = !settingsRemote && !jobRunning &&
                 (state == OpenCodeState.READY || status?.running == true)
             LaunchedEffect(bindingRevision, settingsRuntime.id, settingsRemote, canOpenWebConsole, webConsoleSession) {
                 if (!canOpenWebConsole || webConsoleSession?.isCurrent?.invoke() != true) webConsoleSession = null

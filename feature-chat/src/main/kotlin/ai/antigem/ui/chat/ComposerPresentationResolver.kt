@@ -60,12 +60,25 @@ internal fun resolveComposerAvailability(
         state.isDshChat -> state.dshConnected
         else -> systemState.canSend
     }
+    val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
+        !state.serverRestarting && !state.agyNotInstalled && state.setupEntry?.needsInstall != true && when {
+            hasBackendControls -> activeControls?.approval == null
+            state.isPaseoChat -> true
+            state.isCodexChat -> codexState != CodexState.NOT_INSTALLED && codexState != CodexState.OUTDATED &&
+                codexState != CodexState.DISABLED
+            state.isOpenCodeChat -> openCodeState != OpenCodeState.NOT_INSTALLED &&
+                openCodeState != OpenCodeState.OUTDATED && openCodeState != OpenCodeState.DISABLED
+            state.isClaudeChat -> claudeState != ClaudeStatus.NOT_INSTALLED && claudeState != ClaudeStatus.BRIDGE_OUTDATED
+            state.isDshChat -> !state.dshRuntimeStatus.missingExecutable
+            else -> true
+        }
     val isAuth = when {
         hasBackendControls || state.isPaseoChat -> true
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isOpenCodeChat -> true
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
-        state.isDshChat -> state.dshAccountState.signedIn ||
+        state.isDshChat -> (canWake && !state.dshConnected &&
+            state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT) || state.dshAccountState.signedIn ||
             state.dshAccountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
@@ -108,7 +121,7 @@ internal fun resolveComposerAvailability(
         else -> R.string.chat_screen_server_is_offline_start_the_server_to
     }
     return ComposerAvailability(
-        isOnline = isOnline,
+        isOnline = isOnline || canWake,
         isAuth = isAuth,
         controlsReady = controlsReady,
         offlineMessageRes = offlineRes,

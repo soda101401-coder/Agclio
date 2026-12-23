@@ -73,8 +73,11 @@ internal fun LocalServerManager.initializeRustHostImpl(context: Context) {
     }
 }
 
-internal suspend fun LocalServerManager.ensureRustHostImpl(context: Context): RustLocalBridge.Session = withContext(Dispatchers.IO) {
+internal suspend fun LocalServerManager.ensureRustHostImpl(
+    context: Context, userInitiated: Boolean = false,
+): RustLocalBridge.Session = withContext(Dispatchers.IO) {
     rustHostLock.withLock {
+        if (userInitiated) rustHostPaused = false
         check(!rustHostPaused) { "Rust host was stopped. Start it from the connection settings." }
         startRustHostLocked(context)
     }

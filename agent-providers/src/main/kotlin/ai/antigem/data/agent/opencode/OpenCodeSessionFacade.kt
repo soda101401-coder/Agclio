@@ -442,13 +442,13 @@ class OpenCodeSessionFacade(
         }
     }
 
-    private suspend fun catalogLocation(conversation: Conversation?): OpenCodeBridgeClient.McpLocation {
+    private suspend fun catalogLocation(conversation: Conversation?, start: Boolean): OpenCodeBridgeClient.McpLocation {
         val dir = conversation?.workingDirectory?.takeIf { it.startsWith("/") }
             ?: conversation?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
         if (!client.usesRustRuntime()) return client.mcpLocation(dir)
         val realId = conversation?.id?.takeUnless(rustBackend::isDraft)
         val owner = realId?.let(::nativeRuntimeId)
-        val headers = prepareNativeSessionHeaders(realId, owner, start = true)
+        val headers = prepareNativeSessionHeaders(realId, owner, start = start)
         val runtimeId = checkNotNull(headers[AgclioSessionClient.INSTANCE_ID_HEADER])
         val binding = checkNotNull(RustOpenCodeRuntime.activeConnection(application, runtimeId))
         check(binding.generation == headers["x-agclio-opencode-generation"]) { "OpenCode 运行环境已切换。" }
@@ -485,7 +485,7 @@ class OpenCodeSessionFacade(
                 _chatModelsError.value = null
             }
             try {
-                val location = catalogLocation(conversation)
+                val location = catalogLocation(conversation, start = !chat)
                 val catalog = coroutineScope {
                     val default = async { client.get("/model/default", location).getOrNull() }
                     val agents = async { client.get("/agent", location).getOrNull() }
@@ -521,7 +521,7 @@ class OpenCodeSessionFacade(
         _slashCommands.value = emptyList()
         scope.launch {
             try {
-                val location = catalogLocation(conversation)
+                val location = catalogLocation(conversation, start = false)
                 val commands = client.get("/command", location).getOrThrow()
                 val skills = client.get("/skill", location).getOrNull()
                 client.verifyLocation(location)

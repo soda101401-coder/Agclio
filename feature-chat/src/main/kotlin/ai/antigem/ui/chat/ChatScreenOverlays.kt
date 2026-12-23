@@ -190,7 +190,7 @@ internal fun ChatAccountsDialogHost(
         state = statuses.openCodeState,
         status = statuses.openCodeStatus,
         serverRestarting = if (statuses.nativeOpenCode) statuses.rustRestarting else statuses.serverRestarting,
-        onSetup = {}, onRestartServer = {}, onRetry = {}
+        onSetup = {}, onRestartServer = null, onRetry = {}
     )
     val runtimeGate = statuses.localRuntimeEntry
     fun gated(entry: ai.antigem.ui.agents.AgentStatusEntry?): ai.antigem.ui.agents.AgentStatusEntry? =

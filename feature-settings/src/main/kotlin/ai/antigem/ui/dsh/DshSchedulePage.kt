@@ -114,7 +114,6 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
             DshNotConnectedCard(
                 backend = backend,
                 subtitle = stringResource(R.string.agclio_dsh_schedule_connect_first),
-                fullWidthButton = true
             )
             return@SettingsPageBody
         }

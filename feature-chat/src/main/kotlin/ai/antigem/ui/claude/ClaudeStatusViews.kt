@@ -22,7 +22,7 @@ fun ClaudeStatusBanner(
     state: ClaudeStatus,
     onSignIn: () -> Unit,
     onSetup: () -> Unit,
-    onRestartServer: () -> Unit,
+    autoWake: Boolean,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -30,8 +30,10 @@ fun ClaudeStatusBanner(
         ClaudeStatus.SIGNED_OUT -> stringResource(R.string.agclio_chat_shell_claude_signed_out) to (stringResource(R.string.agclio_chat_shell_sign_in) to onSignIn)
         ClaudeStatus.SIGNING_IN -> stringResource(R.string.agclio_chat_shell_claude_signing_in) to (stringResource(R.string.agclio_chat_shell_open) to onSignIn)
         ClaudeStatus.NOT_INSTALLED -> stringResource(R.string.agclio_chat_shell_claude_not_installed) to (stringResource(R.string.agclio_chat_shell_install) to onSetup)
-        ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.agclio_chat_shell_claude_restart_required) to (stringResource(R.string.agclio_chat_shell_restart) to onRestartServer)
-        ClaudeStatus.BRIDGE_OFFLINE -> stringResource(R.string.agclio_chat_shell_claude_bridge_offline) to (stringResource(R.string.agclio_chat_shell_retry) to onRetry)
+        ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.agclio_chat_shell_claude_restart_required) to
+            (stringResource(R.string.agclio_codex_settings_open_settings) to onSetup)
+        ClaudeStatus.BRIDGE_OFFLINE -> if (autoWake) return else
+            stringResource(R.string.agclio_chat_shell_claude_bridge_offline) to (stringResource(R.string.agclio_chat_shell_retry) to onRetry)
         else -> return
     }
     val tone = when (state) {

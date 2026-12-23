@@ -14,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 
@@ -269,6 +271,23 @@ object LocalServerManager {
 
     internal suspend fun ensureRustHost(context: Context): RustLocalBridge.Session =
         ensureRustHostImpl(context)
+
+    suspend fun prepareLocalChatHost(context: Context) {
+        if (ownsAgyHub()) ensureRustHostImpl(context, userInitiated = true)
+    }
+
+    suspend fun prepareAgyChat(context: Context, runtimeId: String): String? {
+        if (!ownsAgyHub()) return null
+        if (currentAgyHubRpcBinding(runtimeId) == null) {
+            LocalAgentLifecycleSignal.userStart(context, ai.antigem.domain.model.AgentKind.AGY, runtimeId)
+            withTimeout(45_000L) {
+                ensureAgyHubStarted(context, runtimeId)?.join()
+                agyHubStatuses.first { it[runtimeId]?.phase != AgyHubPreviewPhase.STARTING }
+            }
+        }
+        check(currentAgyHubRpcBinding(runtimeId) != null) { "AGY Hub 未就绪。" }
+        return runtimeId
+    }
 
     fun startRustHost(context: Context, restart: Boolean = false) =
         startRustHostImpl(context, restart)

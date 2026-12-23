@@ -5,7 +5,6 @@ import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.agent.paseo.PaseoHostInput
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
-import ai.antigem.data.agent.paseo.PaseoStartupPolicy
 import ai.antigem.data.local.LocalCliSandboxAgent
 import ai.antigem.data.local.LocalCliSandboxPrefs
 import ai.antigem.theme.AgclioDesign
@@ -31,7 +30,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -250,22 +248,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
 
-        DsGroupedCard {
-            DsOptionRow(
-                title = stringResource(R.string.agclio_paseo_startup_policy),
-                options = listOf(
-                    DsSegmentOption(PaseoStartupPolicy.DISCOVERY_ONLY, stringResource(R.string.agclio_paseo_on_demand)),
-                    DsSegmentOption(PaseoStartupPolicy.MANAGED, stringResource(R.string.agclio_paseo_managed)),
-                ),
-                selected = saved.startupPolicy,
-                onSelect = backend::setStartupPolicy,
-            )
-        }
-        SettingsSectionFooter(
-            if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
-                stringResource(R.string.agclio_paseo_startup_managed)
-            else stringResource(R.string.agclio_paseo_startup_demand)
-        )
+        SettingsSectionFooter(stringResource(R.string.chat_cli_wakes_on_send))
         val paseoContext = androidx.compose.ui.platform.LocalContext.current
         val paseoSandboxEnabled by remember(paseoContext) {
             ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(

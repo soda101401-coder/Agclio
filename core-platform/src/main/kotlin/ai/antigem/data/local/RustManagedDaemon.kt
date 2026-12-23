@@ -147,8 +147,9 @@ internal class RustManagedDaemon(
 
     fun currentSession(runtimeId: String? = null): NativeSession? = currentBinding(runtimeId)?.session
 
-    fun currentSupportedRuntime(context: Context): RuntimeEnvironment? {
-        val current = RuntimeEnvironments.current(context)
+    fun currentSupportedRuntime(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
+        val current = if (runtimeId == null) RuntimeEnvironments.current(context)
+            else RuntimeEnvironments.byId(context, runtimeId) ?: return null
         return current.takeIf {
             it.isInstalled && it.supportsStdio &&
                 (it is RuntimeEnvironment.IndependentLinux || it is RuntimeEnvironment.Termux)
@@ -316,9 +317,10 @@ internal class RustManagedDaemon(
         preferredPort: Int = spec.defaultPort,
         autoInstallIfMissing: Boolean = false,
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+        runtimeId: String? = null,
     ): NativeSession = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
-            val runtime = currentSupportedRuntime(context)
+            val runtime = currentSupportedRuntime(context, runtimeId)
             if (runtime == null) {
                 publishState(disconnectedCopy(Phase.ERROR, error = UNSUPPORTED_RUNTIME_MSG, runtimeId = null, port = null))
                 throw IOException(UNSUPPORTED_RUNTIME_MSG)

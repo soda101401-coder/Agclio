@@ -112,6 +112,7 @@ internal data class ChatComposerUiState(
     val draftAgent: AgentKind,
     val routedControls: ai.antigem.data.agent.AgentChatControls?,
     val isDictating: Boolean = false,
+    val canWakeLocalCli: Boolean = false,
     val swipeQuote: ai.antigem.ui.components.ChatComposerSwipeQuote? = null,
 )
 

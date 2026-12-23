@@ -62,16 +62,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return dshRemoteRoute.ensure()
         }
         val selected = selectedDshRuntimeId() ?: return null
-        if (runtimeId != null && runtimeId != selected) return runtimeId
         return ai.antigem.data.local.DshLocalRuntime.ensureStarted(
             getApplication<Application>(), autoInstallIfMissing = false, userInitiated = userInitiated,
+            runtimeId = runtimeId ?: selected,
             stillRequested = { selected == selectedDshRuntimeId() },
         ).runtimeId
     }
 
     val rustSessionHub: ai.antigem.data.agent.RustSessionHub = ai.antigem.data.agent.RustSessionHub(
         store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
-        prepareDshSession = { prepareDshChat(it, false) },
+        prepareChatHost = { ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(application) },
+        prepareAgySession = { owner ->
+            val runtimeId = owner ?: RuntimeEnvironments.current(application).id
+            val ready = ai.antigem.data.local.LocalServerManager.prepareAgyChat(application, runtimeId)
+            check(owner != null || ready == null || RuntimeEnvironments.current(application).id == runtimeId) {
+                "AGY Hub 运行环境已切换。"
+            }
+            ready
+        },
+        prepareDshSession = { prepareDshChat(it, true) },
         dshRuntimeId = ::selectedDshRuntimeId,
         dshRemoteIdentity = dshRemoteRoute::identity,
         dshDraftOptions = { id -> dshNativeChat.draftParams(id) },

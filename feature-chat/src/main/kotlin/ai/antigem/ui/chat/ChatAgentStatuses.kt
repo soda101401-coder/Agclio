@@ -305,15 +305,6 @@ internal fun rememberChatAgentStatuses(
         (mode.isCodex && nativeCodex) || (mode.isOpenCode && nativeOpenCode) -> rustRestarting
         else -> serverRestarting
     }
-    val restartLocalServer = {
-        AppToastHelper.showToast(
-            if (AuthPreferences.currentRemoteMode) context.getString(R.string.main_ui_restarting_the_server_over_ssh)
-            else context.getString(R.string.main_ui_restarting_the_local_server),
-            ChatToastType.INFO
-        )
-        ai.antigem.data.local.LocalServerManager.restartServer(context)
-    }
-
     val selectedAgyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp"
     val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
@@ -354,24 +345,6 @@ internal fun rememberChatAgentStatuses(
     LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
         onResetNativeChildren()
     }
-    val draftAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
-    val foreground by ai.antigem.data.local.LocalAgentLifecycleSignal.window.collectAsStateWithLifecycle()
-    val shouldPrepareAgyAcp = isVisible && foreground.foreground && agyAcpMode &&
-        (isAgyAcpChat || (currentConv == null && draftAgent == AgentKind.AGY))
-    LaunchedEffect(shouldPrepareAgyAcp, runtimeSelection.id, runtimeSelection.isInstalled,
-        currentConv?.id, observedAgyAcpAccount?.state) {
-        if (!shouldPrepareAgyAcp) return@LaunchedEffect
-        val selection = currentConv?.takeIf {
-            isAgyAcpChat && agyAcpSessionRuntimeId == runtimeSelection.id
-        }?.workingDirectory.orEmpty()
-        viewModel.acpBackend.prepareAgyConnection(selection)
-        if (isAgyAcpChat &&
-            observedAgyAcpAccount?.state == "authenticated" &&
-            observedAgyAcpAccount?.runtimeId == agyAcpSessionRuntimeId) {
-            currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
-        }
-    }
-
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
     val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
@@ -386,7 +359,7 @@ internal fun rememberChatAgentStatuses(
                 AppToastHelper.showToast(context.getString(R.string.main_ui_reconnecting_to_antigravity), ChatToastType.INFO)
                 viewModel.retryConnections()
             },
-            onRestartServer = restartLocalServer,
+            onRestartServer = null,
             notInstalled = agyNotInstalled,
             onInstall = {
                 onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false))
@@ -430,7 +403,7 @@ internal fun rememberChatAgentStatuses(
             serverRestarting = serverRestarting,
             onSignIn = onShowClaudeLogin,
             onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
-            onRestartServer = restartLocalServer,
+            onRestartServer = null,
             onRetry = {
                 AppToastHelper.showToast(context.getString(R.string.main_ui_checking_claude_code), ChatToastType.INFO)
                 viewModel.claudeAccount.refreshStatus()
@@ -443,7 +416,7 @@ internal fun rememberChatAgentStatuses(
         serverRestarting = false,
         onSignIn = openClaudeChatLogin,
         onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
-        onRestartServer = { viewModel.refreshClaudeChatAccount() }, onRetry = { viewModel.refreshClaudeChatAccount() }
+        onRestartServer = null, onRetry = { viewModel.refreshClaudeChatAccount() }
     ) else claudeEntry
     val openCodeEntry = if (mode.isOpenCode || AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
@@ -453,11 +426,7 @@ internal fun rememberChatAgentStatuses(
             onSetup = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
             },
-            onRestartServer = {
-                if (nativeOpenCode) openCodeBackend.restartServer { error ->
-                    error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
-                } else restartLocalServer()
-            },
+            onRestartServer = null,
             onRetry = { openCodeBackend.retryConnections() },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
@@ -479,11 +448,7 @@ internal fun rememberChatAgentStatuses(
                     codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 ))
             },
-            onRestartServer = {
-                if (nativeCodex) codexBackend.restartServer { error ->
-                    error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
-                } else restartLocalServer()
-            },
+            onRestartServer = null,
             onRetry = { codexBackend.retryConnections() },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(
@@ -505,7 +470,7 @@ internal fun rememberChatAgentStatuses(
             serverRestarting = false,
             onSetup = openOwnerSettings,
             onSignIn = openOwnerSettings,
-            onRestartServer = { codexBackend.retryConnections() },
+            onRestartServer = null,
             onRetry = { codexBackend.retryConnections() },
             onOpenSettings = openOwnerSettings
         )
@@ -539,7 +504,6 @@ internal fun rememberChatAgentStatuses(
             onSignIn = openDshAccountSettings,
             remote = dshRemote,
             onSetup = openDshServerSettings,
-            onStart = dshBackend::startChat,
             onRetry = { dshBackend.retryConnections() },
             onOpenSettings = openDshServerSettings
         )

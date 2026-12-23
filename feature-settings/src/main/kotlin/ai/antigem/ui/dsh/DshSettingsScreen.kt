@@ -794,27 +794,16 @@ private fun DshServerPage(backend: DshChatBackend) {
             )
         }
 
-        val showRecoveryRestart = runtimeStatus.installed && remoteBaseUrl.isBlank() && runtimeStatus.phase == DshLocalRuntime.Phase.ERROR
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
-            DsSettingsGroup(count = if (showRecoveryRestart) 2 else 1) { index ->
-                if (index == 0) {
-                    AgentSettingAction(
-                        title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
-                        icon = DsRoundedIcons.Download,
-                        enabled = !busy,
-                        busy = installing,
-                        onClick = { backend.installLocalEngine() }
-                    )
-                } else {
-                    AgentSettingAction(
-                        title = stringResource(R.string.agclio_dsh_native_restart_engine),
-                        icon = DsRoundedIcons.Refresh,
-                        enabled = !busy,
-                        busy = starting,
-                        onClick = { backend.restartLocalEngine() }
-                    )
-                }
+            DsSettingsGroup(count = 1) {
+                AgentSettingAction(
+                    title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
+                    icon = DsRoundedIcons.Download,
+                    enabled = !busy,
+                    busy = installing,
+                    onClick = { backend.installLocalEngine() }
+                )
             }
         }
 

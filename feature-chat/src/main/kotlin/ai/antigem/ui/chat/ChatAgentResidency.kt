@@ -10,10 +10,8 @@ import ai.antigem.data.automation.LocalAutomationScheduler
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalAgentLifecycleSignal as Signal
-import ai.antigem.data.local.LocalAgentStartup
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeBindingInventory
 import ai.antigem.data.local.RuntimeEnvironments
@@ -32,7 +30,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -51,18 +48,9 @@ private data class Selection(
     val executorRevision: Long,
 )
 
-private data class WarmState(
-    val focus: Signal.Focus?,
-    val window: Signal.Window,
-    val mode: AppRuntimeStrategy,
-    val revision: Long,
-    val executorRevision: Long,
-)
-
 /** The VM owns the real chat, so background workers starting Application never warm an arbitrary CLI. */
 internal fun ChatViewModel.observeAgentResidency() {
     val app = getApplication<Application>()
-    val strategy = AppRuntimeStrategyPreferences.strategy(app)
     val registry = AcpPreferences.get(app)
     viewModelScope.launch {
         combine(store.currentConversation, newChatAgent, runtimeSelection, LinuxEnvironmentManager.executorChanges) {
@@ -80,50 +68,6 @@ internal fun ChatViewModel.observeAgentResidency() {
         }
     }
 
-    viewModelScope.launch {
-        // A foreground return is also a focus event when Android froze a due timer.
-        combine(Signal.focus, Signal.window, Signal.admission) { focus, window, revision ->
-            focus?.takeIf { window.foreground } to revision
-        }.distinctUntilChanged().collect { (focus, _) ->
-            if (focus?.agent == AgentKind.DSH && isDshEnabled && Signal.isFocused(AgentKind.DSH, focus.runtimeId) &&
-                focus.runtimeId == RuntimeEnvironments.current(app).id && !dshBackend.chatConnected.value) {
-                dshBackend.refreshModels()
-            }
-            if (focus != null) store.currentConversation.value?.takeIf {
-                it.id == focus.conversation && it.acpProvider != null
-            }?.id?.let(acpBackend::ensureConnected)
-        }
-    }
-
-    viewModelScope.launch {
-        val snapshots = combine(Signal.focus, Signal.window, strategy, Signal.admission,
-            LinuxEnvironmentManager.executorChanges, ::WarmState)
-        combine(snapshots, enabledAgents, LocalServerManager.rustHostStatus) { state, enabled, host ->
-            val focus = state.focus
-            if (!state.window.foreground || focus == null || host !is LocalServerStatus.Running) null
-            else state to enabled.filterTo(mutableSetOf()) {
-                focus.agent == it || registry.selection(it).isEmpty()
-            }
-        }.distinctUntilChanged().collectLatest { request ->
-            val (state, native) = request ?: return@collectLatest
-            try {
-                LocalAgentStartup.warm(
-                    context = app,
-                    focus = checkNotNull(state.focus),
-                    native = native,
-                    mode = state.mode,
-                    window = state.window,
-                    revision = state.revision,
-                    executorRevision = state.executorRevision,
-                    onWarmDsh = { dshBackend.warmChat() },
-                )
-            } catch (failure: CancellationException) {
-                if (!isActive) throw failure
-            } catch (failure: Exception) {
-                Log.w("AgentResidency", "Skipped a stale warmup: ${failure.javaClass.simpleName}")
-            }
-        }
-    }
     superviseIdleAgents(app)
 }
 

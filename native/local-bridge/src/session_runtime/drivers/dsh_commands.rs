@@ -188,7 +188,12 @@ impl ProviderDriver for DshDriver {
         _timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let ep = self.resolve_session_endpoint(ctx, key, Some(&params), false).await?;
+            let owned_runtime = self.store.inspect_snapshot(key, |snapshot| {
+                snapshot.native_ext["dshOwner"]["runtimeId"].as_str().map(str::to_owned)
+            }).flatten();
+            let wake = owned_runtime.as_deref().zip(ctx.instance_id.as_deref())
+                .is_some_and(|(owner, requested)| owner == requested);
+            let ep = self.resolve_session_endpoint(ctx, key, Some(&params), wake).await?;
             self.ensure_session_follow(&ep, key).await?;
             let mut content = Vec::new();
             if let Some(text) = input.as_str().or_else(|| input["text"].as_str()) {

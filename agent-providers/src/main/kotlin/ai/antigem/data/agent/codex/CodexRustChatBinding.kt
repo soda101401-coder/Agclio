@@ -44,8 +44,8 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
             DotSessionProfileRegistry.resolve(focused) != null)) return null
     val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)
 
-    // Stop and answer only on a live owner. Neither is a request to start Codex.
-    val binding = if (command == "cancel" || command == "approve") {
+    // Resume for display, cancel and approval use an existing owner. Send can bind a new owner.
+    val binding = if (command == "cancel" || command == "approve" || command == "resume") {
         val runtime = thread?.let(this::nativeRuntimeId)
             ?: throw IOException("无法确认 Codex 会话的原运行环境。")
         RustCodexRuntime.existingBinding(application, runtime)

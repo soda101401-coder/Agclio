@@ -45,7 +45,7 @@ internal fun AgentConnectionStrip(
     agent: AgentKind,
     connection: AgentConnection,
     connectionError: String? = null,
-    onConnect: () -> Unit,
+    onConnect: (() -> Unit)?,
     acpProviderName: String? = null,
     onOpenAcpSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -100,6 +100,16 @@ internal fun AgentConnectionStrip(
             }
         }
     }
+    if (connection == AgentConnection.DISCONNECTED && onConnect == null && !missingRuntime &&
+        missingExecutable == null && !looksLikeAuthError
+    ) {
+        ai.antigem.ui.designsystem.DsHintBanner(
+            text = conciseDetail ?: stringResource(R.string.chat_cli_wakes_on_send),
+            tone = ai.antigem.ui.designsystem.DsStatusTone.WARNING,
+            modifier = noticeModifier
+        )
+        return
+    }
     when (connection) {
         AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(
             title = when {
@@ -130,7 +140,7 @@ internal fun AgentConnectionStrip(
                 missingRuntime && runtimeAction != null -> runtimeAction
                 missingExecutable != null -> ({ showInstallSheet = true })
                 looksLikeAuthError && onOpenAcpSettings != null -> onOpenAcpSettings
-                else -> onConnect
+                else -> onConnect ?: runtimeAction ?: {}
             },
             modifier = noticeModifier,
             detail = conciseDetail

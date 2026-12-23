@@ -3,7 +3,6 @@ package ai.antigem.ui.dsh
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -99,18 +98,11 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
 internal fun DshNotConnectedCard(
     backend: DshChatBackend,
     subtitle: String? = null,
-    fullWidthButton: Boolean = false
 ) {
-    val connectionHint = subtitle ?: stringResource(R.string.agent_dsh_extensions_connect_hint)
+    val connectionHint = subtitle ?: stringResource(R.string.chat_cli_wakes_on_send)
     val runtimeStatus by backend.runtimeStatus.collectAsState()
     val isStarting = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING
     val isInstalling = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING
-    val isBusy = isStarting || isInstalling
-    LaunchedEffect(backend, runtimeStatus.installed, runtimeStatus.phase) {
-        if (runtimeStatus.installed && runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STOPPED) {
-            backend.start(autoInstallIfMissing = false)
-        }
-    }
     SettingsContentCard {
         Text(
             text = when {
@@ -133,14 +125,5 @@ internal fun DshNotConnectedCard(
             style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (!isBusy && (runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.ERROR || !runtimeStatus.error.isNullOrBlank() || !runtimeStatus.installed)) {
-            Spacer(Modifier.height(10.dp))
-            DsButton(
-                text = stringResource(R.string.agent_dsh_engine_connect_button),
-                leadingIcon = DsRoundedIcons.Play,
-                onClick = { backend.start(autoInstallIfMissing = false) },
-                modifier = if (fullWidthButton) Modifier.fillMaxWidth() else Modifier
-            )
-        }
     }
 }

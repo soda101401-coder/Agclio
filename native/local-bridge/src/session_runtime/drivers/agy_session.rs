@@ -198,6 +198,15 @@ impl ProviderDriver for AgyDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            if let Some((runtime, generation)) = self.persisted_binding(key) {
+                if ctx.instance_id.as_deref() == Some(runtime.as_str()) && params["generation"].is_null() {
+                    let binding = json!({ "runtimeId": runtime });
+                    let target = self.resolve_session_target(ctx, key, &binding, true).await?;
+                    if target.runtime_binding.as_ref().is_some_and(|(_, current)| *current != generation) {
+                        self.resume_session(ctx, key, binding).await?;
+                    }
+                }
+            }
             let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let mut params = params;
             if params["queued"].is_null() && params["deliveryStrategy"].is_null()
