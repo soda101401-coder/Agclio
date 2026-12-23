@@ -31,7 +31,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +106,13 @@ class RustAgentChatBackend(
 
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
+
+    private data class CapabilityRoute(val profile: String, val scope: String, val generation: String?)
+    private data class CapabilityObservation(val route: CapabilityRoute, val value: ProviderCapabilities)
+    private val capabilityObservation = MutableStateFlow<CapabilityObservation?>(null)
+    val capabilities: StateFlow<ProviderCapabilities?> = capabilityObservation.map { it?.value }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+    @Volatile private var capabilitiesAttempt: Any? = null
 
     private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
@@ -181,8 +191,38 @@ class RustAgentChatBackend(
             ?.takeIf { it.isNotBlank() && lastSnapshot === snapshot && isCurrentFocus(owner) }
     }
 
+    private fun capabilityRoute(): CapabilityRoute =
+        currentRoute().let { CapabilityRoute(it.profile, it.scope, it.generation) }
+
+    internal fun currentCapabilities(): ProviderCapabilities? =
+        capabilityObservation.value?.takeIf { it.route == capabilityRoute() }?.value
+
+    fun refreshCapabilities() {
+        val route = capabilityRoute()
+        val attempt = Any().also { capabilitiesAttempt = it }
+        if (capabilityObservation.value?.route != route) capabilityObservation.value = null
+        scope.launch {
+            if (capabilityRoute() != route) return@launch
+            client.providerCapabilities(
+                profile = route.profile,
+                provider = provider,
+                extraHeaders = extraHeadersProvider(),
+            ).onSuccess { rows ->
+                if (capabilityRoute() == route && capabilitiesAttempt === attempt) {
+                    capabilityObservation.value = rows.firstOrNull { it.provider == provider }
+                        ?.let { CapabilityObservation(route, it) }
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+        }
+    }
+
     fun refreshSessions() {
         val route = currentRoute()
+        if (currentCapabilities() == null) {
+            refreshCapabilities()
+        }
         val attempt = Any().also { catalogAttempt = it }
         if (catalogRoute?.let(::isCurrentRoute) != true) _conversations.value = emptyList()
         scope.launch {

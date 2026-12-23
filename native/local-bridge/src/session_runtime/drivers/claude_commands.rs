@@ -20,6 +20,7 @@ impl ProviderDriver for ClaudeDriver {
             supports_queue: true,
             supports_slash_commands: true,
             supports_mcp: true,
+            native_actions_complete: false,
             native_actions: vec![
                 "steer".to_owned(),
                 "queue_message".to_owned(),
@@ -38,6 +39,19 @@ impl ProviderDriver for ClaudeDriver {
                 "login_code".to_owned(),
                 "login_cancel".to_owned(),
                 "logout".to_owned(),
+                "auth_status".to_owned(),
+                "login_start".to_owned(),
+                "login_state".to_owned(),
+                "login_callback".to_owned(),
+                "quota".to_owned(),
+                "quota_groups".to_owned(),
+                "mcp_status".to_owned(),
+                "enqueue".to_owned(),
+                "send_queued_now".to_owned(),
+                "delete_queued".to_owned(),
+                "export_conversation".to_owned(),
+                "generate_session_title".to_owned(),
+                "get_context_usage".to_owned(),
             ],
         }
     }

@@ -174,6 +174,7 @@ impl ProviderDriver for PaseoDriver {
             supports_queue: true,
             supports_slash_commands: false,
             supports_mcp: false,
+            native_actions_complete: true,
             native_actions: vec![
                 "listHosts".to_owned(),
                 "listWorkspaces".to_owned(),

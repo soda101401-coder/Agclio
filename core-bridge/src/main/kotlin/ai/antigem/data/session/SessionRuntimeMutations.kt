@@ -6,6 +6,14 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.DELETE,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
@@ -25,6 +33,14 @@ internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
 }
 
 internal fun RustAgentChatBackend.forkNativeConversation(id: String) {
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.FORK,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val originalDraft = draftId
@@ -50,6 +66,14 @@ internal fun RustAgentChatBackend.forkNativeConversation(id: String) {
 }
 
 internal fun RustAgentChatBackend.renameNativeConversation(id: String, title: String) {
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.RENAME,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
@@ -73,6 +97,14 @@ internal fun RustAgentChatBackend.renameNativeConversation(id: String, title: St
 }
 
 internal fun RustAgentChatBackend.archiveNativeConversation(id: String, archived: Boolean) {
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.ARCHIVE,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
@@ -98,6 +130,15 @@ internal fun RustAgentChatBackend.compactNativeConversation(
     onFailure: (String) -> Unit = {},
 ): Boolean {
     val owner = focus?.takeIf { it.key.conversationId == id && isCurrentFocus(it) } ?: return false
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.COMPACT,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        onFailure(reason)
+        return false
+    }
     scope.launch {
         if (!isCurrentFocus(owner)) return@launch
         client.compactSession(owner.key, params = params, extraHeaders = extraHeadersProvider())
@@ -113,6 +154,14 @@ internal fun RustAgentChatBackend.compactNativeConversation(
 }
 
 internal fun RustAgentChatBackend.revertNativeConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
+    ProviderCapabilityGuard.unsupportedReason(
+        provider,
+        currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.REVERT,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
@@ -127,6 +176,14 @@ internal fun RustAgentChatBackend.revertNativeConversation(id: String, params: J
 }
 
 internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) {
+    ProviderCapabilityGuard.unsupportedNativeActionReason(
+        provider,
+        currentCapabilities(),
+        action,
+    )?.let { reason ->
+        store.conversationError.value = reason
+        return
+    }
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)

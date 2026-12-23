@@ -546,6 +546,8 @@ pub struct ProviderCapabilities {
     pub supports_mcp: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub native_actions_complete: bool,
 }
 
 impl ProviderCapabilities {
@@ -565,6 +567,7 @@ impl ProviderCapabilities {
             supports_slash_commands: false,
             supports_mcp: false,
             native_actions: Vec::new(),
+            native_actions_complete: false,
         }
     }
 }

@@ -489,6 +489,7 @@ data class ProviderCapabilities(
     val supportsSlashCommands: Boolean = false,
     val supportsMcp: Boolean = false,
     val nativeActions: List<String> = emptyList(),
+    val nativeActionsComplete: Boolean = false,
 ) {
     fun supportsNativeAction(action: String): Boolean = nativeActions.contains(action)
 }
