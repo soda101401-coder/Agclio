@@ -16,6 +16,9 @@ import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
@@ -41,6 +44,7 @@ import java.util.UUID
 
 /** Native AGY Hub (`agy --hub`) team child provider using dedicated cascade streams. */
 internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProvider {
+    private val catalog = AgclioV2ServicesClient.forSharedBridge()
     override val kinds: Set<AgentKind> = setOf(AgentKind.AGY)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = false,
@@ -84,20 +88,30 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             return emptyList()
         }
 
-        val liveModels = withTimeoutOrNull(4_000) {
-            runCatching {
-                val pinned = AgyHubPinnedOperation.capture(binding.runtime.id.takeIf { ownsLocal })
-                withContext(Dispatchers.IO + pinned) {
+        val models = try { withTimeoutOrNull(4_000) {
+            val runtimeId = binding.runtime.id.takeIf { ownsLocal }
+            val pinned = AgyHubPinnedOperation.capture(runtimeId)
+            withContext(Dispatchers.IO + pinned) {
+                if (ownsLocal) {
+                    val owner = LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)
+                        ?: return@withContext null
+                    val route = RustPublicServices.sharedBridgeScope()
+                    val profile = AgentPersistentStorage.activeProfile(app)
+                    val response = catalog.agyAccount(route, profile, owner.runtimeId, owner.generation, false)
+                        .getOrThrow()
+                    pinned.verify()
+                    if (!binding.isLive() || route != RustPublicServices.sharedBridgeScope() ||
+                        profile != AgentPersistentStorage.activeProfile(app)) return@withContext null
+                    if (response.account.isLoggedIn) response.models.orEmpty() else null
+                } else {
+                    // Unmanaged remote Hubs retain their native catalog protocol.
                     AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
-                        .getOrNull()
-                        .orEmpty()
+                        .getOrThrow().also { pinned.verify() }
                 }
-            }.getOrNull()
-        }.orEmpty()
-
-        val models = liveModels.ifEmpty {
-            AgyBootCache(app).loadCatalogPreferRust("local:${binding.runtime.id}")?.models.orEmpty()
-        }
+            }
+        } } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null } ?: return emptyList()
+        if (!binding.isLive()) return emptyList()
         if (models.isNotEmpty()) {
             AgyHubClient.updateModelRegistry(models)
         }
