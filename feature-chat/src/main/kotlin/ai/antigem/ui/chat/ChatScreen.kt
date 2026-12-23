@@ -324,7 +324,9 @@ fun ChatScreen(
         isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
         messages = messages,
         canonicalMessageIds = paseoNativeMessageIds,
-        hasLocalAcpHistoryMessages = acpHistoryMessages?.isNotEmpty() == true,
+        hasLocalAcpHistoryMessages = remember(viewModel, currentConv, canonicalMessages) {
+            viewModel.focusedAcpHistoryMessages(currentConv, canonicalMessages)?.isNotEmpty() == true
+        },
         feedItems = feedItems,
         artifacts = artifacts,
         attachments = attachments,

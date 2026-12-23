@@ -140,9 +140,9 @@ internal fun ChatViewModel.buildFocusedPaseoQuotaFlow(): StateFlow<ModelQuota?> 
         if (agentId == null || !connected) {
             flowOf(null)
         } else {
-            flow {
+            flow<ModelQuota?> {
                 emit(null)
-                isCurrentChatActivelyRunning.distinctUntilChanged().collect { running ->
+                isCurrentChatActivelyRunning.collect { running ->
                     if (!running) {
                         val loaded = try {
                             paseoBackend.loadChatQuota(agentId, modelId)

@@ -395,9 +395,9 @@ private fun ArtifactMediaTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!fileSizeText.isNullOrBlank()) {
+                fileSizeText?.takeIf { it.isNotBlank() }?.let { sizeText ->
                     Text(
-                        text = fileSizeText,
+                        text = sizeText,
                         fontSize = 10.sp,
                         color = Color.White.copy(alpha = 0.78f),
                         maxLines = 1,
