@@ -180,8 +180,8 @@ internal fun ChatScreenScaffold(
         LocalServerManager.status.map { it is LocalServerStatus.Error }.distinctUntilChanged()
     }
     val loadSessionMcpStatus: suspend (String) -> ai.antigem.data.agent.codex.CodexSessionMcpStatus? =
-        remember(viewModel.codexBackend) {
-            { threadId -> viewModel.codexBackend.readSessionMcpStatus(threadId) }
+        remember(viewModel) {
+            { threadId -> viewModel.readCodexSessionMcpStatus(threadId) }
         }
     val contextHudState = remember(currentConv?.id, newChatAgent, isTopBarVisible) { TopBarContextHudState() }
     androidx.compose.runtime.SideEffect {

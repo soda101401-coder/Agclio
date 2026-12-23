@@ -354,8 +354,8 @@ internal fun ChatHistoryDrawerHost(
                         loadMessages = viewModel::loadConversationMessages,
                         rename = { id, title -> viewModel.renameConversation(id, title) },
                         archive = { id, archived -> viewModel.setConversationArchived(id, archived) },
-                        restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) },
-                        exportOpenCode = viewModel.openCodeBackend::exportNativeSession,
+                        restart = { id, onDone -> viewModel.restartClaudeChat(id, onDone) },
+                        exportOpenCode = viewModel::exportOpenCodeNativeSession,
                         moveOpenCode = { id ->
                             if (!nativeMoveBusy && nativeMoveReview == null) {
                                 nativeMoveBusy = true
@@ -374,7 +374,7 @@ internal fun ChatHistoryDrawerHost(
                         },
                         markUnread = { id ->
                             scope.launch {
-                                viewModel.dshBackend.markSessionUnread(id).onFailure { failure ->
+                                viewModel.markDshSessionUnread(id).onFailure { failure ->
                                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                                     AppToastHelper.showToast(failure.message ?: "无法标记为未读。", ChatToastType.ERROR)
                                 }

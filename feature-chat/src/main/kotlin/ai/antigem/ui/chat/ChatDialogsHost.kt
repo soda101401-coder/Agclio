@@ -638,11 +638,11 @@ internal fun ChatWorkspacePicker(
                 cloudSelected = codexCloudSelected,
                 selectedEnvId = currentConv?.cloudProjectId,
                 onSelect = { envId ->
-                    viewModel.codexBackend.setNewChatCloudEnv(envId)
+                    viewModel.setNewCodexChatCloudEnv(envId)
                     onDismissProjectPicker()
                 },
                 onAdded = { envId ->
-                    viewModel.codexBackend.setNewChatCloudEnv(envId)
+                    viewModel.setNewCodexChatCloudEnv(envId)
                     onDismissProjectPicker()
                 },
             )

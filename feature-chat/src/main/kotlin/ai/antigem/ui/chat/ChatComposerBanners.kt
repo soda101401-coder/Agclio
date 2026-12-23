@@ -204,8 +204,8 @@ internal fun ChatComposerLiveStrips(
             ai.antigem.ui.dsh.DshAccountAlertBanner(
                 alert = alert,
                 topUpUrl = dshBanner.topUpUrl,
-                onSignIn = { viewModel.dshBackend.startOfficialSignIn(autoInstallIfMissing = false) },
-                onDismiss = { viewModel.dshBackend.dismissAccountAlert() }
+                onSignIn = { viewModel.startDshOfficialSignIn(autoInstallIfMissing = false) },
+                onDismiss = { viewModel.dismissDshAccountAlert() }
             )
         }
     }
@@ -213,7 +213,7 @@ internal fun ChatComposerLiveStrips(
     DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshBanner.actionCards.isNotEmpty()) {
         ai.antigem.ui.dsh.DshActionCardsPanel(
             cards = dshBanner.actionCards,
-            onAct = { cardId, verb -> viewModel.dshBackend.actOnActionCard(cardId, verb) }
+            onAct = { cardId, verb -> viewModel.actOnDshActionCard(cardId, verb) }
         )
     }
 

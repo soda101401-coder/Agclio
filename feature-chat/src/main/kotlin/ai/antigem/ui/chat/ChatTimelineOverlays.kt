@@ -99,7 +99,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
             isClaudeChat -> claudeBackend.refreshInfoForChat()
             isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-            isDshChat -> viewModel.dshBackend.refreshSlashCommands()
+            isDshChat -> viewModel.refreshDshSlashCommands()
             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                 scope = SlashCommandsCache.Scope(
                     agyHubUrl,
@@ -254,7 +254,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
         if (trimmed.isNotEmpty()) delay(200)
         coroutineScope {
             val dshJob = async {
-                if (isDshChat) viewModel.dshBackend.sessionRefCandidates(trimmed).getOrElse { emptyList() }
+                if (isDshChat) viewModel.dshSessionRefCandidates(trimmed).getOrElse { emptyList() }
                 else emptyList()
             }
             val threadJob = async {

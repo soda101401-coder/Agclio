@@ -446,31 +446,15 @@ internal fun ChatScreenGlobalEffects(
         kind in viewModel.enabledAgents.value &&
             (viewModel.currentConversation.value?.agent ?: viewModel.newChatAgent.value) == kind
     }
-    LaunchedEffect(Unit) {
-        viewModel.openCodeBackend.toasts.collect {
-            if (isActiveAgent(ai.antigem.domain.model.AgentKind.OPENCODE)) {
-                AppToastHelper.showToast(it, null)
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        viewModel.codexBackend.toasts.collect {
-            if (isActiveAgent(ai.antigem.domain.model.AgentKind.CODEX)) {
-                AppToastHelper.showToast(it, null)
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        viewModel.claudeAccount.messages.collect {
-            if (isActiveAgent(ai.antigem.domain.model.AgentKind.CLAUDE)) {
-                AppToastHelper.showToast(it, null)
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        viewModel.dshBackend.toasts.collect {
-            if (isActiveAgent(ai.antigem.domain.model.AgentKind.DSH)) {
-                AppToastHelper.showToast(it, null)
+    listOf(
+        ai.antigem.domain.model.AgentKind.OPENCODE,
+        ai.antigem.domain.model.AgentKind.CODEX,
+        ai.antigem.domain.model.AgentKind.CLAUDE,
+        ai.antigem.domain.model.AgentKind.DSH,
+    ).forEach { kind ->
+        LaunchedEffect(kind) {
+            viewModel.agentToastsFor(kind).collect {
+                if (isActiveAgent(kind)) AppToastHelper.showToast(it, null)
             }
         }
     }

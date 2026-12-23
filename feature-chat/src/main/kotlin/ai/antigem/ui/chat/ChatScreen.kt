@@ -125,7 +125,7 @@ fun ChatScreen(
     LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
         if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
             currentConv?.paseo != true && currentConv?.acpProvider == null) {
-            viewModel.claudeBackend.refreshContextUsage()
+            viewModel.refreshClaudeContextUsage()
         }
     }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
@@ -223,7 +223,7 @@ fun ChatScreen(
         statuses.dshModelsFailed,
         codexModelScope = if (mode.isCodex) {
             if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl
-            else currentConv?.id?.let(viewModel.codexBackend::nativeRuntimeId) ?: statuses.runtimeSelection.id
+            else currentConv?.id?.let(viewModel::codexNativeRuntimeId) ?: statuses.runtimeSelection.id
         } else null,
     )
     val agyAcpQuota = observeAgyAcpQuotaPresentation(

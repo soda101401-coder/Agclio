@@ -435,7 +435,7 @@ internal fun rememberChatVoiceBinding(
                 if (id == null || !atOrigin() || !canSendVoice()) {
                     Result.failure(IllegalStateException("The original Codex conversation is not ready for voice."))
                 } else {
-                    viewModel.codexBackend.ensureThreadReadyForVoice(id) { threadId ->
+                    viewModel.ensureCodexThreadReadyForVoice(id) { threadId ->
                         if (origin == snap) {
                             val input = draft.inputState
                             viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))

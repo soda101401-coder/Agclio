@@ -404,16 +404,16 @@ internal fun AgentComposerRequests(
             onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
                 { codexApprovals.forEach { request -> codexApprovalReply(request, allow = true)?.let { submitCodex(request, it) } } }
             } else if (state.isOpenCodeChat) {
-                { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
+                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "once") } }
             } else if (state.isClaudeChat) {
                 { state.claudePending.filterNot { it.toolName == "ExitPlanMode" || it.toolName == "AskUserQuestion" }
-                    .forEach { viewModel.claudeBackend.approveToolAlways(it, -1) } }
+                    .forEach { viewModel.approveClaudeToolAlways(it, -1) } }
             } else if (state.isDshChat) {
                 {
                     val sid = currentConv?.id
                     state.dshPendingApprovals
                         .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
-                        .forEach { viewModel.dshBackend.respondApproval(it.eventId, allow = true) }
+                        .forEach { viewModel.respondDshApproval(it.eventId, allow = true) }
                 }
             } else {
                 { viewModel.approveAllPendingTools(pendingApprovals) }
@@ -421,16 +421,16 @@ internal fun AgentComposerRequests(
             onDenyAll = if (!canBatch) null else if (state.isCodexChat) {
                 { codexApprovals.forEach { request -> codexApprovalReply(request, allow = false)?.let { submitCodex(request, it) } } }
             } else if (state.isOpenCodeChat) {
-                { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
+                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "reject") } }
             } else if (state.isClaudeChat) {
                 { state.claudePending.filterNot { it.toolName == "AskUserQuestion" }
-                    .forEach { viewModel.claudeBackend.rejectToolById(it, null) } }
+                    .forEach { viewModel.rejectClaudeToolById(it, null) } }
             } else if (state.isDshChat) {
                 {
                     val sid = currentConv?.id
                     state.dshPendingApprovals
                         .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
-                        .forEach { viewModel.dshBackend.respondApproval(it.eventId, allow = false) }
+                        .forEach { viewModel.respondDshApproval(it.eventId, allow = false) }
                 }
             } else {
                 { viewModel.rejectAllPendingTools(pendingApprovals) }
@@ -472,8 +472,8 @@ internal fun AgentComposerRequests(
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = pending.requestId,
                 questionnaire = questionnaire,
-                onSubmit = { responses, _ -> viewModel.claudeBackend.submitChoices(pending, responses) },
-                onDismiss = { viewModel.claudeBackend.skipChoices(pending) },
+                onSubmit = { responses, _ -> viewModel.submitClaudeChoices(pending, responses) },
+                onDismiss = { viewModel.skipClaudeChoices(pending) },
                 submitting = false,
             )
         }
@@ -511,7 +511,7 @@ internal fun AgentComposerRequests(
             val submitting = (request.sessionId to key) in openCodeSubmittingForms
             if (form != null) {
                 NativeElicitationFormPanel(key, form, submissionPending = submitting, nativeCancelOnly = true) { action, content ->
-                    viewModel.openCodeBackend.replyNativeForm(request, if (action == "accept") content else null)
+                    viewModel.replyOpenCodeNativeForm(request, if (action == "accept") content else null)
                     true
                 }
             } else {
@@ -519,7 +519,7 @@ internal fun AgentComposerRequests(
                     title = request.title, subtitle = stringResource(R.string.agclio_chat_native_form_unsupported),
                     actions = {
                         ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !submitting,
-                            onClick = { viewModel.openCodeBackend.replyNativeForm(request, null) })
+                            onClick = { viewModel.replyOpenCodeNativeForm(request, null) })
                     }
                 ) {}
             }
@@ -590,10 +590,10 @@ internal fun AgentComposerRequests(
                             custom = r.writeInResponse?.takeIf { it.isNotBlank() }
                         )
                     }
-                    viewModel.dshBackend.answerQuestion(question, answers)
+                    viewModel.answerDshQuestion(question, answers)
                 },
                 onDismiss = {
-                    viewModel.dshBackend.rejectQuestion(question)
+                    viewModel.rejectDshQuestion(question)
                 },
                 submitting = false,
             )

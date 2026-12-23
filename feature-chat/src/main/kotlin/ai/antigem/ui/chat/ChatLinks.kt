@@ -110,11 +110,11 @@ internal fun rememberChatLinkHandlers(
             validateOwner()
             if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true || currentConv?.paseo == true))
                 throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
-            if (clicked && isNativeDshLink && viewModel.dshBackend.remoteBaseUrl.value.isNotBlank())
+            if (clicked && isNativeDshLink && viewModel.dshRemoteBaseUrl.value.isNotBlank())
                 throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
             val dshClick = localFileLinks && clicked && isNativeDshLink
             val origin = if (dshClick && messageId != null && currentConv != null) {
-                viewModel.dshBackend.fileLinkOrigin(currentConv.id, messageId)
+                viewModel.dshFileLinkOrigin(currentConv.id, messageId)
             } else null
             val fileRuntimeId = if (dshClick) origin?.runtimeId else linkRuntimeId
             val runtime = if (localFileLinks) fileRuntimeId?.let {

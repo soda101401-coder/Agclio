@@ -75,10 +75,10 @@ internal fun ChatSettingsOverlay(
         // Both system back and the header lead here. Re-read the requested agent only.
         val closed = lastRequest?.takeIf { it.returnToChat } ?: return@LaunchedEffect
         when {
-            closed.codexPage != null -> viewModel.codexBackend.refreshStatus()
-            closed.openCodePage != null -> viewModel.openCodeBackend.refreshStatus()
-            closed.claudePage != null -> viewModel.claudeAccount.refreshStatus()
-            closed.dshPage != null -> viewModel.dshBackend.refreshAccountInfo()
+            closed.codexPage != null -> viewModel.refreshAgentStatus(AgentKind.CODEX)
+            closed.openCodePage != null -> viewModel.refreshAgentStatus(AgentKind.OPENCODE)
+            closed.claudePage != null -> viewModel.refreshAgentStatus(AgentKind.CLAUDE)
+            closed.dshPage != null -> viewModel.refreshAgentStatus(AgentKind.DSH)
             closed.section == ai.antigem.ui.settings.SettingsSection.AGY_CLI &&
                 !(closed.agyUseAcp ?: statuses.selectedAgyAcpMode) -> ai.antigem.data.remote.BridgeInfo.refreshAgyCli()
         }
@@ -97,7 +97,7 @@ internal fun ChatSettingsOverlay(
             agyIsServerOnline = viewModel.agyIsServerOnline,
             agyIsBridgeOnline = viewModel.agyIsBridgeOnline,
             agyAuthInfo = viewModel.agyHubAuthInfo,
-            onClearAgyCsrfToken = { viewModel.agyHubClient.clearCsrfToken() },
+            onClearAgyCsrfToken = { viewModel.clearAgyCsrfToken() },
             onCancelAgyLogin = { viewModel.cancelAgyLogin() },
             onLogoutAgyHub = { viewModel.logoutFromAgyHub() },
             mcpManager = viewModel.mcpManager,
@@ -145,17 +145,7 @@ internal fun ChatSettingsOverlay(
                     } else {
                         emptyList()
                     }
-                    acpPreferred.ifEmpty {
-                        when (kind) {
-                            AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
-                            AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
-                            AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
-                            AgentKind.AGY -> viewModel.agyEnabledModels.value
-                                .ifEmpty { viewModel.agyAvailableModels.value }
-                                .ifEmpty { acpModelsFor("agy") }
-                            AgentKind.DSH -> viewModel.dshBackend.availableModels.value
-                        }
-                    }
+                    acpPreferred.ifEmpty { viewModel.availableModelsFor(kind) }
                 }
             },
             onPredictiveDismiss = {

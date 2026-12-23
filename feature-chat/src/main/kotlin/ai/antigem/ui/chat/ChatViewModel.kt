@@ -1,4 +1,8 @@
 package ai.antigem.ui.chat
+import ai.antigem.data.agent.codex.captureBackgroundTurn as captureCodexTurn
+import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
+import ai.antigem.data.agent.codex.readBackgroundTurn
+import ai.antigem.data.agent.codex.readSessionMcpStatus
 
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
@@ -1050,6 +1054,82 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun startAgyPersistentStream(cascadeId: String) = agyBackend.startPersistentStream(cascadeId)
     internal suspend fun resolveReadyAgyHubForPrewarm(conversationId: String) =
         agyBackend.resolveReadyAgyHubForPrewarm(conversationId)
+    internal fun clearAgyCsrfToken() = agyHubClient.clearCsrfToken()
+    internal fun availableModelsFor(kind: AgentKind): List<AiModel> = when (kind) {
+        AgentKind.CODEX -> codexBackend.availableModels.value
+        AgentKind.CLAUDE -> claudeBackend.availableModels.value
+        AgentKind.OPENCODE -> openCodeBackend.availableModels.value
+        AgentKind.AGY -> agyEnabledModels.value.ifEmpty { agyAvailableModels.value }.ifEmpty { acpModelsForProvider("agy") }
+        AgentKind.DSH -> dshBackend.availableModels.value
+    }
+    internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
+        AgentKind.CODEX -> codexBackend.refreshStatus()
+        AgentKind.OPENCODE -> openCodeBackend.refreshStatus()
+        AgentKind.CLAUDE -> claudeAccount.refreshStatus()
+        AgentKind.DSH -> dshBackend.refreshAccountInfo()
+        AgentKind.AGY -> Unit
+    }
+    internal fun agentToastsFor(kind: AgentKind): kotlinx.coroutines.flow.Flow<String> = when (kind) {
+        AgentKind.OPENCODE -> openCodeBackend.toasts
+        AgentKind.CODEX -> codexBackend.toasts
+        AgentKind.CLAUDE -> claudeAccount.messages
+        AgentKind.DSH -> dshBackend.toasts
+        AgentKind.AGY -> kotlinx.coroutines.flow.emptyFlow()
+    }
+    internal fun replyOpenCodePermission(permissionId: String, reply: String) =
+        openCodeBackend.replyPermission(permissionId, reply)
+    internal fun replyOpenCodeNativeForm(
+        request: ai.antigem.data.agent.opencode.OpenCodeTranscript.Form,
+        content: kotlinx.serialization.json.JsonObject?,
+    ) = openCodeBackend.replyNativeForm(request, content)
+    internal fun approveClaudeToolAlways(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        optionIndex: Int,
+    ) = claudeBackend.approveToolAlways(pending, optionIndex)
+    internal fun rejectClaudeToolById(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        reason: String?,
+    ) = claudeBackend.rejectToolById(pending, reason)
+    internal fun submitClaudeChoices(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
+    ) = claudeBackend.submitChoices(pending, responses)
+    internal fun skipClaudeChoices(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+    ) = claudeBackend.skipChoices(pending)
+    internal fun respondDshApproval(eventId: String, allow: Boolean) =
+        dshBackend.respondApproval(eventId, allow = allow)
+    internal fun answerDshQuestion(
+        question: ai.antigem.protocol.dsh.DshUserQuestionRequest,
+        answers: List<ai.antigem.protocol.dsh.DshQuestionAnswer>,
+    ) = dshBackend.answerQuestion(question, answers)
+    internal fun rejectDshQuestion(question: ai.antigem.protocol.dsh.DshUserQuestionRequest) =
+        dshBackend.rejectQuestion(question)
+    internal fun startDshOfficialSignIn(autoInstallIfMissing: Boolean = false) =
+        dshBackend.startOfficialSignIn(autoInstallIfMissing = autoInstallIfMissing)
+    internal fun dismissDshAccountAlert() = dshBackend.dismissAccountAlert()
+    internal fun actOnDshActionCard(cardId: String, verb: String) = dshBackend.actOnActionCard(cardId, verb)
+    internal val dshRemoteBaseUrl get() = dshBackend.remoteBaseUrl
+    internal fun dshFileLinkOrigin(conversationId: String, messageId: String) =
+        dshBackend.fileLinkOrigin(conversationId, messageId)
+    internal fun refreshDshSlashCommands() = dshBackend.refreshSlashCommands()
+    internal suspend fun dshSessionRefCandidates(query: String) = dshBackend.sessionRefCandidates(query)
+    internal suspend fun markDshSessionUnread(sessionId: String) = dshBackend.markSessionUnread(sessionId)
+    internal fun refreshClaudeContextUsage() = claudeBackend.refreshContextUsage()
+    internal fun restartClaudeChat(id: String, onDone: (String) -> Unit) = claudeBackend.restartChat(id, onDone)
+    internal suspend fun exportOpenCodeNativeSession(id: String, sanitize: Boolean) =
+        openCodeBackend.exportNativeSession(id, sanitize)
+    internal fun codexNativeRuntimeId(conversationId: String) = codexBackend.nativeRuntimeId(conversationId)
+    internal suspend fun readCodexSessionMcpStatus(threadId: String) = codexBackend.readSessionMcpStatus(threadId)
+    internal fun setNewCodexChatCloudEnv(envId: String) = codexBackend.setNewChatCloudEnv(envId)
+    internal suspend fun captureCodexTurn(chat: Conversation, modelId: String) =
+        codexBackend.captureCodexTurn(chat, modelId)
+    internal suspend fun readCodexBackgroundTurn(
+        chat: Conversation,
+        anchor: ai.antigem.data.agent.BackgroundReadback,
+    ) = codexBackend.readBackgroundTurn(chat, anchor)
+    internal suspend fun ensureCodexThreadReadyForVoice(id: String, onThreadReady: (String) -> Unit) =
+        codexBackend.ensureThreadReadyForVoice(id, onThreadReady)
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================

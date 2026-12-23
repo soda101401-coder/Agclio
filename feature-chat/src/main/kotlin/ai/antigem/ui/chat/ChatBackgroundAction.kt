@@ -95,7 +95,7 @@ internal fun rememberChatBackgroundMenuAction(
         snapshot.startedAtMs, nativeForeground, worthChecking) { mutableStateOf<LiveBackgroundTurn?>(null) }
 
     suspend fun capture(): LiveBackgroundTurn? = if (isAcp) null
-        else viewModel.codexBackend.captureCodexTurn(chat, modelId)
+        else viewModel.captureCodexTurn(chat, modelId)
 
     fun stillFocused(): Boolean {
         val current = viewModel.currentConversation.value ?: return false
@@ -171,7 +171,7 @@ internal fun ChatBackgroundAction(
         if (!canCheck || checking || viewModel.currentConversation.value?.id != chat.id) return
         checking = true
         try {
-            val phase = withTimeoutOrNull(26_000L) { viewModel.codexBackend.readBackgroundTurn(chat, anchor) }
+            val phase = withTimeoutOrNull(26_000L) { viewModel.readCodexBackgroundTurn(chat, anchor) }
             readbackUnavailable = phase == null
             if (phase != null && viewModel.currentConversation.value?.id == chat.id) {
                 BackgroundChatTurn.recordReadback(context, original, phase)
