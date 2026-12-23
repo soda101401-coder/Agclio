@@ -377,10 +377,11 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
 }
 
 fun SessionSnapshot.toContextWindowState(): ContextWindowState {
-    if (contextState.usedTokens <= 0L && contextState.maxTokens <= 0L) {
-        return ContextWindowState.EMPTY
-    }
+    val compacting = key.provider == ProviderId.CODEX &&
+        (nativeExt.objOrNull()?.get("compacting") as? JsonPrimitive)?.booleanOrNull == true
+    if (!compacting && contextState.usedTokens <= 0L && contextState.maxTokens <= 0L) return ContextWindowState.EMPTY
     return ContextWindowState(
+        isCompacting = compacting,
         currentTokens = if (contextState.usedTokens > 0L) {
             MetricValue.exact(contextState.usedTokens.toInt(), updatedAtMs)
         } else {

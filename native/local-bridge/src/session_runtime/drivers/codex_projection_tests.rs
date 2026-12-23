@@ -212,3 +212,26 @@ fn projects_codex_approval_preview_and_available_decisions() {
     assert_eq!(approval.options[2].kind.as_deref(), Some("reject_once"));
     assert_eq!(approval.options[3].kind.as_deref(), Some("reject_always"));
 }
+
+#[test]
+fn native_compaction_started_and_terminal_events_keep_status_truthful() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thread").unwrap();
+    let other = SessionKey::validated("other", ProviderId::Codex, "thread").unwrap();
+    let notify = |method: &str, mut params: Value| {
+        params["threadId"] = json!("thread");
+        project_codex_bridge_frame(&store, "default", &json!({
+            "type": "bridge_line", "payload": {"method": method, "params": params}
+        }));
+    };
+    notify("item/started", json!({"turnId":"t","item":{"id":"compact","type":"contextCompaction"}}));
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["compacting"], true);
+    notify("item/completed", json!({"turnId":"t","item":{"id":"compact","type":"contextCompaction"}}));
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["compacting"], false);
+
+    notify("item/started", json!({"turnId":"t","item":{"id":"compact2","type":"contextCompaction"}}));
+    notify("turn/completed", json!({"turn":{"id":"t","status":"failed"}}));
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["compacting"], false);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Error);
+    assert!(store.snapshot(&other).is_none());
+}

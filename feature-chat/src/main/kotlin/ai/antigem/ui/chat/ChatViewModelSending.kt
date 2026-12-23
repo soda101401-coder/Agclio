@@ -204,31 +204,6 @@ private fun ChatViewModel.submitPreparedMessage(
     ).also { onOutcome?.invoke(it) }
 }
 
-internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null) {
-    fun declined() {
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(ai.antigem.core.resources.R.string.context_compact_not_sent))
-    }
-    if (target == null || !target.enabled || target != currentCompact()) return declined()
-    val origin = currentSendOrigin()
-    if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
-        origin.paseo || origin.attachmentIds.isNotEmpty() ||
-        origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) == null } == true) {
-        return declined()
-    }
-    if (checkSendOrigin(origin) != null) return
-    // Dedicated action: do not consume a draft, expand a shortcut, or attach staged files/history.
-    val accepted = runCatching {
-        if (target.provider != null) {
-            acpBackend.requestContextCompaction(target.id, target.session) { declined() }
-        } else if (target.hubScope != null) {
-            agyBackend.requestContextCompaction(target.hubScope) { declined() }
-        } else {
-            backendRegistry.backendOf(target.agent).sendMessageWithReceipt("/compact", onNotSent = { declined() }) {}
-        }
-    }.getOrDefault(false)
-    if (accepted) onSubmitted?.invoke() else declined()
-}
-
 internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
     if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
@@ -330,6 +305,11 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
+    if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
+        batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true) &&
+        backendRegistry.backendOf(AgentKind.CODEX) is ai.antigem.data.session.RustAgentChatBackend) {
+        return if (requestContextCompact(currentCompact())) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
+    }
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)

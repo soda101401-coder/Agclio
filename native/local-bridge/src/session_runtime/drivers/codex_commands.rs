@@ -425,36 +425,14 @@ impl ProviderDriver for CodexDriver {
         &'a self,
         ctx: &'a DriverContext,
         key: &'a SessionKey,
-        mut params: Value,
+        _params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            if !params.is_object() {
-                params = json!({});
-            }
-            params["threadId"] = json!(key.conversation_id);
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Running,
-                        active_turn_id: None,
-                        status_text: Some("Compacting context".to_owned()),
-                        error: None,
-                    },
-                },
-            );
-            let reply = self
-                .rpc(ctx, "thread/compact/start", params, Duration::from_secs(60))
-                .await?;
-            if let Err(err) = extract_rpc_result(&reply) {
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState::default(),
-                    },
-                );
-                return Err(err);
-            }
+            let reply = self.rpc(ctx, "thread/compact/start",
+                json!({"threadId": key.conversation_id}), Duration::from_secs(60)).await?;
+            // An empty native response only acknowledges the request. The
+            // existing contextCompaction and token-usage events own UI state.
+            extract_rpc_result(&reply)?;
             Ok(reply)
         })
     }

@@ -284,3 +284,32 @@ async fn codex_edit_does_not_fall_back_to_count_based_rollback() {
     let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
     assert!(driver.native_action(&ctx, &key, history::EDIT_ACTION, json!({"messageId":"u"})).await.is_err());
 }
+
+#[tokio::test]
+async fn compact_dispatch_never_synthesizes_running_or_clears_a_live_turn() {
+    let key = SessionKey::validated("profile-a", ProviderId::Codex, "thread").unwrap();
+    let store = SessionStore::new();
+    let mut snapshot = SessionSnapshot::empty(key.clone());
+    snapshot.run_state.phase = RunPhase::Running;
+    snapshot.run_state.active_turn_id = Some("original-turn".to_owned());
+    let previous_revision = store.replace_snapshot(snapshot).revision;
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reject = fail.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        assert_eq!(method, "thread/compact/start");
+        assert_eq!(params, json!({"threadId":"thread"}));
+        if reject.load(std::sync::atomic::Ordering::SeqCst) {
+            json!({"success":false,"error":"native rejected request"})
+        } else {
+            json!({"success":true,"result":{}})
+        }
+    }), None), store.clone());
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+
+    driver.compact_session(&ctx, &key, json!({"threadId":"foreign","text":"/compact"})).await.unwrap();
+    fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(driver.compact_session(&ctx, &key, json!({})).await.is_err());
+    let retained = store.snapshot(&key).unwrap();
+    assert_eq!(retained.revision, previous_revision);
+    assert_eq!(retained.run_state.active_turn_id.as_deref(), Some("original-turn"));
+}

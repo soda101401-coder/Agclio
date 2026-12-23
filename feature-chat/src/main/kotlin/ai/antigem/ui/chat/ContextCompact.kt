@@ -4,9 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpSessionState
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.SlashCommandsCache
+import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -14,6 +16,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
+import android.app.Application
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -94,6 +97,37 @@ internal fun ChatViewModel.currentCompact(): ContextCompact? {
             activeContextState.value.isCompacting || attachments.value.isNotEmpty() || isUploadingAttachment.value,
         controls = if (conv.acpProvider != null) acpBackend.controls(conv.id) else null,
         acp = acpBackend.sessions.value[conv.id], hubScope = hubScope)
+}
+
+internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null): Boolean {
+    fun declined(): Boolean {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.context_compact_not_sent))
+        return false
+    }
+    if (target == null || !target.enabled || target != currentCompact()) return declined()
+    val origin = currentSendOrigin()
+    if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
+        origin.paseo || origin.attachmentIds.isNotEmpty() ||
+        origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) == null } == true) {
+        return declined()
+    }
+    if (checkSendOrigin(origin) != null) return false
+    // Dedicated action: do not consume a draft, expand a shortcut, or attach staged files/history.
+    val accepted = runCatching {
+        if (target.provider != null) {
+            acpBackend.requestContextCompaction(target.id, target.session) { declined() }
+        } else if (target.hubScope != null) {
+            agyBackend.requestContextCompaction(target.hubScope) { declined() }
+        } else {
+            val backend = backendRegistry.backendOf(target.agent)
+            if (target.agent == AgentKind.CODEX && backend is RustAgentChatBackend) {
+                backend.compactConversation(target.id, onFailure = { declined() })
+            } else backend.sendMessageWithReceipt("/compact", onNotSent = { declined() }) {}
+        }
+    }.getOrDefault(false)
+    if (!accepted) return declined()
+    onSubmitted?.invoke()
+    return true
 }
 
 @Composable

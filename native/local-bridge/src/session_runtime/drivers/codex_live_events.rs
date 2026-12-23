@@ -103,6 +103,9 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 RunState::default()
             };
             store.apply_delta(&key, SessionDelta::RunStateChanged { run_state });
+            if store.inspect_snapshot(&key, |s| s.native_ext["compacting"] == true) == Some(true) {
+                store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"compacting": false}) });
+            }
         }
         "error" => {
             if params["willRetry"].as_bool() == Some(true)
@@ -416,17 +419,6 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     patch: json!({ "compacting": false }),
                 },
             );
-            if store
-                .snapshot(&key)
-                .is_some_and(|s| s.run_state.phase == RunPhase::Running && s.run_state.active_turn_id.is_none())
-            {
-                store.apply_delta(
-                    &key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState::default(),
-                    },
-                );
-            }
         }
         "hook/started" | "hook/completed" => {
             let hook_id = params["hookId"]
