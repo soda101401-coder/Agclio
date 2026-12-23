@@ -67,12 +67,9 @@ struct Session {
     events: VecDeque<(u64, Utf8Bytes)>,
     event_bytes: usize,
     calls: BTreeMap<u64, (String, Option<String>, oneshot::Sender<Value>)>,
-    pending: BTreeMap<String, (Value, Value)>,
+    pending: BTreeMap<String, requests::NativeRequest>,
     reply_writes: usize,
     turns: idle::TurnGate,
-    // Keep correlation for replies admitted to the writer, without presenting
-    // them as pending or permitting a second answer.
-    answered: VecDeque<(Value, String)>,
     subscribed: BTreeSet<String>,
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
     login_start: Option<Value>,
@@ -88,32 +85,7 @@ impl Session {
         (self.buffer_start()..=self.next_seq).contains(&since)
     }
 
-    fn pending_snapshot(&self) -> Vec<&Value> {
-        let mut pending: Vec<&Value> = self.pending.values().map(|(_, value)| value).collect();
-        pending.sort_by_key(|value| value["seq"].as_u64().unwrap_or(0));
-        pending
-    }
 
-    fn take_reply(&mut self, key: &str) -> Option<Value> {
-        let (id, _) = self.pending.remove(key)?;
-        self.answered.push_back((id.clone(), key.to_owned()));
-        // Bounded correlation history; no user data or reply payload is retained.
-        while self.answered.len() > 128 {
-            self.answered.pop_front();
-        }
-        Some(id)
-    }
-
-    fn resolve_request(&mut self, id: &Value) -> Option<String> {
-        if let Some(key) = self.pending.iter()
-            .find(|(_, (pending_id, _))| pending_id == id)
-            .map(|(key, _)| key.clone()) {
-            self.pending.remove(&key);
-            return Some(key);
-        }
-        let position = self.answered.iter().position(|(answered_id, _)| answered_id == id)?;
-        self.answered.remove(position).map(|(_, key)| key)
-    }
 }
 
 fn thread_id(value: &Value) -> Option<&str> {
@@ -390,7 +362,6 @@ impl Codex {
                 session.exit_reason = reason;
                 session.calls.clear();
                 session.pending.clear();
-                session.answered.clear();
                 session.subscribed.clear();
                 session.login_start = None;
                 let frame = receiver.state_frame(&session, "exited", reason);
@@ -656,15 +627,9 @@ impl Codex {
                 });
                 return;
             }
-            let key = format!("r{}-{seq}", self.generation);
-            frame["key"] = json!(key);
-            let pending = json!({
-                "key": key, "method": method, "params": value["params"], "seq": seq,
-            });
-            session.pending.insert(key, (id.clone(), pending));
+            frame["key"] = json!(session.record_request(self.generation, seq, id, &value));
         } else if method == "serverRequest/resolved" {
-            let id = &value["params"]["requestId"];
-            if let Some(key) = session.resolve_request(id) {
+            if let Some(key) = session.resolve_request(&value["params"]) {
                 frame["key"] = json!(key);
             }
         } else if method == "account/login/completed" {
@@ -839,41 +804,6 @@ impl Codex {
     pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<Utf8Bytes> {
         self.events.subscribe()
     }
-
-    pub(crate) async fn pending_requests(&self) -> Vec<Value> {
-        let session = self.inner.lock().await;
-        session.pending_snapshot().into_iter().cloned().collect()
-    }
-
-    pub(crate) async fn reply_request(&self, key: String, result: Option<Value>, error: Option<Value>) -> Value {
-        let (field, value) = match (result, error) {
-            (Some(value), None) => ("result", value),
-            (None, Some(value)) if value.is_object() => ("error", value),
-            _ => return json!({"success": false, "error": "Expected result or error"}),
-        };
-        let codex = self.clone();
-        // Admission and transport form one owned operation. Dropping the HTTP
-        // connection cannot strand an approval between removal and write.
-        let sent = tokio::spawn(async move {
-            let id = {
-                let mut session = codex.inner.lock().await;
-                let Some(id) = session.take_reply(&key) else {
-                    return failed("Unknown Codex request");
-                };
-                session.reply_writes += 1;
-                id
-            };
-            let mut frame = json!({"id": id});
-            frame[field] = value;
-            let write_result = codex.write(&frame).await;
-            codex.inner.lock().await.reply_writes -= 1;
-            match write_result {
-                Ok(()) => json!({"success": true}),
-                Err(_) => failed("Could not reply to Codex app-server"),
-            }
-        }).await;
-        sent.unwrap_or_else(|_| failed("Codex reply operation stopped"))
-    }
 }
 
 async fn reply(
@@ -885,6 +815,7 @@ async fn reply(
         codex
             .reply_request(
                 key,
+                None,
                 body.get("result").cloned(),
                 body.get("error").cloned(),
             )
@@ -941,4 +872,5 @@ async fn websocket(
 #[cfg(test)]
 mod subscription_tests;
 mod idle;
+pub(crate) mod requests;
 pub(crate) mod session_routes;

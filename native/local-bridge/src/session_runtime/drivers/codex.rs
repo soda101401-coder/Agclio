@@ -1,7 +1,8 @@
 //! Codex ProviderDriver backed directly by the native Rust Codex stdio host.
 
 use super::codex_projection::{
-    build_codex_snapshot, extract_config_options, merge_config_options, project_codex_bridge_frame,
+    build_codex_snapshot, extract_config_options, merge_config_options, project_owned_codex_frame,
+    publish_codex_resume,
 };
 use crate::{
     codex_attachment, codex_host,
@@ -112,6 +113,7 @@ impl CodexDriver {
             }
         }
         let mut rx = codex.subscribe_events();
+        let requests = codex.native_requests();
         let store = self.store.clone();
         let profile = codex.profile().to_owned();
         let attached = self.attached_generations.clone();
@@ -120,7 +122,7 @@ impl CodexDriver {
                 match rx.recv().await {
                     Ok(raw) => {
                         if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
-                            project_codex_bridge_frame(&store, &profile, &frame);
+                            project_owned_codex_frame(&store, &profile, &requests, &frame).await;
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -543,9 +545,13 @@ fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
     if reply["success"] == true {
         Ok(&reply["result"])
     } else {
-        Err(DriverError::internal(
-            reply["error"].as_str().unwrap_or("Codex RPC failed"),
-        ))
+        let mut error = DriverError::internal(reply["error"].as_str().unwrap_or("Codex RPC failed"));
+        error.outcome = match reply["outcome"].as_str() {
+            Some("notDispatched") => Some("notDispatched"),
+            Some("unknown") => Some("unknown"),
+            _ => None,
+        };
+        Err(error)
     }
 }
 

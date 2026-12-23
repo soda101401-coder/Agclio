@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 pub(crate) fn build_codex_snapshot(
     key: &SessionKey,
     result: &Value,
-    pending: &[Value],
 ) -> SessionSnapshot {
     let mut snapshot = SessionSnapshot::empty(key.clone());
     let turns = result["thread"]["turns"]
@@ -63,17 +62,6 @@ pub(crate) fn build_codex_snapshot(
             }
         }
     }
-    for req in pending {
-        let req_thread = req["payload"]["params"]["threadId"].as_str();
-        if req_thread == Some(key.conversation_id.as_str()) {
-            if let Some(item) = parse_pending_approval(req) {
-                snapshot.pending_approvals.push(item);
-            }
-        }
-    }
-    if !snapshot.pending_approvals.is_empty() {
-        snapshot.run_state.phase = RunPhase::WaitingApproval;
-    }
     let settings_src = if result["thread"].is_object() {
         &result["thread"]
     } else {
@@ -85,6 +73,26 @@ pub(crate) fn build_codex_snapshot(
     }
     snapshot.config_options = cfg;
     snapshot
+}
+
+pub(crate) async fn publish_codex_resume(
+    store: &SessionStore,
+    requests: &crate::codex_stdio::requests::NativeRequests,
+    mut snapshot: SessionSnapshot,
+) -> Option<SessionSnapshot> {
+    let thread = snapshot.key.conversation_id.clone();
+    requests.with_open(&thread, |running, open| {
+        if !running {
+            return None;
+        }
+        snapshot.pending_approvals = open.into_iter().filter_map(|req| {
+            Some(codex_approval(req["key"].as_str()?, req["method"].as_str()?, &req["params"]))
+        }).collect();
+        if !snapshot.pending_approvals.is_empty() {
+            snapshot.run_state.phase = RunPhase::WaitingApproval;
+        }
+        Some(store.replace_snapshot(snapshot))
+    }).await.flatten()
 }
 
 fn upsert_tool_dedup(tools: &mut Vec<ToolRecord>, incoming: ToolRecord) {
@@ -519,20 +527,18 @@ pub(crate) fn merge_config_options(store: &SessionStore, key: &SessionKey, updat
     );
 }
 
-pub(crate) fn parse_pending_approval(frame: &Value) -> Option<ApprovalItem> {
-    let request_id = frame["requestKey"].as_str()?.to_owned();
-    let method = frame["payload"]["method"].as_str().unwrap_or("approval");
-    Some(ApprovalItem {
-        request_id,
+fn codex_approval(request_id: &str, method: &str, params: &Value) -> ApprovalItem {
+    ApprovalItem {
+        request_id: request_id.to_owned(),
         kind: method.to_owned(),
         title: method.to_owned(),
-        payload: frame["payload"]["params"].clone(),
-    })
+        payload: params.clone(),
+    }
 }
 
 #[path = "codex_live_events.rs"]
 mod live;
-pub(crate) use live::project_codex_bridge_frame;
+pub(crate) use live::{project_codex_bridge_frame, project_owned_codex_frame};
 
 #[cfg(test)]
 #[path = "codex_projection_tests.rs"]

@@ -22,20 +22,25 @@ fn replay_requires_a_cursor_in_the_retained_sequence_range() {
 }
 
 #[test]
-fn pending_requests_follow_native_sequence_and_replies_remain_correlated() {
+fn pending_requests_follow_native_sequence_and_typed_thread_owner() {
     let mut state = Session::default();
-    state.pending.insert("r1-10".into(), (json!("id10"), json!({"seq": 10})));
-    state.pending.insert("r1-2".into(), (json!(2), json!({"seq": 2})));
+    let a = json!({"method":"item/tool/requestUserInput","params":{"threadId":"a"}});
+    let b = json!({"method":"item/fileChange/requestApproval","params":{"threadId":"b"}});
+    assert_eq!(state.record_request(1, 10, &json!("2"), &b), "r1-10");
+    assert_eq!(state.record_request(1, 2, &json!(2), &a), "r1-2");
     let pending = state.pending_snapshot();
     assert_eq!(pending[0]["seq"], 2);
     assert_eq!(pending[1]["seq"], 10);
-    assert_eq!(state.take_reply("r1-2"), Some(json!(2)));
-    assert!(state.take_reply("r1-2").is_none());
+    assert!(state.take_reply("r1-2", Some("b")).is_none());
+    assert_eq!(state.take_reply("r1-2", Some("a")), Some(json!(2)));
+    assert!(state.take_reply("r1-2", Some("a")).is_none());
+    assert_eq!(state.record_request(1, 20, &json!(2), &a), "r1-2");
     assert_eq!(state.pending_snapshot().len(), 1);
-    assert_eq!(state.resolve_request(&json!(2)).as_deref(), Some("r1-2"));
-    assert!(state.resolve_request(&json!(2)).is_none());
-    assert_eq!(state.resolve_request(&json!("id10")).as_deref(), Some("r1-10"));
-    assert!(state.pending_snapshot().is_empty());
+    assert!(state.resolve_request(&json!({"threadId":"b","requestId":2})).is_none());
+    assert!(state.resolve_request(&json!({"threadId":"a","requestId":"2"})).is_none());
+    assert_eq!(state.resolve_request(&json!({"threadId":"a","requestId":2})).as_deref(), Some("r1-2"));
+    assert_eq!(state.resolve_request(&json!({"threadId":"b","requestId":"2"})).as_deref(), Some("r1-10"));
+    assert!(state.pending.is_empty());
 }
 
 #[test]
@@ -226,15 +231,15 @@ async fn idle_eviction_keeps_other_threads_approvals_and_questions_until_settled
     assert!(!pending.stop_if_idle().await.unwrap());
     assert!(idle.stop_if_idle().await.unwrap());
     assert!(!*pending.stop_requested.borrow());
-    pending.receive(json!({"method":"serverRequest/resolved","params":{"requestId":7}})).await;
+    pending.receive(json!({"method":"serverRequest/resolved","params":{"threadId":"bg","requestId":7}})).await;
     assert!(!pending.stop_if_idle().await.unwrap());
-    pending.receive(json!({"method":"serverRequest/resolved","params":{"requestId":8}})).await;
+    pending.receive(json!({"method":"serverRequest/resolved","params":{"threadId":"other","requestId":8}})).await;
     assert!(pending.stop_if_idle().await.unwrap());
     assert!(*pending.stop_requested.borrow());
 }
 
 #[tokio::test]
-async fn idle_eviction_waits_for_reply_but_not_completed_correlation_history() {
+async fn idle_eviction_waits_for_native_resolution_after_reply() {
     for decision in ["accept", "decline", "broken-pipe"] {
         let mut codex = test_codex();
         codex.reaped = watch::channel(true).1;
@@ -252,7 +257,7 @@ async fn idle_eviction_waits_for_reply_but_not_completed_correlation_history() {
         };
         let answer = tokio::spawn(reply(Extension(codex.clone()), Path(key), Json(json!({"result":{"decision":decision}}))));
         tokio::time::timeout(Duration::from_secs(2), async {
-            while !codex.inner.lock().await.pending.is_empty() {
+            while !codex.inner.lock().await.pending_snapshot().is_empty() {
                 tokio::task::yield_now().await;
             }
         }).await.unwrap();
@@ -264,7 +269,9 @@ async fn idle_eviction_waits_for_reply_but_not_completed_correlation_history() {
             codex.writer.lock().await.take();
             assert!(process.wait().await.unwrap().success());
         }
-        assert!(!codex.inner.lock().await.answered.is_empty());
+        assert!(!codex.stop_if_idle().await.unwrap());
+        assert!(codex.inner.lock().await.pending_snapshot().is_empty());
+        codex.receive(json!({"method":"serverRequest/resolved","params":{"threadId":"bg","requestId":7}})).await;
         assert!(codex.stop_if_idle().await.unwrap());
     }
 }
@@ -282,4 +289,47 @@ async fn idle_retirement_preserves_turn_after_rpc_acknowledgement() {
     server.receive(json!({"method": "turn/completed",
         "params": {"threadId": "history", "turn": {"id": "current"}}})).await;
     assert!(server.stop_if_idle().await.unwrap());
+}
+
+
+#[tokio::test]
+async fn pending_restore_and_lagged_events_share_one_native_order() {
+    use crate::session_runtime::{
+        drivers::codex_projection::{build_codex_snapshot, project_owned_codex_frame, publish_codex_resume},
+        store::SessionStore,
+        types::{ProviderId, SessionKey},
+    };
+    let codex = test_codex();
+    let requests = codex.native_requests();
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thread").unwrap();
+    let mut events = codex.subscribe_events();
+    let add = |id| json!({"id":id,"method":"item/tool/requestUserInput","params":{"threadId":"thread"}});
+    let resolve = |id| json!({"method":"serverRequest/resolved","params":{"threadId":"thread","requestId":id}});
+    let parse = |raw: Utf8Bytes| serde_json::from_str::<Value>(raw.as_str()).unwrap();
+
+    codex.receive(add(11)).await;
+    let old_add = parse(events.recv().await.unwrap());
+    project_owned_codex_frame(&store, "default", &requests, &old_add).await;
+    assert_eq!(store.snapshot(&key).unwrap().pending_approvals.len(), 1);
+    // History was materialized while the old request was still pending.
+    let history = build_codex_snapshot(&key, &json!({"thread":{"id":"thread"}}));
+    codex.receive(resolve(11)).await;
+    let old_end = parse(events.recv().await.unwrap());
+    codex.receive(add(12)).await;
+    let new_add = parse(events.recv().await.unwrap());
+    // This stale pair can be received after a snapshot has already captured
+    // the new request; neither replay may alter ownership or publish a duplicate.
+    let resumed = publish_codex_resume(&store, &requests, history).await.unwrap();
+    for stale in [&old_add, &old_end, &new_add] {
+        project_owned_codex_frame(&store, "default", &requests, stale).await;
+    }
+    let projected = store.snapshot(&key).unwrap();
+    assert_eq!(resumed.revision, projected.revision);
+    assert_eq!(projected.pending_approvals.len(), 1);
+    assert_eq!(Some(projected.pending_approvals[0].request_id.as_str()), new_add["key"].as_str());
+    codex.receive(resolve(12)).await;
+    let new_end = parse(events.recv().await.unwrap());
+    project_owned_codex_frame(&store, "default", &requests, &new_end).await;
+    assert!(store.snapshot(&key).unwrap().pending_approvals.is_empty());
 }

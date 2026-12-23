@@ -95,17 +95,20 @@ impl ProviderDriver for CodexDriver {
                 params = json!({});
             }
             params["threadId"] = json!(key.conversation_id);
-            let reply = self
-                .rpc(ctx, "thread/resume", params, Duration::from_secs(60))
-                .await?;
+            #[cfg(test)]
+            if let CodexSource::Mock(handler, _) = &self.source {
+                let reply = handler("thread/resume", params);
+                return Ok(self.store.replace_snapshot(build_codex_snapshot(key, extract_rpc_result(&reply)?)));
+            }
+            let codex = self.resolve_codex(ctx)?;
+            let reply = codex.dispatch("thread/resume".to_owned(), params, Duration::from_secs(60)).await;
             let result = extract_rpc_result(&reply)?;
-            let pending = match &self.source {
-                #[cfg(test)]
-                CodexSource::Mock(_, _) => Vec::new(),
-                _ => self.resolve_codex(ctx)?.pending_requests().await,
-            };
-            let snapshot = build_codex_snapshot(key, result, &pending);
-            Ok(self.store.replace_snapshot(snapshot))
+            if result["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
+                return Err(DriverError::internal("Codex resumed an unexpected thread"));
+            }
+            let snapshot = build_codex_snapshot(key, result);
+            publish_codex_resume(&self.store, &codex.native_requests(), snapshot).await
+                .ok_or_else(|| DriverError::unavailable("Codex app-server stopped during resume"))
         })
     }
 
@@ -132,37 +135,11 @@ impl ProviderDriver for CodexDriver {
             params["threadId"] = json!(key.conversation_id);
             params["input"] = Value::Array(inputs);
             apply_permission_overrides(&mut params, true)?;
-            self.store.apply_delta(
-                key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Starting,
-                        active_turn_id: None,
-                        status_text: Some("Starting turn".to_owned()),
-                        error: None,
-                    },
-                },
-            );
+            // Only native turn notifications may change the run state; the RPC
+            // can fail before dispatch or return after the native turn has ended.
             let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
             let reply = self.rpc(ctx, "turn/start", params, limit).await?;
-            if reply["success"] != true {
-                let err_msg = reply["error"]
-                    .as_str()
-                    .unwrap_or("Codex turn/start failed")
-                    .to_owned();
-                self.store.apply_delta(
-                    key,
-                    SessionDelta::RunStateChanged {
-                        run_state: RunState {
-                            phase: RunPhase::Error,
-                            active_turn_id: None,
-                            status_text: None,
-                            error: Some(err_msg.clone()),
-                        },
-                    },
-                );
-                return Err(DriverError::internal(err_msg));
-            }
+            extract_rpc_result(&reply)?;
             Ok(reply)
         })
     }
@@ -222,22 +199,14 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let codex = self.resolve_codex(ctx)?;
-            let reply = codex
-                .reply_request(request_id.to_owned(), result, error)
-                .await;
-            if reply["success"] != true {
-                return Err(DriverError::bad_request(
-                    reply["error"]
-                        .as_str()
-                        .unwrap_or("Codex approval reply rejected"),
-                ));
+            let reply = codex.reply_request(
+                request_id.to_owned(), Some(key.conversation_id.clone()), result, error,
+            ).await;
+            if reply["outcome"].as_str() == Some("notDispatched") {
+                return Err(DriverError::bad_request(reply["error"].as_str().unwrap_or("Codex reply not sent")));
             }
-            self.store.apply_delta(
-                key,
-                SessionDelta::ApprovalResolved {
-                    request_id: request_id.to_owned(),
-                },
-            );
+            extract_rpc_result(&reply)?;
+            // The write acknowledgement does not settle the native request.
             Ok(reply)
         })
     }

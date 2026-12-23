@@ -1,11 +1,48 @@
 use super::*;
+use crate::codex_stdio::requests::NativeRequests;
+
+pub(crate) async fn project_owned_codex_frame(
+    store: &SessionStore,
+    profile: &str,
+    requests: &NativeRequests,
+    frame: &Value,
+) {
+    let data = &frame["data"];
+    let resolved = data["method"].as_str() == Some("serverRequest/resolved");
+    if let Some(request_id) = frame["key"].as_str() {
+        let Some(thread_id) = data["params"]["threadId"].as_str()
+            .or_else(|| data["params"]["thread"]["id"].as_str())
+        else { return; };
+        let Ok(key) = SessionKey::validated(profile, ProviderId::Codex, thread_id) else { return; };
+        let _ = requests.with_open(thread_id, |running, open| {
+            let native = open.into_iter().find(|req| req["key"].as_str() == Some(request_id));
+            let projected = store.snapshot(&key).is_some_and(|snapshot|
+                snapshot.pending_approvals.iter().any(|approval| approval.request_id == request_id));
+            if resolved {
+                if native.is_none() && projected {
+                    store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: request_id.to_owned() });
+                }
+            } else if let Some(req) = native.filter(|_| running && !projected) {
+                if let Some(method) = req["method"].as_str() {
+                    let approval = codex_approval(request_id, method, &req["params"]);
+                    store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
+                }
+            }
+        }).await;
+        return;
+    }
+    project_codex_bridge_frame(store, profile, frame);
+}
 
 /// Projects a raw `bridge_line` frame from `codex_stdio` directly into `SessionStore`.
 pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &Value) {
     if frame["type"].as_str() != Some("bridge_line") {
         return;
     }
-    let payload = &frame["payload"];
+    let (payload, request_key) = match frame.get("data") {
+        Some(data) => (data, frame["key"].as_str()),
+        None => (&frame["payload"], frame["requestKey"].as_str()),
+    };
     let Some(method) = payload["method"].as_str() else {
         return;
     };
@@ -21,9 +58,12 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
         return;
     };
 
-    if let Some(approval) = parse_pending_approval(frame) {
-        store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
-        return;
+    if method != "serverRequest/resolved" {
+        if let Some(request_id) = request_key {
+            let approval = codex_approval(request_id, method, params);
+            store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
+            return;
+        }
     }
 
     match method {
@@ -424,10 +464,9 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             );
         }
         "serverRequest/resolved" => {
-            if let Some(request_id) = params["requestKey"]
-                .as_str()
-                .or_else(|| params["requestId"].as_str())
-            {
+            if let Some(request_id) = request_key.or_else(||
+                frame.get("data").is_none().then(|| params["requestKey"].as_str()).flatten()
+            ) {
                 store.apply_delta(
                     &key,
                     SessionDelta::ApprovalResolved {
