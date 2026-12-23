@@ -1,0 +1,123 @@
+package ai.antigem.data.agent.team
+
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionAttachment
+import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.SessionSnapshot
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/** An ACP child is a Rust-owned session on exactly one acquired native execution. */
+internal class AcpTeamNativeWire(
+    private val client: AgclioSessionClient,
+    private val dispatch: TeamControlClient,
+    private val profile: String,
+    private val providerId: String,
+    private val runtimeId: String,
+    private val cwd: String,
+    executionId: String,
+    private val isCurrent: () -> Boolean,
+) {
+    private val headers = mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to executionId)
+
+    private fun requireCurrent(key: SessionKey? = null) {
+        check(isCurrent()) { "ACP team owner has changed" }
+        check(key == null || (key.profile == profile && key.provider == ProviderId.ACP)) {
+            "ACP team session belongs to a different owner"
+        }
+    }
+
+    suspend fun create(mcpServers: JsonArray): SessionSnapshot {
+        requireCurrent()
+        val created = client.createSession(profile, ProviderId.ACP, buildJsonObject {
+            put("providerId", providerId)
+            put("runtimeId", runtimeId)
+            put("cwd", cwd)
+            put("executionId", headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER))
+            if (mcpServers.isNotEmpty()) put("mcpServers", mcpServers)
+        }, extraHeaders = headers).getOrThrow()
+        requireSnapshot(created, created.key)
+        return created
+    }
+
+    suspend fun selectModel(initial: SessionSnapshot, modelId: String) {
+        if (modelId.isBlank() || initial.selectedModel() == modelId) return
+        requireSnapshot(initial, initial.key)
+        val option = initial.configOptions.firstOrNull { it.category == "model" }
+        val nativeModels = (initial.nativeExt as? JsonObject)?.get("models") as? JsonObject
+        val advertised = if (option != null) {
+            option.choices.any { value ->
+                when (value) {
+                    is JsonPrimitive -> value.contentOrNull == modelId
+                    is JsonObject -> value.scalar("value") == modelId || value.scalar("id") == modelId
+                    else -> false
+                }
+            }
+        } else {
+            (nativeModels?.get("availableModels") as? JsonArray).orEmpty()
+                .any { (it as? JsonObject)?.scalar("modelId") == modelId }
+        }
+        check(advertised) { "The selected model is not advertised by this ACP session" }
+        client.setConfig(initial.key, buildJsonObject {
+            if (option != null) {
+                put("configId", option.id)
+                put("value", modelId)
+            } else put("modelId", modelId)
+        }, headers).getOrThrow()
+        check(snapshot(initial.key).selectedModel() == modelId) { "ACP did not confirm the selected model" }
+    }
+
+    private fun SessionSnapshot.selectedModel(): String? =
+        (configOptions.firstOrNull { it.category == "model" }?.value as? JsonPrimitive)?.contentOrNull
+            ?: ((nativeExt as? JsonObject)?.get("models") as? JsonObject)?.scalar("currentModelId")
+
+    suspend fun snapshot(key: SessionKey): SessionSnapshot {
+        requireCurrent(key)
+        return client.snapshot(key, headers).getOrThrow().also { requireSnapshot(it, key) }
+    }
+
+    suspend fun open(key: SessionKey) = client.openStream(
+        key.also(::requireCurrent),
+        extraHeaders = headers,
+    )
+
+    fun belongsTo(snapshot: SessionSnapshot, key: SessionKey): Boolean =
+        isCurrent() && snapshot.key == key && key.profile == profile && key.provider == ProviderId.ACP &&
+            (snapshot.nativeExt as? JsonObject)?.matchesExecution() == true
+
+    suspend fun send(key: SessionKey, prompt: String, attachments: List<SessionAttachment>, steer: Boolean) =
+        dispatch.dispatchSend(
+            key = key.also(::requireCurrent),
+            executionId = headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER),
+            input = JsonPrimitive(prompt),
+            attachments = attachments,
+            params = buildJsonObject { if (steer) put("steer", true) },
+        ).getOrThrow().also { requireCurrent(key) }
+
+    suspend fun cancel(key: SessionKey): Boolean {
+        requireCurrent(key)
+        val receipt = dispatch.dispatchCancel(key, headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER)).getOrThrow()
+        requireCurrent(key)
+        return ((receipt as? JsonObject)?.get("cancelRequested") as? JsonPrimitive)?.booleanOrNull == true
+    }
+
+    private fun requireSnapshot(snapshot: SessionSnapshot, key: SessionKey) {
+        requireCurrent(key)
+        check(key.conversationId.isNotBlank() && belongsTo(snapshot, key)) {
+            "ACP team session returned an unexpected native owner"
+        }
+    }
+
+    private fun JsonObject.matchesExecution() =
+        scalar("acpProvider") == providerId && scalar("runtimeId") == runtimeId && scalar("cwd") == cwd &&
+            scalar("executionId") == headers[AgclioSessionClient.INSTANCE_ID_HEADER]
+
+    private fun JsonObject.scalar(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull
+}

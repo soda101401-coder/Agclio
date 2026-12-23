@@ -55,9 +55,14 @@ type Reply = (StatusCode, Json<Value>);
 
 pub(super) async fn bind(State(host): State<Host>, Json(req): Json<Bind>) -> Reply {
     match bind_child(host, req).await {
-        Ok(execution_id) => (
+        Ok(receipt) => (
             StatusCode::OK,
-            Json(json!({"success":true,"executionId":execution_id})),
+            Json(json!({
+                "success": true,
+                "executionId": receipt.execution_id,
+                "supportsHttpMcp": receipt.supports_http_mcp,
+                "supportsSteering": receipt.supports_steering,
+            })),
         ),
         Err(error) => (
             if error.kind() == io::ErrorKind::InvalidInput {
@@ -79,7 +84,13 @@ impl Drop for StopOnDrop {
     }
 }
 
-async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
+struct BindReceipt {
+    execution_id: String,
+    supports_http_mcp: bool,
+    supports_steering: bool,
+}
+
+async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
     let Bind {
         launch,
         provider_id,
@@ -170,7 +181,8 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
         initialization: initialized.as_object().cloned().unwrap_or_default(),
     };
     let owner = channel.native.as_ref().expect("native channel");
-    owner.steering_supported.store(caps.supports_steering_extension(), Ordering::Relaxed);
+    let supports_steering = caps.supports_steering_extension();
+    owner.steering_supported.store(supports_steering, Ordering::Relaxed);
     *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(caps.to_provider_capabilities());
     owner.ready.store(true, Ordering::Release);
@@ -191,7 +203,11 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<String> {
         }
     }
     cleanup.0 = None;
-    Ok(execution_id)
+    Ok(BindReceipt {
+        execution_id,
+        supports_http_mcp: caps.supports_http_mcp(),
+        supports_steering,
+    })
 }
 
 async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Result<Value> {

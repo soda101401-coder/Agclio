@@ -29,6 +29,7 @@ class TeamControlClient(
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
     private val requestAuthorizer: (suspend (Request) -> Request)? = null,
     httpClient: OkHttpClient? = null,
+    readTimeoutSeconds: Long = 60,
 ) {
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
@@ -37,7 +38,7 @@ class TeamControlClient(
     private val http: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()
         .proxy(Proxy.NO_PROXY)
         .retryOnConnectionFailure(false)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
         .build()
 
     private fun baseUrl(): String = baseUrlProvider().trimEnd('/')

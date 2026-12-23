@@ -1,0 +1,153 @@
+package ai.antigem.data.agent.team
+
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.domain.model.AgentKind
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Native runtime capabilities advertised per provider/profile so caller models can select
+ * compatible specialists and TeamOrchestrator can preflight or degrade delivery cleanly.
+ */
+data class TeamProviderCapabilities(
+    val supportsReadOnly: Boolean = true,
+    val supportsWorktree: Boolean = true,
+    val supportsSteer: Boolean = true,
+    val supportsQueue: Boolean = true,
+    val supportsInterrupt: Boolean = true,
+    val supportsMultiHop: Boolean = true,
+) {
+    fun supportsDelivery(mode: TeamDeliveryMode): Boolean = when (mode) {
+        TeamDeliveryMode.STEER -> supportsSteer
+        TeamDeliveryMode.QUEUE -> supportsQueue
+        TeamDeliveryMode.INTERRUPT -> supportsInterrupt
+    }
+
+    fun summaryTags(): List<String> = buildList {
+        if (supportsReadOnly) add("read_only")
+        if (supportsWorktree) add("worktree")
+        if (supportsSteer) add("steer")
+        if (supportsQueue) add("queue")
+        if (supportsInterrupt) add("interrupt")
+        if (supportsMultiHop) add("multi_hop")
+    }
+}
+
+data class TeamMemberProfile(
+    val id: String,
+    val displayName: String,
+    val agentKind: AgentKind,
+    val modelId: String,
+    val roleDescription: String = "",
+    val available: Boolean = true,
+    val roleInstructions: String = "",
+    val acpProviderId: String? = null,
+    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
+)
+
+enum class TeamSessionStatus {
+    PENDING,
+    RUNNING,
+    IDLE,
+    WAITING_APPROVAL,
+    WAITING_INPUT,
+    CANCEL_REQUESTED,
+    REJECTED,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+    UNCONFIRMED;
+
+    val isTerminal: Boolean
+        get() = this == COMPLETED || this == FAILED || this == CANCELLED || this == REJECTED || this == UNCONFIRMED
+}
+
+enum class TeamDeliveryMode {
+    STEER,
+    QUEUE,
+    INTERRUPT,
+}
+
+/** A provider-observed phase, kept independently of the internal orchestration outcome. */
+data class TeamStatusReceipt(val status: TeamSessionStatus, val observedAtMs: Long)
+
+data class TeamSessionNode(
+    val sessionId: String,
+    val parentSessionId: String?,
+    val rootSessionId: String,
+    val depth: Int,
+    val profileId: String,
+    val agentKind: AgentKind,
+    val modelId: String,
+    val title: String,
+    val worktreePath: String?,
+    val readOnly: Boolean,
+    val status: TeamSessionStatus,
+    val lastSummary: String,
+    val turnCount: Int,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val unconfirmedReceipt: TeamStatusReceipt? = null,
+    val endReceiptAfterClose: TeamStatusReceipt? = null,
+    val attempt: TeamAttemptReceipt? = null,
+    internal val receiptScope: String? = null,
+    internal val bindingEpoch: String? = null,
+    internal val hasKeyedReceipt: Boolean = false,
+    val roleInstructions: String = "",
+    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
+)
+
+data class TeamGuardrails(
+    val maxDepth: Int = 3,
+    val maxChildrenPerParent: Int = 32,
+    val maxTotalActive: Int = 64,
+    val maxTurnsPerChild: Int = 16,
+    val summaryMaxChars: Int = 2000,
+)
+
+data class TeamToolResult(
+    val ok: Boolean,
+    val text: String,
+    val structured: JsonObject? = null,
+)
+
+data class TeamChildSpawnRequest(
+    val parentSessionId: String,
+    val rootSessionId: String,
+    val depth: Int,
+    val profile: TeamMemberProfile,
+    val title: String,
+    val prompt: String,
+    val worktreePath: String? = null,
+    val readOnly: Boolean = false,
+    val dotImMode: Boolean = false,
+    val isolatedDotBranch: Boolean = false,
+    val reasoningEffort: String? = null,
+    val attemptId: String? = null,
+    internal val bindingEpoch: String? = null,
+    internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
+)
+
+/** A provider's preflight refused before it could create or start a child. */
+internal class TeamDispatchRefused(message: String) : IllegalStateException(message)
+
+data class TeamSpawnedSession(
+    val sessionId: String,
+    val worktreePath: String? = null,
+    val initialStatus: TeamSessionStatus = TeamSessionStatus.RUNNING,
+    val start: (() -> Unit)? = null,
+    val abandon: (suspend () -> Unit)? = null,
+    val capabilities: TeamProviderCapabilities? = null,
+)
+
+interface TeamProfileDirectory {
+    suspend fun listProfiles(providerFilter: AgentKind? = null): List<TeamMemberProfile>
+    suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> = listProfiles(provider)
+}
+
+interface TeamSessionDriver {
+    suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession
+    suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode): Boolean
+    suspend fun cancelSession(sessionId: String, reason: String?): Boolean
+    suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean =
+        deliverMessage(sessionId, message, TeamDeliveryMode.QUEUE)
+}

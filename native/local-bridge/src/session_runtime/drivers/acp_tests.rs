@@ -696,3 +696,40 @@ fn acp_usage_update_projects_context_window_and_cost() {
     assert_eq!(snap.native_ext["cost"]["amount"], 0.045);
     assert_eq!(snap.native_ext["cost"]["currency"], "USD");
 }
+
+#[tokio::test]
+async fn accepting_team_steering_does_not_finish_the_original_acp_turn() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let mut subprocess = host.attach_ready_native_fixture("team-live", "work", "app:linux:debian", "custom-a", "/project");
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), instance_id: Some("team-live".into()), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "actual-team-child").unwrap();
+    store.apply_delta(&key, SessionDelta::RunStateChanged {
+        run_state: RunState {
+            phase: RunPhase::WaitingApproval,
+            active_turn_id: Some("primary-turn".into()),
+            ..Default::default()
+        },
+    });
+    let before = store.snapshot(&key).unwrap();
+    let (reply, ()) = tokio::join!(
+        driver.send_turn(&ctx, &key, json!("Follow up on the existing turn"), Vec::new(), json!({"steer":true}), None),
+        async {
+            let raw = subprocess.recv().await.unwrap();
+            let req: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(req["method"], "_session/steering");
+            assert_eq!(req["params"]["sessionId"], "actual-team-child");
+            host.inject_stdout_for_test("team-live", "work", &json!({
+                "jsonrpc":"2.0", "id":req["id"], "result": {}
+            }).to_string());
+        }
+    );
+    assert!(reply.is_ok());
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.run_state.phase, RunPhase::WaitingApproval);
+    assert_eq!(after.run_state.active_turn_id.as_deref(), Some("primary-turn"));
+}

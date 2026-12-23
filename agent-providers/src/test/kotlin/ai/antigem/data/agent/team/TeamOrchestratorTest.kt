@@ -74,6 +74,41 @@ class TeamOrchestratorTest {
         }
     }
 
+    @Test fun retiresPreparedNativeChildIfOwnerClosesBeforePublication() = runBlocking {
+        val resumed = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var started = 0
+        var abandoned = 0
+        val driver = object : TeamSessionDriver {
+            override suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession {
+                resumed.complete(Unit)
+                release.await()
+                return TeamSpawnedSession(
+                    sessionId = "native-child",
+                    start = { started++ },
+                    abandon = { abandoned++ },
+                )
+            }
+            override suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode) = false
+            override suspend fun cancelSession(sessionId: String, reason: String?) = false
+        }
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), driver)
+        team.registerRootSession("root", AgentKind.CODEX, "model")
+        val dispatch = async {
+            team.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+                buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "review") })
+        }
+        withTimeout(5_000) {
+            resumed.await()
+            team.closeRoot("root")
+            release.complete(Unit)
+            assertFalse(dispatch.await().ok)
+        }
+        assertEquals(0, started)
+        assertEquals(1, abandoned)
+        assertTrue(team.sessions.value.none { it.sessionId == "native-child" })
+    }
+
     @Test fun followUpAdmissionNeitherSetsTheRunPhaseNorReopensRetiredChildren() = runBlocking {
         val sending = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

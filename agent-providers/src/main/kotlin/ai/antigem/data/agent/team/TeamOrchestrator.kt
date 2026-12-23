@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.team
 
-import ai.antigem.data.local.RustPublicServices
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -13,157 +12,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
-
-/**
- * Native runtime capabilities advertised per provider/profile so caller models can select
- * compatible specialists and TeamOrchestrator can preflight or degrade delivery cleanly.
- */
-data class TeamProviderCapabilities(
-    val supportsReadOnly: Boolean = true,
-    val supportsWorktree: Boolean = true,
-    val supportsSteer: Boolean = true,
-    val supportsQueue: Boolean = true,
-    val supportsInterrupt: Boolean = true,
-    val supportsMultiHop: Boolean = true,
-) {
-    fun supportsDelivery(mode: TeamDeliveryMode): Boolean = when (mode) {
-        TeamDeliveryMode.STEER -> supportsSteer
-        TeamDeliveryMode.QUEUE -> supportsQueue
-        TeamDeliveryMode.INTERRUPT -> supportsInterrupt
-    }
-
-    fun summaryTags(): List<String> = buildList {
-        if (supportsReadOnly) add("read_only")
-        if (supportsWorktree) add("worktree")
-        if (supportsSteer) add("steer")
-        if (supportsQueue) add("queue")
-        if (supportsInterrupt) add("interrupt")
-        if (supportsMultiHop) add("multi_hop")
-    }
-}
-
-data class TeamMemberProfile(
-    val id: String,
-    val displayName: String,
-    val agentKind: AgentKind,
-    val modelId: String,
-    val roleDescription: String = "",
-    val available: Boolean = true,
-    val roleInstructions: String = "",
-    val acpProviderId: String? = null,
-    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
-)
-
-enum class TeamSessionStatus {
-    PENDING,
-    RUNNING,
-    IDLE,
-    WAITING_APPROVAL,
-    WAITING_INPUT,
-    CANCEL_REQUESTED,
-    REJECTED,
-    COMPLETED,
-    FAILED,
-    CANCELLED,
-    UNCONFIRMED;
-
-    val isTerminal: Boolean
-        get() = this == COMPLETED || this == FAILED || this == CANCELLED || this == REJECTED || this == UNCONFIRMED
-}
-
-enum class TeamDeliveryMode {
-    STEER,
-    QUEUE,
-    INTERRUPT,
-}
-
-/** A provider-observed phase, kept independently of the internal orchestration outcome. */
-data class TeamStatusReceipt(val status: TeamSessionStatus, val observedAtMs: Long)
-
-data class TeamSessionNode(
-    val sessionId: String,
-    val parentSessionId: String?,
-    val rootSessionId: String,
-    val depth: Int,
-    val profileId: String,
-    val agentKind: AgentKind,
-    val modelId: String,
-    val title: String,
-    val worktreePath: String?,
-    val readOnly: Boolean,
-    val status: TeamSessionStatus,
-    val lastSummary: String,
-    val turnCount: Int,
-    val createdAtMs: Long,
-    val updatedAtMs: Long,
-    val unconfirmedReceipt: TeamStatusReceipt? = null,
-    val endReceiptAfterClose: TeamStatusReceipt? = null,
-    val attempt: TeamAttemptReceipt? = null,
-    internal val receiptScope: String? = null,
-    internal val bindingEpoch: String? = null,
-    internal val hasKeyedReceipt: Boolean = false,
-    val roleInstructions: String = "",
-    val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
-)
-
-data class TeamGuardrails(
-    val maxDepth: Int = 3,
-    val maxChildrenPerParent: Int = 32,
-    val maxTotalActive: Int = 64,
-    val maxTurnsPerChild: Int = 16,
-    val summaryMaxChars: Int = 2000,
-)
-
-data class TeamToolResult(
-    val ok: Boolean,
-    val text: String,
-    val structured: JsonObject? = null,
-)
-
-data class TeamChildSpawnRequest(
-    val parentSessionId: String,
-    val rootSessionId: String,
-    val depth: Int,
-    val profile: TeamMemberProfile,
-    val title: String,
-    val prompt: String,
-    val worktreePath: String? = null,
-    val readOnly: Boolean = false,
-    val dotImMode: Boolean = false,
-    val isolatedDotBranch: Boolean = false,
-    val reasoningEffort: String? = null,
-    val attemptId: String? = null,
-    internal val bindingEpoch: String? = null,
-    internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
-)
-
-/** A provider's preflight refused before it could create or start a child. */
-internal class TeamDispatchRefused(message: String) : IllegalStateException(message)
-
-data class TeamSpawnedSession(
-    val sessionId: String,
-    val worktreePath: String? = null,
-    val initialStatus: TeamSessionStatus = TeamSessionStatus.RUNNING,
-    val start: (() -> Unit)? = null,
-)
-
-interface TeamProfileDirectory {
-    suspend fun listProfiles(providerFilter: AgentKind? = null): List<TeamMemberProfile>
-    suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> = listProfiles(provider)
-}
-
-interface TeamSessionDriver {
-    suspend fun spawnChild(request: TeamChildSpawnRequest): TeamSpawnedSession
-    suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode): Boolean
-    suspend fun cancelSession(sessionId: String, reason: String?): Boolean
-    suspend fun deliverResult(sessionId: String, message: String, bindingEpoch: String?): Boolean =
-        deliverMessage(sessionId, message, TeamDeliveryMode.QUEUE)
-}
 
 /**
  * Pure JVM native team orchestration engine.
@@ -662,6 +514,7 @@ internal class TeamOrchestrator(
         }
 
         // Once prepared, either register and start the exact reservation, or leave a durable no-retry receipt.
+        var handedOff = false
         try {
             val createdNode = registryMutex.withLock {
                 val reservation = removePreparationLocked(key, intent.attemptId)
@@ -693,7 +546,7 @@ internal class TeamOrchestrator(
                     bindingEpoch = current.bindingEpoch,
                     hasKeyedReceipt = requestKey != null,
                     roleInstructions = roleInstructions,
-                    capabilities = profile.capabilities,
+                    capabilities = spawned.capabilities ?: profile.capabilities,
                 ).observeReceipt(spawned.initialStatus, now)
                 nodes[node.sessionId] = node
                 requestedChildren[key] = node.sessionId
@@ -703,13 +556,18 @@ internal class TeamOrchestrator(
             } ?: return TeamToolResult(false, "No child start was issued. Check the original attempt before retrying.")
             controlPlane?.mirrorUpsertNode(createdNode)
             spawned.start?.invoke()
+            handedOff = true
             return TeamToolResult(
                 ok = true,
                 text = "Created child agent ${createdNode.sessionId} (${createdNode.title}) using ${profile.agentKind.name}/${profile.modelId}. $CREATE_CHILD_GUIDANCE",
                 structured = JsonObject(createdNode.toJson() + ("guidance" to JsonPrimitive(CREATE_CHILD_GUIDANCE))),
             )
         } finally {
-            releasePreparation(key, intent.attemptId)
+            try {
+                if (!handedOff) withContext(NonCancellable) { spawned.abandon?.invoke() }
+            } finally {
+                releasePreparation(key, intent.attemptId)
+            }
         }
     }
 
@@ -1073,129 +931,6 @@ internal class TeamOrchestrator(
         if (trimmed.length <= limit) return trimmed
         if (limit <= 1) return trimmed.take(limit)
         return trimmed.take(limit - 1).trimEnd() + "…"
-    }
-
-    private fun parseAgentKind(raw: String): AgentKind? =
-        AgentKind.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
-
-    private fun parseDeliveryMode(raw: String?): TeamDeliveryMode? {
-        if (raw.isNullOrBlank()) return TeamDeliveryMode.QUEUE
-        return TeamDeliveryMode.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
-    }
-
-    private fun JsonObject.stringArg(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun JsonObject.booleanArg(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
-
-    private fun JsonObject.targetSessionId(): String? =
-        (stringArg("target_session_id") ?: stringArg("agent_id") ?: stringArg("session_id"))?.trim()?.takeIf { it.isNotBlank() }
-
-    private fun TeamProviderCapabilities.toJson(): JsonObject = buildJsonObject {
-        put("read_only", supportsReadOnly)
-        put("worktree", supportsWorktree)
-        put("steer", supportsSteer)
-        put("queue", supportsQueue)
-        put("interrupt", supportsInterrupt)
-        put("multi_hop", supportsMultiHop)
-    }
-
-    private fun clipHandoffContext(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.length <= MAX_HANDOFF_CONTEXT_CHARS) return trimmed
-        return trimmed.take(MAX_HANDOFF_CONTEXT_CHARS - 14).trimEnd() + " … [truncated]"
-    }
-
-    private fun formatHandoffContext(element: kotlinx.serialization.json.JsonElement?): String? {
-        if (element == null) return null
-        val formatted = when (element) {
-            is JsonPrimitive -> element.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-            is JsonObject -> buildString {
-                fun appendField(label: String, key: String) {
-                    val value = element[key] ?: return
-                    when (value) {
-                        is JsonPrimitive -> value.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let {
-                            if (isNotEmpty()) append("\n")
-                            append("$label: $it")
-                        }
-                        is JsonArray -> {
-                            val items = value.mapNotNull { item ->
-                                (item as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
-                                    ?: item.toString().trim().takeIf { it.isNotBlank() && it != "null" }
-                            }
-                            if (items.isNotEmpty()) {
-                                if (isNotEmpty()) append("\n")
-                                append("$label:\n")
-                                items.forEach { append("- $it\n") }
-                                setLength(length - 1)
-                            }
-                        }
-                        else -> value.toString().trim().takeIf { it.isNotBlank() && it != "null" }?.let {
-                            if (isNotEmpty()) append("\n")
-                            append("$label: $it")
-                        }
-                    }
-                }
-                appendField("Summary", "summary")
-                appendField("Decisions", "decisions")
-                appendField("Relevant Files", "files")
-                appendField("Constraints", "constraints")
-                appendField("Open Questions", "open_questions")
-                val knownKeys = setOf("summary", "decisions", "files", "constraints", "open_questions")
-                for ((k, v) in element) {
-                    if (k !in knownKeys) {
-                        val rendered = (v as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-                            ?: v.toString().trim().takeIf { it.isNotBlank() && it != "null" }
-                        if (rendered != null) {
-                            if (isNotEmpty()) append("\n")
-                            append("$k: $rendered")
-                        }
-                    }
-                }
-            }.trim().takeIf { it.isNotBlank() }
-            else -> null
-        }
-        return formatted?.let(::clipHandoffContext)
-    }
-
-    private fun TeamMemberProfile.toJson(): JsonObject = buildJsonObject {
-        put("id", id)
-        put("display_name", displayName)
-        put("agent_kind", agentKind.name)
-        put("model_id", modelId)
-        put("role_description", roleDescription)
-        put("available", available)
-        put("capabilities", capabilities.toJson())
-        if (roleInstructions.isNotBlank()) put("has_role_instructions", true)
-        if (!acpProviderId.isNullOrBlank()) put("acp_provider_id", acpProviderId)
-    }
-
-    private fun TeamSessionNode.toJson(): JsonObject = buildJsonObject {
-        put("session_id", sessionId)
-        if (parentSessionId != null) put("parent_session_id", parentSessionId)
-        put("root_session_id", rootSessionId)
-        attempt?.let {
-            put("task_id", it.taskId)
-            put("attempt_id", it.attemptId)
-            put("result_delivery", it.delivery.name)
-        }
-        put("depth", depth)
-        put("profile_id", profileId)
-        put("agent_kind", agentKind.name)
-        put("model_id", modelId)
-        put("title", title)
-        if (parentSessionId != null) {
-            put("role_instructions", roleInstructions)
-            put("capabilities", capabilities.toJson())
-        }
-        if (worktreePath != null) put("worktree_path", worktreePath)
-        put("read_only", readOnly)
-        put("status", status.name)
-        put("last_summary", lastSummary)
-        put("turn_count", turnCount)
-        put("created_at_ms", createdAtMs)
-        put("updated_at_ms", updatedAtMs)
     }
 
     companion object {

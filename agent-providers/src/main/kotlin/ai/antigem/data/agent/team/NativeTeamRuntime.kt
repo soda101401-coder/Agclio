@@ -62,6 +62,7 @@ internal class TeamRuntimeBinding(
 
 internal interface NativeTeamChild {
     val id: String
+    val nativeCapabilities: TeamProviderCapabilities? get() = null
     suspend fun run(
         prompt: String,
         update: suspend (TeamSessionStatus) -> Unit,
@@ -159,6 +160,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val children = ConcurrentHashMap<String, Child>()
     private val inFlightRequests = ConcurrentHashMap.newKeySet<String>()
     private val providers = listOf<NativeTeamProvider>(
+        RustAcpTeamProvider(app) { ready.value },
         CodexTeamProvider(app),
         ClaudeTeamProvider(app),
         OpenCodeTeamProvider(app),
@@ -614,7 +616,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             error("Team runtime unavailable")
         }
         val child = Child(request.rootSessionId, native, childEnrollment)
-        return TeamSpawnedSession(native.id, initialStatus = TeamSessionStatus.PENDING, start = {
+        return TeamSpawnedSession(native.id, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
+            try { native.close() } finally { childEnrollment?.let { revoke(it) } }
+        }, start = {
             jobScope.launch {
                 val started = rootLifecycleMutex.withLock {
                     if (binding.isLive() && children.putIfAbsent(native.id, child) == null) {

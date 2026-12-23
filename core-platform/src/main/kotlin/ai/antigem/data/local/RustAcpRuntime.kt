@@ -14,6 +14,8 @@ object RustAcpRuntime {
         val runtimeId: String,
         val cwd: String,
         val hostGeneration: String,
+        val supportsHttpMcp: Boolean = false,
+        val supportsSteering: Boolean = false,
         val release: suspend () -> Unit,
     )
 
@@ -50,7 +52,14 @@ object RustAcpRuntime {
             armed = true
             val bound = host.call("/api/local/acp/bind", body, timeoutSeconds = 45)
             check(bound.optString("executionId") == ticket.executionId) { "ACP execution ownership changed" }
-            Bound(ticket.executionId, runtime.id, cwd, host.generation) {
+            Bound(
+                executionId = ticket.executionId,
+                runtimeId = runtime.id,
+                cwd = cwd,
+                hostGeneration = host.generation,
+                supportsHttpMcp = bound.optBoolean("supportsHttpMcp", false),
+                supportsSteering = bound.optBoolean("supportsSteering", false),
+            ) {
                 withContext(Dispatchers.IO) { release() }
             }
         } catch (failure: Throwable) {

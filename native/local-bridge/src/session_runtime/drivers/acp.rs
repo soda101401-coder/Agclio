@@ -453,14 +453,20 @@ impl ProviderDriver for AcpDriver {
             } else {
                 ("session/prompt", json!({ "sessionId": key.conversation_id, "prompt": blocks }))
             };
+            let dur = timeout_ms.map(Duration::from_millis).unwrap_or(DEFAULT_PROMPT_TIMEOUT);
+            let exec_hint = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            if steer {
+                // An extension reply only acknowledges the steering input; it doesn't
+                // complete the running session/prompt or its pending approvals.
+                return host.rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, rpc_params, dur)
+                    .await.map(|(_, result)| result).map_err(Self::map_io_err);
+            }
             self.store.apply_delta(
                 key,
                 SessionDelta::RunStateChanged {
                     run_state: RunState { phase: RunPhase::Running, active_turn_id: None, status_text: None, error: None },
                 },
             );
-            let dur = timeout_ms.map(Duration::from_millis).unwrap_or(DEFAULT_PROMPT_TIMEOUT);
-            let exec_hint = params["executionId"].as_str().or(ctx.instance_id.as_deref());
             match host
                 .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, rpc_params, dur)
                 .await
