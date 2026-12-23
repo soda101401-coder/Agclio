@@ -55,10 +55,6 @@ private fun DshBackendService.currentLocalRpc(): ReadyDshRpc? {
     return ReadyDshRpc(client, active.runtimeId)
 }
 
-internal fun DshBackendService.fileLinkRuntimeId(client: DshRpcClient): String? =
-    if (DshLocalRuntime.usesRemoteEndpoint(context)) null
-    else currentLocalRpc()?.takeIf { it.client === client }?.runtimeId
-
 internal fun DshBackendService.canAutoStartLocal(allowOnDemandWake: Boolean = false): Boolean =
     !userDisconnected.get() &&
         if (allowOnDemandWake) DshLocalRuntime.mayConnectOnDemand(context)

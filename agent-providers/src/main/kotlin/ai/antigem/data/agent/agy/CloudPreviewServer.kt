@@ -33,19 +33,6 @@ object CloudPreviewServer {
         return "http://127.0.0.1:${running.server.localPort}/"
     }
 
-    /** Stop accepting new browser connections only after the owning conversation was deleted. */
-    @Synchronized
-    internal fun closeConversation(conversationId: String) {
-        val previews = servers.values.iterator()
-        while (previews.hasNext()) {
-            val running = previews.next()
-            if (running.conversationId != conversationId) continue
-            previews.remove()
-            runCatching { running.server.close() }
-                .onFailure { Log.w(TAG, "Failed to close deleted cloud preview", it) }
-        }
-    }
-
     private fun start(conversationId: String, vmPort: Int): Running {
         val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val running = Running(server, conversationId, vmPort)

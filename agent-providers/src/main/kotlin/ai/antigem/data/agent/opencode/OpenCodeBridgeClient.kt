@@ -419,34 +419,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         result
     }.onFailure { if (it is CancellationException) throw it }
 
-    internal data class CursorPage(val items: List<JsonObject>, val complete: Boolean)
-
-    /** v2 cursors carry the original filters and order. Do not rebuild them or
-     * pretend a failed/truncated traversal is an authoritative full snapshot. */
-    internal suspend fun readCursorPages(path: String, scope: McpLocation, maxPages: Int): Result<CursorPage> = runCatching {
-        require(maxPages > 0)
-        val items = linkedMapOf<String, JsonObject>()
-        val seen = hashSetOf<String>()
-        var nextPath = path
-        repeat(maxPages) {
-            val body = get(nextPath, scope).getOrThrow().obj() ?: error("OpenCode 未返回分页对象。")
-            val page = body.a("data") ?: error("OpenCode 未返回分页数据。")
-            for (entry in page) {
-                val item = entry.obj() ?: error("OpenCode 分页记录无效。")
-                val id = item.str("id") ?: error("OpenCode 分页记录缺少 ID。")
-                items[id] = item
-            }
-            val next = body.o("cursor").str("next")
-            if (next.isNullOrBlank()) return@runCatching CursorPage(items.values.toList(), true)
-            if (page.isEmpty() || !seen.add(next)) return@runCatching CursorPage(items.values.toList(), false)
-            val route = path.substringBefore('?')
-            // The cursor owns filters/order; limit is a separate request option.
-            val limit = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("limit=") }
-            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}" + (limit?.let { "&$it" } ?: "")
-        }
-        CursorPage(items.values.toList(), false)
-    }.onFailure { if (it is CancellationException) throw it }
-
     suspend fun get(path: String, location: McpLocation? = null) = api("GET", path, location = location)
     suspend fun post(path: String, body: JsonElement? = null, location: McpLocation? = null) = api("POST", path, body, location)
 

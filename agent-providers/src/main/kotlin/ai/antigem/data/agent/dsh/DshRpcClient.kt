@@ -59,8 +59,6 @@ class DshRpcClient(
     internal val mux: DshMuxClient,
     internal val metadataProvider: () -> DshAccountClientMetadata = { DshAccountClientMetadata() }
 ) {
-    @Volatile
-    internal var streamedUploadMissing = false
 
     @Volatile
     internal var preferredModelCatalogMethod: String? = null
@@ -195,18 +193,6 @@ class DshRpcClient(
     ) = updateQueueImpl(sessionId, itemId, editText, remove, steer)
 
     /**
-     * Stages a non-image file for a prompt, returning its `receiptId`.
-     * Prefers `POST /api/session/uploadFileBinary` and falls back to `fileUploads/upload`
-     * when the Host predates the binary streaming route (404).
-     */
-    suspend fun uploadFile(sessionId: String, bytes: ByteArray, name: String? = null): String =
-        uploadFileImpl(sessionId, bytes, name)
-
-    /** Resolve an image from this session's durable user-message reference. */
-    suspend fun readAttachment(sessionId: String, ref: DshHistoryImage): ByteArray? =
-        readAttachmentImpl(sessionId, ref)
-
-    /**
      * Switches a session's permission preset.
      *
      * Prefers the official `/permission <preset>` host command (which also emits the model-visible
@@ -255,25 +241,6 @@ class DshRpcClient(
      */
     suspend fun respondApproval(eventId: String, decision: String) =
         respondApprovalImpl(eventId, decision)
-
-    /** Answers an open `user-questions/request` waterfall via `$events/result`. */
-    suspend fun answerUserQuestionWaterfall(
-        eventId: String,
-        answers: List<DshQuestionAnswer>
-    ) = answerUserQuestionWaterfallImpl(eventId, answers)
-
-    /** Rejects/dismisses an open `user-questions/request` waterfall via `$events/result`. */
-    suspend fun rejectUserQuestionWaterfall(
-        eventId: String,
-        message: String = "declined"
-    ) = rejectUserQuestionWaterfallImpl(eventId, message)
-
-    /** Answers a timed-out `continued` question via `userQuestions/answer`. */
-    suspend fun answerContinuedUserQuestion(
-        sessionId: String,
-        callId: String,
-        answers: List<DshQuestionAnswer>
-    ) = answerContinuedUserQuestionImpl(sessionId, callId, answers)
 
     suspend fun respondHostEvent(eventId: String, outcome: JsonObject) =
         respondHostEventImpl(eventId, outcome)
@@ -376,9 +343,6 @@ class DshRpcClient(
 
     suspend fun executeCommand(sessionId: String, commandLine: String): JsonElement =
         executeCommandImpl(sessionId, commandLine)
-
-    suspend fun listPermissionPresetsWithDefault(): Pair<List<DshPermissionPreset>, String?> =
-        listPermissionPresetsWithDefaultImpl()
 
     suspend fun listAgentPresets(): List<DshAgentPreset> = listAgentPresetsImpl()
 

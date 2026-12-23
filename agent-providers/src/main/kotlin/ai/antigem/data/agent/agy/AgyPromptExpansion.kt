@@ -16,9 +16,6 @@ object AgyPromptExpansion {
         return leading.find(trimmed)?.groupValues?.get(1)?.let(CustomSlashCommands::find)
     }
 
-    fun needsPluginInventory(text: String, commands: List<SlashCommandItem>): Boolean =
-        custom(text, commands)?.let { it.pluginId.isNotBlank() && it.skill.isNotBlank() } == true
-
     fun expand(text: String, commands: List<SlashCommandItem>,
         plugins: List<AgyNativePlugin>? = null): String {
         val command = custom(text, commands)

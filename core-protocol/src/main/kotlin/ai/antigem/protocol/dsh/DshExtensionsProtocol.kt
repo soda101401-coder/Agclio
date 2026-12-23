@@ -327,9 +327,6 @@ object DshExtensionsProtocol {
     fun decodeGoalState(element: JsonElement?): DshGoalState? =
         decodeGoalStateInternal(element)
 
-    fun decodeAgentTeamState(element: JsonElement?): DshAgentTeamState? =
-        decodeAgentTeamStateInternal(element)
-
     fun decodeJobOutputFrame(element: JsonElement?): DshJobOutputFrame? =
         decodeJobOutputFrameInternal(element)
 

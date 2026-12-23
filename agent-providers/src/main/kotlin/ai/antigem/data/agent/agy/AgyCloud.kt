@@ -343,9 +343,6 @@ object AgyCloud {
     fun environmentState(conversationId: String): CloudEnvironmentState =
         _environmentStates.value[conversationId] ?: CloudEnvironmentState.UNKNOWN
 
-    fun isEnvironmentPaused(conversationId: String): Boolean =
-        environmentState(conversationId) == CloudEnvironmentState.PAUSED
-
     /**
      * Detects Hub / remote-agent responses indicating that a cloud conversation's VM environment is paused,
      * hibernated, or stopped (matching Antigravity CLI 1.6.0 paused-environment handling across viewers and preview).
@@ -377,12 +374,6 @@ object AgyCloud {
     fun markEnvironmentActive(conversationId: String) {
         if (conversationId.isBlank()) return
         _environmentStates.update { it + (conversationId to CloudEnvironmentState.ACTIVE) }
-        _environmentErrors.update { it - conversationId }
-    }
-
-    fun clearEnvironmentState(conversationId: String) {
-        if (conversationId.isBlank()) return
-        _environmentStates.update { it - conversationId }
         _environmentErrors.update { it - conversationId }
     }
 

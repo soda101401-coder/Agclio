@@ -31,23 +31,12 @@ class AgyModelService {
         private const val TAG = "AgyModelService"
         val instance by lazy { AgyModelService() }
 
-        private fun isoFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-
         private val keyToModelEnum = ConcurrentHashMap<String, String>()
         private val slugToModelEnum = ConcurrentHashMap<String, String>()
 
         /** "Gemini 4 Argon (Medium)" → "gemini-4-argon-medium": how cloud chats name the model of a reply. */
         fun modelSlug(name: String): String =
             name.lowercase().replace(Regex("[^a-z0-9.]+"), "-").trim('-')
-
-        /**
-         * The model enum of a cloud chat reply's model name (its `model_info`, e.g. "gemini-4-argon-medium"), or null
-         * when no listed model has that name.
-         */
-        fun modelEnumForCloudName(name: String?): String? =
-            name?.takeIf { it.isNotBlank() }?.let { slugToModelEnum[modelSlug(it)] }
 
         fun updateModelRegistry(models: List<AiModel>) {
             if (models.isEmpty()) return
@@ -72,28 +61,6 @@ class AgyModelService {
             return runCatching { Model.valueOf(name).value }.getOrDefault(0)
         }
 
-        fun formatQuotaResetCountdown(isoString: String?): String {
-            if (isoString.isNullOrBlank()) return ""
-            return try {
-                val cleanIso = if (isoString.length > 19) isoString.substring(0, 19) else isoString
-                val targetTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }.parse(cleanIso)?.time ?: return ""
-
-                val now = System.currentTimeMillis()
-                val diffMs = targetTime - now
-                if (diffMs <= 0) return "Resetting soon"
-
-                val hours = (diffMs / (1000 * 60 * 60)).toInt()
-                val mins = ((diffMs % (1000 * 60 * 60)) / (1000 * 60)).toInt()
-                val parts = mutableListOf<String>()
-                if (hours > 0) parts.add("${hours}h")
-                if (mins > 0 || hours == 0) parts.add("${mins}m")
-                "Resets in " + parts.joinToString(" ")
-            } catch (e: Exception) {
-                ""
-            }
-        }
     }
 
     /**
@@ -218,103 +185,5 @@ class AgyModelService {
         }
     }
 
-    /**
-     * Fetches user quota summary (5-hour and weekly buckets) from RetrieveUserQuotaSummary via typed AgyLanguageService
-     */
-    suspend fun retrieveUserQuotaSummary(
-        forceRefresh: Boolean = false,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<QuotaSummaryResponse> = withContext(Dispatchers.IO) {
-        try {
-            val req = RetrieveUserQuotaSummaryRequest(force_refresh = forceRefresh)
-            val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
-                ?: AgyHubPinnedOperation.capture()
-            val quotaResp = withContext(operation) { withAgyHubAccount(hubUrl) { client ->
-                checkNotNull(client.RetrieveUserQuotaSummary().execute(req).response) {
-                    "Empty quota response from server"
-                }
-            }.getOrThrow() }
-            val groupsList = mutableListOf<ModelQuotaGroup>()
-
-            if (quotaResp != null) {
-                for (grp in quotaResp.groups) {
-                    val dispName = grp.display_name
-                    val desc = grp.description
-                    val buckets = grp.buckets
-
-                    var fiveHourInfo: QuotaWindowInfo? = null
-                    var weeklyInfo: QuotaWindowInfo? = null
-
-                    for (b in buckets) {
-                        val window = b.window
-                        val remFraction = b.remaining_fraction
-                        if (!remFraction.isFinite() || remFraction !in 0f..1f) continue
-                        val remPct = String.format(Locale.US, "%.1f%%", remFraction * 100f)
-                        val usedPct = String.format(Locale.US, "%.1f%%", (1.0f - remFraction) * 100f)
-                        val resetTime = b.reset_time?.let { ts ->
-                            val epochMs = ts.seconds * 1000L + (ts.nanos / 1_000_000L)
-                            isoFormat().format(Date(epochMs))
-                        }
-                        val bDesc = b.description
-                        val countdown = formatQuotaResetCountdown(resetTime)
-
-                        val windowInfo = QuotaWindowInfo(
-                            window = window,
-                            displayName = b.display_name.ifBlank { window },
-                            remainingFraction = remFraction,
-                            remainingPct = remPct,
-                            usedPct = usedPct,
-                            resetTime = resetTime,
-                            countdown = countdown,
-                            description = bDesc
-                        )
-
-                        if (window.contains("5h", ignoreCase = true)) {
-                            fiveHourInfo = windowInfo
-                        } else if (window.contains("week", ignoreCase = true) || window.contains(
-                                "7d",
-                                ignoreCase = true
-                            )
-                        ) {
-                            weeklyInfo = windowInfo
-                        }
-                    }
-
-                    val gId = when {
-                        dispName.contains("argon", ignoreCase = true) -> "argon"
-                        dispName.contains("claude", ignoreCase = true) || dispName.contains(
-                            "gpt",
-                            ignoreCase = true
-                        ) -> "claude_gpt"
-                        dispName.contains("gemini", ignoreCase = true) -> "gemini"
-
-                        else -> dispName.lowercase().replace(" ", "_")
-                    }
-
-                    groupsList.add(
-                        ModelQuotaGroup(
-                            groupId = gId,
-                            groupName = dispName,
-                            description = desc,
-                            fiveHour = fiveHourInfo,
-                            weekly = weeklyInfo
-                        )
-                    )
-                }
-            }
-
-            operation.verify()
-            Result.success(
-                QuotaSummaryResponse(
-                    groups = groupsList,
-                    lastUpdated = isoFormat().format(Date())
-                )
-            )
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (e: Exception) {
-            Log.e(TAG, "retrieveUserQuotaSummary failed: ${e.javaClass.simpleName}")
-            Result.failure(e)
-        }
-    }
 }
 

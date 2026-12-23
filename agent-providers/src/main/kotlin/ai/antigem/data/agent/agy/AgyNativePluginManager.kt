@@ -108,11 +108,6 @@ class AgyNativePluginManager(context: Context) {
         gate.withLock { list() }
     }
 
-    /** Read-only lookup for a specifically bound prompt in an existing ACP session. */
-    suspend fun inspectForSession(runtime: RuntimeEnvironment): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
-        gate.withLock { list(runtime.id, runtime) }
-    }
-
     /** Human-readable native list includes MCP servers supplied by plugins. No guessed JSON schema. */
     suspend fun inspectMcp(expectedRuntime: String): String = withContext(Dispatchers.IO) {
         gate.withLock { run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second }

@@ -93,11 +93,6 @@ data class ConversationCatalogSnapshotDto(
     val rows: List<ConversationCatalogRowDto> = emptyList(),
 )
 
-data class ConversationCatalogMutateResultDto(
-    val snapshot: ConversationCatalogSnapshotDto,
-    val deleted: Boolean = false,
-)
-
 /**
  * Thin HTTP client for the Rust-owned unified conversation catalog service
  * (`/api/catalog/conversations`, `/api/catalog/conversations/upsert`, `/api/catalog/conversations/mutate`).
@@ -125,38 +120,6 @@ object ConversationCatalogBridgeClient {
     fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
     fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("conversation-catalog-v1")
-
-    suspend fun list(
-        agent: String? = null,
-        workspaceUri: String? = null,
-        includeArchived: Boolean = false,
-        query: String? = null,
-        limit: Int = 200,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogSnapshotDto> = withContext(Dispatchers.IO) {
-        runCatching {
-            val params = buildList {
-                if (!agent.isNullOrBlank()) add("agent=${URLEncoder.encode(agent, "UTF-8")}")
-                if (!workspaceUri.isNullOrBlank()) add("workspaceUri=${URLEncoder.encode(workspaceUri, "UTF-8")}")
-                add("includeArchived=$includeArchived")
-                if (!query.isNullOrBlank()) add("q=${URLEncoder.encode(query, "UTF-8")}")
-                add("limit=${limit.coerceIn(1, 500)}")
-            }.joinToString("&")
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/catalog/conversations?$params")
-                .tag(
-                    RustPublicServices.ConversationCatalogRequest::class.java,
-                    RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
-                )
-                .get()
-                .build()
-            executeJson(req, scope) { obj ->
-                val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
-                json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
-            }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
 
     suspend fun upsert(
         rows: List<ConversationCatalogRowDto>,
@@ -186,95 +149,6 @@ object ConversationCatalogBridgeClient {
             executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
                 json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
-            }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
-
-    suspend fun mutateRename(
-        id: String,
-        title: String,
-        updatedAtMs: Long? = null,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogSnapshotDto> = mutate(
-        payload = buildJsonObject {
-            put("id", id)
-            put("op", "rename")
-            put("title", title)
-            if (updatedAtMs != null && updatedAtMs > 0L) put("updatedAtMs", updatedAtMs)
-        },
-        scope = scope,
-        allowColdStart = allowColdStart,
-    ).map { it.snapshot }
-
-    suspend fun mutateArchive(
-        id: String,
-        archived: Boolean,
-        updatedAtMs: Long? = null,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogSnapshotDto> = mutate(
-        payload = buildJsonObject {
-            put("id", id)
-            put("op", "archive")
-            put("archived", archived)
-            if (updatedAtMs != null && updatedAtMs > 0L) put("updatedAtMs", updatedAtMs)
-        },
-        scope = scope,
-        allowColdStart = allowColdStart,
-    ).map { it.snapshot }
-
-    suspend fun mutateSetRunning(
-        id: String,
-        isRunning: Boolean,
-        updatedAtMs: Long? = null,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogSnapshotDto> = mutate(
-        payload = buildJsonObject {
-            put("id", id)
-            put("op", "setRunning")
-            put("isRunning", isRunning)
-            if (updatedAtMs != null && updatedAtMs > 0L) put("updatedAtMs", updatedAtMs)
-        },
-        scope = scope,
-        allowColdStart = allowColdStart,
-    ).map { it.snapshot }
-
-    suspend fun mutateDelete(
-        id: String,
-        updatedAtMs: Long? = null,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogMutateResultDto> = mutate(
-        payload = buildJsonObject {
-            put("id", id)
-            put("op", "delete")
-            if (updatedAtMs != null && updatedAtMs > 0L) put("updatedAtMs", updatedAtMs)
-        },
-        scope = scope,
-        allowColdStart = allowColdStart,
-    )
-
-    private suspend fun mutate(
-        payload: JsonObject,
-        scope: String,
-        allowColdStart: Boolean,
-    ): Result<ConversationCatalogMutateResultDto> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/catalog/conversations/mutate")
-                .tag(
-                    RustPublicServices.ConversationCatalogRequest::class.java,
-                    RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
-                )
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
-            executeJson(req, scope) { obj ->
-                val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
-                val snapshot = json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
-                val deleted = obj["deleted"]?.jsonPrimitive?.booleanOrNull ?: false
-                ConversationCatalogMutateResultDto(snapshot = snapshot, deleted = deleted)
             }
         }.onFailure { if (it is CancellationException) throw it }
     }

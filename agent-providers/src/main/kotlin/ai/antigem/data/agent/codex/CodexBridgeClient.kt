@@ -70,14 +70,6 @@ typealias CodexCliJob = ai.antigem.data.agent.AgentCliJob
 @Serializable
 private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
 
-/** A turn's model and token use as Codex recorded them (history has neither). */
-data class CodexTurnMeta(
-    val model: String?,
-    val effort: String?,
-    val usage: ai.antigem.domain.model.TokenUsage?,
-    val durationMs: Long?
-)
-
 /** One frame of the bridge's Codex event stream (see the bridge's pkg/codex). */
 sealed class CodexSocketEvent {
     data object Opened : CodexSocketEvent()
@@ -316,22 +308,6 @@ class CodexBridgeClient(
             httpClient = directClient,
         )
 
-    internal suspend fun cancelViaRustSession(threadId: String): Result<Unit>? {
-        if (!usesRustRuntime()) return null
-        return runCatching {
-            val app = checkNotNull(context)
-            val runtime = runtimeIdForThread(threadId) ?: error("无法确认 Codex 会话的原运行环境。")
-            val owner = RustCodexRuntime.existingBinding(app, runtime) ?: error("Codex 原运行环境不可用。")
-            check(ai.antigem.data.session.AgclioSessionClient.CAPABILITY in owner.session.capabilities) {
-                "Codex 会话控制不可用。"
-            }
-            sessionClient(owner).cancelTurn(
-                ai.antigem.data.session.SessionKey(owner.profile, ai.antigem.data.session.ProviderId.CODEX, threadId),
-            ).getOrThrow()
-            Unit
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-    }
-
     internal data class RpcEnvelope(val result: JsonElement, val eventNextSeq: Long?)
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
@@ -454,21 +430,6 @@ class CodexBridgeClient(
         directClient.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
     }
 
-    /** Authoritative pending-request snapshot from the current bridge, not replayed UI state. */
-    suspend fun pendingRequests(binding: RustCodexRuntime.Binding? = null): Result<List<JsonObject>> = runCatching {
-        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(),
-            requestHttp, directRequestHttp, binding)).obj()
-            ?: error("Invalid Codex pending requests response")
-        check(body.bool("success") == true) { body.str("error") ?: "Unable to read Codex requests" }
-        val entries = body["requests"] as? kotlinx.serialization.json.JsonArray ?: error("Missing Codex requests")
-        entries.map { entry ->
-            val item = entry.obj() ?: error("Invalid pending request")
-            check(!item.str("key").isNullOrBlank() && !item.str("method").isNullOrBlank() &&
-                item.o("params") != null) { "Invalid pending request fields" }
-            item
-        }
-    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-
     /** Answers a waiting request (approval, question) with [result]. */
     suspend fun reply(key: String, result: JsonElement, binding: RustCodexRuntime.Binding? = null): Result<Unit> = runCatching {
         val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp, binding)).obj()
@@ -540,48 +501,6 @@ class CodexBridgeClient(
         awaitClose { ws.cancel() }
         // The server's sequence/replay contract repairs overflow on reconnect.
     }.buffer(512)
-
-    /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
-    suspend fun turnsMeta(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<Map<String, CodexTurnMeta>> = runCatching {
-        val pinned = binding ?: captureLocalBinding(threadId)
-        check(pinned == null || ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(
-            runtimeIdForThread(threadId), pinned.runtime.identity.id)) {
-            "Codex 会话所属的运行环境与请求绑定不一致。"
-        }
-        if (pinned != null) rememberThreadBinding(threadId, pinned)
-        val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
-            binding = pinned)).obj()
-        if (o.bool("success") != true) error(o.str("error") ?: "no turn data")
-        parseTurnsMeta(o)
-    }
-
-    companion object {
-        /** The bridge's turns-meta answer → turn id → model, effort, usage and duration. */
-        fun parseTurnsMeta(o: JsonObject?): Map<String, CodexTurnMeta> =
-            (o.o("turnsMeta") ?: o.o("turns"))?.mapValues { (_, v) ->
-                val t = v.obj()
-                val u = t.o("usage")
-                val model = t.str("model")?.ifBlank { null }
-                CodexTurnMeta(
-                    model = model,
-                    effort = t.str("effort")?.ifBlank { null },
-                    usage = u?.let {
-                        val input = it.long("input_tokens") ?: 0
-                        val cached = it.long("cached_input_tokens") ?: 0
-                        ai.antigem.domain.model.TokenUsage(
-                            promptTokens = (input - cached).coerceAtLeast(0).toInt(),
-                            outputTokens = (it.long("output_tokens") ?: 0).toInt(),
-                            cachedTokens = cached.toInt(),
-                            cacheCreationTokens = (it.long("cache_write_input_tokens") ?: 0).toInt(),
-                            totalTokens = (it.long("total_tokens") ?: 0).toInt(),
-                            durationMs = t.long("duration_ms") ?: 0L,
-                            model = model
-                        )
-                    },
-                    durationMs = t.long("duration_ms")
-                )
-            }.orEmpty()
-    }
 
     // ---- bridge endpoints
 

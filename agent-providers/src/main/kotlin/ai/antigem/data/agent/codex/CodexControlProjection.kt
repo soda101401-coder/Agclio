@@ -68,17 +68,6 @@ internal fun CodexSessionFacade.scopedCodexEffort(
     }?.effort
 }
 
-internal fun CodexSessionFacade.scopedCodexServiceTier(threadId: String, model: String): CodexSessionFacade.NativeServiceTierChoice? {
-    val conv = currentConversation.value?.takeIf { it.id == threadId } ?: return null
-    return _nativeServiceTierChoice.value?.takeIf {
-        it.modelId == model && it.scope.matches(conv.id, sessionControlsKey(conv.id)?.owner, conv.workspaceUri, conv.workingDirectory)
-    }
-}
-
-internal fun CodexSessionFacade.consumeCodexServiceTier(sent: CodexSessionFacade.NativeServiceTierChoice) {
-    _nativeServiceTierChoice.update { if (it?.operation === sent.operation) null else it }
-}
-
 internal fun CodexSessionFacade.promotePreparedCodexControls(draftId: String, threadId: String) {
     fun CodexPreparedScope.promoted() = copy(thread = threadId, owner = sessionControlsKey(threadId)?.owner)
     _planMode.update { if (it?.scope?.thread == draftId) CodexPlanChoice(it.scope.promoted(), it.plan) else it }
@@ -134,9 +123,6 @@ private fun CodexSessionFacade.observeCodexEffortState() = combine(
             codexPreparedEffort(conv.id, model, selected, preferred))
     }
 }
-
-internal fun CodexSessionFacade.observeCodexEffort(): Flow<String> =
-    observeCodexEffortState().map { (it?.staged ?: it?.observed).orEmpty() }.distinctUntilChanged()
 
 internal fun CodexSessionFacade.observeCodexReasoningControl(model: String): Flow<AgentControl?> =
     observeCodexEffortState().mapControl { state ->

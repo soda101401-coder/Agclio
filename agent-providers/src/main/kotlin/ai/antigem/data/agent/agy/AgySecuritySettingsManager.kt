@@ -199,8 +199,6 @@ class AgySecuritySettingsManager(
             else -> PLANNING_MODE_UNSPECIFIED
         }
 
-    fun effectivePlanningMode(): Boolean = _planningMode.value == PLANNING_MODE_ON
-
     fun setPlanningMode(enabled: Boolean, onComplete: ((Boolean) -> Unit)? = null) =
         updateGlobalPlanningMode(if (enabled) PLANNING_MODE_ON else PLANNING_MODE_OFF, onComplete)
 
@@ -541,37 +539,6 @@ class AgySecuritySettingsManager(
         return commandPolicyWithoutLocalSandbox(policy, localSandboxDisabled() && conversation?.isCloud != true)
     }
 
-    fun effectiveArtifactReviewMode(conversation: Conversation?, unstarted: Boolean = false): String {
-        val project = projectFor(conversation, unstarted = unstarted)
-        return project?.artifactReviewMode
-            ?: _globalSecuritySettings.value?.artifactReviewMode
-            ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED"
-    }
-
-    fun isProjectInheritingGlobal(conversation: Conversation?, unstarted: Boolean = false): Boolean =
-        projectFor(conversation, unstarted = unstarted)?.isInheritingGlobal == true
-
-    fun updateConversationReviewMode(
-        conversation: Conversation?,
-        mode: String,
-        unstarted: Boolean = false,
-        onComplete: ((Boolean) -> Unit)? = null
-    ) {
-        val project = projectFor(conversation, unstarted = unstarted)
-        if (project != null) updateProjectReview(project, mode, onComplete)
-        else updateGlobalArtifactReviewMode(mode, onComplete)
-    }
-
-    fun setConversationInheritGlobal(
-        conversation: Conversation?,
-        unstarted: Boolean = false,
-        onComplete: ((Boolean) -> Unit)? = null
-    ) {
-        val project = projectFor(conversation, unstarted = unstarted)
-        if (project != null) setProjectInheritGlobal(project, onComplete)
-        else onComplete?.invoke(false)
-    }
-
     fun mcpReadOnlyAutoApprovalInfo(
         conversation: Conversation?,
         isConsumerAccount: Boolean = true
@@ -584,17 +551,6 @@ class AgySecuritySettingsManager(
             eligibleInCurrentMode = isConsumerAccount && isAutoMode,
             autoExecutionPolicy = policy
         )
-    }
-
-    fun shouldAutoApproveMcpTool(
-        conversation: Conversation?,
-        readOnlyHint: Boolean,
-        destructiveHint: Boolean,
-        hasExplicitDenyOrAskRule: Boolean = false,
-        isConsumerAccount: Boolean = true
-    ): Boolean {
-        if (hasExplicitDenyOrAskRule || !readOnlyHint || destructiveHint) return false
-        return mcpReadOnlyAutoApprovalInfo(conversation, isConsumerAccount).eligibleInCurrentMode
     }
 
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =

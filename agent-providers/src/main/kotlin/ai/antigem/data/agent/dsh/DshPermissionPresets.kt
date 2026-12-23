@@ -29,10 +29,6 @@ internal suspend fun DshBackendService.syncHostDefaultPermissionPreset(client: D
     }
 }
 
-internal fun DshBackendService.showAdjustedPermission(effective: String) {
-    _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
-}
-
 internal suspend fun DshBackendService.setDefaultPermissionPresetImpl(preset: String): Result<Unit> {
     val value = preset.trim()
     preferences.setDefaultPermissionPreset(value)
@@ -79,10 +75,3 @@ internal suspend fun DshBackendService.setPermissionPresetImpl(
     }
 }
 
-internal fun DshBackendService.permissionPresetDisplayLabel(id: String): String = when (id.lowercase()) {
-    "read-only", "readonly" -> "只读"
-    "workspace-write" -> "工作区写入"
-    "auto" -> "自动"
-    "full-access", "danger-full-access" -> "完全访问"
-    else -> _permissionPresets.value.firstOrNull { it.id == id }?.label ?: id
-}

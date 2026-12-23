@@ -31,7 +31,6 @@ class AgyPromptExpansionTest {
         CustomSlashCommands.save(CustomSlashCommand("ship", pluginId = "example", skill = "deploy"))
         val acp = skill.copy(type = "command", pluginName = null)
         val plugin = AgyNativePlugin("example", null, true, null, mapOf("skills" to listOf("deploy")))
-        assertTrue(AgyPromptExpansion.needsPluginInventory("/ship now", listOf(acp)))
         assertEquals("/deploy now", AgyPromptExpansion.expand("/ship now", listOf(acp), listOf(plugin)))
         assertTrue(runCatching { AgyPromptExpansion.expand("/ship now", listOf(acp), listOf(plugin.copy(enabled = false))) }.isFailure)
         assertTrue(runCatching { AgyPromptExpansion.expand("/ship now", listOf(acp),

@@ -51,11 +51,6 @@ internal fun CodexSessionFacade.recordSessionSettings(threadId: String, raw: Jso
     }
 }
 
-internal fun CodexSessionFacade.restorePermissionChoice(conv: Conversation) {
-    val choice = sessionPermissionChoices[conv.id]
-    requestedPermission.value = choice?.takeIf { runCatching { it.scope == permissionScope(conv) }.getOrDefault(false) }?.mode ?: "inherit"
-}
-
 internal fun CodexSessionFacade.permissionScope(conv: Conversation) : PermissionScope = PermissionScope(
     conv.id, executionDirectory(conv),
     RustCodexRuntime.runtimeForPaths(application, client.runtimeIdForThread(conv.id))?.identity?.id
@@ -294,36 +289,6 @@ internal fun CodexSessionFacade.selectEffort(effort: String) {
     val conv = currentConversation.value?.takeIf { isFocusedNativeChat(it) && !it.readOnly } ?: return
     stageCodexEffort(conv, selectedModelId.value, effort)
     if (isCodexDraftId(conv.id)) prefs.setEffort(effort)
-}
-
-/** Apply the actual next-turn settings, without replacing a newer local choice. */
-internal fun CodexSessionFacade.observeThreadControls(threadId: String, settings: JsonObject?) {
-    val model = settings.str("model")?.takeIf { it.isNotBlank() }
-    if (model != null) {
-        }
-    if (wantedId != threadId || store.currentConversation.value?.id != threadId || settings == null) return
-    nativeControlsRevision++
-    val submitted = submittedControls
-    val followModel = modelSelectionRevision.get() == submitted.first
-    if (followModel && model != null) {
-        if (_selectedModelId.value != model) _nativeServiceTierChoice.value = null
-        _selectedModelId.value = model
-        _efforts.value = modelEfforts[model].orEmpty()
-        store.currentConversation.updateFocusedConversation(threadId) { it.copy(modelId = model) }
-    }
-    val reportedEffort = settings.str("effort")
-    val stagedEffort = preparedEffort.value
-    if (followModel && reportedEffort != null && stagedEffort != null &&
-        scopedCodexEffort(threadId, selectedModelId.value, stagedEffort) == reportedEffort &&
-        effortSelectionRevision.get() == submitted.second) {
-        preparedEffort.compareAndSet(stagedEffort, null)
-    }
-    val confirmedPlan = settings.codexNativePlan()
-    val pendingPlan = _planMode.value
-    if (confirmedPlan != null && pendingPlan != null && planSelectionRevision.get() == submitted.third &&
-        stagedCodexPlan(threadId) == confirmedPlan) {
-        _planMode.compareAndSet(pendingPlan, null)
-    }
 }
 
 internal suspend fun CodexSessionFacade.resolveRustTurnControls(

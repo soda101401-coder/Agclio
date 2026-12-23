@@ -179,14 +179,6 @@ class ClaudeBridgeClient(
             Result.failure(failure)
         }
 
-    fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint() || managedRemote()
-
-    /** Read the existing native route without binding or starting anything. */
-    internal fun currentControlOwner(id: String): Any? =
-        if (managedRemote()) remoteBindings[id]?.takeIf { it.isCurrent() }
-        else if (!AuthPreferences.isRemoteEndpoint()) runCatching { RustClaudeRuntime.chatBinding(id) }.getOrNull()
-        else null
-
     suspend fun requestControl(id: String, body: ClaudeControlRequestBody, timeoutMs: Long): Result<ClaudeControlResponseInner> {
         return try {
             val request = JSONObject(ClaudeJson.encodeToString(body))
@@ -460,10 +452,6 @@ class ClaudeBridgeClient(
 
     suspend fun deleteProvider(id: String): Result<BridgeSimpleResponse> =
         nativeManage<BridgeSimpleResponse>("delete-provider", args = org.json.JSONObject().put("id", id)) ?: call(Request.Builder().url(url("/providers/$id")).delete().build())
-
-    /** The provider's model list; [freeOnly] (OpenRouter) keeps free models that can call tools. */
-    suspend fun fetchProviderModels(id: String, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> =
-        nativeManage<ClaudeFetchModelsResponse>("provider-fetch", args = org.json.JSONObject().put("id", id).put("free_only", freeOnly)) ?: call(Request.Builder().url(url("/providers/$id/fetch-models")).post(ClaudeJson.encodeToString(ClaudeFetchModelsRequest(freeOnly)).toRequestBody(jsonType)).build(), slowClient)
 
     /** The model list fetched with the editor form's values (saved or not). */
     suspend fun fetchFormModels(provider: ClaudeProvider, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> {

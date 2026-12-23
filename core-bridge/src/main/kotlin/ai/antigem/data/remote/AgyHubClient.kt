@@ -52,9 +52,6 @@ class AgyHubClient {
         fun resolveModelNumber(rawInput: String?): Int =
             AgyModelService.resolveModelNumber(rawInput)
 
-        fun formatQuotaResetCountdown(isoString: String?): String =
-            AgyModelService.formatQuotaResetCountdown(isoString)
-
         fun cachedCsrfToken(): String = AgyCsrfManager.token
     }
 
@@ -115,16 +112,6 @@ class AgyHubClient {
     suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> =
         authService.getAuthStatus(hubUrl)
 
-    suspend fun getLocalUserInfo(hubUrl: String = AuthPreferences.currentHubUrl): Result<Pair<String, String>> =
-        authService.getLocalUserInfo(hubUrl)
-
-    suspend fun fetchDetailedAuthInfo(
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        refreshAuth: Boolean = true,
-        onAuthConfirmed: ((Boolean) -> Unit)? = null,
-    ): Result<AgyAuthInfo> =
-        authService.fetchDetailedAuthInfo(hubUrl, refreshAuth, onAuthConfirmed)
-
     // ==================== CONVERSATION MANAGEMENT ====================
 
     data class SummariesUpdate(
@@ -132,32 +119,12 @@ class AgyHubClient {
         val removedIds: Set<String>
     )
 
-    /** [cloud]: the Antigravity cloud chats (Remote Agents) instead of the hub's own. */
-    fun subscribeToSummaries(hubUrl: String = AuthPreferences.currentHubUrl, cloud: Boolean = false): Flow<SummariesUpdate> =
-        conversationService.subscribeToSummaries(hubUrl, cloud)
-
-    suspend fun getRawStepCount(cascadeId: String, hubUrl: String = AuthPreferences.currentHubUrl): Int =
-        conversationService.getRawStepCount(cascadeId, hubUrl)
-
     suspend fun forkConversation(
         sourceCascadeId: String,
         forkAtStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> =
         conversationService.forkConversation(sourceCascadeId, forkAtStepIndex, hubUrl)
-
-    suspend fun deleteCascadeTrajectory(
-        cascadeId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Boolean> =
-        conversationService.deleteCascadeTrajectory(cascadeId, hubUrl)
-
-    suspend fun updateConversationTitle(
-        cascadeId: String,
-        title: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        conversationService.updateConversationTitle(cascadeId, title, hubUrl)
 
     suspend fun setConversationArchived(
         cascadeId: String,
@@ -171,21 +138,6 @@ class AgyHubClient {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<exa.language_server_pb.Step>> =
         conversationService.getCascadeTrajectorySteps(cascadeId, hubUrl)
-
-    suspend fun revertUserMessage(
-        cascadeId: String,
-        modelEnum: String = "",
-        targetStepIndex: Int? = null,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Int> =
-        conversationService.revertUserMessage(cascadeId, modelEnum, targetStepIndex, hubUrl)
-
-    suspend fun revertLastUserMessage(
-        cascadeId: String,
-        modelEnum: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Int> =
-        conversationService.revertLastUserMessage(cascadeId, modelEnum, hubUrl)
 
     // ==================== CHAT & EXECUTION ====================
 
@@ -224,30 +176,17 @@ class AgyHubClient {
     ): Result<Unit> =
         chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement, compactScope, planningMode = planningMode)
 
-    suspend fun deleteAgentMessage(cascadeId: String, messageId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =
-        chatService.deleteAgentMessage(cascadeId, messageId, hubUrl)
-
-
     fun streamAgentStateUpdates(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> =
         chatService.streamAgentStateUpdates(cascadeId, hubUrl)
 
-
     suspend fun cancelCascadeInvocation(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> =
         chatService.cancelCascadeInvocation(cascadeId, hubUrl)
-
-    suspend fun cancelCascadeSteps(
-        cascadeId: String,
-        stepIndices: List<Int>,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        chatService.cancelCascadeSteps(cascadeId, stepIndices, hubUrl)
 
     suspend fun handleCascadeUserInteraction(
         cascadeId: String,
@@ -261,22 +200,6 @@ class AgyHubClient {
     ): Result<Unit> =
         chatService.handleCascadeUserInteraction(cascadeId, stepIndex, trajectoryId, allow, scope, userDenyInstruction, interactionType, hubUrl)
 
-    suspend fun handleAskQuestionInteraction(
-        cascadeId: String,
-        stepIndex: Int,
-        trajectoryId: String = "",
-        responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        cancelled: Boolean = false
-    ): Result<Unit> =
-        chatService.handleAskQuestionInteraction(cascadeId, stepIndex, trajectoryId, responses, hubUrl, cancelled)
-
-    suspend fun resolveOutstandingSteps(
-        cascadeId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        chatService.resolveOutstandingSteps(cascadeId, hubUrl)
-
     // ==================== MODELS & QUOTA ====================
 
     suspend fun getAvailableModels(
@@ -284,12 +207,6 @@ class AgyHubClient {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<AiModel>> =
         modelService.getAvailableModels(forceRefresh, hubUrl)
-
-    suspend fun retrieveUserQuotaSummary(
-        forceRefresh: Boolean = false,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<QuotaSummaryResponse> =
-        modelService.retrieveUserQuotaSummary(forceRefresh, hubUrl)
 
     // ==================== SETTINGS & PROJECTS ====================
 
@@ -319,21 +236,6 @@ class AgyHubClient {
         val conversationIds: Set<String> = emptySet(),
         val localExecution: Boolean = false
     )
-
-    suspend fun readFileAsBase64(
-        uri: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
-        projectService.readFileAsBase64(uri, hubUrl)
-
-    suspend fun saveMediaAsArtifact(
-        mimeType: String,
-        base64Data: String,
-        description: String,
-        thumbnailBase64: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
-        projectService.saveMediaAsArtifact(mimeType, base64Data, description, thumbnailBase64, hubUrl)
 
     suspend fun deleteMediaArtifact(
         uri: String,

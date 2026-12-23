@@ -152,30 +152,6 @@ object ModelCatalogBridgeClient {
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-    suspend fun listCatalogs(
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<List<ModelCatalogSnapshotDto>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/models/catalogs")
-                .tag(
-                    RustPublicServices.ModelCatalogRequest::class.java,
-                    RustPublicServices.ModelCatalogRequest(scope, allowColdStart),
-                )
-                .get()
-                .build()
-            executeJson(req, scope) { obj ->
-                val el = obj["snapshots"]
-                if (el == null || el is JsonNull) {
-                    emptyList()
-                } else {
-                    json.decodeFromJsonElement<List<ModelCatalogSnapshotDto>>(el)
-                }
-            }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
-
     suspend fun upsertCatalog(
         provider: String,
         models: List<JsonObject>,
@@ -208,27 +184,6 @@ object ModelCatalogBridgeClient {
             executeJson(req, scope) { obj ->
                 val el = obj["snapshot"] ?: error("Missing model catalog snapshot in response")
                 json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
-            }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
-
-    suspend fun deleteCatalog(
-        provider: String,
-        scope: String = storageScope(),
-        allowColdStart: Boolean = false,
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
-        runCatching {
-            val encoded = URLEncoder.encode(provider, "UTF-8")
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/models/catalog?provider=$encoded")
-                .tag(
-                    RustPublicServices.ModelCatalogRequest::class.java,
-                    RustPublicServices.ModelCatalogRequest(scope, allowColdStart),
-                )
-                .delete()
-                .build()
-            executeJson(req, scope) { obj ->
-                obj["deleted"]?.jsonPrimitive?.booleanOrNull ?: false
             }
         }.onFailure { if (it is CancellationException) throw it }
     }

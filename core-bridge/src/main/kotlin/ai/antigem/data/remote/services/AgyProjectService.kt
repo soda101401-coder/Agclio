@@ -93,32 +93,6 @@ class AgyProjectService {
     }
 
     /**
-     * Saves a media file onto the daemon host as an artifact and returns its persistent uri.
-     */
-    suspend fun saveMediaAsArtifact(
-        mimeType: String,
-        base64Data: String,
-        description: String,
-        thumbnailBase64: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val rawBytes = base64Data.decodeBase64() ?: ByteString.EMPTY
-        val thumbBytes =
-            if (thumbnailBase64.isNotBlank()) thumbnailBase64.decodeBase64() ?: ByteString.EMPTY else ByteString.EMPTY
-        val req = SaveMediaAsArtifactRequest(
-            media = Media(
-                mime_type = mimeType,
-                inline_data = rawBytes,
-                description = description,
-                thumbnail = thumbBytes
-            )
-        )
-        withAgyHubAccount(hubUrl) { it.SaveMediaAsArtifact().execute(req) }.map { res ->
-            res.uri
-        }
-    }
-
-    /**
      * Deletes a media artifact file on the host.
      */
     suspend fun deleteMediaArtifact(

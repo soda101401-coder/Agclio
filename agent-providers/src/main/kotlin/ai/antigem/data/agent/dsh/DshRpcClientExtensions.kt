@@ -371,12 +371,6 @@ internal suspend fun DshRpcClient.executeCommandImpl(sessionId: String, commandL
     }
 }
 
-internal suspend fun DshRpcClient.listPermissionPresetsWithDefaultImpl(): Pair<List<DshPermissionPreset>, String?> {
-    val raw = call("permissionPresets/catalog")
-    return DshExtensionsProtocol.decodePermissionPresets(raw) to
-        DshExtensionsProtocol.decodeDefaultPermissionPreset(raw)
-}
-
 internal suspend fun DshRpcClient.listAgentPresetsImpl(): List<DshAgentPreset> =
     DshExtensionsProtocol.decodeAgentPresets(call("agentPresets/list"))
 

@@ -102,31 +102,6 @@ data class ClaudeControlRequestBody(
     val persist: Boolean? = null
 )
 
-@Serializable
-data class ClaudeControlResponse(
-    val response: ClaudeControlResponseBody,
-    val type: String = "control_response"
-)
-
-@Serializable
-data class ClaudeControlResponseBody(
-    val request_id: String,
-    val response: ClaudePermissionResult? = null,
-    val subtype: String = "success",
-    val error: String? = null
-)
-
-/** Answer to `can_use_tool`. */
-@Serializable
-data class ClaudePermissionResult(
-    val behavior: String,
-    val updatedInput: JsonObject? = null,
-    val updatedPermissions: JsonArray? = null,
-    val message: String? = null,
-    val interrupt: Boolean? = null,
-    val toolUseID: String? = null
-)
-
 // ---------------------------------------------------------------- content blocks (both directions)
 
 @Serializable
@@ -188,49 +163,6 @@ data class ClaudeAssistantEvent(
 )
 
 @Serializable
-data class ClaudeIncomingUserMessage(
-    val content: JsonElement? = null
-)
-
-@Serializable
-data class ClaudeUserEvent(
-    val message: ClaudeIncomingUserMessage,
-    val parent_tool_use_id: String? = null,
-    val uuid: String? = null,
-    val parentUuid: String? = null,
-    val isReplay: Boolean = false,
-    val isMeta: Boolean = false,
-    val isSidechain: Boolean = false,
-    val isCompactSummary: Boolean = false,
-    val isSynthetic: Boolean = false,
-    val timestamp: String? = null,
-    val tool_use_result: JsonElement? = null,
-    val toolUseResult: JsonElement? = null
-)
-
-@Serializable
-data class ClaudeStreamEvent(
-    val event: ClaudeStreamPayload,
-    val parent_tool_use_id: String? = null
-)
-
-@Serializable
-data class ClaudeStreamPayload(
-    val type: String,
-    val index: Int? = null,
-    val message: ClaudeApiMessage? = null,
-    val content_block: ClaudeContentBlock? = null,
-    val delta: ClaudeStreamDelta? = null
-)
-
-@Serializable
-data class ClaudeStreamDelta(
-    val type: String? = null,
-    val text: String? = null,
-    val thinking: String? = null
-)
-
-@Serializable
 data class ClaudeResultEvent(
     val subtype: String = "",
     val is_error: Boolean = false,
@@ -241,28 +173,6 @@ data class ClaudeResultEvent(
     val total_cost_usd: Double = 0.0,
     val num_turns: Int = 0,
     val usage: ClaudeUsage? = null
-)
-
-@Serializable
-data class ClaudeSystemEvent(
-    val subtype: String = "",
-    val uuid: String? = null,
-    val session_id: String? = null,
-    val model: String? = null,
-    val permissionMode: String? = null,
-    val status: String? = null,
-    val title: String? = null,
-    val content: String? = null,
-    val message: String? = null,
-    val tool_name: String? = null,
-    val task_id: String? = null,
-    val run_id: String? = null,
-    val patch: JsonObject? = null,
-    val subagent_type: String? = null,
-    val ambient: Boolean? = null,
-    val tool_use_id: String? = null,
-    val description: String? = null,
-    val summary: String? = null
 )
 
 @Serializable
@@ -282,17 +192,6 @@ data class ClaudeIncomingControlRequest(
     val title: String? = null,
     val decision_reason: String? = null,
     val blocked_path: String? = null
-)
-
-@Serializable
-data class ClaudeControlCancelEvent(
-    val request_id: String
-)
-
-/** A `control_response` coming back for a request the app sent. */
-@Serializable
-data class ClaudeControlResponseEvent(
-    val response: ClaudeControlResponseInner
 )
 
 @Serializable
@@ -442,19 +341,6 @@ data class ClaudeRewindRequest(val before: String)
 /** Copies a chat under [new_id]. */
 @Serializable
 data class ClaudeForkRequest(val new_id: String, val title: String)
-
-/** `get_settings().applied`: what the running process really uses. */
-@Serializable
-data class ClaudeAppliedSettings(
-    val model: String? = null,
-    val effort: String? = null
-)
-
-@Serializable
-data class ClaudeGetSettingsResult(
-    val applied: ClaudeAppliedSettings? = null,
-    val effective: JsonObject? = null
-)
 
 // ---------------------------------------------------------------- usage / limits
 
@@ -704,38 +590,6 @@ data class ClaudePluginAction(
 
 typealias ClaudeCliJob = ai.antigem.data.agent.AgentCliJob
 typealias ClaudeCliJobResponse = ai.antigem.data.agent.AgentCliJobResponse
-
-// ---------------------------------------------------------------- live control responses
-
-@Serializable
-data class ClaudeContextCategory(
-    val name: String,
-    val tokens: Long = 0,
-    val kind: String? = null
-)
-
-@Serializable
-data class ClaudeContextUsage(
-    val categories: List<ClaudeContextCategory> = emptyList(),
-    val totalTokens: Long = 0,
-    val maxTokens: Long = 0,
-    val percentage: Double = 0.0
-)
-
-@Serializable
-data class ClaudeRewindResult(
-    val canRewind: Boolean = false,
-    val error: String? = null,
-    val filesChanged: List<String> = emptyList(),
-    val insertions: Int = 0,
-    val deletions: Int = 0
-)
-
-@Serializable
-data class ClaudeExportResult(
-    val text: String = "",
-    val default_filename: String? = null
-)
 
 // ---------------------------------------------------------------- app-handled slash commands
 

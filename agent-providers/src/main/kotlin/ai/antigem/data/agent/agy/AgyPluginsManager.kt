@@ -98,12 +98,6 @@ class AgyPluginsManager(
         loadAllSkills(scope)
     }
 
-    fun isPluginEnabled(pluginId: String): Boolean =
-        _pluginStates.value[pluginId]?.let { it.enabled && !it.disabledByAdmin } ?: true
-
-    fun isPluginDisabledByAdmin(pluginId: String): Boolean =
-        _pluginStates.value[pluginId]?.disabledByAdmin == true
-
     private var skillsJob: Job? = null
     private var installedPluginsJob: Job? = null
     private var catalogJob: Job? = null
@@ -241,12 +235,6 @@ class AgyPluginsManager(
             }
         }
     }
-
-    fun enablePlugin(pluginId: String, pluginName: String = pluginId) =
-        setPluginEnabled(pluginId, enabled = true, pluginName = pluginName)
-
-    fun disablePlugin(pluginId: String, pluginName: String = pluginId) =
-        setPluginEnabled(pluginId, enabled = false, pluginName = pluginName)
 
     /**
      * Enables or disables a Hub-managed plugin by persisting `"disabled"` in `<pluginPath>/config.json`

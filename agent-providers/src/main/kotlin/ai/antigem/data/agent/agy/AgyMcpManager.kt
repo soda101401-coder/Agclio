@@ -125,11 +125,6 @@ class AgyMcpManager(
             _nativeMcpSnapshot.value?.servers.orEmpty()
                 .any { it.name.equals(serverName, ignoreCase = true) && it.disabledByAdmin }
 
-    fun isToolDisabledByAdmin(serverName: String, toolName: String): Boolean {
-        if (!isSafeMcpName(serverName) || !isSafeMcpName(toolName)) return true
-        return isServerDisabledByAdmin(serverName)
-    }
-
     suspend fun observeNativeMcp(onSnapshot: (AgyMcpService.Snapshot?) -> Unit = {}) {
         val origin = readOrigin()
         _nativeMcpSnapshot.value = null

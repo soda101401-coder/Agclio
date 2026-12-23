@@ -91,26 +91,6 @@ internal fun decodeGoalStateInternal(element: JsonElement?): DshGoalState? {
     )
 }
 
-internal fun decodeAgentTeamStateInternal(element: JsonElement?): DshAgentTeamState? {
-    val obj = element as? JsonObject ?: return null
-    val tasks = (obj["tasks"] as? JsonArray).orEmpty().mapNotNull { el ->
-        val t = el as? JsonObject ?: return@mapNotNull null
-        val id = t.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        val status = t.str("status") ?: "pending"
-        if (status == "deleted") return@mapNotNull null
-        DshTeamTask(
-            id = id,
-            subject = t.str("subject") ?: t.str("title") ?: id,
-            description = t.str("description").orEmpty(),
-            status = status,
-            owner = t.str("owner")?.takeIf { it.isNotBlank() },
-            ready = t.bool("ready") != false
-        )
-    }
-    val enabled = obj.bool("enabled") ?: tasks.isNotEmpty()
-    return DshAgentTeamState(enabled = enabled, tasks = tasks)
-}
-
 internal fun decodeBackgroundJobInternal(element: JsonElement?): DshBackgroundJob? {
     val obj = element as? JsonObject ?: return null
     val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return null

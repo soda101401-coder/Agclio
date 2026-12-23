@@ -119,7 +119,6 @@ class DshBackendService(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val connectionTransitions = DshConnectionTransitions()
-    internal val catalogRefreshMutex = Mutex()
     internal val sessionControlMutex = Mutex()
     internal val userDisconnected = AtomicBoolean(false)
 
@@ -229,12 +228,6 @@ class DshBackendService(
 
     internal val dismissedNotificationIds = ConcurrentHashMap.newKeySet<String>()
     internal val sessionReadStates = ConcurrentHashMap<String, DshSessionReadState>()
-    internal data class PendingCheckpoint(
-        val workspaceUri: String?,
-        val afterSeq: Int,
-        val summary: ai.antigem.data.checkpoint.CheckpointSummary
-    )
-    internal val pendingCheckpoints = ConcurrentHashMap<String, ArrayDeque<PendingCheckpoint>>()
 
     @Volatile
     internal var sessionStatusWatchJob: Job? = null
@@ -279,27 +272,6 @@ class DshBackendService(
     @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
     @Volatile internal var pendingWorkspaceCwd: String? = null
 
-    internal val hydratedImagePaths = ConcurrentHashMap<String, String>()
-    internal val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
-    internal val preferredLocalizedTitles = ConcurrentHashMap<String, String>()
-    internal val autoRenamedRemoteTitles = ConcurrentHashMap<String, String>()
-    internal val manuallyRenamedSessions = ConcurrentHashMap.newKeySet<String>()
-
-    internal val lastBalanceRefreshAtMs = AtomicLong(0L)
-
-    @Volatile
-    internal var lastFollowRunning: Boolean = false
-
-    internal data class PendingOptimisticMessage(
-        val id: String,
-        val sessionId: String,
-        val message: ChatMessage,
-        val baseUserCount: Int
-    )
-
-    @Volatile
-    internal var pendingOptimisticMessage: PendingOptimisticMessage? = null
-
     internal val autoRestartLock = Any()
     internal val autoRestartTimestamps = ArrayDeque<Long>()
     internal var autoRestartJob: Job? = null
@@ -339,48 +311,6 @@ class DshBackendService(
     }
 
     val defaultPermissionPreset: StateFlow<String> get() = preferences.defaultPermissionPreset
-
-    internal fun mapSessionSummaries(sessions: List<DshSessionSummary>): List<Conversation> {
-        if (sessions.isEmpty()) return emptyList()
-        // One locale snapshot for a native list, not a LocaleManager RPC per row.
-        val appLang = resolveAppTitleLanguage(context)
-        return sessions.map { it.toConversation(appLang) }
-    }
-
-    private fun DshSessionSummary.toConversation(appLang: AppTitleLanguage): Conversation {
-        val isSubagent = !parentSessionId.isNullOrBlank() || origin == "subagent"
-        val resolvedTitle = run {
-            val remoteTitle = title?.trim()?.takeIf { it.isNotBlank() }
-            val cachedZh = if (!isSubagent && appLang == AppTitleLanguage.ZH_HANS) {
-                preferredLocalizedTitles[sessionId]?.takeIf { ai.antigem.data.agent.containsCjk(it) }
-            } else null
-            when {
-                remoteTitle != null && (cachedZh == null || ai.antigem.data.agent.titleMatchesAppLanguage(remoteTitle, appLang)) ->
-                    remoteTitle
-                cachedZh != null -> cachedZh
-                remoteTitle != null -> remoteTitle
-                isSubagent -> "DSH 子任务"
-                else -> DEFAULT_SESSION_TITLE
-            }
-        }
-        val directory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, cwd)
-        return Conversation(
-            id = sessionId,
-            title = resolvedTitle,
-            sessionId = sessionId,
-            createdAt = createdAtMs,
-            updatedAt = updatedAtMs,
-            isRunning = running,
-            agent = AgentKind.DSH,
-            archived = archived,
-            parentConversationId = parentSessionId,
-            subagentRole = if (isSubagent) (title ?: "子任务") else null,
-            subagentTypeName = if (isSubagent) "DSH Subagent" else null,
-            nestingDepth = if (isSubagent) 1 else 0,
-            workspaceUri = workspaceUri(directory),
-            workingDirectory = directory.takeIf { it.isNotBlank() }
-        )
-    }
 
     // Thin forwarding methods -> extracted same-package implementation files
 

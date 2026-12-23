@@ -274,35 +274,6 @@ class AgyChatService {
     }
 
     /**
-     * Starts a `/btw` side-question cascade linked to [parentConversationId].
-     * Side questions run non-interactively by default (matching Antigravity CLI 1.6.0).
-     */
-    suspend fun startSideQuestionCascade(
-        parentConversationId: String,
-        cascadeId: String = UUID.randomUUID().toString(),
-        modelEnum: String = "",
-        workspaceUri: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        cloudProjectId: String? = null,
-        environmentId: String = "",
-        cloudOptions: CloudOptions? = null,
-    ): Result<String> {
-        require(parentConversationId.isNotBlank()) { "parentConversationId must not be blank" }
-        return startCascade(
-            cascadeId = cascadeId,
-            modelEnum = modelEnum,
-            workspaceUri = workspaceUri,
-            hubUrl = hubUrl,
-            cloudProjectId = cloudProjectId,
-            trajectoryType = CortexTrajectoryType.CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION,
-            parentConversationId = parentConversationId,
-            environmentId = environmentId,
-            cloudOptions = cloudOptions,
-            isInteractive = false
-        )
-    }
-
-    /**
      * Constructs and sends the full prompt message payload via typed AgyLanguageService.
      */
     suspend fun sendUserPrompt(
@@ -393,46 +364,6 @@ class AgyChatService {
     }
 
     /**
-     * Flushes all queued follow-up messages in a cascade immediately via SendAllQueuedMessages RPC.
-     */
-    suspend fun sendAllQueuedMessages(
-        cascadeId: String,
-        modelEnum: String = "",
-        autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED",
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        cloud: Boolean = false,
-        planningMode: Boolean? = null,
-        agenticMode: Boolean = true,
-        useSlashPlan: Boolean = (planningMode == true),
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val resolvedModelStr = resolveModelEnum(modelEnum)
-        val modelProto = toModelProto(resolvedModelStr)
-        val hasConfig = modelProto != null ||
-            autoExecutionPolicy != "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" ||
-            planningMode != null ||
-            useSlashPlan
-        val req = SendAllQueuedMessagesRequest(
-            cascade_id = cascadeId,
-            cascade_config = if (hasConfig) {
-                buildCascadeConfig(
-                    modelProto = modelProto,
-                    autoExecutionPolicy = autoExecutionPolicy,
-                    cloud = cloud,
-                    planningMode = planningMode,
-                    agenticMode = agenticMode,
-                    useSlashPlan = useSlashPlan
-                )
-            } else {
-                null
-            }
-        )
-        withAgyHubCascade(hubUrl, cascadeId) { client ->
-            client.SendAllQueuedMessages().execute(req)
-            Unit
-        }
-    }
-
-    /**
      * Streams real-time updates for an active conversation via StreamAgentStateUpdates using typed AgyLanguageService.
      */
     fun streamAgentStateUpdates(
@@ -447,17 +378,6 @@ class AgyChatService {
         return boundAgyHubStream(hubUrl, req, cascadeId = cascadeId) { it.StreamAgentStateUpdates() }
     }
 
-    /** Removes a queued (pending) message from a conversation's queue (the hub web UI's "Delete"). */
-    suspend fun deleteAgentMessage(
-        cascadeId: String,
-        messageId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withAgyHubCascade(hubUrl, cascadeId) { client ->
-        require(cascadeId.isNotBlank() && messageId.isNotBlank())
-        client.DeleteAgentMessage().execute(DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId))
-        Unit
-    }
-
     /**
      * Cancels / aborts running generation or commands via typed AgyLanguageService.
      */
@@ -470,25 +390,6 @@ class AgyChatService {
                 CancelCascadeInvocationRequest(
                     cascade_id = cascadeId,
                     kill_background_tasks = true
-                )
-            )
-            Unit
-        }
-    }
-
-    /**
-     * Selectively cancels specific step indices without aborting the entire cascade session.
-     */
-    suspend fun cancelCascadeSteps(
-        cascadeId: String,
-        stepIndices: List<Int>,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubCascade(hubUrl, cascadeId) { client ->
-            client.CancelCascadeSteps().execute(
-                CancelCascadeStepsRequest(
-                    cascade_id = cascadeId,
-                    step_indices = stepIndices
                 )
             )
             Unit
@@ -637,62 +538,4 @@ class AgyChatService {
         withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
-    /**
-     * Handles interactive ask_question tool submissions and skips with structured responses.
-     */
-    suspend fun handleAskQuestionInteraction(
-        cascadeId: String,
-        stepIndex: Int,
-        trajectoryId: String = "",
-        responses: List<AskQuestionResponseItemDto>,
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        cancelled: Boolean = false
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val entries = responses.map { item ->
-            AskQuestionEntry(
-                question = item.question,
-                options = item.options.map { opt ->
-                    AskQuestionOption(
-                        id = opt.id,
-                        text = opt.text.ifBlank { opt.label }
-                    )
-                },
-                is_multi_select = item.isMultiSelect ?: false,
-                selected_option_ids = item.selectedOptionIds ?: emptyList(),
-                write_in_response = item.writeInResponse ?: "",
-                skipped = item.skipped ?: false
-            )
-        }
-
-        val interaction = CascadeUserInteraction(
-            trajectory_id = trajectoryId,
-            step_index = stepIndex,
-            ask_question = AskQuestionInteraction(
-                responses = entries,
-                cancelled = cancelled
-            )
-        )
-
-        val req = HandleCascadeUserInteractionRequest(
-            cascade_id = cascadeId,
-            interaction = interaction
-        )
-
-        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
-    }
-
-    /**
-     * Resolves all outstanding or blocking steps in a cascade via typed AgyLanguageService.
-     */
-    suspend fun resolveOutstandingSteps(
-        cascadeId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubCascade(hubUrl, cascadeId) { client ->
-            client.ResolveOutstandingSteps().execute(
-                ResolveOutstandingStepsRequest(cascade_id = cascadeId)
-            )
-            Unit
-        }
-    }
 }
