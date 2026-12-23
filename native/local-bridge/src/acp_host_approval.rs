@@ -1,0 +1,168 @@
+//! ACP approval routing on the existing stdio execution owner.
+
+use super::{
+    Host, LiveChannel, RpcId, Value, encode_response_err,
+    io, json, rpc_id_string,
+};
+use crate::{
+    protocols::acp::{encode_notification, encode_response_ok},
+    session_runtime::{
+        drivers::acp::{extract_acp_approval_preview, parse_acp_approval_options},
+        store::SessionStore,
+        types::{ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey},
+    },
+};
+
+pub(super) struct Route {
+    profile: String,
+    session_id: String,
+    permission: bool,
+}
+
+impl Host {
+    pub(crate) fn rpc_respond(
+        &self,
+        profile: &str,
+        session_id: Option<&str>,
+        execution_id: Option<&str>,
+        id: &RpcId,
+        result: Option<Value>,
+        error: Option<Value>,
+    ) -> io::Result<()> {
+        let channel = self.resolve_channel(profile, session_id, execution_id)?;
+        let frame = if let Some(err) = error {
+            encode_response_err(id, err["code"].as_i64().unwrap_or(-32603), err["message"].as_str().unwrap_or("Rejected"))
+        } else {
+            encode_response_ok(id, result.unwrap_or_else(|| json!({})))
+        };
+        let line = serde_json::to_string(&frame).map_err(io::Error::other)?;
+        let key = (channel.execution_id.clone(), id.clone());
+        let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+        let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
+        let owned = approvals.get(&key).is_some_and(|route| {
+            route.profile == profile && session_id == Some(route.session_id.as_str())
+        });
+        if !owned {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "ACP approval is no longer pending for this session"));
+        }
+        channel.stdin_tx.send(line)
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
+        approvals.remove(&key);
+        Ok(())
+    }
+
+    pub(crate) fn cancel_session_turn(
+        &self, key: &SessionKey, execution_id: Option<&str>, store: &SessionStore,
+    ) -> io::Result<()> {
+        let channel = self.resolve_channel(&key.profile, Some(&key.conversation_id), execution_id)?;
+        // Inbound approval publication, cancel and terminal state all use this
+        // execution's ordering lock; unrelated CLI processes remain independent.
+        let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+        send(&channel, encode_notification("session/cancel", json!({"sessionId": key.conversation_id})))?;
+        if let Some(run_state) = store.inspect_snapshot(key, |snapshot| snapshot.run_state.clone())
+            .filter(|state| matches!(state.phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval))
+        {
+            store.apply_delta(key, SessionDelta::RunStateChanged {
+                run_state: RunState { phase: RunPhase::Cancelling, ..run_state },
+            });
+        }
+
+        let mut resolved = Vec::new();
+        let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
+        let pending: Vec<_> = approvals.iter().filter_map(|((execution, id), route)| {
+            (execution == &channel.execution_id && route.permission
+                && route.profile == key.profile && route.session_id == key.conversation_id)
+                .then_some(id.clone())
+        }).collect();
+        let outcome = pending.into_iter().try_for_each(|id| {
+            cancel_permission(&channel, &id)?;
+            let request_id = rpc_id_string(&id);
+            approvals.remove(&(channel.execution_id.clone(), id));
+            resolved.push(request_id);
+            Ok(())
+        });
+        drop(approvals);
+        for request_id in resolved {
+            store.apply_delta(key, SessionDelta::ApprovalResolved { request_id });
+        }
+        outcome
+    }
+
+    pub(crate) fn publish_turn_state(
+        &self, store: &SessionStore, key: &SessionKey, execution_id: Option<&str>, run_state: RunState,
+    ) {
+        let channel = self.resolve_channel(&key.profile, Some(&key.conversation_id), execution_id).ok();
+        // The terminal update and cancel cannot leave an already-ended turn Cancelling.
+        let _flow = channel.as_ref().map(|channel| channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner()));
+        store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
+    }
+
+    pub(super) fn project_approval_request(
+        &self, execution_id: &str, profile: &str, id: RpcId, method: &str, raw: &serde_json::Map<String, Value>,
+    ) -> bool {
+        let params = raw.get("params").cloned().unwrap_or(Value::Null);
+        let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
+        if !self.register_session_route(profile, session_id, execution_id) { return false; }
+        let Ok(channel) = self.resolve_channel(profile, Some(session_id), Some(execution_id)) else { return false };
+        let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) else { return false };
+        let permission = method == "session/request_permission";
+        let store = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+        if permission && store.as_ref().and_then(|store|
+            store.inspect_snapshot(&key, |snapshot| snapshot.run_state.phase == RunPhase::Cancelling)
+        ) == Some(true) {
+            // A permission can already be in flight when the user clicks stop.
+            return cancel_permission(&channel, &id).is_ok();
+        }
+
+        let request_id = rpc_id_string(&id);
+        let rpc_id = id.to_value();
+        self.approval_routes.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            (execution_id.to_owned(), id),
+            Route { profile: profile.to_owned(), session_id: session_id.to_owned(), permission },
+        );
+        if let Some(store) = store {
+            let title = params["toolCall"]["title"].as_str()
+                .or_else(|| params["message"].as_str())
+                .or_else(|| params["title"].as_str())
+                .unwrap_or(if permission { "Permission" } else { "Elicitation" })
+                .to_owned();
+            let preview = extract_acp_approval_preview(&params);
+            let options = if permission { parse_acp_approval_options(params.get("options")) } else { Vec::new() };
+            store.apply_delta(&key, SessionDelta::ApprovalAdded {
+                approval: ApprovalItem {
+                    request_id,
+                    kind: if permission { "acp_permission" } else { "acp_elicitation" }.to_owned(),
+                    title,
+                    preview,
+                    options,
+                    payload: json!({ "executionId": execution_id, "rpcId": rpc_id, "method": method, "params": params }),
+                },
+            });
+        }
+        // The compatibility WebSocket still sees ordinary native requests.
+        false
+    }
+
+    pub(super) fn project_approval_cancelled(&self, execution_id: &str, id: RpcId) {
+        let channel = self.channels.lock().unwrap_or_else(|e| e.into_inner()).get(execution_id).cloned();
+        let _flow = channel.as_ref().map(|channel| channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner()));
+        let target = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
+            .remove(&(execution_id.to_owned(), id.clone()));
+        let store = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if let (Some(route), Some(store)) = (target, store) {
+            if let Ok(key) = SessionKey::validated(route.profile, ProviderId::Acp, route.session_id) {
+                store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: rpc_id_string(&id) });
+            }
+        }
+    }
+}
+
+fn send(channel: &LiveChannel, frame: Value) -> io::Result<()> {
+    channel.stdin_tx.send(frame.to_string())
+        .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))
+}
+
+fn cancel_permission(channel: &LiveChannel, id: &RpcId) -> io::Result<()> {
+    send(channel, encode_response_ok(id, json!({"outcome": {"outcome": "cancelled"}})))
+}

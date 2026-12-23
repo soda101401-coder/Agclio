@@ -34,7 +34,7 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
                     "session/set_mode" => json!({ "ok": true }),
                     "session/set_model" => json!({ "models": { "currentModelId": "vendor/model-canonical", "availableModels": [{ "modelId": "vendor/model-canonical", "name": "Canonical" }] } }),
                     "session/fork" => json!({ "sessionId": "22222222-2222-2222-2222-222222222222" }),
-                    "session/delete" => json!({}),
+                    "session/close" | "session/delete" => json!({}),
                     _ => continue,
                 };
                 let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
@@ -95,7 +95,11 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     driver.cancel_turn(&ctx, &snap.key).await.unwrap();
     driver.rename_session(&ctx, &snap.key, "Renamed".into()).await.unwrap();
     driver.archive_session(&ctx, &snap.key, true).await.unwrap();
-    driver.delete_session(&ctx, &snap.key).await.unwrap();
+    // Successful native close releases the session route. Deleting it without
+    // a route may not guess an execution, even if the profile has just one.
+    assert!(driver.delete_session(&ctx, &snap.key).await.is_err());
+    let owner = DriverContext { instance_id: Some("exec-1".into()), ..ctx.clone() };
+    driver.delete_session(&owner, &snap.key).await.unwrap();
 
     drop(driver);
     drop(host);
@@ -103,6 +107,7 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     assert!(seen.iter().any(|f| f["method"] == "session/prompt" && f["params"]["prompt"][1]["resource"]["blob"].is_string()));
     assert!(seen.iter().any(|f| f["id"] == "perm-7" && f["result"]["outcome"]["optionId"] == "allow_once"));
     assert!(seen.iter().any(|f| f["method"] == "session/cancel"));
+    assert!(seen.iter().any(|f| f["method"] == "session/close"));
     assert!(seen.iter().any(|f| f["method"] == "session/set_model"
         && f["params"]["modelId"] == "vendor/model"
         && f["params"]["sessionId"] == "11111111-1111-1111-1111-111111111111"));
@@ -301,4 +306,66 @@ fn acp_plan_operations_project_legacy_items_markdown_and_removal() {
     let after = store.snapshot(&key).unwrap();
     assert_eq!(after.plans.len(), 2);
     assert!(after.plans.iter().all(|p| p.plan_id != "plan-1"));
+}
+
+#[tokio::test]
+async fn acp_user_cancel_answers_pending_own_permission_before_native_turn_finishes() {
+    let store = SessionStore::new();
+    let (_shutdown, receiver) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), receiver);
+    host.attach_session_store(store.clone());
+    let mut wire = host.attach_test_channel("owner", "work", Some("active"));
+    let mut foreign_wire = host.attach_test_channel("other-owner", "work", Some("other"));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let active = SessionKey::validated("work", ProviderId::Acp, "active").unwrap();
+    let sibling = SessionKey::validated("work", ProviderId::Acp, "sibling").unwrap();
+    let other = SessionKey::validated("work", ProviderId::Acp, "other").unwrap();
+    let request_permission = |execution, session, id: Value| {
+        host.inject_stdout_for_test(execution, "work", &json!({
+            "jsonrpc":"2.0", "method":"session/request_permission", "id":id,
+            "params":{"sessionId":session,"toolCall":{"title":"fixture read"},
+                      "options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}
+        }).to_string());
+    };
+    let (result, ()) = tokio::join!(
+        driver.send_turn(&ctx, &active, json!("start"), vec![], json!({}), Some(5000)),
+        async {
+            let prompt: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+            assert_eq!(prompt["method"], "session/prompt");
+            request_permission("owner", "active", json!(7));
+            request_permission("owner", "sibling", json!("sibling-permission"));
+            request_permission("other-owner", "other", json!(7));
+            assert_eq!(store.snapshot(&active).unwrap().pending_approvals.len(), 1);
+            let receipt = driver.cancel_turn(&ctx, &active).await.unwrap();
+            assert_eq!(receipt["cancelRequested"], true);
+            let first: Value = serde_json::from_str(&wire.try_recv().unwrap()).unwrap();
+            assert_eq!(first["method"], "session/cancel");
+            assert_eq!(first["params"]["sessionId"], "active");
+            let answer: Value = serde_json::from_str(&wire.try_recv().expect(
+                "stopping an ACP turn must reply to its pending permission over the same wire"
+            )).unwrap();
+            assert_eq!(answer, json!({"jsonrpc":"2.0","id":7,"result":{"outcome":{"outcome":"cancelled"}}}));
+            assert!(wire.try_recv().is_err());
+            assert!(foreign_wire.try_recv().is_err());
+            let active_state = store.snapshot(&active).unwrap();
+            assert_eq!(active_state.run_state.phase, RunPhase::Cancelling);
+            assert!(active_state.pending_approvals.is_empty());
+            assert_eq!(store.snapshot(&sibling).unwrap().pending_approvals[0].request_id, "sibling-permission");
+            assert_eq!(store.snapshot(&other).unwrap().pending_approvals[0].request_id, "7");
+            assert!(driver.respond_approval(&ctx, &active, "7", Some(json!({"optionId":"allow"})), None).await.is_err());
+            request_permission("owner", "active", json!("late-permission"));
+            let late: Value = serde_json::from_str(&wire.try_recv().expect(
+                "a permission already in flight on the same turn must also receive cancellation"
+            )).unwrap();
+            assert_eq!(late, json!({"jsonrpc":"2.0","id":"late-permission","result":{"outcome":{"outcome":"cancelled"}}}));
+            assert!(store.snapshot(&active).unwrap().pending_approvals.is_empty());
+            // The agent deliberately waits until the client answers permission before ending.
+            host.inject_stdout_for_test("owner", "work", &json!({
+                "jsonrpc":"2.0", "id":prompt["id"], "result":{"stopReason":"cancelled"},
+            }).to_string());
+        },
+    );
+    assert_eq!(result.unwrap()["stopReason"], "cancelled");
+    assert_eq!(store.snapshot(&active).unwrap().run_state.phase, RunPhase::Idle);
 }

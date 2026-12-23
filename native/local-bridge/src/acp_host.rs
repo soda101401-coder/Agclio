@@ -1,16 +1,17 @@
 //! Android ACP connections use Runtime Core's owned stdio supervisor.
+#[path = "acp_host_approval.rs"]
+mod approval;
 #[path = "acp_host_native.rs"]
 mod native;
 use crate::{
     protocols::acp::{
-        AcpInboundFrame, RpcId, decode_line, encode_notification, encode_request,
-        encode_response_err, encode_response_ok,
+        AcpInboundFrame, RpcId, decode_line, encode_request, encode_response_err,
     },
     runtime_stdio::{
         confirm_failed_start_cleanup, fresh_execution_record, launch_runtime,
         seal_failed_unstarted, terminate,
     },
-    session_runtime::types::{ApprovalItem, ProviderId, SessionDelta, SessionKey, valid_profile},
+    session_runtime::types::{ProviderId, SessionKey, valid_profile},
     wait_for_shutdown,
 };
 use axum::{
@@ -56,7 +57,7 @@ pub(crate) struct Host {
     connections: Arc<std::sync::Mutex<BTreeMap<String, Connection>>>,
     channels: Arc<std::sync::Mutex<BTreeMap<String, Arc<LiveChannel>>>>,
     session_routes: Arc<std::sync::Mutex<HashMap<(String, String), String>>>,
-    approval_routes: Arc<std::sync::Mutex<HashMap<(String, RpcId), (String, String)>>>,
+    approval_routes: Arc<std::sync::Mutex<HashMap<(String, RpcId), approval::Route>>>,
     next_rpc_id: Arc<AtomicI64>,
     released: Arc<Notify>,
     session_store: Arc<std::sync::RwLock<Option<crate::session_runtime::store::SessionStore>>>,
@@ -67,12 +68,13 @@ struct LiveChannel {
     profile: String,
     stdin_tx: mpsc::UnboundedSender<String>,
     native: Option<native::Owner>,
+    approval_flow: std::sync::Mutex<()>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
 }
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::UnboundedSender<String>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, pending: std::sync::Mutex::new(HashMap::new()) }
+        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), pending: std::sync::Mutex::new(HashMap::new()) }
     }
 
     fn resolve_pending(&self, id: &RpcId, outcome: Result<Value, Value>) -> bool {
@@ -89,6 +91,18 @@ impl LiveChannel {
         for (_, tx) in waiters {
             let _ = tx.send(Err(json!({ "code": -32001, "message": reason })));
         }
+    }
+}
+
+// A disconnected caller abandons its waiter, not the agent's native operation.
+struct PendingRpc<'a> {
+    channel: &'a LiveChannel,
+    id: RpcId,
+}
+
+impl Drop for PendingRpc<'_> {
+    fn drop(&mut self) {
+        self.channel.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
     }
 }
 
@@ -237,17 +251,14 @@ impl Host {
         let line = serde_json::to_string(&encode_request(id_num, method, params)).map_err(io::Error::other)?;
         let (tx, rx) = oneshot::channel();
         channel.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rpc_id.clone(), tx);
+        let _pending = PendingRpc { channel: &channel, id: rpc_id };
         if channel.stdin_tx.send(line).is_err() {
-            channel.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&rpc_id);
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"));
         }
         let outcome = match timeout(timeout_dur, rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => return Err(io::Error::new(io::ErrorKind::BrokenPipe, format!("ACP stdio closed while waiting for {method}"))),
-            Err(_) => {
-                channel.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&rpc_id);
-                return Err(io::Error::new(io::ErrorKind::TimedOut, format!("ACP JSON-RPC {method} timed out")));
-            }
+            Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, format!("ACP JSON-RPC {method} timed out"))),
         };
         match outcome {
             Ok(result) => {
@@ -264,51 +275,6 @@ impl Host {
                 Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
             }
         }
-    }
-
-    pub(crate) fn rpc_notify(
-        &self,
-        profile: &str,
-        session_id: Option<&str>,
-        execution_id: Option<&str>,
-        method: &str,
-        params: Value,
-    ) -> io::Result<String> {
-        let channel = self.resolve_channel(profile, session_id, execution_id)?;
-        let line = serde_json::to_string(&encode_notification(method, params)).map_err(io::Error::other)?;
-        channel.stdin_tx.send(line)
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
-        Ok(channel.execution_id.clone())
-    }
-
-    pub(crate) fn rpc_respond(
-        &self,
-        profile: &str,
-        session_id: Option<&str>,
-        execution_id: Option<&str>,
-        id: &RpcId,
-        result: Option<Value>,
-        error: Option<Value>,
-    ) -> io::Result<()> {
-        let channel = self.resolve_channel(profile, session_id, execution_id)?;
-        let frame = if let Some(err) = error {
-            encode_response_err(id, err["code"].as_i64().unwrap_or(-32603), err["message"].as_str().unwrap_or("Rejected"))
-        } else {
-            encode_response_ok(id, result.unwrap_or_else(|| json!({})))
-        };
-        let line = serde_json::to_string(&frame).map_err(io::Error::other)?;
-        let key = (channel.execution_id.clone(), id.clone());
-        let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
-        let owned = approvals.get(&key).is_some_and(|(owner, session)| {
-            owner.as_str() == profile && session_id == Some(session.as_str())
-        });
-        if !owned {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "ACP approval is no longer pending for this session"));
-        }
-        channel.stdin_tx.send(line)
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ACP stdio channel closed"))?;
-        approvals.remove(&key);
-        Ok(())
     }
 
     fn project_acp_stdout(&self, execution_id: &str, profile: &str, line: &str) -> bool {
@@ -338,45 +304,10 @@ impl Host {
             AcpInboundFrame::Request { id, method, raw }
                 if method == "session/request_permission" || method.contains("elicitation") =>
             {
-                let params = raw.get("params").cloned().unwrap_or(Value::Null);
-                let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
-                if !self.register_session_route(profile, session_id, execution_id) { return false; }
-                self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
-                    .insert((execution_id.to_owned(), id.clone()), (profile.to_owned(), session_id.to_owned()));
-                let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
-                if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
-                    let is_elicitation = method.contains("elicitation");
-                    let title = params["toolCall"]["title"].as_str()
-                        .or_else(|| params["message"].as_str())
-                        .or_else(|| params["title"].as_str())
-                        .unwrap_or(if is_elicitation { "Elicitation" } else { "Permission" })
-                        .to_owned();
-                    let preview = crate::session_runtime::drivers::acp::extract_acp_approval_preview(&params);
-                    let options = if is_elicitation {
-                        Vec::new()
-                    } else {
-                        crate::session_runtime::drivers::acp::parse_acp_approval_options(params.get("options"))
-                    };
-                    store.apply_delta(&key, SessionDelta::ApprovalAdded {
-                        approval: ApprovalItem {
-                            request_id: rpc_id_string(&id),
-                            kind: if is_elicitation { "acp_elicitation" } else { "acp_permission" }.to_owned(),
-                            title,
-                            preview,
-                            options,
-                            payload: json!({ "executionId": execution_id, "rpcId": id.to_value(), "method": method, "params": params }),
-                        },
-                    });
-                }
+                return self.project_approval_request(execution_id, profile, id, &method, &raw);
             }
             AcpInboundFrame::CancelRequest { request_id } => {
-                let target = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
-                    .remove(&(execution_id.to_owned(), request_id.clone()));
-                if let (Some((prof, sid)), Some(store)) = (target, self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone()) {
-                    if let Ok(key) = SessionKey::validated(prof, ProviderId::Acp, sid) {
-                        store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: rpc_id_string(&request_id) });
-                    }
-                }
+                self.project_approval_cancelled(execution_id, request_id);
             }
             _ => {}
         }
@@ -726,6 +657,24 @@ fn close_reason(reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn abandoned_non_prompt_rpc_does_not_retain_waiter_until_native_eof() {
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        let mut outbound = host.attach_test_channel("owner", "work", None);
+        let worker = host.clone();
+        let request = tokio::spawn(async move {
+            worker.rpc_request("work", None, Some("owner"), "session/list", json!({}), Duration::from_secs(60)).await
+        });
+        let frame: Value = serde_json::from_str(&outbound.recv().await.unwrap()).unwrap();
+        assert_eq!(frame["method"], "session/list");
+        let channel = host.resolve_channel("work", None, Some("owner")).unwrap();
+        assert_eq!(channel.pending.lock().unwrap().len(), 1);
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        assert!(channel.pending.lock().unwrap().is_empty(), "dropped client retained its native waiter");
+    }
 
     #[tokio::test]
     async fn native_owner_inventory_and_shutdown_preserve_unconfirmed_cleanup() {

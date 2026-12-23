@@ -454,22 +454,15 @@ impl ProviderDriver for AcpDriver {
                 .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, rpc_params, dur)
                 .await
             {
-                Ok((_, result)) => {
-                    self.store.apply_delta(key, SessionDelta::RunStateChanged { run_state: RunState::default() });
+                Ok((execution, result)) => {
+                    host.publish_turn_state(&self.store, key, Some(&execution), RunState::default());
                     Ok(result)
                 }
                 Err(err) => {
-                    self.store.apply_delta(
-                        key,
-                        SessionDelta::RunStateChanged {
-                            run_state: RunState {
-                                phase: RunPhase::Error,
-                                active_turn_id: None,
-                                status_text: None,
-                                error: Some(err.to_string()),
-                            },
-                        },
-                    );
+                    host.publish_turn_state(&self.store, key, exec_hint, RunState {
+                        phase: RunPhase::Error, active_turn_id: None, status_text: None,
+                        error: Some(err.to_string()),
+                    });
                     Err(Self::map_io_err(err))
                 }
             }
@@ -483,21 +476,9 @@ impl ProviderDriver for AcpDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let host = self.require_host()?;
-            host.rpc_notify(
-                &ctx.profile,
-                Some(&key.conversation_id),
-                ctx.instance_id.as_deref(),
-                "session/cancel",
-                json!({ "sessionId": key.conversation_id }),
-            )
-            .map_err(Self::map_io_err)?;
-            if let Some(snapshot) = self.store.snapshot(key) {
-                if matches!(snapshot.run_state.phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval) {
-                    self.store.apply_delta(key, SessionDelta::RunStateChanged {
-                        run_state: RunState { phase: RunPhase::Cancelling, ..snapshot.run_state },
-                    });
-                }
-            }
+            if key.profile != ctx.profile { return Err(DriverError::conflict("ACP cancellation scope changed")); }
+            host.cancel_session_turn(key, ctx.instance_id.as_deref(), &self.store)
+                .map_err(Self::map_io_err)?;
             Ok(json!({ "cancelRequested": true, "sessionId": key.conversation_id }))
         })
     }
