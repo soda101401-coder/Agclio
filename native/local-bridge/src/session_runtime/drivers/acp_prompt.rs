@@ -126,6 +126,7 @@ impl AcpDriver {
                     Some(&execution),
                     &turn_id,
                     RunState::default(),
+                    result["stopReason"].as_str().filter(|reason| !reason.is_empty()),
                 );
                 Ok(result)
             }
@@ -140,6 +141,7 @@ impl AcpDriver {
                         error: Some(error.to_string()),
                         ..RunState::default()
                     },
+                    None,
                 );
                 Err(Self::map_io_err(error))
             }

@@ -9,7 +9,7 @@ use crate::{
     session_runtime::{
         drivers::acp::{extract_acp_approval_preview, parse_acp_approval_options},
         store::SessionStore,
-        types::{ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey},
+        types::{ApprovalItem, ProviderId, RunPhase, RunState, SessionDelta, SessionKey, SessionSnapshot},
     },
 };
 
@@ -99,14 +99,30 @@ impl Host {
     }
 
     pub(crate) fn publish_turn_state(
-        &self, store: &SessionStore, key: &SessionKey, execution_id: Option<&str>, turn_id: &str, run_state: RunState,
+        &self,
+        store: &SessionStore,
+        key: &SessionKey,
+        execution_id: Option<&str>,
+        turn_id: &str,
+        run_state: RunState,
+        stop_reason: Option<&str>,
     ) {
         let channel = self.resolve_channel(&key.profile, Some(&key.conversation_id), execution_id).ok();
         // The terminal update and cancel cannot leave an already-ended turn Cancelling.
         let _flow = channel.as_ref().map(|channel| channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner()));
-        store.apply_delta_if(key, SessionDelta::RunStateChanged { run_state }, |snapshot| {
+        let owns_turn = |snapshot: Option<&SessionSnapshot>| {
             snapshot.is_some_and(|snap| snap.run_state.active_turn_id.as_deref() == Some(turn_id))
-        });
+        };
+        if let Some(stop_reason) = stop_reason {
+            store.apply_delta_if(
+                key,
+                SessionDelta::NativeExtPatched {
+                    patch: json!({"lastPromptResult": {"turnId": turn_id, "stopReason": stop_reason}}),
+                },
+                owns_turn,
+            );
+        }
+        store.apply_delta_if(key, SessionDelta::RunStateChanged { run_state }, owns_turn);
     }
 
     pub(super) fn project_approval_request(

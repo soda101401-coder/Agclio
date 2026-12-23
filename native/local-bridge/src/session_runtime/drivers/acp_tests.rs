@@ -481,7 +481,10 @@ async fn acp_user_cancel_answers_pending_own_permission_before_native_turn_finis
         },
     );
     assert_eq!(result.unwrap()["stopReason"], "cancelled");
-    assert_eq!(store.snapshot(&active).unwrap().run_state.phase, RunPhase::Idle);
+    let snapshot = store.snapshot(&active).unwrap();
+    assert_eq!(snapshot.run_state.phase, RunPhase::Idle);
+    assert_eq!(snapshot.native_ext["lastPromptResult"]["stopReason"], "cancelled");
+    assert!(snapshot.native_ext["lastPromptResult"]["turnId"].is_string());
 }
 
 #[tokio::test]
@@ -895,18 +898,22 @@ async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still
         wire.recv(),
     );
     assert_eq!(accepted.unwrap().unwrap()["written"], true);
-    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Running);
+    let active = store.snapshot(&key).unwrap().run_state;
+    assert_eq!(active.phase, RunPhase::Running);
     let second = driver.submit_turn(&ctx, &key, json!("second"), vec![], json!({}), None).await.unwrap_err();
     assert_eq!(second.outcome, Some("notDispatched"));
     assert!(wire.try_recv().is_err());
 
     let request: Value = serde_json::from_str(&frame.unwrap()).unwrap();
     assert!(host.inject_stdout_for_test("wire-owner", "work", &json!({
-        "jsonrpc": "2.0", "id": request["id"], "result": {"stopReason": "end_turn"}
+        "jsonrpc": "2.0", "id": request["id"], "result": {"stopReason": "max_tokens"}
     }).to_string()));
     tokio::time::timeout(Duration::from_secs(2), async {
         while store.snapshot(&key).unwrap().run_state.phase != RunPhase::Idle {
             tokio::task::yield_now().await;
         }
     }).await.unwrap();
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["lastPromptResult"], json!({
+        "turnId": active.active_turn_id, "stopReason": "max_tokens",
+    }));
 }
