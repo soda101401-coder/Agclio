@@ -490,32 +490,91 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
             is AcpNativeChildEntry.Message -> {
                 val message = entry.message
                 key(message.id) {
-                    message.thoughtText?.takeIf { it.isNotBlank() }?.let {
-                        ThinkingAccordion(thoughtText = it, durationMs = null, isStreaming = false)
+                    val hasOrderedContentBlocks = message.structuredBlocks.any {
+                        it is StructuredBlock.Thinking || it is StructuredBlock.Text || it is StructuredBlock.ToolExecution
                     }
-                    if (message.content.isNotBlank()) DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(message.role.name, style = AgclioDesign.typography.rowSubtitle)
-                            SelectionContainer { Text(message.content, style = MaterialTheme.typography.bodyMedium) }
+                    if (hasOrderedContentBlocks) {
+                        message.structuredBlocks.sortedBy { it.sequence }.forEach { block ->
+                            key(block.id) {
+                                when (block) {
+                                    is StructuredBlock.Thinking -> {
+                                        block.content.takeIf { it.isNotBlank() }?.let {
+                                            ThinkingAccordion(thoughtText = it, durationMs = block.durationMs, isStreaming = false)
+                                        }
+                                    }
+                                    is StructuredBlock.Text -> {
+                                        if (block.markdown.isNotBlank()) DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(message.role.name, style = AgclioDesign.typography.rowSubtitle)
+                                                SelectionContainer { Text(block.markdown, style = MaterialTheme.typography.bodyMedium) }
+                                            }
+                                        }
+                                    }
+                                    is StructuredBlock.ToolExecution -> {
+                                        val tool = block.toolCall
+                                        var expanded by remember(child.sessionId, targetHistory, message.id, block.id) { mutableStateOf(false) }
+                                        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                            DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 4.dp) {
+                                                val summary = stringResource(R.string.agclio_agy_native_history_native_report, tool.status, tool.id)
+                                                if (tool.command.isBlank() && tool.output.isBlank()) {
+                                                    Text(tool.name, style = AgclioDesign.typography.rowTitle)
+                                                    Text(summary, style = AgclioDesign.typography.rowSubtitle)
+                                                } else {
+                                                    DsDisclosureHeader(title = tool.name, summary = summary, expanded = expanded,
+                                                        onToggle = { expanded = !expanded })
+                                                    DsExpandableContent(expanded = expanded) {
+                                                        SelectionContainer {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
+                                                                if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    is StructuredBlock.PlanProgress -> PlanProgressCard(block.copy(
+                                        status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
+                                    is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
+                                        status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
+                                    is StructuredBlock.SubagentActivity -> {
+                                        val linked = children.firstOrNull { it.sessionId == block.childConversationId }
+                                        val display = linked?.toActivity() ?: block.copy(status = ExecutionState.UNKNOWN)
+                                        SubagentActivityCard(display, onOpenChild = onOpenChild.takeIf { linked != null })
+                                    }
+                                    else -> Unit
+                                }
+                            }
                         }
-                    }
-                    for (tool in message.toolCalls) {
-                        key(tool.id) {
-                            var expanded by remember(child.sessionId, targetHistory, message.id, tool.id) { mutableStateOf(false) }
-                            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                                DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 4.dp) {
-                                    val summary = stringResource(R.string.agclio_agy_native_history_native_report, tool.status, tool.id)
-                                    if (tool.command.isBlank() && tool.output.isBlank()) {
-                                        Text(tool.name, style = AgclioDesign.typography.rowTitle)
-                                        Text(summary, style = AgclioDesign.typography.rowSubtitle)
-                                    } else {
-                                        DsDisclosureHeader(title = tool.name, summary = summary, expanded = expanded,
-                                            onToggle = { expanded = !expanded })
-                                        DsExpandableContent(expanded = expanded) {
-                                            SelectionContainer {
-                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
-                                                    if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        message.thoughtText?.takeIf { it.isNotBlank() }?.let {
+                            ThinkingAccordion(thoughtText = it, durationMs = null, isStreaming = false)
+                        }
+                        if (message.content.isNotBlank()) DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(message.role.name, style = AgclioDesign.typography.rowSubtitle)
+                                SelectionContainer { Text(message.content, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                        }
+                        for (tool in message.toolCalls) {
+                            key(tool.id) {
+                                var expanded by remember(child.sessionId, targetHistory, message.id, tool.id) { mutableStateOf(false) }
+                                DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                    DsSpacedColumn(Modifier.padding(12.dp), verticalSpacing = 4.dp) {
+                                        val summary = stringResource(R.string.agclio_agy_native_history_native_report, tool.status, tool.id)
+                                        if (tool.command.isBlank() && tool.output.isBlank()) {
+                                            Text(tool.name, style = AgclioDesign.typography.rowTitle)
+                                            Text(summary, style = AgclioDesign.typography.rowSubtitle)
+                                        } else {
+                                            DsDisclosureHeader(title = tool.name, summary = summary, expanded = expanded,
+                                                onToggle = { expanded = !expanded })
+                                            DsExpandableContent(expanded = expanded) {
+                                                SelectionContainer {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
+                                                        if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                                                    }
                                                 }
                                             }
                                         }
@@ -523,19 +582,19 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                                 }
                             }
                         }
-                    }
-                    message.structuredBlocks.forEach { block ->
-                        when (block) {
-                            is StructuredBlock.PlanProgress -> PlanProgressCard(block.copy(
-                                status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
-                            is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
-                                status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
-                            is StructuredBlock.SubagentActivity -> {
-                                val linked = children.firstOrNull { it.sessionId == block.childConversationId }
-                                val display = linked?.toActivity() ?: block.copy(status = ExecutionState.UNKNOWN)
-                                SubagentActivityCard(display, onOpenChild = onOpenChild.takeIf { linked != null })
+                        message.structuredBlocks.forEach { block ->
+                            when (block) {
+                                is StructuredBlock.PlanProgress -> PlanProgressCard(block.copy(
+                                    status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
+                                is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
+                                    status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
+                                is StructuredBlock.SubagentActivity -> {
+                                    val linked = children.firstOrNull { it.sessionId == block.childConversationId }
+                                    val display = linked?.toActivity() ?: block.copy(status = ExecutionState.UNKNOWN)
+                                    SubagentActivityCard(display, onOpenChild = onOpenChild.takeIf { linked != null })
+                                }
+                                else -> Unit
                             }
-                            else -> Unit
                         }
                     }
                 }

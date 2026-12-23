@@ -59,6 +59,7 @@ class AgclioSessionClient(
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         const val CODEX_GENERATION_HEADER = "x-agclio-codex-generation"
         const val INSTANCE_ID_HEADER = "x-agclio-instance-id"
+        const val ERR_UNSUPPORTED_PROTOCOL_VERSION = -32022
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
 
@@ -508,19 +509,30 @@ class AgclioSessionClient(
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful || obj?.get("success")?.jsonPrimitive?.booleanOrNull != true) {
-                val msg = obj?.get("error")?.jsonPrimitive?.contentOrNull
+                val errorEl = obj?.get("error")
+                val errorObj = errorEl as? JsonObject
+                val msg = (errorEl as? JsonPrimitive)?.contentOrNull
+                    ?: (errorObj?.get("message") as? JsonPrimitive)?.contentOrNull
                     ?: "SessionRuntime HTTP ${response.code}"
                 val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
-                throw SessionCommandFailure(msg, outcome)
+                val errorCode = (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+                    ?: (obj?.get("code") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+                    ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+                throw SessionCommandFailure(msg, outcome, errorCode = errorCode)
             }
             return obj
         }
     }
 }
 
-internal class SessionCommandFailure(message: String, val outcome: String?, cause: Throwable? = null) :
-    IOException(message, cause) {
+internal class SessionCommandFailure(
+    message: String,
+    val outcome: String?,
+    cause: Throwable? = null,
+    val errorCode: Int? = null,
+) : IOException(message, cause) {
     val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
+    val isUnsupportedProtocolVersion = errorCode == AgclioSessionClient.ERR_UNSUPPORTED_PROTOCOL_VERSION
 }
 
 /**

@@ -48,7 +48,11 @@ internal fun CodexSettingsStatusCard(
         status?.installed == true -> stringResource(R.string.status_card_codex_stopped)
         else -> stringResource(codexStatusLabelRes(state))
     }
-    val identityLabel = account?.email?.takeIf { it.isNotBlank() }?.let { "Codex · $it" } ?: "Codex"
+    val identityLabel = listOfNotNull(
+        "Codex",
+        account?.email?.takeIf { it.isNotBlank() },
+        account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
+    ).joinToString(" · ")
     DsGroupedCard(
         containerColor = cardBg,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)

@@ -232,4 +232,5 @@
     <string name="composer_live_phase_reconnecting">正在重连 Agent…</string>
     <string name="composer_live_phase_retrying">正在重试请求…</string>
     <string name="composer_live_phase_rate_limited">已触发限流，等待继续…</string>
+    <string name="composer_mcp_progress_prefix">MCP：%1$s</string>
 </resources>

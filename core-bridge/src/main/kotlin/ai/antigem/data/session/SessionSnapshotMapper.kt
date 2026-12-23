@@ -435,8 +435,28 @@ fun ApprovalItem.toAgentApproval(): AgentApproval {
     )
 }
 
+fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
+    val progressObj = nativeExt.objOrNull()?.get("mcpToolProgress")?.objOrNull() ?: return emptyMap()
+    return buildMap {
+        for ((entryKey, raw) in progressObj) {
+            val obj = raw.objOrNull() ?: continue
+            val message = obj.str("message") ?: continue
+            val itemId = obj.str("itemId") ?: entryKey
+            put(itemId, McpToolProgress(itemId = itemId, message = message, turnId = obj.str("turnId")))
+        }
+    }
+}
+
+fun SessionSnapshot.paseoLastSendDisposition(): String? =
+    if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSendDisposition") else null
+
+fun SessionSnapshot.paseoLastSettledTurnId(): String? =
+    if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSettledTurnId") else null
+
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val phase = runState.phase.toAgentRunPhase()
+    val effectiveTurnId = runState.activeTurnId
+        ?: if (phase == AgentRunPhase.IDLE) paseoLastSettledTurnId() else null
     return AgentRunSnapshot(
         conversationId = key.conversationId,
         agent = key.provider.toAgentKind(),
@@ -448,7 +468,7 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         foregroundActive = phase.isActive,
         allTasksIdle = !phase.isActive,
         pendingApprovalCount = pendingApprovals.size,
-        turnId = runState.activeTurnId,
+        turnId = effectiveTurnId,
         terminalConfirmed = phase == AgentRunPhase.FAILED || phase == AgentRunPhase.IDLE,
         isCanceling = runState.phase == RunPhase.CANCELLING,
     )
@@ -494,6 +514,7 @@ fun SessionSnapshot.toSessionUsageSummary(): SessionUsageSummary {
         totalInputTokens = usage.inputTokens,
         totalOutputTokens = usage.outputTokens,
         totalCacheReadTokens = usage.cachedInputTokens,
+        reportedTotalTokens = usage.totalTokens.takeIf { it > 0L },
         totalCostUsd = costAmount,
         costCurrency = costCurrency,
         source = MetricSource.EXACT,

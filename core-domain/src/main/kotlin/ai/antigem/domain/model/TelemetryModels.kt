@@ -209,6 +209,7 @@ data class SessionUsageSummary(
     val totalReasoningTokens: Long = 0L,
     val totalCacheReadTokens: Long = 0L,
     val totalCacheWriteTokens: Long = 0L,
+    val reportedTotalTokens: Long? = null,
     val totalRequests: Int = 0,
     val totalDurationMs: Long = 0L,
     val totalCostUsd: Double? = null,
@@ -220,7 +221,10 @@ data class SessionUsageSummary(
     val updatedAtMs: Long = 0L
 ) {
     val totalTokens: Long
-        get() = totalInputTokens + totalOutputTokens + totalReasoningTokens + totalCacheReadTokens + totalCacheWriteTokens
+        get() = maxOf(
+            reportedTotalTokens ?: 0L,
+            totalInputTokens + totalOutputTokens + totalReasoningTokens + totalCacheReadTokens + totalCacheWriteTokens,
+        )
 
     val cacheHitFraction: Float?
         get() {

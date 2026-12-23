@@ -232,4 +232,5 @@
     <string name="composer_live_phase_reconnecting">Reconnecting to agent…</string>
     <string name="composer_live_phase_retrying">Retrying request…</string>
     <string name="composer_live_phase_rate_limited">Rate limited, waiting to continue…</string>
+    <string name="composer_mcp_progress_prefix">MCP: %1$s</string>
 </resources>

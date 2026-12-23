@@ -124,6 +124,12 @@ class RustAgentChatBackend(
     val plans: StateFlow<List<SessionPlan>> = _plans.asStateFlow()
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
+    private val _mcpToolProgress = MutableStateFlow<Map<String, McpToolProgress>>(emptyMap())
+    val mcpToolProgress: StateFlow<Map<String, McpToolProgress>> = _mcpToolProgress.asStateFlow()
+    private val _lastSendDisposition = MutableStateFlow<String?>(null)
+    val lastSendDisposition: StateFlow<String?> = _lastSendDisposition.asStateFlow()
+    private val _lastSettledTurnId = MutableStateFlow<String?>(null)
+    val lastSettledTurnId: StateFlow<String?> = _lastSettledTurnId.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -579,7 +585,7 @@ class RustAgentChatBackend(
                 input = JsonPrimitive(text),
                 attachments = sessionAttachments,
                 params = if (provider == ProviderId.CLAUDE) claudeOptions
-                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior),
+                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode),
                 clientTxnId = java.util.UUID.randomUUID().toString(),
                 deliveryMode = deliveryMode,
                 extraHeaders = headers,
@@ -968,6 +974,9 @@ class RustAgentChatBackend(
         _configOptions.value = snap.configOptions
         _plans.value = snap.plans
         _nativeExt.value = snap.nativeExt
+        _mcpToolProgress.value = snap.mcpToolProgress()
+        _lastSendDisposition.value = snap.paseoLastSendDisposition()
+        _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
         extractModels(snap)
         if (provider == ProviderId.ACP) refreshAcpControls()
         if (snap.runState.error != null) {
@@ -985,6 +994,9 @@ class RustAgentChatBackend(
         _configOptions.value = emptyList()
         _plans.value = emptyList()
         _nativeExt.value = JsonNull
+        _mcpToolProgress.value = emptyMap()
+        _lastSendDisposition.value = null
+        _lastSettledTurnId.value = null
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""

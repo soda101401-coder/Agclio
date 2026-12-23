@@ -272,6 +272,12 @@ internal fun ChatComposerModelControls(
                     id = "paseo-turn-behavior",
                     options = listOf(
                         ComposerControlOption(
+                            id = "queue",
+                            label = stringResource(R.string.composer_delivery_mode_queue),
+                            selected = state.paseoTurnBehavior == "queue",
+                            onSelect = { callbacks.onSetPaseoTurnBehavior("queue") }
+                        ),
+                        ComposerControlOption(
                             id = "steer",
                             label = stringResource(R.string.paseo_composer_steer),
                             selected = state.paseoTurnBehavior == "steer",

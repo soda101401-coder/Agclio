@@ -1,5 +1,7 @@
 package ai.antigem.data.session
 
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
@@ -119,5 +121,34 @@ class SessionRuntimeModelsTest {
         assertEquals(200L, afterRestart.bridgeEpoch)
         assertEquals(1L, afterRestart.revision)
         assertEquals("fresh", afterRestart.messages.single().text)
+    }
+
+    @Test
+    fun nativeExtPatchStripsNullKeysOnNonObjectAndNestedTargets() {
+        val base = SessionSnapshot(key = keyA, revision = 1L, nativeExt = JsonNull)
+        val patched = base.applyEnvelope(
+            SessionEventEnvelope(
+                key = keyA,
+                revision = 2L,
+                tsMs = 100L,
+                delta = SessionDelta.NativeExtPatched(
+                    patch = buildJsonObject {
+                        put("cost", JsonNull)
+                        put("mcpToolProgress", buildJsonObject {
+                            put("stale", JsonNull)
+                            put("live", buildJsonObject {
+                                put("itemId", JsonPrimitive("live"))
+                                put("message", JsonPrimitive("Indexing"))
+                            })
+                        })
+                    }
+                ),
+            )
+        )
+        val obj = patched.nativeExt as JsonObject
+        assertFalse(obj.containsKey("cost"))
+        val progress = obj["mcpToolProgress"] as JsonObject
+        assertFalse(progress.containsKey("stale"))
+        assertTrue(progress.containsKey("live"))
     }
 }

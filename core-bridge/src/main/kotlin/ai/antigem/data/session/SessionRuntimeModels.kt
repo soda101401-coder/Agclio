@@ -699,16 +699,24 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
     return updated.copy(bridgeEpoch = nextEpoch)
 }
 
+@Serializable
+data class McpToolProgress(
+    val itemId: String,
+    val message: String,
+    val turnId: String? = null,
+)
+
 private fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {
-    if (target !is JsonObject || patch !is JsonObject) return patch
+    if (patch !is JsonObject) return patch
+    val base = target as? JsonObject ?: JsonObject(emptyMap())
     return buildJsonObject {
-        for ((k, v) in target) {
+        for ((k, v) in base) {
             if (k !in patch) put(k, v)
         }
         for ((k, v) in patch) {
             if (v !is JsonNull) {
-                val existing = target[k]
-                put(k, if (existing != null) mergeJson(existing, v) else v)
+                val existing = base[k]
+                put(k, if (v is JsonObject) mergeJson(existing ?: JsonObject(emptyMap()), v) else v)
             }
         }
     }

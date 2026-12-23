@@ -365,6 +365,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ai.antigem.domain.model.AgentRunSnapshot.IDLE)
 
+    val activeMcpToolProgress: StateFlow<String?> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX).mcpToolProgress,
+    ) { conv, progressMap ->
+        if (conv == null || conv.agent != AgentKind.CODEX || conv.paseo || conv.acpProvider != null) {
+            null
+        } else {
+            progressMap.values.lastOrNull()?.message?.trim()?.takeIf(String::isNotBlank)
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val chatDisplayPolicy: StateFlow<ai.antigem.domain.model.ChatDisplayPolicy>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.policy
 

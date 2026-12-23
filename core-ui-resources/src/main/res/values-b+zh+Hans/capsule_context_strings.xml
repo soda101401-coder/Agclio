@@ -45,4 +45,6 @@
     <string name="agclio_media_audio_label">音频</string>
     <string name="agclio_media_video_cannot_open">视频无法打开</string>
     <string name="agclio_media_download_action">下载</string>
+    <string name="agclio_capsule_hud_token_breakdown">输入 %1$s · 输出 %2$s · 缓存 %3$s</string>
+    <string name="agclio_capsule_hud_cache_hit">缓存命中 %1$d%%</string>
 </resources>

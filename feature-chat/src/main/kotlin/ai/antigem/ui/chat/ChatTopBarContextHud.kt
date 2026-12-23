@@ -683,6 +683,24 @@ private fun HudUsage(usage: SessionUsageSummary) {
             }
         }
     }
+    if (usage.totalInputTokens > 0L || usage.totalOutputTokens > 0L || usage.totalCacheReadTokens > 0L) {
+        val breakdown = stringResource(
+            R.string.agclio_capsule_hud_token_breakdown,
+            formatHudTokens(usage.totalInputTokens),
+            formatHudTokens(usage.totalOutputTokens),
+            formatHudTokens(usage.totalCacheReadTokens),
+        )
+        val cacheHitSuffix = usage.cacheHitFraction?.let { frac ->
+            " · " + stringResource(R.string.agclio_capsule_hud_cache_hit, (frac * 100f).toInt())
+        }.orEmpty()
+        Text(
+            text = breakdown + cacheHitSuffix,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

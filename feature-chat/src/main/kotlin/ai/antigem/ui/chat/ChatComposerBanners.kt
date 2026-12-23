@@ -258,6 +258,17 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
+    val activeMcpProgress by viewModel.activeMcpToolProgress.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeMcpProgress != null) {
+        activeMcpProgress?.let { msg ->
+            DsHintBanner(
+                text = stringResource(R.string.composer_mcp_progress_prefix, msg),
+                tone = DsStatusTone.NEUTRAL,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && serverQueuedCount > 0) {
         DsHintBanner(
             text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),

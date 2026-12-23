@@ -235,4 +235,51 @@ class SessionSnapshotMapperTest {
         assertEquals(2uL, appended.messages.single().contentRev)
         assertEquals(listOf(MessageBlock.Text("Hi there")), appended.messages.single().blocks)
     }
+
+    @Test
+    fun wave26CumulativeUsageMcpProgressAndPaseoDispositionProjection() {
+        val acpSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-cum"),
+            usage = SessionUsage(inputTokens = 0L, outputTokens = 0L, cachedInputTokens = 0L, totalTokens = 4200L),
+        )
+        val summary = acpSnap.toSessionUsageSummary()
+        assertEquals(4200L, summary.totalTokens)
+        assertEquals(0L, summary.totalInputTokens)
+        assertEquals(true, summary.hasAnyData)
+        assertEquals(null, summary.cacheHitFraction)
+
+        val codexSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.CODEX, conversationId = "codex-mcp"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("mcpToolProgress", kotlinx.serialization.json.buildJsonObject {
+                    put("call-1", kotlinx.serialization.json.buildJsonObject {
+                        put("itemId", kotlinx.serialization.json.JsonPrimitive("call-1"))
+                        put("message", kotlinx.serialization.json.JsonPrimitive("Fetching schema…"))
+                        put("turnId", kotlinx.serialization.json.JsonPrimitive("t-9"))
+                    })
+                })
+            },
+        )
+        val progress = codexSnap.mcpToolProgress()
+        assertEquals(1, progress.size)
+        assertEquals("Fetching schema…", progress["call-1"]?.message)
+        assertEquals("t-9", progress["call-1"]?.turnId)
+
+        val paseoSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.PASEO, conversationId = "paseo-1"),
+            runState = RunState(phase = RunPhase.IDLE, activeTurnId = null),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("lastSendDisposition", kotlinx.serialization.json.JsonPrimitive("turn_started"))
+                put("lastSettledTurnId", kotlinx.serialization.json.JsonPrimitive("turn-77"))
+            },
+        )
+        assertEquals("turn_started", paseoSnap.paseoLastSendDisposition())
+        assertEquals("turn-77", paseoSnap.paseoLastSettledTurnId())
+        assertEquals("turn-77", paseoSnap.toAgentRunSnapshot().turnId)
+
+        val paseoParams = turnConfigParams(ProviderId.PASEO, "gpt-5", paseoTurnBehavior = null, deliveryMode = "queue")
+        assertEquals("queue", (paseoParams["activeTurnBehavior"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
+        val explicitInterrupt = turnConfigParams(ProviderId.PASEO, "gpt-5", paseoTurnBehavior = "interrupt", deliveryMode = "queue")
+        assertEquals("interrupt", (explicitInterrupt["activeTurnBehavior"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
+    }
 }

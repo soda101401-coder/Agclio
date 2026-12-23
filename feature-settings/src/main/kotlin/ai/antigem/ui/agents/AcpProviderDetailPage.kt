@@ -228,7 +228,15 @@ internal fun AcpProviderDetailPage(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                probeError = failure.message ?: context.getString(R.string.agclio_acp_detail_probe_failed)
+                                val rawError = failure.message.orEmpty()
+                                probeError = if (
+                                    rawError.contains("-32022") ||
+                                    rawError.contains("unsupported protocol version", ignoreCase = true)
+                                ) {
+                                    context.getString(R.string.agclio_acp_error_protocol_unsupported)
+                                } else {
+                                    rawError.ifBlank { context.getString(R.string.agclio_acp_detail_probe_failed) }
+                                }
                             } finally {
                                 probing = false
                             }

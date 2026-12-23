@@ -19,4 +19,5 @@
     <string name="agclio_acp_detail_skip_confirm">跳过 AGY ACP 工具审批？</string>
     <string name="agclio_acp_detail_skip_risk">所有本地 AGY ACP 对话将重新连接，并自动批准工具请求。这不提供隔离。只在信任代码和工具时开启。</string>
     <string name="agclio_acp_detail_enable">启用</string>
+    <string name="agclio_acp_error_protocol_unsupported">ACP 协议版本不兼容（-32022），请更新该代理 CLI 或 Agclio 后重试。</string>
 </resources>

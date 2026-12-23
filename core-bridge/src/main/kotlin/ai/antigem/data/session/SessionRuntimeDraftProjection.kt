@@ -66,10 +66,19 @@ internal fun promoteSessionDraft(
     )
 }
 
-internal fun turnConfigParams(provider: ProviderId, modelId: String, paseoTurnBehavior: String?): JsonObject =
+internal fun turnConfigParams(
+    provider: ProviderId,
+    modelId: String,
+    paseoTurnBehavior: String?,
+    deliveryMode: String? = null,
+): JsonObject =
     buildJsonObject {
         if (modelId.isNotBlank()) put("model", modelId)
-        if (provider == ProviderId.PASEO) paseoTurnBehavior?.let { put("activeTurnBehavior", it) }
+        if (provider == ProviderId.PASEO) {
+            val behavior = paseoTurnBehavior?.takeIf(String::isNotBlank)
+                ?: deliveryMode?.takeIf { it == "steer" || it == "queue" }
+            behavior?.let { put("activeTurnBehavior", it) }
+        }
     }
 
 internal fun newSessionDraft(
