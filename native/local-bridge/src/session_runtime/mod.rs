@@ -23,7 +23,7 @@ use axum::{
     Json, Router,
 };
 use driver::{DriverContext, DriverError, ProviderDriver};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, VecDeque},
@@ -38,6 +38,59 @@ pub(crate) use types::CAPABILITY;
 const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
 const SESSION_LOCK_SHARDS: usize = 64;
 const MAX_IDEMPOTENCY_ENTRIES: usize = 2048;
+pub(crate) const DEFAULT_IDLE_REAP_SECS: u64 = 180;
+
+/// Host-level CLI runtime lifecycle policy.
+/// `OnDemand` (default): wake CLIs silently on send/login and reap idle processes to save RAM.
+/// `KeepWarm` (optional): keep resident CLIs warm and skip automatic idle reaping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeLifecycleMode {
+    OnDemand,
+    KeepWarm,
+}
+
+impl Default for RuntimeLifecycleMode {
+    fn default() -> Self {
+        Self::OnDemand
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeLifecyclePolicy {
+    pub mode: RuntimeLifecycleMode,
+    pub idle_reap_secs: u64,
+}
+
+impl RuntimeLifecyclePolicy {
+    pub fn from_env() -> Self {
+        let mode = match std::env::var("AGCLIO_RUNTIME_LIFECYCLE")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "keep_warm" | "keepwarm" | "warm" | "resident" => RuntimeLifecycleMode::KeepWarm,
+            _ => RuntimeLifecycleMode::OnDemand,
+        };
+        let env_reap = std::env::var("AGCLIO_IDLE_REAP_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&secs| secs >= 30);
+        let idle_reap_secs = match mode {
+            RuntimeLifecycleMode::OnDemand => env_reap.unwrap_or(DEFAULT_IDLE_REAP_SECS),
+            RuntimeLifecycleMode::KeepWarm => env_reap.unwrap_or(0),
+        };
+        Self { mode, idle_reap_secs }
+    }
+}
+
+impl Default for RuntimeLifecyclePolicy {
+    fn default() -> Self {
+        Self { mode: RuntimeLifecycleMode::OnDemand, idle_reap_secs: DEFAULT_IDLE_REAP_SECS }
+    }
+}
 
 #[derive(Default)]
 struct TxnIdempotencyCache {
@@ -78,6 +131,7 @@ pub struct SessionRuntime {
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
+    lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
 }
@@ -95,6 +149,7 @@ impl SessionRuntime {
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
+            lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),
         }
     }
 
@@ -104,7 +159,12 @@ impl SessionRuntime {
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
+            lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::from_env())),
         }
+    }
+
+    pub fn lifecycle_handle(&self) -> Arc<std::sync::RwLock<RuntimeLifecyclePolicy>> {
+        self.lifecycle.clone()
     }
 
     #[allow(dead_code)]
@@ -188,6 +248,8 @@ impl SessionRuntime {
         let auth = self.auth.clone();
         Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
+            .route("/api/v2/preflight", get(get_preflight))
+            .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
             .route("/api/v2/sessions/screen", get(get_screen_view))
@@ -217,6 +279,7 @@ pub struct SessionRuntimeBuilder {
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
+    lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
 }
 
 impl SessionRuntimeBuilder {
@@ -244,6 +307,7 @@ impl SessionRuntimeBuilder {
             drivers: Arc::new(self.drivers),
             auth: self.auth,
             shutdown: self.shutdown,
+            lifecycle: self.lifecycle,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
         }
@@ -363,10 +427,20 @@ async fn list_sessions(
     };
 
     let mut sessions = Vec::new();
+    let mut provider_errors = serde_json::Map::new();
     for provider in providers {
         if let Ok(driver) = runtime.driver(provider) {
-            if let Ok(mut rows) = driver.list_sessions(&ctx).await {
-                sessions.append(&mut rows);
+            match driver.list_sessions(&ctx).await {
+                Ok(mut rows) => sessions.append(&mut rows),
+                Err(err) => {
+                    provider_errors.insert(
+                        provider.as_str().to_owned(),
+                        json!({
+                            "status": err.status.as_u16(),
+                            "message": err.message,
+                        }),
+                    );
+                }
             }
         }
     }
@@ -374,10 +448,143 @@ async fn list_sessions(
         enrich_session_summary(&runtime.store, summary);
     }
     sessions.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
-    Json(json!({
+    let mut payload = json!({
         "success": true,
         "profile": ctx.profile,
         "sessions": sessions,
+    });
+    if !provider_errors.is_empty() {
+        payload["providerErrors"] = serde_json::Value::Object(provider_errors);
+    }
+    Json(payload).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LifecycleUpdate {
+    mode: Option<RuntimeLifecycleMode>,
+    idle_reap_secs: Option<u64>,
+}
+
+async fn get_runtime_lifecycle(State(runtime): State<SessionRuntime>) -> Response {
+    let policy = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
+    Json(json!({
+        "success": true,
+        "lifecycle": policy,
+    }))
+    .into_response()
+}
+
+async fn set_runtime_lifecycle(
+    State(runtime): State<SessionRuntime>,
+    Json(req): Json<LifecycleUpdate>,
+) -> Response {
+    let mut policy = runtime.lifecycle.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(mode) = req.mode {
+        policy.mode = mode;
+        if mode == RuntimeLifecycleMode::OnDemand && policy.idle_reap_secs < 30 {
+            policy.idle_reap_secs = DEFAULT_IDLE_REAP_SECS;
+        }
+    }
+    if let Some(secs) = req.idle_reap_secs {
+        if secs != 0 && secs < 30 {
+            return err_response(DriverError::bad_request("idleReapSecs must be 0 or >= 30"));
+        }
+        policy.idle_reap_secs = secs;
+    }
+    let updated = *policy;
+    Json(json!({
+        "success": true,
+        "lifecycle": updated,
+    }))
+    .into_response()
+}
+
+fn find_executable_in_path(name: &str) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if let Ok(meta) = std::fs::metadata(&candidate) {
+            if meta.is_file() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if meta.permissions().mode() & 0o111 == 0 {
+                        continue;
+                    }
+                }
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Fast, zero-subprocess read-only environment + CLI + auth preflight report for guided setup.
+async fn get_preflight(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    let ctx = match extract_context(&headers, query.profile) {
+        Ok(c) => c,
+        Err(e) => return err_response(e),
+    };
+    let lifecycle = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
+    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "paseo", "dsh", "gh"];
+    let mut tools = serde_json::Map::new();
+    for tool in tool_names {
+        let resolved = find_executable_in_path(tool);
+        tools.insert(
+            tool.to_owned(),
+            json!({
+                "installed": resolved.is_some(),
+                "path": resolved,
+            }),
+        );
+    }
+    let mut provider_rows = Vec::new();
+    for cap in runtime.provider_capabilities(None) {
+        let auth = runtime.auth.get_or_unknown(&ctx.profile, cap.provider);
+        let cli_bin = match cap.provider {
+            ProviderId::Codex => Some("codex"),
+            ProviderId::Claude => Some("claude"),
+            ProviderId::Opencode => Some("opencode"),
+            ProviderId::Paseo => Some("paseo"),
+            ProviderId::Dsh => Some("dsh"),
+            ProviderId::Acp | ProviderId::Agy => None,
+        };
+        let binary_installed = cli_bin.map(|b| find_executable_in_path(b).is_some());
+        let next_action = if binary_installed == Some(false) {
+            "install_cli"
+        } else {
+            match auth.phase {
+                auth_catalog::AuthPhase::SignedIn => "ready",
+                auth_catalog::AuthPhase::SignedOut | auth_catalog::AuthPhase::Expired => "login",
+                auth_catalog::AuthPhase::SigningIn => "complete_login",
+                auth_catalog::AuthPhase::Error => "repair_auth",
+                auth_catalog::AuthPhase::Unknown => "probe_or_login",
+            }
+        };
+        provider_rows.push(json!({
+            "provider": cap.provider.as_str(),
+            "protocol": cap.protocol,
+            "binaryInstalled": binary_installed,
+            "authPhase": auth.phase,
+            "authError": auth.error,
+            "nextAction": next_action,
+        }));
+    }
+    Json(json!({
+        "success": true,
+        "profile": ctx.profile,
+        "lifecycle": lifecycle,
+        "environment": {
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "tools": tools,
+        },
+        "providers": provider_rows,
     }))
     .into_response()
 }

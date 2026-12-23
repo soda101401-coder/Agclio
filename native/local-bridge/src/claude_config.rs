@@ -22,6 +22,10 @@ fn permit(host:&ControlHost)->io::Result<tokio::sync::OwnedSemaphorePermit> {
     if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
     host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))
 }
+fn query_permit(host:&ControlHost)->io::Result<tokio::sync::OwnedSemaphorePermit> {
+    if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
+    host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude query busy"))
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,7 +169,7 @@ async fn marketplace_list(host:&ControlHost,plan:&Plan)->io::Result<Value>{
     Ok(markets)
 }
 async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value>{
-    let _permit=permit(&host)?;
+    let _permit=query_permit(&host)?;
     if plan.execution_id.is_some(){return Err(invalid("Linux catalogs need separate execution records"));}
     let plugins=plugin_list(&host,&plan).await?;
     let markets=marketplace_list(&host,&plan).await?;
@@ -173,7 +177,7 @@ async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value>{
 }
 async fn plugin_catalog(State(host):State<ControlHost>,Path(kind):Path<String>,Json(plan):Json<Plan>)->Response{
     outcome(tokio::spawn(async move{
-        let _permit=permit(&host)?;
+        let _permit=query_permit(&host)?;
         match kind.as_str(){
             "plugins"=>Ok(json!({"success":true,"plugins":plugin_list(&host,&plan).await?})),
             "marketplaces"=>Ok(json!({"success":true,"marketplaces":marketplace_list(&host,&plan).await?})),
@@ -336,7 +340,7 @@ fn settings_write(req:SettingsPatch)->io::Result<Value> {
 }
 async fn settings_read(State(host):State<ControlHost>,Json(req):Json<SettingsLocation>)->Response {
     outcome(tokio::spawn(async move {
-        let _permit=permit(&host)?;
+        let _permit=query_permit(&host)?;
         tokio::task::spawn_blocking(move || {
             let path=settings_path(&req.config_dir)?;
             let (settings,revision)=read_settings(&path)?;

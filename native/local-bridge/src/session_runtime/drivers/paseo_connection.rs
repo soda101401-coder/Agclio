@@ -191,6 +191,37 @@ impl Connection {
                 }
                 reader_pending.lock().unwrap().clear();
                 reader_timeline.close();
+                if let (Some(store), Some(key)) = (&store, &key) {
+                    use crate::session_runtime::types::{RunPhase, RunState, SessionDelta};
+                    if let Some((approval_ids, non_terminal)) = store.inspect_snapshot(key, |snap| {
+                        let ids = snap.pending_approvals.iter().map(|a| a.request_id.clone()).collect::<Vec<_>>();
+                        let active = matches!(
+                            snap.run_state.phase,
+                            RunPhase::Starting
+                                | RunPhase::Running
+                                | RunPhase::WaitingApproval
+                                | RunPhase::Cancelling
+                        );
+                        (ids, active)
+                    }) {
+                        for request_id in approval_ids {
+                            store.apply_delta(key, SessionDelta::ApprovalResolved { request_id });
+                        }
+                        if non_terminal {
+                            store.apply_delta(
+                                key,
+                                SessionDelta::RunStateChanged {
+                                    run_state: RunState {
+                                        phase: RunPhase::Error,
+                                        active_turn_id: None,
+                                        status_text: None,
+                                        error: Some("Paseo daemon connection closed".to_owned()),
+                                    },
+                                },
+                            );
+                        }
+                    }
+                }
             });
             Ok(Self { writer, pending, reader_task, timeline, execution_id: endpoint.execution_id, binary_upload, server_info })
         }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))

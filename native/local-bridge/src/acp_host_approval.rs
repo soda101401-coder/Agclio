@@ -14,8 +14,8 @@ use crate::{
 };
 
 pub(super) struct Route {
-    profile: String,
-    session_id: String,
+    pub(super) profile: String,
+    pub(super) session_id: String,
     permission: bool,
 }
 

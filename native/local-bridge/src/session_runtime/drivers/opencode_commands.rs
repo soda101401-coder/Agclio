@@ -152,7 +152,7 @@ impl ProviderDriver for OpenCodeDriver {
             if attachments.is_empty() && input.as_str().is_some_and(|text| text.trim() == "/compact") {
                 return self.compact_session(ctx, key, params).await;
             }
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let (base, password, client) = self.upstream_ready(ctx, Some(key)).await?;
             self.require_owner_claim(ctx, key)?;
             let stored = self.stored_config(key);
             let body = build_opencode_prompt_body(&input, &attachments, &params, stored.as_ref())?;

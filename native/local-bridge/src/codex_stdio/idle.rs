@@ -38,6 +38,22 @@ impl TurnGate {
         }
     }
 
+    /// Rolls back admission state ONLY when zero bytes were written to Codex stdin.
+    pub(super) fn cancel_unwritten(&mut self, id: u64) {
+        self.starting.remove(&id);
+        self.goal_mutations.remove(&id);
+        self.completed_while_starting.retain(|(thread, _)| self.starting.values().any(|t| t == thread));
+    }
+
+    pub(super) fn clear_on_exit(&mut self) {
+        self.starting.clear();
+        self.active.clear();
+        self.completed_while_starting.clear();
+        self.goal_mutations.clear();
+        self.protected_goals.clear();
+        self.uncertain = false;
+    }
+
     pub(super) fn admit_goal(&mut self, id: u64, method: &str, params: &Value) {
         if !matches!(method, "thread/goal/set" | "thread/goal/clear") {
             return;

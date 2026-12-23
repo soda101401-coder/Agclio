@@ -424,12 +424,68 @@ impl Host {
         if let Some(ch) = self.channels.lock().unwrap_or_else(|e| e.into_inner()).remove(id) {
             ch.fail_all_pending("ACP stdio connection closed");
         }
-        self.session_routes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|_, exec_id| exec_id != id);
-        self.approval_routes.lock().unwrap_or_else(|e| e.into_inner())
-            .retain(|(execution_id, _), _| execution_id != id);
+        let mut detached_sessions: Vec<(String, String)> = Vec::new();
+        {
+            let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+            routes.retain(|(profile, session_id), exec_id| {
+                if exec_id == id {
+                    detached_sessions.push((profile.clone(), session_id.clone()));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        let mut detached_approvals: Vec<(String, String, String)> = Vec::new();
+        {
+            let mut approvals = self.approval_routes.lock().unwrap_or_else(|e| e.into_inner());
+            approvals.retain(|(execution_id, rpc_id), route| {
+                if execution_id == id {
+                    detached_approvals.push((
+                        route.profile.clone(),
+                        route.session_id.clone(),
+                        rpc_id_string(rpc_id),
+                    ));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        if let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            use crate::session_runtime::types::{RunPhase, RunState, SessionDelta};
+            for (profile, session_id, request_id) in detached_approvals {
+                let key = SessionKey::new(profile, ProviderId::Acp, session_id);
+                store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id });
+            }
+            for (profile, session_id) in detached_sessions {
+                let key = SessionKey::new(profile, ProviderId::Acp, session_id);
+                let non_terminal = store
+                    .inspect_snapshot(&key, |snap| {
+                        matches!(
+                            snap.run_state.phase,
+                            RunPhase::Starting
+                                | RunPhase::Running
+                                | RunPhase::WaitingApproval
+                                | RunPhase::Cancelling
+                        )
+                    })
+                    .unwrap_or(false);
+                if non_terminal {
+                    store.apply_delta(
+                        &key,
+                        SessionDelta::RunStateChanged {
+                            run_state: RunState {
+                                phase: RunPhase::Error,
+                                active_turn_id: None,
+                                status_text: None,
+                                error: Some("ACP stdio connection closed".to_owned()),
+                            },
+                        },
+                    );
+                }
+            }
+        }
     }
 
     fn remove(&self, id: &str) {

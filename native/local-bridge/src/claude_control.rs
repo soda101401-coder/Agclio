@@ -102,9 +102,9 @@ pub(crate) struct ControlHost {
     shutdown:watch::Receiver<bool>,
     // Account mutations (login/logout) serialize on `gate`.
     pub(super) gate:Arc<Semaphore>,
-    // Read-only management queries (info/usage/mcp/status) use a separate gate
+    // Read-only management queries (info/usage/mcp/status/config-read) use a separate gate
     // so a pending OAuth login (up to 15m) does not block read-only probes.
-    query_gate:Arc<Semaphore>,
+    pub(super) query_gate:Arc<Semaphore>,
     login:Arc<Mutex<Option<Login>>>,
 }
 impl ControlHost {
@@ -541,6 +541,7 @@ pub(super) fn remote_routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHos
 
 pub(super) fn routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHost)->Router<S> {
     Router::new()
+        .route("/api/local/claude/control/status",post(status_route))
         .route("/api/local/claude/control/query/{kind}",post(query_route))
         .route("/api/local/claude/control/abandon-record",post(abandon_record))
         .route("/api/local/claude/control/logout",post(logout_route))

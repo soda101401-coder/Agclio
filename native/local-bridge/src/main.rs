@@ -493,6 +493,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut team_control_cleanup = None;
     let mut team_control_plane = None;
     let mut session_store_cleanup = None;
+    let mut runtime_lifecycle = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -692,11 +693,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         protected = protected.merge(paseo_manager.routes());
         let session_rt = session_builder.build();
         session_store_cleanup = Some(session_rt.store().clone());
+        runtime_lifecycle = Some(session_rt.lifecycle_handle());
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
-        capabilities.push(session_runtime::CAPABILITY);
+        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1"]);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }
@@ -723,22 +725,27 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
         stdout.flush()?;
     }
-    if let Some(reap_secs) = env::var("AGCLIO_IDLE_REAP_SECS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|&secs| secs >= 30)
-    {
+    if let Some(lifecycle) = runtime_lifecycle.clone() {
         let codex_reaper = local_codex_cleanup.clone();
         let opencode_reaper = local_opencode_cleanup.clone();
         let reaper_shutdown = shutdown.clone();
         tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(reap_secs));
+            let mut last_reap = Instant::now();
+            let mut ticker = tokio::time::interval(Duration::from_secs(15));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ticker.tick().await;
             loop {
                 tokio::select! {
                     _ = wait_for_shutdown(reaper_shutdown.clone()) => break,
                     _ = ticker.tick() => {
+                        let policy = *lifecycle.read().unwrap_or_else(|e| e.into_inner());
+                        if policy.mode != session_runtime::RuntimeLifecycleMode::OnDemand || policy.idle_reap_secs < 30 {
+                            continue;
+                        }
+                        if last_reap.elapsed() < Duration::from_secs(policy.idle_reap_secs) {
+                            continue;
+                        }
+                        last_reap = Instant::now();
                         if let Some(ref host) = codex_reaper {
                             let _ = host.reap_idle().await;
                         }

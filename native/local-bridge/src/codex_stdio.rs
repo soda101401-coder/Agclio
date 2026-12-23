@@ -366,6 +366,7 @@ impl Codex {
                 session.exit_reason = reason;
                 session.calls.clear();
                 session.pending.clear();
+                session.turns.clear_on_exit();
                 session.subscribed.clear();
                 session.team_roots.clear();
                 session.login_start = None;
@@ -421,19 +422,23 @@ impl Codex {
     }
 
     async fn write(&self, value: &Value) -> io::Result<()> {
-        self.write_until(value, Instant::now() + STDIN_WRITE_TIMEOUT).await
+        self.write_until(value, Instant::now() + STDIN_WRITE_TIMEOUT)
+            .await
+            .map_err(|(_, msg)| io::Error::other(msg))
     }
 
-    async fn write_until(&self, value: &Value, deadline: Instant) -> io::Result<()> {
-        let mut bytes = serde_json::to_vec(value)?;
+    /// Returns `Err((true, msg))` when zero bytes were written (safe to roll back TurnGate
+    /// and report `notDispatched`), or `Err((false, msg))` when a partial write may have occurred.
+    async fn write_until(&self, value: &Value, deadline: Instant) -> Result<(), (bool, String)> {
+        let mut bytes = serde_json::to_vec(value).map_err(|e| (true, e.to_string()))?;
         bytes.push(b'\n');
         let mut writer = timeout_at(deadline, self.writer.lock()).await
-            .map_err(|_| io::Error::other("Codex writer admission timed out"))?;
+            .map_err(|_| (true, "Codex writer admission timed out".to_owned()))?;
         if *self.stop_requested.borrow() || Instant::now() >= deadline {
-            return Err(io::Error::other("Codex input is stopping or deadline expired"));
+            return Err((true, "Codex input is stopping or deadline expired".to_owned()));
         }
         let Some(pipe) = writer.as_mut() else {
-            return Err(io::Error::other("Codex input is closed"));
+            return Err((true, "Codex input is closed".to_owned()));
         };
         match timeout_at(deadline, pipe.write_all(&bytes)).await {
             Ok(Ok(())) => Ok(()),
@@ -441,7 +446,7 @@ impl Codex {
                 // A partially written line cannot share the pipe with a later RPC.
                 writer.take();
                 self.stop_requested.send_replace(true);
-                Err(io::Error::other("Codex input failed or timed out"))
+                Err((false, "Codex input failed or timed out".to_owned()))
             }
         }
     }
@@ -494,9 +499,19 @@ impl Codex {
                     "{}: Codex RPC response timed out", request["method"].as_str().unwrap_or("Codex RPC")
                 )),
             },
-            Err(error) => unknown_outcome(&format!(
-                "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
-            )),
+            Err((unwritten, error)) => {
+                if unwritten {
+                    let mut session = self.inner.lock().await;
+                    session.calls.remove(&id);
+                    session.turns.cancel_unwritten(id);
+                    return not_dispatched(&format!(
+                        "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+                    ));
+                }
+                unknown_outcome(&format!(
+                    "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+                ))
+            }
         };
         self.inner.lock().await.calls.remove(&id);
         result

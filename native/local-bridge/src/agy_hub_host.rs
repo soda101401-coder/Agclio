@@ -1206,6 +1206,8 @@ fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> R
         .route(&format!("{prefix}/probe"), post(probe))
         .route(&format!("{prefix}/watch"), get(watch_hub))
         .route(&format!("{prefix}/auth"), get(manage_auth))
+        .route(&format!("{prefix}/begin-login"), post(begin_login))
+        .route(&format!("{prefix}/login-url"), post(login_url))
         .route(&format!("{prefix}/diagnostics"), post(diagnostics))
         .route(&format!("{prefix}/accounts"), post(accounts))
         .route(&format!("{prefix}/reserve-store"), post(reserve_store))

@@ -457,6 +457,9 @@ fn crash_recovery_normalizes_non_terminal_snapshots_and_checkpoints_long_streams
     assert_eq!(restored.messages[0].text, chunk);
     assert!(!restored.messages[0].streaming);
     assert_eq!(restored.messages[0].meta["aborted"], true);
+    assert_eq!(restored.native_ext["interruptedTurn"]["turnId"], "t-live");
+    assert_eq!(restored.native_ext["interruptedTurn"]["previousPhase"], "running");
+    assert_eq!(restored.native_ext["interruptedTurn"]["resumable"], true);
 }
 
 #[test]

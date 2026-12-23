@@ -216,6 +216,7 @@ impl SessionStore {
             return None;
         }
         snapshot.bridge_epoch = self.bridge_epoch;
+        normalize_recovered_snapshot(&mut snapshot);
         sync_canonical_meta(&mut snapshot);
         normalize_snapshot_messages(&mut snapshot);
         Some(snapshot)
@@ -682,17 +683,30 @@ fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
 }
 
 fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
+    let previous_phase = snapshot.run_state.phase.clone();
     let was_non_terminal = matches!(
-        snapshot.run_state.phase,
+        previous_phase,
         RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
     );
     if was_non_terminal {
+        let interrupted_turn = serde_json::json!({
+            "turnId": snapshot.run_state.active_turn_id,
+            "previousPhase": previous_phase,
+            "resumable": true,
+        });
+        if !snapshot.native_ext.is_object() {
+            snapshot.native_ext = serde_json::json!({});
+        }
+        if let Value::Object(map) = &mut snapshot.native_ext {
+            map.insert("interruptedTurn".to_owned(), interrupted_turn);
+        }
         snapshot.run_state.phase = RunPhase::Idle;
         snapshot.run_state.active_turn_id = None;
         snapshot.run_state.status_text = None;
-        snapshot.pending_approvals.clear();
         seal_streaming_messages(snapshot, true);
     }
+    // In-flight approvals from a dead bridge process can never be answered after restart.
+    snapshot.pending_approvals.clear();
     clear_compacting_flag(snapshot);
 }
 

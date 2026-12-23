@@ -22,7 +22,7 @@ use futures_util::StreamExt;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::Write as _,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
@@ -73,7 +73,7 @@ struct OpenCodeOwner {
 pub struct OpenCodeDriver {
     proxy: OpenCodeProxy,
     store: SessionStore,
-    attached_sse: Arc<Mutex<HashSet<(u16, String, Option<String>)>>>,
+    attached_sse: Arc<Mutex<HashMap<(u16, String, Option<String>), tokio::sync::watch::Receiver<bool>>>>,
     configs: Arc<Mutex<HashMap<SessionKey, OpenCodeSessionConfig>>>,
     owners: Arc<Mutex<HashMap<SessionKey, OpenCodeOwner>>>,
 }
@@ -83,7 +83,7 @@ impl OpenCodeDriver {
         Self {
             proxy,
             store,
-            attached_sse: Arc::new(Mutex::new(HashSet::new())),
+            attached_sse: Arc::new(Mutex::new(HashMap::new())),
             configs: Arc::new(Mutex::new(HashMap::new())),
             owners: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -118,7 +118,7 @@ impl OpenCodeDriver {
             .or_else(|| ctx.instance_id.clone())
     }
 
-    fn upstream(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client), DriverError> {
+    fn upstream_with_sse(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client, tokio::sync::watch::Receiver<bool>), DriverError> {
         let bound = key.and_then(|key| self.owners.lock().unwrap().get(key).cloned());
         if bound.as_ref().is_some_and(|owner| !Self::owner_matches(owner, ctx)) {
             return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
@@ -131,19 +131,40 @@ impl OpenCodeDriver {
         let (port, username, password, client) = self.proxy.resolve_upstream_auth(generation)
             .ok_or_else(|| DriverError::unavailable("OpenCode upstream is not active"))?;
         let auth = OpenCodeAuth { username, password };
-        self.ensure_sse_bridge(port, &auth, &client, &ctx.profile, generation);
-        Ok((format!("http://127.0.0.1:{port}/api"), auth, client))
+        let sse_ready = self.ensure_sse_bridge(port, &auth, &client, &ctx.profile, generation);
+        Ok((format!("http://127.0.0.1:{port}/api"), auth, client, sse_ready))
+    }
+
+    fn upstream(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client), DriverError> {
+        let (base, auth, client, _) = self.upstream_with_sse(ctx, key)?;
+        Ok((base, auth, client))
+    }
+
+    /// Waits briefly for a cold SSE subscription to establish before firing the first prompt.
+    async fn upstream_ready(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client), DriverError> {
+        let (base, auth, client, mut sse_ready) = self.upstream_with_sse(ctx, key)?;
+        if !*sse_ready.borrow() {
+            let _ = tokio::time::timeout(
+                Duration::from_millis(1500),
+                sse_ready.wait_for(|ready| *ready),
+            )
+            .await;
+        }
+        Ok((base, auth, client))
     }
 
     /// The native stream belongs to an exact runtime generation and profile.
-    fn ensure_sse_bridge(&self, port: u16, auth: &OpenCodeAuth, client: &Client, profile: &str, generation: Option<&str>) {
+    fn ensure_sse_bridge(&self, port: u16, auth: &OpenCodeAuth, client: &Client, profile: &str, generation: Option<&str>) -> tokio::sync::watch::Receiver<bool> {
         let key = (port, profile.to_owned(), generation.map(str::to_owned));
-        {
+        let (ready_tx, ready_rx) = {
             let mut guard = self.attached_sse.lock().unwrap();
-            if !guard.insert(key.clone()) {
-                return;
+            if let Some(existing) = guard.get(&key) {
+                return existing.clone();
             }
-        }
+            let (tx, rx) = tokio::sync::watch::channel(false);
+            guard.insert(key.clone(), rx.clone());
+            (tx, rx)
+        };
         let store = self.store.clone();
         let attached = self.attached_sse.clone();
         let client = client.clone();
@@ -182,6 +203,7 @@ impl OpenCodeDriver {
                         }
                     }
                     Ok(resp) => {
+                        let _ = ready_tx.send_replace(true);
                         connected_ok = true;
                         attempt = 0;
                         let is_gzip = resp
@@ -284,6 +306,7 @@ impl OpenCodeDriver {
             }
             attached.lock().unwrap().remove(&key);
         });
+        ready_rx
     }
 
     fn native_create_config(params: &mut Value) -> Result<OpenCodeSessionConfig, DriverError> {
