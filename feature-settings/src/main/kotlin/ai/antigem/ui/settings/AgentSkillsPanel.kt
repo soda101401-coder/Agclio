@@ -73,6 +73,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
@@ -384,13 +385,28 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = s.name,
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = s.name,
+                                style = AgclioDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            val trustBadge = when (s.trust?.lowercase()) {
+                                "local" -> R.string.agent_skills_panel_trust_local to DsStatusTone.NEUTRAL
+                                "trusted" -> R.string.agent_skills_panel_trust_trusted to DsStatusTone.SUCCESS
+                                "untrusted" -> R.string.agent_skills_panel_trust_untrusted to DsStatusTone.WARNING
+                                else -> null
+                            }
+                            trustBadge?.let { (labelRes, tone) ->
+                                DsStatusPill(label = stringResource(labelRes), tone = tone)
+                            }
+                        }
                         Text(
                             text = s.source?.repo ?: stringResource(if (s.kind == "plugin") R.string.agclio_agent_skill_installed else R.string.settings_local),
                             style = AgclioDesign.typography.rowSubtitle,
@@ -456,6 +472,34 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                val metaParts = buildList {
+                    s.license?.takeIf { it.isNotBlank() }?.let {
+                        add(stringResource(R.string.agent_skills_panel_meta_license, it))
+                    }
+                    s.compatibility?.takeIf { it.isNotBlank() }?.let {
+                        add(stringResource(R.string.agent_skills_panel_meta_compatibility, it))
+                    }
+                    if (s.allowedTools.isNotEmpty()) {
+                        add(stringResource(R.string.agent_skills_panel_meta_allowed_tools, s.allowedTools.joinToString(", ")))
+                    }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                if (s.validationWarnings.isNotEmpty()) {
+                    DsHintBanner(
+                        text = s.validationWarnings.joinToString(" · "),
+                        tone = DsStatusTone.WARNING,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }

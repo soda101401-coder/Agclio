@@ -38,7 +38,13 @@ data class AgentSkillDto(
     val kind: String = "skill",
     val source: SkillSourceDto? = null,
     val assigned: List<String> = emptyList(),
-    val shared: Boolean = false
+    val shared: Boolean = false,
+    val trust: String? = null,
+    val license: String? = null,
+    val compatibility: String? = null,
+    val metadata: Map<String, String> = emptyMap(),
+    val allowedTools: List<String> = emptyList(),
+    val validationWarnings: List<String> = emptyList(),
 )
 
 /** One skill found in a GitHub repository; [exists]: the agent already has a folder with this id. */

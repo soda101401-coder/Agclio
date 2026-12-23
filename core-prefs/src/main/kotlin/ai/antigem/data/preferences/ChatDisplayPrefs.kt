@@ -22,6 +22,8 @@ object ChatDisplayPrefs {
     private const val KEY_SHOW_TOOL_CALLS = "show_tool_calls"
     private const val KEY_SHOW_TOOL_RESULTS = "show_tool_results"
     private const val KEY_SHOW_INTERMEDIATE = "show_intermediate"
+    private const val KEY_BUSY_DELIVERY_MODE = "busy_delivery_mode"
+    private const val KEY_PASEO_TURN_BEHAVIOR = "paseo_turn_behavior"
 
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
@@ -35,9 +37,30 @@ object ChatDisplayPrefs {
     private val _chatPet = MutableStateFlow(false)
     val chatPet = _chatPet.asStateFlow()
 
+    private val _busyDeliveryMode = MutableStateFlow("followUp")
+    val busyDeliveryMode: StateFlow<String> = _busyDeliveryMode.asStateFlow()
+
+    private val _paseoTurnBehavior = MutableStateFlow("steer")
+    val paseoTurnBehavior: StateFlow<String> = _paseoTurnBehavior.asStateFlow()
+
     fun setChatPet(enabled: Boolean) {
         _chatPet.value = enabled
         prefs?.edit()?.putBoolean(KEY_CHAT_PET, enabled)?.apply()
+    }
+
+    fun setBusyDeliveryMode(mode: String) {
+        val normalized = if (mode == "steer") "steer" else "followUp"
+        _busyDeliveryMode.value = normalized
+        prefs?.edit()?.putString(KEY_BUSY_DELIVERY_MODE, normalized)?.apply()
+    }
+
+    fun setPaseoTurnBehavior(behavior: String) {
+        val normalized = when (behavior) {
+            "queue", "interrupt", "steer" -> behavior
+            else -> "steer"
+        }
+        _paseoTurnBehavior.value = normalized
+        prefs?.edit()?.putString(KEY_PASEO_TURN_BEHAVIOR, normalized)?.apply()
     }
 
     @Synchronized
@@ -46,6 +69,15 @@ object ChatDisplayPrefs {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
         _chatPet.value = sp.getBoolean(KEY_CHAT_PET, false)
+        _busyDeliveryMode.value = when (sp.getString(KEY_BUSY_DELIVERY_MODE, "followUp")) {
+            "steer" -> "steer"
+            else -> "followUp"
+        }
+        _paseoTurnBehavior.value = when (sp.getString(KEY_PASEO_TURN_BEHAVIOR, "steer")) {
+            "queue" -> "queue"
+            "interrupt" -> "interrupt"
+            else -> "steer"
+        }
         val styleName = sp.getString(KEY_STYLE, null)
         _visualStyle.value = if (styleName == "EXPRESSIVE") ChatVisualStyle.STANDARD
             else ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL

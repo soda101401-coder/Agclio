@@ -643,7 +643,7 @@
     <string name="agclio_paseo_host_address">Connection string / address</string>
     <string name="agclio_paseo_delete_host">Remove Paseo host?</string>
     <string name="agclio_paseo_guide_connection">Connection and authentication</string>
-    <string name="agclio_paseo_guide_auto">Local auto-discovery reads credentials from the Paseo data directory and connects to the local daemon.</string>
+    <string name="agclio_paseo_guide_auto">Local auto-discovery reads daemon auth (v0.22+ config.json password or legacy local-credential) from the Paseo data directory and connects to the local daemon.</string>
     <string name="agclio_paseo_guide_manual">Manual connections support ws:// or wss:// and daemon passwords. Multiple targets can be saved in Hosts.</string>
     <string name="agclio_paseo_guide_startup">Startup behavior</string>
     <string name="agclio_paseo_guide_demand">On demand: reuse an existing local daemon at app launch when available; start or connect when Paseo is first used.</string>

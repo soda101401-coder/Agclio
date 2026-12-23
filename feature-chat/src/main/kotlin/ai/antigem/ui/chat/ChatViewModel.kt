@@ -376,12 +376,54 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val activePaseoWaitingOn: StateFlow<String?> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).paseoWaitingOn,
+    ) { conv, waiting ->
+        if (conv?.paseo == true) waiting else null
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val activePaseoBackgroundWorkCount: StateFlow<Int> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).paseoBackgroundWorkCount,
+    ) { conv, count ->
+        if (conv?.paseo == true) count else 0
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val activePaseoSendDisposition: StateFlow<String?> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).lastSendDisposition,
+    ) { conv, disposition ->
+        if (conv?.paseo == true) disposition else null
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val activeQuotaExhausted: StateFlow<Boolean> = combine(
+        store.currentConversation,
+        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).quotaExhausted,
+    ) { conv, exhausted ->
+        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && exhausted
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val busyDeliveryMode: StateFlow<String>
+        get() = ai.antigem.data.preferences.ChatDisplayPrefs.busyDeliveryMode
+
+    val paseoTurnBehavior: StateFlow<String>
+        get() = ai.antigem.data.preferences.ChatDisplayPrefs.paseoTurnBehavior
+
     val chatDisplayPolicy: StateFlow<ai.antigem.domain.model.ChatDisplayPolicy>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.policy
 
     init {
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
+    }
+
+    fun setBusyDeliveryMode(mode: String) {
+        ai.antigem.data.preferences.ChatDisplayPrefs.setBusyDeliveryMode(mode)
+    }
+
+    fun setPaseoTurnBehavior(behavior: String) {
+        ai.antigem.data.preferences.ChatDisplayPrefs.setPaseoTurnBehavior(behavior)
     }
 
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {

@@ -233,4 +233,10 @@
     <string name="composer_live_phase_retrying">Retrying request…</string>
     <string name="composer_live_phase_rate_limited">Rate limited, waiting to continue…</string>
     <string name="composer_mcp_progress_prefix">MCP: %1$s</string>
+    <string name="composer_live_quota_exhausted">Quota exhausted (-32003). Check your provider plan or switch models.</string>
+    <string name="composer_paseo_waiting_on_prefix">Waiting on: %1$s</string>
+    <string name="composer_paseo_background_work_count">%1$d background tasks running</string>
+    <string name="composer_paseo_disposition_queued">Message queued for next turn</string>
+    <string name="composer_paseo_disposition_steered">Message steered active turn</string>
+    <string name="composer_paseo_disposition_interrupted">Message interrupted previous turn</string>
 </resources>

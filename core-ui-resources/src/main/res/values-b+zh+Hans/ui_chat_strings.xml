@@ -233,4 +233,10 @@
     <string name="composer_live_phase_retrying">正在重试请求…</string>
     <string name="composer_live_phase_rate_limited">已触发限流，等待继续…</string>
     <string name="composer_mcp_progress_prefix">MCP：%1$s</string>
+    <string name="composer_live_quota_exhausted">配额已耗尽（-32003），请检查服务商套餐或切换模型。</string>
+    <string name="composer_paseo_waiting_on_prefix">等待中：%1$s</string>
+    <string name="composer_paseo_background_work_count">%1$d 个后台任务运行中</string>
+    <string name="composer_paseo_disposition_queued">消息已排队等待下轮</string>
+    <string name="composer_paseo_disposition_steered">消息已实时引导当前轮</string>
+    <string name="composer_paseo_disposition_interrupted">消息已中断上一轮并发送</string>
 </resources>

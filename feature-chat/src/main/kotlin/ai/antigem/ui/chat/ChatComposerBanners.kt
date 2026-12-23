@@ -269,6 +269,52 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
+    val activeQuotaExhausted by viewModel.activeQuotaExhausted.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeQuotaExhausted) {
+        DsHintBanner(
+            text = stringResource(R.string.composer_live_quota_exhausted),
+            tone = DsStatusTone.WARNING,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+    }
+
+    val activePaseoWaitingOn by viewModel.activePaseoWaitingOn.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoWaitingOn != null) {
+        activePaseoWaitingOn?.let { waiting ->
+            DsHintBanner(
+                text = stringResource(R.string.composer_paseo_waiting_on_prefix, waiting),
+                tone = DsStatusTone.WARNING,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
+    val activePaseoBgCount by viewModel.activePaseoBackgroundWorkCount.collectAsStateWithLifecycle()
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoBgCount > 0) {
+        DsHintBanner(
+            text = stringResource(R.string.composer_paseo_background_work_count, activePaseoBgCount),
+            tone = DsStatusTone.NEUTRAL,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+    }
+
+    val activePaseoDisposition by viewModel.activePaseoSendDisposition.collectAsStateWithLifecycle()
+    val paseoDispositionRes = when (activePaseoDisposition?.lowercase()) {
+        "queued" -> R.string.composer_paseo_disposition_queued
+        "steered" -> R.string.composer_paseo_disposition_steered
+        "interrupted" -> R.string.composer_paseo_disposition_interrupted
+        else -> null
+    }
+    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && paseoDispositionRes != null) {
+        paseoDispositionRes?.let { resId ->
+            DsHintBanner(
+                text = stringResource(resId),
+                tone = DsStatusTone.NEUTRAL,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && serverQueuedCount > 0) {
         DsHintBanner(
             text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),

@@ -32,4 +32,10 @@
     </plurals>
     <string name="agent_skills_panel_target_agents">All agents (.agents/skills)</string>
     <string name="agent_skills_panel_discovery_timed_out">Skill scan timed out after 60 seconds. Check large folders and try again.</string>
+    <string name="agent_skills_panel_trust_local">Local</string>
+    <string name="agent_skills_panel_trust_trusted">Trusted</string>
+    <string name="agent_skills_panel_trust_untrusted">Untrusted</string>
+    <string name="agent_skills_panel_meta_license">License: %1$s</string>
+    <string name="agent_skills_panel_meta_compatibility">Compat: %1$s</string>
+    <string name="agent_skills_panel_meta_allowed_tools">Tools: %1$s</string>
 </resources>

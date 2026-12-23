@@ -30,4 +30,10 @@
     </plurals>
     <string name="agent_skills_panel_target_agents">通用智能体（.agents/skills）</string>
     <string name="agent_skills_panel_discovery_timed_out">技能扫描超时（60 秒）。请检查目录内容后重试。</string>
+    <string name="agent_skills_panel_trust_local">本地</string>
+    <string name="agent_skills_panel_trust_trusted">已信任</string>
+    <string name="agent_skills_panel_trust_untrusted">未信任</string>
+    <string name="agent_skills_panel_meta_license">协议：%1$s</string>
+    <string name="agent_skills_panel_meta_compatibility">兼容：%1$s</string>
+    <string name="agent_skills_panel_meta_allowed_tools">工具：%1$s</string>
 </resources>

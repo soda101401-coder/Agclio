@@ -453,6 +453,51 @@ fun SessionSnapshot.paseoLastSendDisposition(): String? =
 fun SessionSnapshot.paseoLastSettledTurnId(): String? =
     if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSettledTurnId") else null
 
+fun SessionSnapshot.paseoWaitingOn(): String? {
+    if (key.provider != ProviderId.PASEO) return null
+    val raw = nativeExt.objOrNull()?.get("waitingOn") ?: return null
+    return when (raw) {
+        is JsonPrimitive -> raw.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        is JsonObject -> raw.str("label")
+            ?: raw.str("reason")
+            ?: raw.str("message")
+            ?: raw.str("kind")
+            ?: raw.str("status")
+        is JsonArray -> raw.mapNotNull { el ->
+            (el as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: el.objOrNull()?.let { it.str("label") ?: it.str("reason") ?: it.str("kind") }
+        }.joinToString(", ").takeIf { it.isNotEmpty() }
+        else -> null
+    }
+}
+
+fun SessionSnapshot.paseoBackgroundWorkCount(): Int {
+    if (key.provider != ProviderId.PASEO) return 0
+    val raw = nativeExt.objOrNull()?.get("backgroundWork") ?: return 0
+    return when (raw) {
+        is JsonArray -> raw.size
+        is JsonPrimitive -> raw.contentOrNull?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        is JsonObject -> (raw["items"] as? JsonArray)?.size
+            ?: raw.int("count")?.coerceAtLeast(0)
+            ?: raw.int("activeCount")?.coerceAtLeast(0)
+            ?: 0
+        else -> 0
+    }
+}
+
+fun SessionSnapshot.openCodeLastErrorCode(): Int? =
+    if (key.provider == ProviderId.OPENCODE) nativeExt.objOrNull()?.int("lastErrorCode") else null
+
+fun SessionSnapshot.openCodeQuotaExhausted(): Boolean {
+    if (key.provider != ProviderId.OPENCODE) return false
+    return nativeExt.objOrNull()?.bool("quotaExhausted") == true ||
+        openCodeLastErrorCode() == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
+}
+
+fun SessionSnapshot.acpSessionTitle(): String? =
+    canonicalMeta.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: nativeExt.objOrNull()?.str("title")?.trim()?.takeIf { it.isNotEmpty() }
+
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val phase = runState.phase.toAgentRunPhase()
     val effectiveTurnId = runState.activeTurnId

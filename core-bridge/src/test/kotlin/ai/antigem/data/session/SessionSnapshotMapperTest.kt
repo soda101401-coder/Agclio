@@ -282,4 +282,40 @@ class SessionSnapshotMapperTest {
         val explicitInterrupt = turnConfigParams(ProviderId.PASEO, "gpt-5", paseoTurnBehavior = "interrupt", deliveryMode = "queue")
         assertEquals("interrupt", (explicitInterrupt["activeTurnBehavior"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
     }
+
+    @Test
+    fun wave27PaseoWaitingBackgroundOpenCodeQuotaAndAcpTitleProjection() {
+        val paseoSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.PASEO, conversationId = "paseo-27"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("waitingOn", kotlinx.serialization.json.buildJsonObject {
+                    put("reason", kotlinx.serialization.json.JsonPrimitive("approval"))
+                })
+                put("backgroundWork", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.JsonPrimitive("subtask-1"))
+                    add(kotlinx.serialization.json.JsonPrimitive("subtask-2"))
+                })
+            },
+        )
+        assertEquals("approval", paseoSnap.paseoWaitingOn())
+        assertEquals(2, paseoSnap.paseoBackgroundWorkCount())
+
+        val openCodeSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.OPENCODE, conversationId = "oc-27"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("lastErrorCode", kotlinx.serialization.json.JsonPrimitive(-32003))
+                put("quotaExhausted", kotlinx.serialization.json.JsonPrimitive(true))
+            },
+        )
+        assertEquals(-32003, openCodeSnap.openCodeLastErrorCode())
+        assertEquals(true, openCodeSnap.openCodeQuotaExhausted())
+
+        val acpSnap = SessionSnapshot(
+            key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-27"),
+            nativeExt = kotlinx.serialization.json.buildJsonObject {
+                put("title", kotlinx.serialization.json.JsonPrimitive("Refactor bridge"))
+            },
+        )
+        assertEquals("Refactor bridge", acpSnap.acpSessionTitle())
+    }
 }

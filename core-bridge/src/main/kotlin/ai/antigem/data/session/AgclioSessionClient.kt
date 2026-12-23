@@ -59,6 +59,8 @@ class AgclioSessionClient(
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         const val CODEX_GENERATION_HEADER = "x-agclio-codex-generation"
         const val INSTANCE_ID_HEADER = "x-agclio-instance-id"
+        const val ERR_QUOTA_EXHAUSTED = -32003
+        const val ERR_MCP_HEADER_MISMATCH = -32020
         const val ERR_UNSUPPORTED_PROTOCOL_VERSION = -32022
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
@@ -532,6 +534,8 @@ internal class SessionCommandFailure(
     val errorCode: Int? = null,
 ) : IOException(message, cause) {
     val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
+    val isQuotaExhausted = errorCode == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
+    val isMcpHeaderMismatch = errorCode == AgclioSessionClient.ERR_MCP_HEADER_MISMATCH
     val isUnsupportedProtocolVersion = errorCode == AgclioSessionClient.ERR_UNSUPPORTED_PROTOCOL_VERSION
 }
 

@@ -120,8 +120,8 @@ fun ChatScreen(
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
-    var paseoTurnBehavior by remember(currentConv?.id) { mutableStateOf("steer") }
-    var busyDeliveryMode by remember(currentConv?.id) { mutableStateOf("followUp") }
+    val paseoTurnBehavior by viewModel.paseoTurnBehavior.collectAsStateWithLifecycle()
+    val busyDeliveryMode by viewModel.busyDeliveryMode.collectAsStateWithLifecycle()
     LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
         if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
             currentConv?.paseo != true && currentConv?.acpProvider == null) {
@@ -528,8 +528,8 @@ fun ChatScreen(
                     ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
                 expandedToolRuns = emptySet()
             },
-            onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
-            onSetBusyDeliveryMode = { busyDeliveryMode = it },
+            onSetPaseoTurnBehavior = viewModel::setPaseoTurnBehavior,
+            onSetBusyDeliveryMode = viewModel::setBusyDeliveryMode,
             onSetExpandedToolRuns = { expandedToolRuns = it },
             onUserSentMessage = scrollState.onUserSentMessage,
             onOpenChatTelemetry = {

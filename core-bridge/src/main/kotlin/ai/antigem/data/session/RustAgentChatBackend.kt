@@ -130,6 +130,12 @@ class RustAgentChatBackend(
     val lastSendDisposition: StateFlow<String?> = _lastSendDisposition.asStateFlow()
     private val _lastSettledTurnId = MutableStateFlow<String?>(null)
     val lastSettledTurnId: StateFlow<String?> = _lastSettledTurnId.asStateFlow()
+    private val _paseoWaitingOn = MutableStateFlow<String?>(null)
+    val paseoWaitingOn: StateFlow<String?> = _paseoWaitingOn.asStateFlow()
+    private val _paseoBackgroundWorkCount = MutableStateFlow(0)
+    val paseoBackgroundWorkCount: StateFlow<Int> = _paseoBackgroundWorkCount.asStateFlow()
+    private val _quotaExhausted = MutableStateFlow(false)
+    val quotaExhausted: StateFlow<Boolean> = _quotaExhausted.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -977,6 +983,15 @@ class RustAgentChatBackend(
         _mcpToolProgress.value = snap.mcpToolProgress()
         _lastSendDisposition.value = snap.paseoLastSendDisposition()
         _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
+        _paseoWaitingOn.value = snap.paseoWaitingOn()
+        _paseoBackgroundWorkCount.value = snap.paseoBackgroundWorkCount()
+        _quotaExhausted.value = snap.openCodeQuotaExhausted()
+        snap.acpSessionTitle()?.let { updatedTitle ->
+            val current = store.currentConversation.value
+            if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
+                store.currentConversation.value = current.copy(title = updatedTitle)
+            }
+        }
         extractModels(snap)
         if (provider == ProviderId.ACP) refreshAcpControls()
         if (snap.runState.error != null) {
@@ -997,6 +1012,9 @@ class RustAgentChatBackend(
         _mcpToolProgress.value = emptyMap()
         _lastSendDisposition.value = null
         _lastSettledTurnId.value = null
+        _paseoWaitingOn.value = null
+        _paseoBackgroundWorkCount.value = 0
+        _quotaExhausted.value = false
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""

@@ -642,7 +642,7 @@
     <string name="agclio_paseo_host_address">连接字符串 / 地址</string>
     <string name="agclio_paseo_delete_host">删除 Paseo Host？</string>
     <string name="agclio_paseo_guide_connection">连接与认证</string>
-    <string name="agclio_paseo_guide_auto">本机自动发现会读取 Paseo 数据目录中的本地凭据并连接本机 Daemon。</string>
+    <string name="agclio_paseo_guide_auto">本机自动发现会读取 Paseo 数据目录中的 Daemon 认证信息（v0.22+ config.json 密码或旧版 local-credential）并连接本机 Daemon。</string>
     <string name="agclio_paseo_guide_manual">手动地址支持 ws:// 或 wss://，可配合 Daemon 密码连接远程主机，也可在 Hosts 列表中保存多个目标。</string>
     <string name="agclio_paseo_guide_startup">启动策略差异</string>
     <string name="agclio_paseo_guide_demand">按需：应用启动时可复用已有本机实例；首次使用 Paseo 时按需启动或连接。</string>
