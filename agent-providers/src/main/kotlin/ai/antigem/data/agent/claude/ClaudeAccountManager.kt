@@ -36,30 +36,42 @@ class ClaudeAccountManager(
     val usage: StateFlow<ClaudeUsageInfo?> = _usage.asStateFlow()
 
     data class SessionAccount(val sessionId: String, val runtimeId: String, val state: ClaudeStatus,
-        val status: ClaudeCliStatus? = null, val usage: ClaudeUsageInfo? = null, val error: String? = null)
+        internal val origin: String, val status: ClaudeCliStatus? = null,
+        val usage: ClaudeUsageInfo? = null, val error: String? = null)
     private val _sessionAccount = MutableStateFlow<SessionAccount?>(null)
     val sessionAccount = _sessionAccount.asStateFlow()
     private var sessionAccountJob: Job? = null
 
+    fun observedSessionAccount(observation: SessionAccount?, id: String?, runtimeId: String?): SessionAccount? =
+        observation?.takeIf { it.sessionId == id && it.runtimeId == runtimeId && it.origin == client.settingsScope() }
+
+    fun observedDefaultUsage(observation: ClaudeUsageInfo?): ClaudeUsageInfo? =
+        observation?.takeIf { lastSettingsScope == client.settingsScope() }
+
     fun refreshSessionAccount(sessionId: String, runtimeId: String, force: Boolean = false) {
+        val origin = client.settingsScope()
+        val previous = observedSessionAccount(_sessionAccount.value, sessionId, runtimeId)
+        if (!force && previous != null && sessionAccountJob?.isActive == true) return
         sessionAccountJob?.cancel()
-        val previous = _sessionAccount.value?.takeIf { it.sessionId == sessionId && it.runtimeId == runtimeId }
-        _sessionAccount.value = previous ?: SessionAccount(sessionId, runtimeId, ClaudeStatus.CHECKING)
+        _sessionAccount.value = previous ?: SessionAccount(sessionId, runtimeId, ClaudeStatus.CHECKING, origin)
         sessionAccountJob = scope.launch {
             val status = client.status(sessionId = sessionId, targetRuntimeId = runtimeId)
-            if (!isActive) return@launch
+            if (!isActive || origin != client.settingsScope()) return@launch
             val cli = status.getOrNull()
             val state = when {
                 cli == null -> classify(status.exceptionOrNull() ?: IllegalStateException("Claude status unavailable"))
                 else -> nativeState(cli)
             }
-            _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, cli,
+            _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, origin, cli,
                 previous?.usage?.takeIf { state == ClaudeStatus.READY && previous.status?.auth == cli?.auth },
                 status.exceptionOrNull()?.message ?: cli?.auth_error)
             if (state == ClaudeStatus.READY) {
                 val usage = client.usage(force, sessionId, runtimeId).getOrNull()
-                if (isActive && _sessionAccount.value?.sessionId == sessionId && _sessionAccount.value?.runtimeId == runtimeId) {
-                    _sessionAccount.value = _sessionAccount.value?.copy(usage = usage?.takeIf { it.success }?.usage)
+                if (isActive && origin == client.settingsScope() &&
+                    observedSessionAccount(_sessionAccount.value, sessionId, runtimeId) != null) {
+                    val observed = usage?.takeIf { it.success }?.usage
+                    _sessionAccount.value = _sessionAccount.value?.copy(usage = observed)
+                    if (force && observed != null) onFreshUsage?.invoke(sessionId, runtimeId, observed)
                 }
             }
         }
@@ -177,7 +189,7 @@ class ClaudeAccountManager(
     val usageUpdatedAt: StateFlow<Long> = _usageUpdatedAt.asStateFlow()
 
     /** Called after a forced (not cached) usage fetch succeeded: its numbers are the newest there are. */
-    var onFreshUsage: (() -> Unit)? = null
+    var onFreshUsage: ((sessionId: String?, runtimeId: String?, usage: ClaudeUsageInfo) -> Unit)? = null
 
     private var usageJob: Job? = null
     private var usageJobForced = false
@@ -209,7 +221,7 @@ class ClaudeAccountManager(
                             _usage.value = resp.usage
                             _usageError.value = null
                             _usageUpdatedAt.value = System.currentTimeMillis()
-                            if (force) onFreshUsage?.invoke()
+                            if (force) resp.usage?.let { onFreshUsage?.invoke(null, runtime, it) }
                         } else _usageError.value = resp.error ?: "Claude Code 没有返回用量信息"
                     }
                     .onFailure { if (origin == client.settingsScope() && it !is kotlinx.coroutines.CancellationException) _usageError.value = it.message ?: "无法连接桥接服务" }

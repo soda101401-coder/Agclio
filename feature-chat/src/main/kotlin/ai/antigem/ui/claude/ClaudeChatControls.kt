@@ -99,22 +99,34 @@ fun ClaudeModelSheet(
     val refreshingModels by backend.isRefreshingModels.collectAsState()
     val refreshingUsage by account.isRefreshingUsage.collectAsState()
     val modelsError by backend.modelsError.collectAsState()
-    val usage by account.usage.collectAsState()
-    val liveLimits by backend.rateLimits.collectAsState()
+    val conversation by backend.currentConversation.collectAsState()
+    val defaultUsage by account.usage.collectAsState()
+    val nativeAccount by account.sessionAccount.collectAsState()
+    val nativeGroups by backend.liveQuotaGroups.collectAsState()
     val providers by backend.providers.collectAsState()
-    val accountState by account.state.collectAsState()
+    val defaultAccountState by account.state.collectAsState()
+    val id = conversation?.id
+    val scoped = id?.let(backend::requiresNativeAccount) == true
+    val runtime = id?.let(backend::nativeRuntimeId)
+    val scopedAccount = account.observedSessionAccount(nativeAccount, id, runtime)
+    val usage = if (scoped) scopedAccount?.usage else account.observedDefaultUsage(defaultUsage)
+    val accountState = if (scoped) scopedAccount?.state else defaultAccountState
+    fun refreshQuota(force: Boolean) {
+        if (!scoped) account.refreshUsage(force = force, recheckSignIn = force)
+        else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force)
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     remember { ModelGroupPrefs.init(context) }
     val groupOverrides by ModelGroupPrefs.overrides(QuotaAgent.CLAUDE).collectAsState()
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.CLAUDE).collectAsState()
     var editingGroups by remember { mutableStateOf(false) }
     // plan limits as groups: "All models" (5h + 7d) and one per model with its own weekly share (Fable)
-    val quotaGroups = remember(usage, liveLimits) { ClaudeQuotaGroups.groups(usage, liveLimits) }
+    val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
 
-    LaunchedEffect(Unit) {
-        // the bridge's cached usage is fine when it was loaded a moment ago; after that, ask for fresh numbers
-        val stale = System.currentTimeMillis() - account.usageUpdatedAt.value > 5 * 60_000L
-        account.refreshUsage(force = stale)
+    LaunchedEffect(id, runtime) {
+        // Reuse a recent account observation; a scoped row follows its own native account.
+        val stale = !scoped && System.currentTimeMillis() - account.usageUpdatedAt.value > 5 * 60_000L
+        refreshQuota(force = stale)
         backend.refreshInfo(force = backend.availableModels.value.isEmpty() || backend.modelsError.value != null)
         backend.refreshProviders()
     }
@@ -136,7 +148,7 @@ fun ClaudeModelSheet(
         modelCount = rows.size + customSections.sumOf { it.models.size },
         onRefresh = {
             backend.refreshInfo(force = true)
-            account.refreshUsage(force = true, recheckSignIn = true)
+            refreshQuota(force = true)
         },
         actions = {
             if (planGroups.size > 1) EditGroupsAction(editingGroups, AppColors.primary) { editingGroups = !editingGroups }
@@ -247,15 +259,16 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
-    val native = sessionAccount?.takeIf { it.sessionId == id && it.runtimeId == runtime }
-    val usage = if (scoped) native?.usage else defaultUsage
+    val native = account.observedSessionAccount(sessionAccount, id, runtime)
+    val usage = if (scoped) native?.usage else account.observedDefaultUsage(defaultUsage)
     val status = if (scoped) native?.status else defaultStatus
     val refresh = {
         if (!scoped) account.refreshUsage(force = true)
         else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force = true)
         else account.clearSessionAccount()
     }
-    val live by backend.rateLimits.collectAsState()
+    val nativeGroups by backend.liveQuotaGroups.collectAsState()
+    val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
     val cost by backend.sessionCost.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
@@ -308,18 +321,20 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
                 fontSize = 12.sp,
                 color = AppColors.primary
             )
-            val rl = usage?.rate_limits
-            // live windows from the chat stream are fresher than the cached call
-            val five = live["five_hour"]?.let { it.utilization to formatReset(null, it.resetsAt) }
-                ?: rl?.five_hour?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
-            val week = live["seven_day"]?.let { it.utilization to formatReset(null, it.resetsAt) }
-                ?: rl?.seven_day?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
+            val allModels = quotaGroups.firstOrNull { it.id == ClaudeQuotaGroups.ALL }
             when {
-                five != null || week != null -> {
-                    five?.let { UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), it.first, it.second) }
-                    week?.let { UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), it.first, it.second) }
-                    // a model's own weekly share (Fable on Max), on top of the all-models limit
-                    ClaudeQuotaGroups.scopedLimits(rl).forEach { UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, it.name), it.used, formatReset(it.resetsAt)) }
+                quotaGroups.isNotEmpty() -> {
+                    allModels?.fiveHour?.let {
+                        UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), 1.0 - it.remaining, formatReset(it.resetIso))
+                    }
+                    allModels?.weekly?.firstOrNull()?.let {
+                        UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), 1.0 - it.remaining, formatReset(it.resetIso))
+                    }
+                    quotaGroups.filter { it.id != ClaudeQuotaGroups.ALL }.forEach { group ->
+                        group.weekly.firstOrNull()?.let {
+                            UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, group.title), 1.0 - it.remaining, formatReset(it.resetIso))
+                        }
+                    }
                 }
                 loading -> DsLoadingRow(stringResource(R.string.claude_chat_controls_loading_plan_usage))
                 usage != null && !usage!!.rate_limits_available ->

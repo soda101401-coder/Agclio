@@ -713,27 +713,17 @@ impl ProviderDriver for ClaudeDriver {
                     control.query_kind(plan, "info").await.map_err(map_io_err)
                 }
                 "usage" | "quota" | "quota_groups" => {
-                    let live_rate_limit = self
-                        .store
-                        .snapshot(key)
-                        .and_then(|s| s.native_ext.get("rateLimit").cloned());
                     let mut resp = if params["usage"].is_object() {
                         json!({ "success": true, "usage": params["usage"] })
                     } else {
                         let plan = self.resolve_control_plan(&params)?;
                         control.query_kind(plan, "usage").await.map_err(map_io_err)?
                     };
-                    let groups =
-                        compute_quota_groups(resp.get("usage"), live_rate_limit.as_ref());
+                    let groups = super::super::claude_projection::publish_quota_groups(
+                        &self.store, key, resp.get("usage"), None, params["preferAccount"].as_bool() == Some(true),
+                    );
+                    resp["usage"]["quotaGroups"] = json!(groups);
                     resp["quotaGroups"] = json!(groups);
-                    if !groups.is_empty() {
-                        self.store.apply_delta(
-                            key,
-                            SessionDelta::NativeExtPatched {
-                                patch: json!({ "quotaGroups": groups }),
-                            },
-                        );
-                    }
                     Ok(resp)
                 }
                 "mcp" | "mcp_status" => {

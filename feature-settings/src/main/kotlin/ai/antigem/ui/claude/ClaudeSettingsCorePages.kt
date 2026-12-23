@@ -156,7 +156,8 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val usageRefreshing by deps.account.isRefreshingUsage.collectAsState()
     val usageError by deps.account.usageError.collectAsState()
     val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsState()
-    if (!cliMissing && (usage != null || usageRefreshing || usageError != null)) {
+    val observedUsage = deps.account.observedDefaultUsage(usage)
+    if (!cliMissing && (observedUsage != null || usageRefreshing || usageError != null)) {
         val usageSubtitle = when {
             usageRefreshing -> stringResource(R.string.claude_settings_screen_updating)
             usageUpdatedAt > 0 -> stringResource(
@@ -175,18 +176,20 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
             )
             SettingsContentCard {
                 usageError?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_usage), it.toString()) }
-                val u = usage ?: return@SettingsContentCard
-                val rl = u.rate_limits
-                if (rl == null || !u.rate_limits_available) {
+                val u = observedUsage ?: return@SettingsContentCard
+                val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(u)
+                if (groups.isEmpty()) {
                     Hint(stringResource(R.string.claude_settings_screen_plan_limits_are_not_available_for_this))
                 } else {
-                    rl.five_hour?.let { UsageBar(stringResource(R.string.claude_settings_screen_five_hour_limit), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
+                    val all = groups.firstOrNull { it.id == ai.antigem.data.agent.claude.ClaudeQuotaGroups.ALL }
+                    all?.fiveHour?.let { UsageBar(stringResource(R.string.claude_settings_screen_five_hour_limit), 1.0 - it.remaining, formatReset(it.resetIso)) }
                     Spacer(Modifier.height(8.dp))
-                    rl.seven_day?.let { UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_all), (it.utilization ?: 0.0) / 100.0, formatReset(it.resets_at)) }
-                    // a model's own weekly share (Fable on Max), on top of the all-models limit
-                    ai.antigem.data.agent.claude.ClaudeQuotaGroups.scopedLimits(rl).forEach {
-                        Spacer(Modifier.height(8.dp))
-                        UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_scoped, it.name), it.used, formatReset(it.resetsAt))
+                    all?.weekly?.firstOrNull()?.let { UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_all), 1.0 - it.remaining, formatReset(it.resetIso)) }
+                    groups.filterNot { it === all }.forEach { group ->
+                        group.weekly.firstOrNull()?.let {
+                            Spacer(Modifier.height(8.dp))
+                            UsageBar(stringResource(R.string.claude_settings_screen_weekly_limit_scoped, group.title), 1.0 - it.remaining, formatReset(it.resetIso))
+                        }
                     }
                 }
             }

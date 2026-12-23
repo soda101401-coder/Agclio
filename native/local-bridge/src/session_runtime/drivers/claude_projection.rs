@@ -428,13 +428,57 @@ fn project_control_response(store: &SessionStore, key: &SessionKey, ev: &Value) 
     }
 }
 
+// The CLI event pump and a management refresh can arrive on different tasks.
+// Serialize this short read/project/publish step; the SessionStore is still the owner.
+static CLAUDE_QUOTA_PROJECTION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn project_rate_limit(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    let groups = compute_quota_groups(None, Some(ev));
-    let mut patch = json!({ "rateLimit": ev });
-    if !groups.is_empty() {
+    publish_quota_groups(store, key, None, Some(ev), false);
+}
+
+/// A cached account observation and the live windows are separate. Never
+/// recalculate scoped model shares from a live event that carries only totals.
+pub(crate) fn publish_quota_groups(
+    store: &SessionStore,
+    key: &SessionKey,
+    usage: Option<&Value>,
+    live: Option<&Value>,
+    prefer_account: bool,
+) -> Vec<Value> {
+    let _projection = CLAUDE_QUOTA_PROJECTION.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = store.inspect_snapshot(key, |snapshot| {
+        (
+            snapshot.native_ext.get("quotaAccountLimits").cloned(),
+            snapshot.native_ext.get("rateLimit").cloned(),
+        )
+    });
+    let had_session = previous.is_some();
+    let (previous_limits, previous_live) = previous.unwrap_or_default();
+    let mut patch = json!({});
+    let cached = if let Some(account) = usage {
+        let limits = account.get("rate_limits").cloned().unwrap_or(Value::Null);
+        patch["quotaAccountLimits"] = limits.clone();
+        Some(json!({ "rate_limits": limits }))
+    } else {
+        previous_limits.map(|limits| json!({ "rate_limits": limits }))
+    };
+    let rate = if let Some(event) = live {
+        patch["rateLimit"] = event.clone();
+        Some(event)
+    } else if prefer_account && usage.is_some() {
+        patch["rateLimit"] = Value::Null;
+        None
+    } else {
+        previous_live.as_ref()
+    };
+    let groups = compute_quota_groups(cached.as_ref(), rate);
+    if had_session || live.is_some() {
         patch["quotaGroups"] = json!(groups);
+        patch["quotaSessionId"] = json!(key.conversation_id);
+        patch["quotaProfile"] = json!(key.profile);
+        store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
     }
-    store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
+    groups
 }
 
 fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
@@ -546,7 +590,7 @@ pub(crate) fn upsert_config_option(options: &mut Vec<ConfigOption>, next: Config
 }
 
 /// Computes Claude 5-hour and 7-day plan quota groups (including model-scoped weekly shares),
-/// matching `ClaudeQuotaGroups.kt`. Live `rate_limit_event` windows override cached usage.
+/// Live `rate_limit_event` windows override cached account totals unless explicitly refreshed.
 pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Option<&Value>) -> Vec<Value> {
     let live_windows = live_rate_limit
         .and_then(|v| {
@@ -656,11 +700,20 @@ pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Optio
     groups
 }
 
+pub(crate) fn usage_with_quota_groups(mut usage: Value) -> Option<Value> {
+    if !usage.is_object() { return None; }
+    let groups = compute_quota_groups(Some(&usage), None);
+    usage["quotaGroups"] = json!(groups);
+    Some(usage)
+}
+
 fn quota_window(label: &str, used: f64, resets_at: Option<String>) -> Value {
     let remaining = (1.0 - used).clamp(0.0, 1.0);
     json!({
         "label": label,
         "remaining": remaining,
+        "usedPercent": (1.0 - remaining) * 100.0,
+        "resetIso": resets_at,
         "resetsAt": resets_at,
     })
 }

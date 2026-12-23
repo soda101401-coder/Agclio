@@ -389,8 +389,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val claudeChatUsage = combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
-        if (target == null || !target.second) defaults
-        else native?.takeIf { it.sessionId == target.first && it.runtimeId == target.third }?.usage
+        if (target == null || !target.second) claudeAccount.observedDefaultUsage(defaults)
+        else claudeAccount.observedSessionAccount(native, target.first, target.third)?.usage
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)

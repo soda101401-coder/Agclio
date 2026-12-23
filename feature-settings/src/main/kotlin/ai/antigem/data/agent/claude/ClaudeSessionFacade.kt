@@ -40,6 +40,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -116,8 +117,27 @@ class ClaudeSessionFacade(
     private val _pendingProviderSwitch = MutableStateFlow<ProviderSwitch?>(null)
     val pendingProviderSwitch: StateFlow<ProviderSwitch?> = _pendingProviderSwitch.asStateFlow()
 
-    private val _rateLimits = MutableStateFlow<Map<String, ClaudeUnifiedWindow>>(emptyMap())
-    val rateLimits: StateFlow<Map<String, ClaudeUnifiedWindow>> = _rateLimits.asStateFlow()
+    val liveQuotaGroups = combine(currentConversation, rustBackend.nativeExt) { conversation, value ->
+        val ext = value as? JsonObject ?: return@combine null
+        val id = conversation?.id?.takeIf { rustBackend.claudeInteractionOwner(it) != null } ?: return@combine null
+        if ((ext["quotaSessionId"] as? JsonPrimitive)?.contentOrNull != id ||
+            (ext["quotaProfile"] as? JsonPrimitive)?.contentOrNull !=
+                (if (AuthPreferences.isRemoteEndpoint()) "default"
+                 else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))
+        ) return@combine null
+        val rows = ext["quotaGroups"] as? kotlinx.serialization.json.JsonArray ?: return@combine null
+        ClaudeQuotaGroups.fromNative(rows.mapNotNull { row ->
+            runCatching { ClaudeJson.decodeFromJsonElement<ai.antigem.data.session.ClaudeQuotaGroupV2>(row) }.getOrNull()
+        })
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun publishQuotaUsage(id: String, usage: ClaudeUsageInfo, preferAccount: Boolean = false) {
+        if (rustBackend.claudeInteractionOwner(id) == null || usage.quotaGroups == null) return
+        rustBackend.dispatchNativeAction(id, "quota_groups", buildJsonObject {
+            put("usage", Json.encodeToJsonElement(usage))
+            if (preferAccount) put("preferAccount", true)
+        })
+    }
 
     private val _sessionCost = MutableStateFlow(0.0)
     val sessionCost: StateFlow<Double> = _sessionCost.asStateFlow()
@@ -243,7 +263,6 @@ class ClaudeSessionFacade(
         val id = currentConversation.value?.id ?: return
         if (rustBackend.claudeInteractionOwner(id) != null) rustBackend.dispatchNativeAction(id, "context_usage")
     }
-    fun dropLiveRateLimits() { _rateLimits.value = emptyMap() }
     fun selectModel(modelId: String) = rustBackend.selectModel(modelId)
 
     fun setComposerPlanMode(planning: Boolean) {

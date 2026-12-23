@@ -15,6 +15,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -381,9 +382,13 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         viewModelScope.launch { claudeBackend.refreshSessions() }
     }
     claudeBackend.onTurnFinished = { refreshClaudeChatAccount() }
-    claudeAccount.onFreshUsage = {
+    claudeAccount.onFreshUsage = { sessionId, runtimeId, usage ->
         val id = focusedClaudeId(store.currentConversation.value)
-        if (id != null && !claudeAccountTarget(id).second) claudeBackend.dropLiveRateLimits()
+        if (id != null) {
+            val (_, scoped, activeRuntime) = claudeAccountTarget(id)
+            val matches = if (scoped) sessionId == id && activeRuntime == runtimeId else sessionId == null
+            if (matches) claudeBackend.publishQuotaUsage(id, usage, preferAccount = true)
+        }
     }
     claudeConfig.onSettingsChanged = {
         claudeBackend.refreshInfo(force = true)
@@ -502,6 +507,16 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         focusedClaudeAccount.collect { target ->
             if (target == null || !isClaudeEnabled) claudeAccount.clearSessionAccount()
             else refreshClaudeChatAccountForTarget(target)
+        }
+    }
+    viewModelScope.launch {
+        combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
+            val (id, scoped, runtimeId) = target ?: return@combine null
+            val observed = if (scoped) claudeAccount.observedSessionAccount(native, id, runtimeId)?.usage
+                else claudeAccount.observedDefaultUsage(defaults)
+            observed?.let { id to it }
+        }.distinctUntilChanged().collect { session ->
+            session?.let { (id, usage) -> claudeBackend.publishQuotaUsage(id, usage) }
         }
     }
     // models and slash commands could not load before Claude was reachable and signed in

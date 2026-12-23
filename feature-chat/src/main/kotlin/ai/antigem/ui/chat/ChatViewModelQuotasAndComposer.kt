@@ -131,14 +131,14 @@ internal fun ChatViewModel.refreshClaudeChatAccountForTarget(target: Triple<Stri
 internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
     combine(
         claudeBackend.selectedModelId,
-        claudeBackend.rateLimits,
+        claudeBackend.liveQuotaGroups,
         claudeChatUsage,
         ai.antigem.domain.model.ModelGroupPrefs.overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE),
         ai.antigem.domain.model.ModelGroupPrefs.pillWindow(ai.antigem.domain.model.QuotaAgent.CLAUDE)
-    ) { modelId, live, usage, overrides, pill ->
-        // plan limits belong to Claude's own models; a custom provider's model has none
+    ) { modelId, nativeGroups, usage, overrides, pill ->
+        // Plan limits belong to Claude's own models, not a custom provider.
         if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine emptyList()
-        val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, live)
+        val groups = nativeGroups ?: ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
         val group = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
         listOfNotNull(group?.toModelQuota(modelId, pill))
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -176,8 +176,8 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
     return when (backend) {
         claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
-        } else combine(claudeBackend.rateLimits, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { limits, usage, overrides ->
-            val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
+        } else combine(claudeBackend.liveQuotaGroups, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { nativeGroups, usage, overrides ->
+            val groups = nativeGroups ?: ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
             ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                 ?.headerWindows.orEmpty()
         }

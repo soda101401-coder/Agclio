@@ -519,7 +519,9 @@ data class ClaudeUsageInfo(
     val session: ClaudeSessionCost? = null,
     val subscription_type: String? = null,
     val rate_limits_available: Boolean = false,
-    val rate_limits: ClaudeRateLimits? = null
+    val rate_limits: ClaudeRateLimits? = null,
+    @kotlinx.serialization.SerialName("quotaGroups")
+    val quotaGroups: List<ai.antigem.data.session.ClaudeQuotaGroupV2>? = null,
 )
 
 @Serializable

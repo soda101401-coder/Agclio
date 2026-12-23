@@ -3,6 +3,7 @@ package ai.antigem.data.agent.claude
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.local.sharedBridgeScope
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager
@@ -117,8 +118,13 @@ class ClaudeBridgeClient(
 
     fun settingsRuntimeId(): String? = if (AuthPreferences.isRemoteEndpoint()) null
         else context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id }
-    fun settingsScope(): String = if (AuthPreferences.isRemoteEndpoint())
-        "remote:" + AuthPreferences.currentBridgeHttpUrl.trimEnd('/') else "local:" + settingsRuntimeId().orEmpty()
+    fun settingsScope(): String = if (AuthPreferences.isRemoteEndpoint()) {
+        "remote:" + AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + ":" +
+            ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
+    } else {
+        val profile = context?.let(ai.antigem.data.local.AgentPersistentStorage::activeProfile).orEmpty()
+        "local:${settingsRuntimeId().orEmpty()}:$profile"
+    }
 
     suspend fun status(sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeCliStatus> =
         rustRead<ClaudeCliStatus>("status", sessionId = sessionId, targetRuntimeId = targetRuntimeId)

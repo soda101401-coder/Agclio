@@ -204,7 +204,8 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
             "info"=>Ok(json!({"success":true,"info":init})),
             "usage"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"get_usage"}),CONTROL_TIMEOUT).await?;
-                if !value.is_object() {return Err(invalid("Missing native usage response"));}
+                let value=crate::session_runtime::drivers::claude_projection::usage_with_quota_groups(value)
+                    .ok_or_else(||invalid("Missing native usage response"))?;
                 Ok(json!({"success":true,"usage":value}))
             }
             "mcp"=>{

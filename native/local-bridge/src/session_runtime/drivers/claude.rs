@@ -3,7 +3,7 @@
 //! `claude_control` directly into `SessionRuntime`.
 
 use super::claude_projection::{
-    compute_quota_groups, project_claude_stream_event, upsert_config_option,
+    project_claude_stream_event, upsert_config_option,
 };
 use crate::{
     claude_stdio,

@@ -38,14 +38,22 @@ object ClaudeQuotaGroups {
 
     /**
      * The groups for the plan, or none when there are no plan limits (API billing, not loaded yet).
-     * [live] (the chat stream's windows, fresher than the cached usage call) wins for the 5h / 7d numbers.
      */
-    fun groups(usage: ClaudeUsageInfo?, live: Map<String, ClaudeUnifiedWindow>): List<QuotaGroup> {
+    fun groupsForUsage(usage: ClaudeUsageInfo?): List<QuotaGroup> =
+        usage?.quotaGroups?.let(::fromNative) ?: legacyAccountGroups(usage)
+
+    fun fromNative(groups: List<ai.antigem.data.session.ClaudeQuotaGroupV2>): List<QuotaGroup> =
+        groups.map { group ->
+            QuotaGroup(group.id, group.title,
+                group.fiveHour?.let { QuotaWindowUi(it.label, it.remaining, it.resetIso) },
+                group.weekly.map { QuotaWindowUi(it.label, it.remaining, it.resetIso) })
+        }
+
+    /** Compatibility for older remote bridges that have no typed quota wire field. */
+    private fun legacyAccountGroups(usage: ClaudeUsageInfo?): List<QuotaGroup> {
         val rl = usage?.rate_limits
-        val five = live["five_hour"]?.let { QuotaWindowUi("5h", left(it.utilization), it.resetsAt?.let(::isoUtc)) }
-            ?: rl?.five_hour?.let { QuotaWindowUi("5h", left((it.utilization ?: 0.0) / 100.0), it.resets_at) }
-        val week = live["seven_day"]?.let { QuotaWindowUi("7d", left(it.utilization), it.resetsAt?.let(::isoUtc)) }
-            ?: rl?.seven_day?.let { QuotaWindowUi("7d", left((it.utilization ?: 0.0) / 100.0), it.resets_at) }
+        val five = rl?.five_hour?.let { QuotaWindowUi("5h", left((it.utilization ?: 0.0) / 100.0), it.resets_at) }
+        val week = rl?.seven_day?.let { QuotaWindowUi("7d", left((it.utilization ?: 0.0) / 100.0), it.resets_at) }
         val scoped = scopedLimits(rl)
         if (five == null && week == null && scoped.isEmpty()) return emptyList()
         return listOf(QuotaGroup(ALL, "All models", five, listOfNotNull(week))) + scoped.map { s ->
@@ -73,8 +81,4 @@ object ClaudeQuotaGroups {
 
     private fun left(used: Double) = (1.0 - used).toFloat().coerceIn(0f, 1f)
 
-    private fun isoUtc(epochSeconds: Long): String =
-        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-            .format(java.util.Date(epochSeconds * 1000))
 }
