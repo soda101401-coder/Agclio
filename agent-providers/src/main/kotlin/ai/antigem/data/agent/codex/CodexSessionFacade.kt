@@ -40,7 +40,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -116,6 +118,13 @@ class CodexSessionFacade(
     internal val planSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     internal fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
     internal var nativeControlsRevision = 0L
+    @Volatile internal var modelEfforts: Map<String, List<String>> = emptyMap()
+    @Volatile internal var modelEffortDescriptions: Map<String, Map<String, String>> = emptyMap()
+    @Volatile internal var modelDefaultEffort: Map<String, String> = emptyMap()
+    @Volatile internal var persistentRestore: PersistentRestore? = null
+    @Volatile internal var validatingPermission: Pair<String, Long>? = null
+    @Volatile internal var skillPaths: Map<String, String> = emptyMap()
+    private val focusedCodexEffort = observeCodexEffort().stateIn(backendScope, SharingStarted.Eagerly, "")
     val effort: StateFlow<String> get() = focusedCodexEffort
     internal data class PersistentRestore(val conversationId: String, val modelId: String, val effort: String)
     internal val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
@@ -130,9 +139,9 @@ class CodexSessionFacade(
 
     val pendingApprovals: StateFlow<List<CodexPending>> = rustBackend.pendingApprovals.map { items ->
         items.map { item ->
-            val raw = item.raw.obj()
+            val raw = item.payload.obj()
             CodexPending(
-                key = item.id,
+                key = item.requestId,
                 method = raw?.str("method") ?: item.kind,
                 params = raw?.o("params") ?: raw ?: JsonObject(emptyMap()),
                 threadId = raw?.o("params")?.str("threadId") ?: currentConversation.value?.id,
@@ -155,18 +164,18 @@ class CodexSessionFacade(
     internal val nativeModePresets = MutableStateFlow<List<JsonObject>?>(null)
     internal val _planMode = MutableStateFlow<CodexPlanChoice?>(null)
     val planMode: StateFlow<Boolean?> = combine(
-        currentConversation, sessionControls, _planMode, nativeModePresets,
-    ) { conversation, controls, pending, presets ->
+        currentConversation, _planMode, sessionControls, RustCodexRuntime.bindingRevision,
+    ) { conversation, plan, controls, _ ->
         val thread = conversation?.id ?: return@combine null
         val key = sessionControlsKey(thread)
-        codexPlanMode(thread, controls[key], pending, presets)
+        plan?.forSession(thread, key?.owner, conversation.workspaceUri, conversation.workingDirectory) ?: key?.let { controls[it]?.plan }
     }.stateIn(backendScope, SharingStarted.Eagerly, null)
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> = observeChatOptionsImpl(modelId)
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) =
         selectChatOptionImpl(conversationId, modelId, optionId, choiceId)
     override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
-        controlBindingImpl(conversationId, modelId, option)
+        codexControlBinding(conversationId, modelId, option.scope)
     override fun selectChatOption(request: AgentControlRequest) = selectTypedCodexControl(request)
     override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) =
         selectConfirmedTypedCodexControl(request, onComplete)
@@ -177,7 +186,7 @@ class CodexSessionFacade(
         }
     override fun selectConfirmedChatOption(
         conversationId: String?, modelId: String, optionId: String, choiceId: String,
-        onComplete: (AgentControlWriteState) -> Unit,
+        onComplete: (Boolean) -> Unit,
     ) = selectConfirmedChatOptionImpl(conversationId, modelId, optionId, choiceId, onComplete)
 
     internal val _lastPlan = MutableStateFlow<String?>(null)
@@ -211,7 +220,7 @@ class CodexSessionFacade(
     internal val earlyLoginCompletions = mutableMapOf<Pair<RustCodexRuntime.Binding?, String>, JsonObject>()
     internal val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
     internal var modelCatalogOwner: Pair<String, String?>? = null
-    internal val cloudWorkspace = CodexCloudWorkspace()
+    internal val cloudWorkspace = CodexCloudWorkspace
 
     // Cloud-only state holders used by CodexCloudWorkspace
     internal val _cloudConversations = MutableStateFlow<List<Conversation>>(emptyList())
@@ -254,7 +263,7 @@ class CodexSessionFacade(
     fun setNewChatCloudEnv(envId: String) {
         val current = store.currentConversation.value ?: return
         if (current.agent != AgentKind.CODEX) return
-        store.currentConversation.value = current.copy(isCloud = envId.isNotBlank(), cloudProjectId = envId.ifBlank { null })
+        store.currentConversation.value = current.copy(cloudProjectId = envId.ifBlank { null })
     }
 
     fun canChangeWorkingDirectory(): Boolean = !AuthPreferences.isRemoteEndpoint()
@@ -327,7 +336,7 @@ class CodexSessionFacade(
         setPersistentModeImpl(conversationId, modelId, enabled)
 
     fun setPlanMode(on: Boolean?, expectedConversationId: String? = currentConversation.value?.id): Boolean =
-        setPlanModeImpl(on, expectedConversationId)
+        selectCodexMode(expectedConversationId, when (on) { true -> "plan"; false -> "build"; null -> "inherit" })
 
     internal data class ResolvedCodexTurnControls(
         val params: JsonObject,
@@ -344,7 +353,7 @@ class CodexSessionFacade(
     fun appCommand(text: String): AppCommand? = appCommandImpl(text)
 
     suspend fun dispatchGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
-        dispatchGoalImpl(id, argument, objective, budget)
+        dispatchBoundGoal(id, argument, objective, budget)
 
     data class NativeGoal(
         val threadId: String, val objective: String, val status: String,
@@ -370,11 +379,8 @@ class CodexSessionFacade(
     )
     data class NativeHooks(val hooks: List<NativeHook>, val diagnostics: List<String>)
     suspend fun nativeHooks(binding: RustCodexRuntime.Binding? = null): Result<NativeHooks> = nativeHooksImpl(binding)
-    suspend fun setNativeHookEnabled(hook: NativeHook, enabled: Boolean): Result<Unit> = runCatching {
-        withHookBinding(hook) { binding ->
-            client.rpc("hooks/setEnabled", buildJsonObject { put("key", hook.key); put("enabled", enabled) }, binding = binding).getOrThrow()
-        }
-    }
+    suspend fun setNativeHookEnabled(hook: NativeHook, enabled: Boolean): Result<Unit> =
+        writeNativeHookState(hook, "enabled", JsonPrimitive(enabled))
     suspend fun trustNativeHook(hook: NativeHook): Result<Unit> = trustNativeHookImpl(hook)
 
     data class NativeFeature(
@@ -396,19 +402,19 @@ class CodexSessionFacade(
     )
     fun nativePermissionNeedsReview(): Boolean = nativePermissionNeedsReviewImpl()
     suspend fun resolvePermissionCatalog(
-        binding: RustCodexRuntime.Binding? = null,
-        settingsTarget: String? = null,
-    ): Result<List<NativePermissionProfile>> = resolvePermissionCatalogImpl(binding, settingsTarget)
+        policy: NativePolicy,
+        mode: String = permissionMode.value,
+        needsReview: Boolean = nativePermissionNeedsReview(),
+    ): RustPermissionManager.CatalogResult? = resolvePermissionCatalogImpl(policy, mode, needsReview)
     suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null, settingsTarget: String? = null): Result<NativePolicy> =
         nativePolicyImpl(binding, settingsTarget)
 
     data class NativeRemoteStatus(val status: String, val serverName: String, val environmentId: String?)
-    data class NativeRemoteClient(val id: String, val name: String, val device: String?, val platform: String?, val lastSeen: String?)
+    data class NativeRemoteClient(val id: String, val name: String, val device: String?, val platform: String?, val lastSeen: Long?)
     class NativeRemotePairing internal constructor(val manualCode: String, val environmentId: String, val expiresAt: Long)
-    suspend fun nativeRemoteStatus(binding: RustCodexRuntime.Binding? = null): Result<NativeRemoteStatus> = runCatching {
-        val active = binding ?: remoteBinding()
-        parseNativeRemoteStatus(client.readOnBinding(active, "remoteControl/status", timeoutMs = 10_000).obj())
-    }
+    suspend fun nativeRemoteStatus(binding: RustCodexRuntime.Binding? = null): Result<NativeRemoteStatus> =
+        client.rpc("remoteControl/status/read", binding = binding).mapCatching { parseNativeRemoteStatus(it) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     suspend fun setNativeRemoteEnabled(enabled: Boolean): Result<NativeRemoteStatus> = setNativeRemoteEnabledImpl(enabled)
     suspend fun nativeRemotePairing(): Result<NativeRemotePairing> = nativeRemotePairingImpl()
     suspend fun nativeRemotePairingClaimed(pairing: NativeRemotePairing): Result<Boolean> = nativeRemotePairingClaimedImpl(pairing)
@@ -430,12 +436,12 @@ class CodexSessionFacade(
     data class NativeInstructionWrite(val settings: NativeInstructionSettings, val overridden: Boolean)
     data class PromptSection(val role: String, val text: String)
     suspend fun promptInputSections(target: String? = null): Result<List<PromptSection>> = promptInputSectionsImpl(target)
-    suspend fun writeModelInstructions(text: String, expectedTarget: String = mcpSettingsTarget()): Result<Boolean> =
-        writeModelInstructionsImpl(text, expectedTarget)
+    suspend fun writeModelInstructions(text: String?, target: String = mcpSettingsTarget()): Result<NativeInstructionWrite> =
+        writeModelInstructionsImpl(text, target)
     internal val nativeInstructionKeys = createNativeInstructionKeys()
     suspend fun nativeInstructionSettings(target: String = mcpSettingsTarget()): Result<NativeInstructionSettings> = runCatching {
-        readNativeInstructionSettings(instructionBinding(target), target)
-    }
+        readInstructionSettings(mcpBinding(null, target), target)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     suspend fun writeNativeInstruction(expected: NativeInstructionSettings, key: String, value: String?): Result<NativeInstructionWrite> =
         writeNativeInstructionImpl(expected, key, value)
 
@@ -477,8 +483,8 @@ class CodexSessionFacade(
     data class NativeRuleInventory(val files: List<NativeRuleFile>, val diagnostics: List<String>, val truncated: Boolean)
     data class NativeRuleEvaluation(val decision: String?, val matches: String)
     suspend fun nativeRuleFiles(): Result<NativeRuleInventory> = runCatching {
-        withRuleBinding { binding -> readNativeRuleFiles(binding, ruleCwd()) }
-    }
+        withRuleBinding { binding -> ruleInventory(binding) }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     suspend fun nativeRuleText(file: NativeRuleFile): Result<String> = nativeRuleTextImpl(file)
     suspend fun evaluateNativeRule(file: NativeRuleFile, expectedText: String, tokens: List<String>): Result<NativeRuleEvaluation> =
         evaluateNativeRuleImpl(file, expectedText, tokens)
@@ -528,13 +534,15 @@ class CodexSessionFacade(
     suspend fun addLocalMcp(
         name: String, command: List<String>, env: Map<String, String>,
         expectedTarget: String = mcpSettingsTarget(), threadId: String? = null,
-    ): Result<Unit> = addLocalMcpImpl(name, command, env, expectedTarget, threadId)
+        enabled: Boolean? = null, editing: Boolean = false,
+    ): Result<Unit> = addLocalMcpImpl(name, command, env, expectedTarget, threadId, enabled, editing)
     suspend fun addRemoteMcp(
         name: String, url: String, headers: Map<String, String>,
         expectedTarget: String = mcpSettingsTarget(), threadId: String? = null,
-    ): Result<Unit> = addRemoteMcpImpl(name, url, headers, expectedTarget, threadId)
+        enabled: Boolean? = null, editing: Boolean = false,
+    ): Result<Unit> = addRemoteMcpImpl(name, url, headers, expectedTarget, threadId, enabled, editing)
     suspend fun removeMcp(name: String, expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> =
-        removeMcpImpl(name, expectedTarget, threadId)
+        writeMcp(name, JsonNull, expectedTarget, threadId)
 
     // --- Approvals, questions, elicitations & queue via RustAgentChatBackend ---
     private fun answerRequest(key: String, payload: JsonElement) {

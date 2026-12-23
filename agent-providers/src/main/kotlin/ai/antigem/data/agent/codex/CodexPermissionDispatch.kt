@@ -11,8 +11,7 @@ internal fun CodexSessionFacade.permissionDispatchError(
     if (mode == "inherit") return null
     val result = runCatching {
         val current = store.currentConversation.value?.takeIf { it.id == threadId }
-            ?: conversationCatalog.localRows[threadId]
-            ?: _conversations.value.firstOrNull { it.id == threadId }
+            ?: conversations.value.firstOrNull { it.id == threadId }
             ?: return@runCatching false
         val expected = approved?.copy(conversationId = threadId) ?: return@runCatching false
         approvedCodexTurnPermission(expected, permissionScope(current),

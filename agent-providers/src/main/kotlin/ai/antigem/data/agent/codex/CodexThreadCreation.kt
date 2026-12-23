@@ -78,7 +78,7 @@ internal suspend fun CodexSessionFacade.createThread(
     client.rememberThreadBinding(tid, newSessionBinding)
     if (dotProfile != null) ai.antigem.data.context.DotSessionProfileRegistry.bind(conv, tid, dotProfile)
     onCreated(tid)
-    remap(conv.id, tid)
+    promotePreparedCodexControls(conv.id, tid)
     val started = r.getOrNull().obj()
     rememberCodexSessionControls(tid, started, newSessionBinding)
     recordSessionSettings(tid, started, fromSettings = false, binding = newSessionBinding)
@@ -87,3 +87,51 @@ internal suspend fun CodexSessionFacade.createThread(
 
 internal fun conciseCodexError(raw: String?, fallback: String = "操作失败"): String =
     raw?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(180) ?: fallback
+
+internal fun CodexSessionFacade.validateExecutionDirectory(conversation: Conversation): String? {
+    if (!canChangeWorkingDirectory()) return null
+    val unavailable = application.getString(ai.antigem.core.resources.R.string.agent_working_directory_unavailable)
+    return runCatching {
+        val draftRuntime = if (conversation.id.startsWith("codex-new-")) {
+            client.runtimeIdForThread(conversation.id)?.let {
+                ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
+            }
+        } else null
+        val path = executionDirectory(conversation, draftRuntime) ?: return null
+        if (draftRuntime == null && !RustCodexRuntime.managesLocal(application)) {
+            val directory = java.io.File(path)
+            check(directory.isAbsolute && directory.isDirectory && directory.canExecute()) { "$unavailable $path" }
+        }
+        null
+    }.getOrElse { it.message ?: unavailable }
+}
+
+internal suspend fun CodexSessionFacade.ensureMemoryMcpAttached(binding: RustCodexRuntime.Binding?): Result<Boolean> = runCatching {
+    if (ai.antigem.data.remote.AuthPreferences.isRemoteEndpoint()) return@runCatching false
+    val configured = configuredMcpServers(binding).getOrThrow()
+    val existing = configured[ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME] as? JsonObject
+    val runtimeId = binding?.runtime?.id
+        ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+    ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(
+        context = application,
+        agent = ai.antigem.domain.model.AgentKind.CODEX,
+        runtimeId = runtimeId,
+        existingPresent = existing != null,
+        existingConfig = existing,
+        onRemove = {
+            removeMcp(
+                ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                expectedTarget = mcpSettingsTarget(),
+            ).getOrThrow()
+        },
+        onUpsert = { endpoint, replacing ->
+            addRemoteMcp(
+                ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                endpoint.url,
+                endpoint.headers,
+                expectedTarget = mcpSettingsTarget(),
+                editing = replacing,
+            ).getOrThrow()
+        },
+    )
+}

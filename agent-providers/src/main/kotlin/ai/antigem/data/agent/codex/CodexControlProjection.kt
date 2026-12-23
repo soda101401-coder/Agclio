@@ -124,6 +124,9 @@ private fun CodexSessionFacade.observeCodexEffortState() = combine(
     }
 }
 
+internal fun CodexSessionFacade.observeCodexEffort(): Flow<String> =
+    observeCodexEffortState().map { (it?.staged ?: it?.observed).orEmpty() }.distinctUntilChanged()
+
 internal fun CodexSessionFacade.observeCodexReasoningControl(model: String): Flow<AgentControl?> =
     observeCodexEffortState().mapControl { state ->
         if (state == null || state.model != model || state.options.regularEfforts.isEmpty()) return@mapControl null

@@ -191,9 +191,9 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
         withContext(codex.worker) {
             deliverCodexTeamRoot(
                 codex.application, codex.client, runtime, binding, id, text, codex.textInput(text), mode,
-                isRunning = { id in codex.running },
+                isRunning = { codex.isStreaming.value && codex.currentConversation.value?.id == id },
                 onFailure = { codex._toasts.tryEmit(codex.application.getString(R.string.chat_local_team_delivery_unconfirmed)) },
-                onAccepted = { codex.refreshQueue(id, binding) },
+                onAccepted = { },
             )
         }
 }

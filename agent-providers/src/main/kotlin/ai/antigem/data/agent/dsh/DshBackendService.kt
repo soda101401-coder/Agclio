@@ -261,12 +261,6 @@ class DshBackendService(
 
     internal val agentPresetLock = MutableStateFlow<DshAgentPresetLock?>(null)
 
-    @Volatile
-        set(value) {
-            field = value
-            agentPresetLock.value = value?.agentPresetLock
-        }
-
     @Volatile internal var draftControlIdentity = Any()
     @Volatile internal var stagedPermissionPreset: DshDraftAgentPreset? = null
     @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
@@ -385,9 +379,11 @@ class DshBackendService(
     suspend fun refreshPresets() {
         withRpc { client ->
             runCatching {
-                val (presets, catalogDefault) = client.listPermissionPresets()
+                val raw = client.call("permissionPresets/catalog")
+                val presets = ai.antigem.protocol.dsh.DshExtensionsProtocol.decodePermissionPresets(raw)
+                val catalogDefault = ai.antigem.protocol.dsh.DshExtensionsProtocol.decodeDefaultPermissionPreset(raw)
                 _permissionPresets.value = presets
-                catalogDefaultPermissionPreset.value = catalogDefault
+                catalogDefaultPermissionPreset.value = catalogDefault.orEmpty()
                 _activePermissionPreset.value = resolvePreferredPermissionPreset(presets)
             }
             runCatching {
@@ -534,6 +530,11 @@ data class DshMessageEditFork(val conversationId: String, val text: String)
 
 data class DshFileLinkOrigin(val runtimeId: String, val directory: String?)
 
+private fun DshBackendService.localPermissionPresetOverride(presets: List<DshPermissionPreset>): String? =
+    preferences.defaultPermissionPreset.value.trim().takeIf { saved ->
+        saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })
+    }
+
 internal fun DshBackendService.resolvePreferredPermissionPreset(
     presets: List<DshPermissionPreset> = _permissionPresets.value,
 ): String {
@@ -549,8 +550,8 @@ internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog) {
     val models = catalog.providers.flatMap { provider ->
         provider.models.map { spec ->
             ai.antigem.domain.model.AiModel(
-                id = "${provider.id}/${spec.id}",
-                displayName = spec.name.ifBlank { spec.id },
+                id = spec.compositeId,
+                displayName = spec.displayName.ifBlank { spec.modelId },
                 family = ai.antigem.domain.model.ModelFamily.OTHER,
             )
         }

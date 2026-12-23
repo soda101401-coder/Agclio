@@ -168,11 +168,16 @@ internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : R
             check(page.size <= 100) { "Unexpected child thread page size" }
             for (thread in page.mapNotNull { it.obj() }) {
                 if (nativeParentId(thread) != parentId) continue
-                val child = conversationOf(thread, archived) ?: continue
-                client.rememberThreadBinding(child.id, binding)
-                rememberNativeChild(child.id, parentId)
-                children[child.id] = NativeChild(child.id, child.title, child.subagentRole,
-                    child.modelId.takeIf { it.isNotBlank() }, nativeChildStatus(thread.o("status")), archived)
+                val childId = thread.str("id")?.takeIf { it.isNotBlank() } ?: continue
+                val childTitle = thread.str("name")?.takeIf { it.isNotBlank() }
+                    ?: thread.str("preview")?.takeIf { it.isNotBlank() }
+                    ?: childId
+                val childRole = thread.str("agentRole")?.takeIf { it.isNotBlank() }
+                val childModel = thread.str("model")?.takeIf { it.isNotBlank() }
+                client.rememberThreadBinding(childId, binding)
+                rememberNativeChild(childId, parentId)
+                children[childId] = NativeChild(childId, childTitle, childRole,
+                    childModel, nativeChildStatus(thread.o("status")), archived)
             }
             val next = result.str("nextCursor")
             if (next.isNullOrBlank() || next == "null") break

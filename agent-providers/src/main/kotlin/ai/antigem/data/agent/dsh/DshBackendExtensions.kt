@@ -619,7 +619,7 @@ internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: Stri
     _error.value = null
     slashCommandUnavailableReason(commandLine)?.let { throw IllegalStateException(it) }
     val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
-        ?: createAndSelectSession().getOrThrow()
+        ?: throw IllegalStateException("No active DSH session")
     val conversationId = expectedId ?: _currentConversation.value?.id
     check(conversationId == _currentConversation.value?.id) { "SESSION_CHANGED" }
     if (isDshSessionControlCommand(commandLine)) {
@@ -632,16 +632,12 @@ internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: Stri
     if (!isCompact) {
         return@withRpc client.executeCommand(sid, commandLine)
     }
-    withContext(transcriptWorker) {
-        localCompactingSessionId = sid
-    }
+    localCompactingSessionId = sid
     try {
         client.executeCommand(sid, commandLine)
     } finally {
-        withContext(NonCancellable + transcriptWorker) {
-            if (localCompactingSessionId == sid) {
-                localCompactingSessionId = null
-            }
+        if (localCompactingSessionId == sid) {
+            localCompactingSessionId = null
         }
     }
 }

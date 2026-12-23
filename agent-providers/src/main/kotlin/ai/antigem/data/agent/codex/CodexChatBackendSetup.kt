@@ -262,16 +262,16 @@ internal fun createNativeInstructionKeys(): LinkedHashMap<String, Boolean> = lin
 )
 
 internal fun createCodexBuiltinCommands(): List<SlashCommandItem> = listOf(
-    SlashCommandItem("model", "切换 Codex 模型"),
-    SlashCommandItem("plan", "开关计划模式（先出方案再动手）"),
-    SlashCommandItem("compact", "压缩当前 Codex 上下文"),
-    SlashCommandItem("review", "让 Codex 审查当前未提交改动（可附说明）"),
-    SlashCommandItem("goal", "查看或设置当前会话的原生目标（/goal [内容]）"),
-    SlashCommandItem("agents", "查看当前会话派生的原生子代理及历史"),
-    SlashCommandItem("ps", "查看或清理当前会话的后台终端进程"),
-    SlashCommandItem("mcp", "查看或配置 Codex MCP 工具"),
-    SlashCommandItem("fork", "从当前会话分支出新会话"),
-    SlashCommandItem("new", "开始新的 Codex 对话"),
-    SlashCommandItem("status", "查看 Codex 登录状态和用量限额"),
-    SlashCommandItem("stop", "中止当前 Codex 回复"),
+    SlashCommandItem("model", "/model", "切换 Codex 模型", "command"),
+    SlashCommandItem("plan", "/plan", "开关计划模式（先出方案再动手）", "command"),
+    SlashCommandItem("compact", "/compact", "压缩当前 Codex 上下文", "command"),
+    SlashCommandItem("review", "/review", "让 Codex 审查当前未提交改动（可附说明）", "command"),
+    SlashCommandItem("goal", "/goal", "查看或设置当前会话的原生目标（/goal [内容]）", "command"),
+    SlashCommandItem("agents", "/agents", "查看当前会话派生的原生子代理及历史", "command"),
+    SlashCommandItem("ps", "/ps", "查看或清理当前会话的后台终端进程", "command"),
+    SlashCommandItem("mcp", "/mcp", "查看或配置 Codex MCP 工具", "command"),
+    SlashCommandItem("fork", "/fork", "从当前会话分支出新会话", "command"),
+    SlashCommandItem("new", "/new", "开始新的 Codex 对话", "command"),
+    SlashCommandItem("status", "/status", "查看 Codex 登录状态和用量限额", "command"),
+    SlashCommandItem("stop", "/stop", "中止当前 Codex 回复", "command"),
 )

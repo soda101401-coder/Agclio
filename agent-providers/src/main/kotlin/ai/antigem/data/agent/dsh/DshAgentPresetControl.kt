@@ -84,13 +84,9 @@ internal suspend fun DshBackendService.selectAgentPresetImpl(
         }
         val target = dshSessionTarget(sessionId) ?: error("SESSION_CHANGED")
         val selected = target.client.selectAgentPreset(target.nativeId, presetId)
-        withContext(transcriptWorker) {
-            if (dshSessionTarget(sessionId) != target) return@withContext
+        if (dshSessionTarget(sessionId) == target) {
             checkDshControlBinding(binding, matchModel = false)
-            val transcript = activeTranscript?.takeIf { it.conversationId == sessionId }
-            if (transcript == null || transcript.controlProjection.acceptLegacyPresetAcknowledgement(selected)) {
-                _activeAgentPreset.value = selected
-            }
+            _activeAgentPreset.value = selected
         }
     }
 }.onFailure { err ->

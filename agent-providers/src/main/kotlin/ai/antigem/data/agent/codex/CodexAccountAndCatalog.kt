@@ -57,8 +57,7 @@ internal suspend fun CodexSessionFacade.refreshStatusImpl(showProgress: Boolean)
                 e is CodexUnavailableException && e.disabled -> CodexState.DISABLED
                 e is CodexUnavailableException && e.outdated -> CodexState.OUTDATED
                 inactiveIdle -> CodexState.INACTIVE
-                e is java.io.IOException -> CodexState.OFFLINE
-                else -> CodexState.ERROR
+                else -> CodexState.OFFLINE
             }
             _status.value = CodexStatus(error = if (inactiveIdle) null else e.message)
         }
@@ -94,7 +93,7 @@ internal suspend fun CodexSessionFacade.refreshAccountOn(binding: RustCodexRunti
         .onFailure { e ->
             if (!current() || ignoreTransientFailure) return@onFailure
             val inactiveIdle = client.usesRustRuntime() && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
-            _state.value = if (inactiveIdle) CodexState.INACTIVE else CodexState.ERROR
+            _state.value = if (inactiveIdle) CodexState.INACTIVE else CodexState.OFFLINE
             _status.value = (_status.value ?: CodexStatus()).copy(error = if (inactiveIdle) null else e.message)
         }
 }
@@ -261,8 +260,7 @@ internal fun CodexSessionFacade.finishSuccessfulLogin(binding: RustCodexRuntime.
             refreshAccountOn(binding, origin)
             if (origin == defaultAccountScope() && controlsDefault(binding)) refreshModels()
         }
-        if (binding != null) refreshThreads(binding)
-        else if (origin == defaultAccountScope() && controlsDefault(null)) refreshThreads()
+        rustBackend.refreshConversations()
     }
 }
 
@@ -469,4 +467,51 @@ internal fun CodexSessionFacade.nativeParentId(t: JsonObject?) : String? {
     val spawn = source.o("threadSpawn") ?: source.o("thread_spawn")
     return (t.str("parentThreadId") ?: spawn.str("parentThreadId") ?: spawn.str("parent_thread_id"))
         ?.takeIf { it.isNotBlank() && it != "null" && it != t.str("id") }
+}
+
+internal suspend fun CodexSessionFacade.nativeThreadAccountImpl(threadId: String): CodexSessionFacade.NativeThreadAccount? {
+    val runtimeId = nativeRuntimeId(threadId) ?: return null
+    val offline = CodexSessionFacade.NativeThreadAccount(CodexState.OFFLINE, null, null)
+    val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return offline
+    val accountResult = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
+        timeoutMs = 12_000, binding = binding)
+    val response = accountResult.getOrNull().obj() ?: run {
+        val failure = accountResult.exceptionOrNull()
+        val isTransientTimeout = failure is java.net.SocketTimeoutException ||
+            failure is kotlinx.coroutines.TimeoutCancellationException ||
+            failure?.message.orEmpty().let { it.contains("timeout", ignoreCase = true) || it.contains("timed out", ignoreCase = true) }
+        if (isTransientTimeout && RustCodexRuntime.isActiveBinding(application, binding) && nativeRuntimeId(threadId) == runtimeId) {
+            return _focusedNativeAccount.value?.takeIf { it.first == threadId && it.second.state != CodexState.OFFLINE }?.second
+                ?: CodexSessionFacade.NativeThreadAccount(CodexState.CHECKING, null, null)
+        }
+        return offline
+    }
+    val account = response.o("account")?.let {
+        CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
+    }
+    val limits = if (account != null) client.rpc("account/rateLimits/read",
+        timeoutMs = 10_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let { limitsOf(it) } else null
+    if (!RustCodexRuntime.isActiveBinding(application, binding) || nativeRuntimeId(threadId) != runtimeId) return offline
+    return CodexSessionFacade.NativeThreadAccount(nativeAccountState(response), account, limits)
+}
+
+internal suspend fun CodexSessionFacade.refreshFocusedNativeAccountImpl(threadId: String) {
+    if (nativeRuntimeId(threadId) == defaultAccountScope()) {
+        refreshRateLimits()
+        return
+    }
+    val snapshot = nativeThreadAccount(threadId)
+    if (store.currentConversation.value?.id == threadId) {
+        _focusedNativeAccount.value = snapshot?.let { threadId to it }
+    }
+}
+
+internal suspend fun CodexSessionFacade.verifyNativeTuiHandoffImpl(threadId: String): Result<Unit> = runCatching {
+    requireCurrentCodexThread(threadId)
+    val raw = client.rpc("thread/read", buildJsonObject { put("threadId", threadId) }, timeoutMs = 5_000).getOrThrow()
+    val thread = raw.obj().o("thread")
+    check(thread.str("id") == threadId) { "无法确认当前 Codex 会话身份。" }
+    check(thread.o("status").str("type") in setOf("idle", "notLoaded")) {
+        "官方服务尚未确认会话空闲，请等待任务结束或打开独立终端。"
+    }
 }

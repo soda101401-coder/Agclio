@@ -395,7 +395,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                         val phase = when {
                             waitingStep != null && ProtoStepTranscriptMapper.isAskInputStep(waitingStep) -> AgentRunPhase.WAITING_INPUT
                             waitingStep != null -> AgentRunPhase.WAITING_APPROVAL
-                            daemonActive -> AgentRunPhase.RUNNING
+                            daemonActive -> AgentRunPhase.GENERATING
                             canceled || hasCanceledStep -> AgentRunPhase.CANCELED
                             hasErrorStep -> AgentRunPhase.FAILED
                             else -> AgentRunPhase.IDLE

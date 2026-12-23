@@ -311,7 +311,6 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     mux = null
     runtimeFailures.clear()
     rpc = null
-    activeTranscript = null
     localCompactingSessionId = null
     _connected.value = false
     _isStreaming.value = false
@@ -618,7 +617,7 @@ internal fun DshBackendService.observeHostEvents(muxClient: DshMuxClient) {
                     // unscoped event to whichever chat happened to open most recently.
                     if (!errSid.isNullOrBlank()) runtimeFailures.recordDshFailure(errSid, errMsg, "api-session/error")
                     if (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id) {
-                        reportError(errMsg)
+                        _error.value = errMsg
                         if (
                             errMsg.contains("ACCOUNT_QUOTA", ignoreCase = true) ||
                             errMsg.contains("QUOTA", ignoreCase = true) ||
