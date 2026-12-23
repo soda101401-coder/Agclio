@@ -723,6 +723,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
     val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
     val focusedPaseoSubmissions: StateFlow<Map<String, ai.antigem.data.agent.paseo.PaseoSubmission>> = buildFocusedPaseoSubmissionsFlow()
+    internal val canonicalChatProjection = buildCanonicalChatProjection()
     val canonicalMessages: StateFlow<List<ChatMessage>> = buildCanonicalMessagesFlow()
     val displayMessages: StateFlow<List<ChatMessage>> = buildDisplayMessagesFlow()
     val focusedPaseoPermission: StateFlow<ai.antigem.data.agent.paseo.PaseoPermission?> = buildFocusedPaseoPermissionFlow()

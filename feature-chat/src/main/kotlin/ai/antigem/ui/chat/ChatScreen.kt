@@ -58,7 +58,8 @@ fun ChatScreen(
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
-    val canonicalMessages by viewModel.canonicalMessages.collectAsStateWithLifecycle()
+    val canonicalChat by viewModel.canonicalChatProjection.collectAsStateWithLifecycle()
+    val canonicalMessages = canonicalChat.messages
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val selectedModelId by viewModel.focusedSelectedModelId.collectAsStateWithLifecycle()
@@ -326,7 +327,7 @@ fun ChatScreen(
         isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
         messages = messages,
         canonicalMessageIds = paseoNativeMessageIds,
-        hasLocalAcpHistoryMessages = acpHistoryMessages?.isNotEmpty() == true,
+        hasLocalAcpHistoryMessages = currentConv?.id?.let { it == canonicalChat.localAcpHistoryConversationId } == true,
         feedItems = feedItems,
         artifacts = artifacts,
         attachments = attachments,

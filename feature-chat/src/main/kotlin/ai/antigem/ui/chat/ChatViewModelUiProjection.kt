@@ -59,13 +59,26 @@ internal fun ChatViewModel.buildFocusedPaseoSubmissionsFlow(): StateFlow<Map<Str
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-internal fun ChatViewModel.buildCanonicalMessagesFlow(): StateFlow<List<ChatMessage>> = combine(
+internal data class CanonicalChatProjection(
+    val messages: List<ChatMessage> = emptyList(),
+    val localAcpHistoryConversationId: String? = null,
+)
+
+internal fun ChatViewModel.buildCanonicalChatProjection(): StateFlow<CanonicalChatProjection> = combine(
     store.currentConversation,
     messages,
 ) { conv, routed ->
-    focusedAcpHistoryMessages(conv, routed) ?: routed
+    val acpHistory = focusedAcpHistoryMessages(conv, routed)
+    CanonicalChatProjection(
+        messages = acpHistory ?: routed,
+        localAcpHistoryConversationId = conv?.id?.takeIf { acpHistory?.isNotEmpty() == true },
+    )
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CanonicalChatProjection())
+
+internal fun ChatViewModel.buildCanonicalMessagesFlow(): StateFlow<List<ChatMessage>> =
+    canonicalChatProjection.map { it.messages }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessage>> {
@@ -140,11 +153,11 @@ internal fun ChatViewModel.buildFocusedPaseoQuotaFlow(): StateFlow<ModelQuota?> 
 
     return targetFlow.flatMapLatest { (agentId, connected, modelId) ->
         if (agentId == null || !connected) {
-            flowOf(null)
+            flowOf<ModelQuota?>(null)
         } else {
-            flow {
+            flow<ModelQuota?> {
                 emit(null)
-                isCurrentChatActivelyRunning.distinctUntilChanged().collect { running ->
+                isCurrentChatActivelyRunning.collect { running ->
                     if (!running) {
                         val loaded = try {
                             paseoBackend.loadChatQuota(agentId, modelId)
