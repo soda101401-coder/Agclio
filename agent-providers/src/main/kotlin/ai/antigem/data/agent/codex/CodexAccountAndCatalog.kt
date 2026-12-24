@@ -266,6 +266,7 @@ internal fun CodexSessionFacade.finishSuccessfulLogin(binding: RustCodexRuntime.
             if (origin == defaultAccountScope() && controlsDefault(binding)) refreshModels()
         }
         rustBackend.refreshSessions()
+        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))
     }
 }
 
@@ -279,6 +280,7 @@ internal fun CodexSessionFacade.logoutImpl() {
             client.rpc("account/logout", binding = binding)
                 .onSuccess {
                     if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccountOn(binding, origin)
+                    ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))
                 }
                 .onFailure { _toasts.tryEmit("无法退出登录：${it.message}") }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {

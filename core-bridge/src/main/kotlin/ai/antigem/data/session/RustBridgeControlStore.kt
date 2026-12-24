@@ -10,6 +10,8 @@ import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +60,7 @@ object RustBridgeControlStore {
     }
 
     private val refreshMutex = Mutex()
+    private val authRefreshMutex = Mutex()
     @Volatile private var lastRefreshScope: String = ""
 
     private val _authStatuses = MutableStateFlow<Map<ProviderId, ProviderAuthStatus>>(emptyMap())
@@ -156,7 +159,7 @@ object RustBridgeControlStore {
                 withContext(Dispatchers.IO) {
                     coroutineScope {
                         val preflightDef = async { client.getPreflight(profile = profile) }
-                        val authDef = async { client.getAuthStatuses(profile = profile) }
+                        val authDef = async { refreshAuthStatuses(profile) }
                         val lifecycleDef = async { client.getRuntimeLifecycleWithStatus() }
                         val dshPricingDef = async { client.dshPricing() }
                         val slashSyncDef = async { runCatching { ai.antigem.data.remote.CustomSlashCommands.syncFromRust(profile ?: "default") } }
@@ -168,10 +171,7 @@ object RustBridgeControlStore {
                             if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
                             anySuccess = true
                         }
-                        authDef.await().onSuccess { resp ->
-                            applyAuthList(resp)
-                            anySuccess = true
-                        }
+                        authDef.await().onSuccess { anySuccess = true }
                         lifecycleDef.await().onSuccess { resp ->
                             if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
                             if (_runtimeSlots.value != resp.runtimes) _runtimeSlots.value = resp.runtimes
@@ -197,9 +197,18 @@ object RustBridgeControlStore {
 
     suspend fun refreshAuthStatuses(profile: String? = null): Result<AuthStatusListResponse> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return client.getAuthStatuses(profile = profile).onSuccess { resp ->
-            applyAuthList(resp)
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        val scope = RustPublicServices.sharedBridgeScope()
+        val connection = currentScopeKey()
+        fun sameScope() = scope == RustPublicServices.sharedBridgeScope() && connection == currentScopeKey()
+        return authRefreshMutex.withLock {
+            if (!sameScope()) return@withLock Result.failure(IllegalStateException("Auth scope changed"))
+            client.getAuthStatuses(profile = profile).mapCatching { resp ->
+                currentCoroutineContext().ensureActive()
+                check(sameScope() && (profile == null || resp.profile == profile)) { "Auth scope changed" }
+                applyAuthList(resp)
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+                resp
+            }.also { currentCoroutineContext().ensureActive() }
         }
     }
 

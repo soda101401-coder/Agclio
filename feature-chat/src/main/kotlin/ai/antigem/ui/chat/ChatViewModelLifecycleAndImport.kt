@@ -375,7 +375,10 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     if (store.currentConversation.value == null) startNewChat()
     claudeAccount.onAccountChanged = {
         claudeBackend.refreshInfo(force = true)
-        viewModelScope.launch { claudeBackend.refreshSessions() }
+        viewModelScope.launch {
+            claudeBackend.refreshSessions()
+            ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile())
+        }
     }
     claudeAccount.onFreshUsage = { sessionId, runtimeId, usage ->
         val id = focusedClaudeId(store.currentConversation.value)

@@ -361,6 +361,7 @@ class AcpSessionFacade private constructor(
         }
 
         val fresh = probeAgyAccount(runtimeId)
+        RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(app))
         return if (fresh.state != "authenticated" && !loginError.isNullOrBlank()) {
             fresh.copy(verificationError = loginError).also { _agyAcpAccount.value = it }
         } else {
@@ -382,7 +383,9 @@ class AcpSessionFacade private constructor(
             runCatching { v2Services.logoutAuth(AuthLogoutRequest(provider = ProviderId.AGY)) }
         }
         _agyAcpAccount.value = null
-        return probeAgyAccount(runtimeId)
+        return probeAgyAccount(runtimeId).also {
+            RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(app))
+        }
     }
 
 }

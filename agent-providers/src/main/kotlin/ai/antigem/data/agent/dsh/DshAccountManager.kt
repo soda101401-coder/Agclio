@@ -191,6 +191,8 @@ class DshAccountManager(
         val view = client.signOut()
         initializedForSignedIn = false
         applyView(view, autoOpenBrowser = false)
+        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
+        Unit
     }
 
     /**
@@ -244,10 +246,14 @@ class DshAccountManager(
     /** Optional fallback: configure a manual DeepSeek API key in `$DSH_HOME/.credentials.yaml`. */
     suspend fun setApiKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
         client.setProviderKey(apiKey, ref)
+        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
+        Unit
     }
 
     suspend fun clearApiKey(ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
         client.clearProviderKey(ref)
+        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
+        Unit
     }
 
     private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
@@ -304,6 +310,7 @@ class DshAccountManager(
                     refreshProfileAndBalance()
                     if (transitionedFromSignIn) {
                         onSignedIn?.invoke()
+                        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
                     }
                 }
             }
