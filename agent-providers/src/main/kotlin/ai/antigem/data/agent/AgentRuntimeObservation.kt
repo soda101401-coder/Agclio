@@ -29,6 +29,9 @@ interface AgentRuntimeObservation {
     val currentModelDisplayName: StateFlow<String> get() = EmptyDisplayName
     /** Whether the foreground chat screen is currently streaming a turn. */
     val isCurrentChatStreaming: StateFlow<Boolean> get() = NotStreaming
+    /** Only an observed execution path outside Rust SessionRuntime may write the legacy history mirror. */
+    fun ownsLegacyConversationHistory(conversation: Conversation): Boolean = false
+
     suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadCodexMessages(conversationId: String): List<ChatMessage>
@@ -43,3 +46,10 @@ interface AgentRuntimeObservation {
     /** Approves (once) or rejects the pending tool approval of a conversation from a live-update notification action. */
     fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = Unit
 }
+
+/** A positive legacy source must match the precise conversation identity; Rust ownership wins. */
+fun legacyHistorySourceMatches(conversation: Conversation, legacy: Conversation?, rustOwned: Boolean): Boolean =
+    !rustOwned && conversation.id.isNotBlank() && legacy != null &&
+        legacy.id == conversation.id && legacy.agent == conversation.agent &&
+        legacy.acpProvider == conversation.acpProvider && legacy.paseo == conversation.paseo &&
+        legacy.cloudProjectId == conversation.cloudProjectId

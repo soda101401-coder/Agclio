@@ -108,13 +108,23 @@ object UnifiedConversationStore {
             .url(baseUrl + path)
             .tag(RustPublicServices.ConversationRequest::class.java, RustPublicServices.ConversationRequest(scope))
 
+    private class HttpFailure(val status: Int, detail: String) : java.io.IOException(detail)
+
+    /** A cold-history import may only follow an actual missing record, not authentication/transport errors. */
+    fun isMissing(failure: Throwable?): Boolean = (failure as? HttpFailure)?.status == 404
+
     private suspend fun call(req: Request): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
             client.newCall(req).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val detail = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull }
+                        .getOrNull()
+                    throw HttpFailure(resp.code, detail ?: "HTTP ${resp.code}")
+                }
                 if (text.isBlank()) error("HTTP ${resp.code}")
                 val obj = json.parseToJsonElement(text).jsonObject
-                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
+                if (obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
                     error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "HTTP ${resp.code}")
                 }
                 obj
@@ -161,6 +171,7 @@ object UnifiedConversationStore {
         engineBindings: Map<String, String>,
         messages: List<UnifiedMessage>,
         scope: String = storageScope(),
+        onlyIfMissing: Boolean = false,
     ): Result<UnifiedThreadSummary> {
         val bindingsObj = JSONObject()
         engineBindings.forEach { (k, v) ->
@@ -187,6 +198,7 @@ object UnifiedConversationStore {
             .put("updated_at", updatedAt)
             .put("engine_bindings", bindingsObj)
             .put("messages", messagesArr)
+            .put("only_if_missing", onlyIfMissing)
         return call(
             requestBuilder("/upsert", scope)
                 .post(body.toString().toRequestBody(jsonType))

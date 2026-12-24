@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import ai.antigem.data.adb.ShizukuHyperIslandBypass
+import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -34,7 +35,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-data class ChatTurnCompletion(val conversation: Conversation, val run: AgentRunSnapshot)
+data class ChatTurnCompletion(
+    val conversation: Conversation,
+    val run: AgentRunSnapshot,
+    val legacyHistoryScope: String? = null,
+)
 
 /** Presents live activity and announces confirmed native turn outcomes, not loss of activity. */
 object ChatCompletionMonitor {
@@ -203,6 +208,11 @@ object ChatCompletionMonitor {
                 if (pending[c.id]?.first != qualified) {
                     pending.remove(c.id)?.second?.cancel()
                     if (qualified != null) {
+                        // Associate the mirror scope with this candidate before its delayed completion.
+                        // Rust-owned turns already persist natively and require no UI mirror.
+                        val legacyHistoryScope = runCatching {
+                            if (source.ownsLegacyConversationHistory(c)) UnifiedConversationStore.storageScope() else null
+                        }.getOrNull()
                         pending[c.id] = qualified to scope.launch {
                             delay(settleMs(c))
                             pending.remove(c.id)
@@ -213,7 +223,9 @@ object ChatCompletionMonitor {
                             val conv = source.allConversations.value.firstOrNull { it.id == c.id }
                                 ?: source.currentConversation.value?.takeIf { it.id == c.id }
                             if (finished != null && conv != null && finished.agent == conv.agent) {
-                                onFinished(ChatTurnCompletion(conv, finished))
+                                onFinished(ChatTurnCompletion(conv, finished, legacyHistoryScope?.takeIf {
+                                    legacyHistorySourceMatches(c, conv, rustOwned = false)
+                                }))
                                 if (_liveRunStates.value.values.none { it.isActive }) {
                                     AgentLiveUpdateNotification.showFinished(
                                         app, finished.agent, finished.phase, c.id, finished.startedAtMs,

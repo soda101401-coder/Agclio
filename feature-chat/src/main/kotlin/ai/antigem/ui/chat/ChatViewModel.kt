@@ -735,6 +735,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         rustPaseoBackend.readSessionMessages(conversationId).ifEmpty { paseoBackend.loadMessages(conversationId) }
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
         rustAcpBackend.readSessionMessages(conversationId).ifEmpty { acpBackend.sessions.value[conversationId]?.transcript?.messages.orEmpty() }
+    override fun ownsLegacyConversationHistory(conversation: Conversation): Boolean {
+        val rustOwned = backendRegistry.rustBackendFor(conversation)?.ownsKnownSession(conversation.id) == true
+        val legacy = when {
+            conversation.paseo -> null
+            conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.historyConversation
+            conversation.isCloud -> (listOfNotNull(store.currentConversation.value) + allConversations.value)
+                .firstOrNull { ai.antigem.data.agent.legacyHistorySourceMatches(conversation, it, false) }
+            conversation.agent == AgentKind.DSH && !dshBackend.usesNativeChat() ->
+                dshBackend.conversations.value.firstOrNull { it.id == conversation.id }
+            else -> null
+        }
+        return ai.antigem.data.agent.legacyHistorySourceMatches(conversation, legacy, rustOwned)
+    }
+
     override suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> =
         when {
             conversation.acpProvider != null -> loadAcpMessages(conversation.id)

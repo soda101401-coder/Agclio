@@ -14,8 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Mirrors completed conversations from every connected Agent/CLI into Agclio's cross-environment
- * unified conversation store (`/api/conversations/upsert`).
+ * Mirrors only confirmed legacy execution paths into the unified conversation store.
+ * Rust SessionRuntime writes its own snapshots and catalog at durable native events.
  *
  * Independent of `AgentMemory.enabled`: turning off AI memory injection never disables conversation
  * mirroring for offline viewing, cross-engine handoff, or `@thread` context references.
@@ -29,11 +29,11 @@ object UnifiedHistorySync {
         if (started) return
         started = true
         scope.launch {
-            ChatCompletionMonitor.events.collect { (conversation) ->
-                if (AuthPreferences.isRemoteEndpoint()) return@collect
-                if (conversation.id.isBlank()) return@collect
+            ChatCompletionMonitor.events.collect { completion ->
+                val historyScope = completion.legacyHistoryScope ?: return@collect
+                val conversation = completion.conversation
                 try {
-                    mirrorConversation(source, conversation)
+                    mirrorConversation(source, conversation, historyScope, legacyOnly = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -43,22 +43,42 @@ object UnifiedHistorySync {
         }
     }
 
-    suspend fun mirrorNow(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
-        if (AuthPreferences.isRemoteEndpoint() || conversation.id.isBlank()) return false
-        return mirrorConversation(source, conversation)
-    }
+    /** Explicit cold-history import is separate from the automatic legacy mirror. */
+    suspend fun mirrorNow(
+        source: AgentRuntimeObservation,
+        conversation: Conversation,
+        historyScope: String = UnifiedConversationStore.storageScope(),
+    ): Boolean = mirrorConversation(source, conversation, historyScope, legacyOnly = false)
 
-    private suspend fun mirrorConversation(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
+    private suspend fun mirrorConversation(
+        source: AgentRuntimeObservation,
+        conversation: Conversation,
+        historyScope: String,
+        legacyOnly: Boolean,
+    ): Boolean {
+        fun canWrite(): Boolean = historyMirrorAdmission(
+            historyScope, UnifiedConversationStore.storageScope(), AuthPreferences.isRemoteEndpoint(),
+            !legacyOnly || source.ownsLegacyConversationHistory(conversation), conversation.id,
+        )
+        if (!canWrite()) return false
         val catalogScope = ConversationCatalogBridgeClient.localStorageScope()
         val foreground = source.messages.value
-        val rawMessages = if (source.currentConversation.value?.id == conversation.id &&
+        val rawMessages = if (legacyHistorySourceMatches(conversation, source.currentConversation.value, rustOwned = false) &&
             foreground.any { it.conversationId == conversation.id }) {
             foreground
         } else {
             source.loadMemoryMessages(conversation)
         }
+        if (!canWrite()) return false
+        // A native history read may have populated the Rust mirror while loading.
+        // The explicit import must not replace an already present authoritative row.
+        if (!legacyOnly) {
+            val existing = UnifiedConversationStore.get(conversation.id, scope = historyScope)
+            if (existing.isSuccess) return canWrite()
+            if (!UnifiedConversationStore.isMissing(existing.exceptionOrNull()) || !canWrite()) return false
+        }
         val normalized = normalizeMessages(rawMessages, conversation)
-        if (normalized.isEmpty()) return false
+        if (normalized.isEmpty() || !canWrite()) return false
 
         val engineKey = conversation.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
             ?: conversation.agent.name.lowercase()
@@ -79,8 +99,11 @@ object UnifiedHistorySync {
             updatedAt = updatedAt,
             engineBindings = mapOf(engineKey to nativeBindingId),
             messages = normalized,
+            scope = historyScope,
+            onlyIfMissing = !legacyOnly,
         ).isSuccess
-        if (ok && catalogScope != null) {
+        // Modern Rust sessions already own the catalog; only legacy execution writes a row.
+        if (ok && catalogScope != null && canWrite() && source.ownsLegacyConversationHistory(conversation)) {
             val rowDto = ai.antigem.data.remote.ConversationCatalogRowDto.fromConversation(
                 conversation = conversation.copy(
                     title = cleanTitle,
@@ -129,3 +152,12 @@ object UnifiedHistorySync {
         }
     }
 }
+
+internal fun historyMirrorAdmission(
+    capturedScope: String,
+    currentScope: String,
+    remote: Boolean,
+    legacyOrExplicitImport: Boolean,
+    conversationId: String,
+): Boolean = !remote && capturedScope == currentScope &&
+    legacyOrExplicitImport && conversationId.isNotBlank()

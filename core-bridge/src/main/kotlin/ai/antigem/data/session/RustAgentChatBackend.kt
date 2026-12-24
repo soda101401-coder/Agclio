@@ -203,6 +203,11 @@ class RustAgentChatBackend(
         snapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
     }
 
+    /** Catalog or focus evidence on this exact Rust connection/profile, not a provider guess. */
+    fun ownsKnownSession(conversationId: String): Boolean =
+        conversationId.isNotBlank() && (activeKey?.conversationId == conversationId ||
+            (conversations.value.any { it.id == conversationId } && catalogRoute?.let(::isCurrentRoute) == true))
+
     fun dshFocusToken(id: String? = null): Any? = focus?.takeIf { provider == ProviderId.DSH && isCurrentFocus(it) && (id == null || it.key.conversationId == id) }
 
     fun reportDshFailure(message: String) {

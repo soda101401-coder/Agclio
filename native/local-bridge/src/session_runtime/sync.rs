@@ -13,7 +13,8 @@ use crate::services::{
     unified_history::{self, UnifiedMessage},
     usage_ledger,
 };
-use std::path::PathBuf;
+use regex::Regex;
+use std::{path::PathBuf, sync::OnceLock};
 
 #[derive(Clone)]
 pub struct SessionSync {
@@ -60,12 +61,24 @@ impl SessionSync {
             .get("archived")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let preview = snapshot
-            .messages
-            .iter()
-            .rev()
-            .find(|m| !m.text.trim().is_empty())
-            .map(|m| m.text.trim().chars().take(160).collect::<String>())
+        let history_agent = acp_provider.as_ref().map(|id| format!("acp:{id}"))
+            .unwrap_or_else(|| primary_agent.clone());
+        let message_agent = acp_provider.as_deref().unwrap_or(&primary_agent);
+        let model = snapshot.config_options.iter()
+            .find(|c| c.id == "model" || c.category == "model")
+            .and_then(|c| c.value.as_str())
+            .unwrap_or("");
+        let messages: Vec<UnifiedMessage> = snapshot.messages.iter().filter_map(|m| {
+            history_display_text(&m.role, &m.text, m.streaming).map(|content| UnifiedMessage {
+                id: m.id.clone(),
+                role: m.role.to_ascii_lowercase(),
+                content,
+                agent: message_agent.to_owned(),
+                model: model.to_owned(),
+                created_at: m.updated_at_ms,
+            })
+        }).collect();
+        let preview = messages.last().map(|m| m.content.chars().take(160).collect::<String>())
             .unwrap_or_default();
 
         let row = ConversationCatalogRow {
@@ -100,31 +113,13 @@ impl SessionSync {
         };
         let _ = conversation_catalog::sync_session_row(&self.home_dir, profile, row);
 
-        if replace_empty_messages || !snapshot.messages.is_empty() {
-            let messages: Vec<UnifiedMessage> = snapshot
-                .messages
-                .iter()
-                .map(|m| UnifiedMessage {
-                    id: m.id.clone(),
-                    role: m.role.clone(),
-                    content: m.text.clone(),
-                    agent: primary_agent.clone(),
-                    model: snapshot
-                        .config_options
-                        .iter()
-                        .find(|c| c.id == "model" || c.category == "model")
-                        .and_then(|c| c.value.as_str())
-                        .unwrap_or("")
-                        .to_owned(),
-                    created_at: m.updated_at_ms,
-                })
-                .collect();
+        if replace_empty_messages || !messages.is_empty() {
             let _ = unified_history::sync_thread_snapshot(
                 &self.home_dir,
                 profile,
                 id.clone(),
                 title,
-                primary_agent,
+                history_agent,
                 workspace_uri,
                 snapshot.updated_at_ms,
                 messages,
@@ -190,22 +185,104 @@ impl SessionSync {
     }
 }
 
-fn extract_title(snapshot: &SessionSnapshot) -> String {
-    if let Some(title) = snapshot
-        .native_ext
-        .get("title")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+// Display-only normalization. The SessionSnapshot and native prompts remain untouched.
+fn collapse_prompt_expansion(text: &str) -> String {
+    if !text.contains("<antigem-expansion ") {
+        return text.to_owned();
+    }
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    let block = BLOCK.get_or_init(|| Regex::new(r#"(?s)<antigem-expansion command="([^"]*)">.*?</antigem-expansion>"#)
+        .expect("constant expansion pattern"));
+    block.replace_all(text, |captures: &regex::Captures<'_>| captures[1]
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")).into_owned()
+}
+
+fn history_display_text(role: &str, text: &str, streaming: bool) -> Option<String> {
+    if streaming { return None; }
+    let content = if role.eq_ignore_ascii_case("user") {
+        collapse_prompt_expansion(text)
+    } else if role.eq_ignore_ascii_case("assistant") {
+        text.to_owned()
+    } else {
+        return None;
+    };
+    let content = content.trim();
+    (!content.is_empty()).then(|| content.to_owned())
+}
+
+fn clean_history_title(title: &str) -> String {
+    if !title.contains("<antigem-expansion") && !title.contains("<attached-files>") {
         return title.to_owned();
     }
-    if let Some(first_user) = snapshot
-        .messages
-        .iter()
-        .find(|m| m.role.eq_ignore_ascii_case("user") && !m.text.trim().is_empty())
+    static FILES: OnceLock<Regex> = OnceLock::new();
+    let files = FILES.get_or_init(|| Regex::new(r"(?s)<attached-files>.*?</attached-files>")
+        .expect("constant attached-files pattern"));
+    let collapsed = collapse_prompt_expansion(title);
+    let without_files = files.replace_all(&collapsed, "");
+    without_files.split("<antigem-expansion").next().unwrap_or("").split("<attached-files>").next()
+        .unwrap_or("").trim().to_owned()
+}
+
+fn extract_title(snapshot: &SessionSnapshot) -> String {
+    if let Some(title) = snapshot.native_ext.get("title").and_then(|v| v.as_str()) {
+        let clean = clean_history_title(title);
+        if !clean.trim().is_empty() { return clean.trim().to_owned(); }
+    }
+    if let Some(first_user) = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("user"))
+        .find_map(|m| history_display_text(&m.role, &m.text, m.streaming))
     {
-        return first_user.text.trim().chars().take(60).collect();
+        return clean_history_title(&first_user).chars().take(60).collect();
     }
     snapshot.key.conversation_id.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn durable_history_uses_visible_complete_turns_without_mutating_native_messages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key = SessionKey::validated("default", ProviderId::Agy, "history").unwrap();
+        let mut snapshot = SessionSnapshot::empty(key);
+        snapshot.native_ext = json!({"title": "<antigem-expansion command=\"/review &amp; test\">private title</antigem-expansion><attached-files>private path</attached-files>"});
+        let native_user = "<antigem-expansion command=\"\">PRIVATE AGENT INSTRUCTIONS</antigem-expansion>\n<antigem-expansion command=\"/review &amp; test\">PRIVATE EXPANSION</antigem-expansion>";
+        snapshot.messages = serde_json::from_value(json!([
+            {"id":"user","role":"user","text":native_user,"updatedAtMs":1},
+            {"id":"system","role":"system","text":"PRIVATE SYSTEM MESSAGE","updatedAtMs":2},
+            {"id":"tool","role":"tool","text":"PRIVATE TOOL RESULT","updatedAtMs":3},
+            {"id":"streaming","role":"assistant","text":"PRIVATE PARTIAL STREAM","streaming":true,"updatedAtMs":4},
+            {"id":"done","role":"assistant","text":" complete answer ","updatedAtMs":5}
+        ])).unwrap();
+        snapshot.updated_at_ms = 10;
+        SessionSync::new(tmp.path().to_path_buf()).sync_snapshot(&snapshot, false);
+        let dir = tmp.path().join("agent-data/profiles/default/conversations/threads");
+        let file = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+        let persisted: UnifiedThreadFixture = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(persisted.title, "/review & test");
+        assert_eq!(persisted.messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(), vec!["/review & test", "complete answer"]);
+        assert_eq!(snapshot.messages[0].text, native_user);
+        assert!(!fs::read_to_string(file).unwrap().contains("PRIVATE"));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct UnifiedThreadFixture {
+        title: String,
+        messages: Vec<UnifiedMessage>,
+    }
+
+    #[test]
+    fn expansion_entities_adjacent_blocks_and_partial_titles_match_visible_text() {
+        let raw = "before <antigem-expansion command=\"/one &lt;x&gt; &quot;q&quot;\">secret</antigem-expansion><antigem-expansion command=\"\">hidden</antigem-expansion> after";
+        assert_eq!(history_display_text("user", raw, false).as_deref(), Some("before /one <x> \"q\" after"));
+        assert_eq!(history_display_text("assistant", raw, false).as_deref(), Some(raw));
+        assert_eq!(history_display_text("summary", "hidden", false), None);
+        assert_eq!(history_display_text("assistant", "partial", true), None);
+        assert_eq!(clean_history_title("name <antigem-expansion incomplete"), "name");
+    }
 }

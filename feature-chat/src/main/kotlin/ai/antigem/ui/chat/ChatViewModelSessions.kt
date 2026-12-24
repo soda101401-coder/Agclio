@@ -360,15 +360,19 @@ internal suspend fun ChatViewModel.attachThreadReferenceImpl(
     sourceAgent: String,
 ): Result<Unit> {
     val targetConversationId = store.currentConversation.value?.id
+    val historyScope = ai.antigem.data.history.UnifiedConversationStore.storageScope()
     val target = activeTargetEngineKey()
     val handoff = ai.antigem.data.history.UnifiedConversationStore.handoff(
         id = threadId,
         targetAgent = target,
         mode = "reference",
+        scope = historyScope,
     ).getOrElse { return Result.failure(it) }
     val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
         ?: return Result.failure(IllegalStateException("该对话暂无可引用的有效内容。"))
-    if (store.currentConversation.value?.id != targetConversationId || activeTargetEngineKey() != target) {
+    if (ai.antigem.data.history.UnifiedConversationStore.storageScope() != historyScope ||
+        handoff.threadId != threadId ||
+        store.currentConversation.value?.id != targetConversationId || activeTargetEngineKey() != target) {
         return Result.failure(IllegalStateException("当前会话已切换，未添加历史引用。"))
     }
     val item = PendingThreadContext(
@@ -393,23 +397,30 @@ internal suspend fun ChatViewModel.handoffConversationToEngineImpl(
     targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
 ): Result<Unit> {
     val targetKey = targetAcpProvider?.let { "acp:${it.id}" } ?: targetAgent.name.lowercase()
+    val historyScope = ai.antigem.data.history.UnifiedConversationStore.storageScope()
     var handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
         id = conversationId,
         targetAgent = targetKey,
         mode = "continue",
+        scope = historyScope,
     )
-    if (handoffResult.isFailure) {
+    if (ai.antigem.data.history.UnifiedConversationStore.isMissing(handoffResult.exceptionOrNull()) &&
+        ai.antigem.data.history.UnifiedConversationStore.storageScope() == historyScope) {
         val liveConv = conversations.value.firstOrNull { it.id == conversationId }
             ?: store.currentConversation.value?.takeIf { it.id == conversationId }
-        if (liveConv != null && ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv)) {
+        if (liveConv != null && ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv, historyScope)) {
             handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
                 id = conversationId,
                 targetAgent = targetKey,
                 mode = "continue",
+                scope = historyScope,
             )
         }
     }
     val handoff = handoffResult.getOrElse { return Result.failure(it) }
+    if (ai.antigem.data.history.UnifiedConversationStore.storageScope() != historyScope || handoff.threadId != conversationId) {
+        return Result.failure(IllegalStateException("历史存储配置已切换，请重试。"))
+    }
     val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
         ?: return Result.failure(IllegalStateException("该对话暂无可接力的有效内容。"))
     if (targetAcpProvider != null) {

@@ -92,6 +92,9 @@ struct ThreadIndex {
 #[derive(Debug, Deserialize)]
 struct UpsertRequest {
     id: String,
+    /// One-time cold import must never overwrite a native mirror created concurrently.
+    #[serde(default)]
+    only_if_missing: bool,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -158,6 +161,7 @@ pub(crate) fn sync_thread_snapshot(
         &root,
         UpsertRequest {
             id,
+            only_if_missing: false,
             title,
             primary_agent,
             workspace_uri,
@@ -342,6 +346,11 @@ fn upsert_thread_in_root(
     let id = req.id.trim().to_owned();
     let file_path = root.join("threads").join(thread_file_key(&id)?);
     let existing = read_thread_file(root, &id)?;
+    if req.only_if_missing {
+        if let Some(thread) = existing.as_ref() {
+            return Ok(summarize_thread(thread));
+        }
+    }
 
     let mut merged_bindings = existing
         .as_ref()
@@ -688,6 +697,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cold_import_does_not_replace_a_native_mirror() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(ENV_HEADER, "shared:default".parse().unwrap());
+        let root = resolve_conversations_root(tmp.path(), &headers).unwrap();
+        let message = UnifiedMessage {
+            id: "native".into(), role: "user".into(), content: "native truth".into(),
+            agent: "codex".into(), model: "".into(), created_at: 1,
+        };
+        sync_thread_snapshot(tmp.path(), "default", "chat".into(), "native".into(), "codex".into(),
+            "".into(), 10, vec![message], false).unwrap();
+        let import: UpsertRequest = serde_json::from_value(json!({
+            "id": "chat", "only_if_missing": true, "title": "stale UI",
+            "updated_at": 100, "primary_agent": "claude",
+            "messages": [{"id":"old", "role":"assistant", "content":"stale UI"}],
+        })).unwrap();
+        let summary = upsert_thread_in_root(&root, import, false).unwrap();
+        assert_eq!(summary.title, "native");
+        assert_eq!(summary.updated_at, 10);
+        let stored = read_thread_file(&root, "chat").unwrap().unwrap();
+        assert_eq!(stored.messages[0].content, "native truth");
+        assert_eq!(stored.primary_agent, "codex");
+        let fresh: UpsertRequest = serde_json::from_value(json!({
+            "id": "cold", "only_if_missing": true, "title": "old imported row",
+            "messages": [{"id":"old", "role":"user", "content":"cold history"}],
+        })).unwrap();
+        assert_eq!(upsert_thread_in_root(&root, fresh, false).unwrap().message_count, 1);
+    }
+
+    #[test]
     fn upserts_merges_engine_bindings_and_builds_cross_engine_handoff() {
         let tmp = tempfile::tempdir().unwrap();
         let mut headers = HeaderMap::new();
@@ -698,6 +737,7 @@ mod tests {
             &root,
             UpsertRequest {
                 id: "chat-1".into(),
+                only_if_missing: false,
                 title: "Refactor memory layer".into(),
                 primary_agent: "claude".into(),
                 workspace_uri: "/projects/Agclio".into(),
@@ -734,6 +774,7 @@ mod tests {
             &root,
             UpsertRequest {
                 id: "chat-1".into(),
+                only_if_missing: false,
                 title: "".into(),
                 primary_agent: "codex".into(),
                 workspace_uri: "".into(),
