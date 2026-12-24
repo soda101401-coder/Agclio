@@ -206,7 +206,6 @@ impl PublicServices {
             .merge(trajectory_router)
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
-            .merge(shared_mcp::routes())
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
             .merge(agy_extras::routes(self.home_dir.clone()))

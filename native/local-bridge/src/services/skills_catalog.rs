@@ -30,6 +30,8 @@ struct Request {
     #[serde(default)]
     termux: bool,
     home_identity: String,
+    #[serde(default)]
+    profile: String,
     operation: String,
     agent: String,
     #[serde(default)]
@@ -121,6 +123,29 @@ impl Layout {
             visible_home: PathBuf::from("/root"), visible_shared: Path::new("/root").join(SHARED),
             agent_dirs: Default::default() }
     }
+    fn profile(app: &Path, profile: &str, container: &str) -> io::Result<Self> {
+        if !super::mcp_memory::persistence_scope::shared_profile(profile) ||
+            !container.starts_with("agclio-") || container.len() > 80 ||
+            !container.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+            return Err(invalid("Invalid skill profile or environment"));
+        }
+        let home = checked_dir(&fs::canonicalize(app)?, &Path::new("agent-data/profiles").join(profile), true)?;
+        let visible_home = Path::new("/opt/agclio/agent-data/profiles").join(profile);
+        let generic = Path::new("runtime-skills").join(container).join("agents");
+        let generic_root = checked_dir(&home, &generic, false)?;
+        if !fs::symlink_metadata(generic_root.join(".ready"))?.is_file() {
+            return Err(invalid("Native skills volume has not been safely prepared"));
+        }
+        let agent_dirs = [
+            ("codex", PathBuf::from("codex/skills")),
+            ("claude", PathBuf::from("claude/skills")),
+            ("agy", PathBuf::from("agy-home/.gemini/antigravity/skills")),
+            ("opencode", PathBuf::from("xdg/config/opencode/skills")),
+            ("agents", generic.join("skills")),
+        ].into_iter().map(|(agent, dir)| (agent.to_owned(), dir)).collect();
+        Ok(Self { shared: home.join(SHARED), visible_shared: visible_home.join(SHARED),
+            home, visible_home, agent_dirs })
+    }
     fn termux(app: &Path) -> io::Result<Self> {
         let app = fs::canonicalize(app)?;
         let home = checked_dir(&app, Path::new("home"), false)?;
@@ -188,7 +213,13 @@ fn dir(home: &Layout, agent: &str, create: bool) -> io::Result<PathBuf> {
 
 fn guest_path(home: &Layout, agent: &str) -> io::Result<PathBuf> {
     if agent == "shared" { Ok(home.visible_shared.clone()) }
-    else { Ok(home.visible_home.join(home.relative_agent_dir(agent)?)) }
+    else if home.visible_home.starts_with("/opt/agclio/agent-data/profiles") {
+        match agent {
+            "agents" => Ok(PathBuf::from("/root/.agents/skills")),
+            "agy" => Ok(PathBuf::from("/root/.gemini/antigravity/skills")),
+            _ => Ok(home.visible_home.join(home.relative_agent_dir(agent)?)),
+        }
+    } else { Ok(home.visible_home.join(home.relative_agent_dir(agent)?)) }
 }
 
 fn normalized_absolute(path: &Path) -> Option<PathBuf> {
@@ -221,6 +252,24 @@ fn owned_link(home: &Layout, agent: &str, id: &str) -> io::Result<bool> {
     let actual = normalized_absolute(&guest);
     Ok(if home.visible_home == Path::new("/root") { actual == Some(expected) }
         else { actual.as_deref().map(android_alias) == Some(android_alias(&expected)) })
+}
+
+fn assigned_any_runtime(home: &Layout, id: &str) -> io::Result<bool> {
+    for agent in AGENTS { if owned_link(home, agent, id)? { return Ok(true); } }
+    if !home.visible_home.starts_with("/opt/agclio/agent-data/profiles") { return Ok(false); }
+    let volumes = checked_dir(&home.home, Path::new("runtime-skills"), false)?;
+    let entries = match fs::read_dir(volumes) { Ok(v) => v, Err(e) if e.kind()==io::ErrorKind::NotFound => return Ok(false), Err(e)=>return Err(e) };
+    for entry in entries {
+        let entry=entry?;
+        if !entry.file_type()?.is_dir() { continue; }
+        let generic=Path::new("runtime-skills").join(entry.file_name()).join("agents/skills");
+        let path=checked_dir(&home.home,&generic,false)?;
+        if !exists_entry(&path)? { continue; }
+        let mut dirs=home.agent_dirs.clone(); dirs.insert("agents".into(),generic);
+        let other=Layout {home:home.home.clone(),shared:home.shared.clone(),visible_home:home.visible_home.clone(),visible_shared:home.visible_shared.clone(),agent_dirs:dirs};
+        if owned_link(&other,"agents",id)? {return Ok(true);}
+    }
+    Ok(false)
 }
 
 fn read_small(path: &Path, max: u64) -> io::Result<String> {
@@ -467,7 +516,113 @@ fn assign(home: &Layout, agent: &str, id: &str, enabled: bool) -> io::Result<()>
     symlink(guest_path(home, "shared")?.join(id), target)
 }
 
-fn operation(state: &Store, request: Request) -> io::Result<Value> {
+// Non-destructive import. Legacy data remains a backup, never a second writer.
+// Copies (including native link text) are published atomically; no overwrite.
+fn copy_legacy_tree(source: &Path, target: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(source)?;
+    if meta.file_type().is_symlink() {
+        symlink(fs::read_link(source)?, target)?;
+    } else if meta.is_dir() {
+        fs::create_dir(target)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            copy_legacy_tree(&entry.path(), &target.join(entry.file_name()))?;
+        }
+    } else if meta.is_file() {
+        let mut input = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(source)?;
+        if !input.metadata()?.is_file() { return Err(invalid("Legacy skills changed during import")); }
+        let mut output = OpenOptions::new().write(true).create_new(true).open(target)?;
+        io::copy(&mut input, &mut output)?;
+        output.set_permissions(meta.permissions())?;
+        output.sync_all()?;
+    } else { return Err(invalid("Unsupported native skill filesystem entry")); }
+    Ok(())
+}
+fn exists_entry(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+fn same_legacy_tree(left: &Path, right: &Path) -> io::Result<bool> {
+    let l = fs::symlink_metadata(left)?;
+    let r = fs::symlink_metadata(right)?;
+    if l.file_type().is_symlink() && r.file_type().is_symlink() {
+        return Ok(fs::read_link(left)? == fs::read_link(right)?);
+    }
+    if l.is_dir() && r.is_dir() {
+        let a = fs::read_dir(left)?.map(|e| e.map(|e| e.file_name())).collect::<io::Result<std::collections::BTreeSet<_>>>()?;
+        let b = fs::read_dir(right)?.map(|e| e.map(|e| e.file_name())).collect::<io::Result<std::collections::BTreeSet<_>>>()?;
+        if a != b { return Ok(false); }
+        for item in a { if !same_legacy_tree(&left.join(&item), &right.join(&item))? { return Ok(false); } }
+        return Ok(true);
+    }
+    if !l.is_file() || !r.is_file() || l.len() != r.len() { return Ok(false); }
+    let open = |p: &Path| OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p);
+    let (mut a, mut b) = (open(left)?, open(right)?);
+    let mut x = [0u8; 8192]; let mut y = [0u8; 8192];
+    let mut remaining = l.len();
+    while remaining > 0 {
+        let n = remaining.min(x.len() as u64) as usize;
+        a.read_exact(&mut x[..n])?; b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] { return Ok(false); }
+        remaining -= n as u64;
+    }
+    Ok(a.read(&mut x[..1])? == 0 && b.read(&mut y[..1])? == 0)
+}
+fn import_default_skills(old: &Layout, new: &Layout, container: &str) -> io::Result<()> {
+    let marker_dir = checked_dir(&new.home, &Path::new("runtime-skills").join(container), true)?;
+    let marker = marker_dir.join(".managed-skills-import-v3");
+    if exists_entry(&marker)? { return Ok(()); }
+    archive::recover(old, "shared")?;
+    archive::recover(new, "shared")?;
+    let destination = dir(new, "shared", true)?;
+    let legacy = dir(old, "shared", false)?;
+    if !exists_entry(&legacy)? {
+        OpenOptions::new().write(true).create_new(true).open(marker)?.sync_all()?;
+        return Ok(());
+    }
+    for entry in fs::read_dir(&legacy)? {
+        let entry = entry?;
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else { continue; };
+        if !valid_id(&id) || !entry.file_type()?.is_dir() ||
+            !fs::symlink_metadata(entry.path().join("SKILL.md")).is_ok_and(|m| m.is_file()) { continue; }
+        let target = destination.join(&id);
+        if exists_entry(&target)? {
+            if !same_legacy_tree(&entry.path(), &target)? {
+                return Err(invalid("Conflicting legacy and profile skill; existing data preserved"));
+            }
+        } else {
+            let stage = tempfile::tempdir_in(&destination)?;
+            let staged = stage.path().join("skill");
+            copy_legacy_tree(&entry.path(), &staged)?;
+            if !same_legacy_tree(&entry.path(), &staged)? { return Err(invalid("Legacy skill copy verification failed")); }
+            archive::publish(&staged, &target, false)?;
+        }
+        for agent in AGENTS {
+            if !owned_link(old, agent, &id)? { continue; }
+            let old_link = dir(old, agent, false)?.join(&id);
+            let native = dir(new, agent, true)?;
+            let link = native.join(&id);
+            if owned_link(new, agent, &id)? { continue; }
+            if exists_entry(&link)? {
+                // Only rebase an exact copy of our former managed link. Never
+                // remove or replace an unrelated native skill or user symlink.
+                if !fs::symlink_metadata(&link)?.file_type().is_symlink() || fs::read_link(&link)? != fs::read_link(&old_link)? {
+                    return Err(invalid("Conflicting private native skill; existing data preserved"));
+                }
+                let stage = tempfile::tempdir_in(&native)?;
+                let staged = stage.path().join("link");
+                symlink(guest_path(new,"shared")?.join(&id), &staged)?;
+                archive::publish(&staged, &link, true)?;
+            } else { assign(new, agent, &id, true)?; }
+        }
+    }
+    OpenOptions::new().write(true).create_new(true).open(marker)?.sync_all()?;
+    Ok(())
+}
+fn operation(state: &Store, mut request: Request) -> io::Result<Value> {
     if request.termux {
         if !request.container.is_empty() { return Err(invalid("Unexpected Termux container")); }
         let home = Layout::termux(&state.home)?;
@@ -487,7 +642,24 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
         .map_err(|_| invalid("Invalid Skills HOME identity"))?);
     let shared = SharedStoreState { home_dir: state.home.clone(), memory_namespace: None };
     persistence_scope::with_scope(&shared, &headers, |scope| {
-        scoped_operation(state, Layout::independent(&scope.home_dir), request)
+        let legacy = Layout::independent(&scope.home_dir);
+        let meta = fs::symlink_metadata(&legacy.home)?;
+        if !meta.is_dir() || request.home_identity != format!("{}:{}", meta.dev(), meta.ino()) {
+            return Err(invalid("Skills HOME was replaced; reopen settings"));
+        }
+        // Native AGY plugin staging and its cleanup still use the actual guest
+        // HOME path handed to the Android host, not the external skill library.
+        if matches!(request.operation.as_str(), "stage-plugin" | "cleanup-plugin") {
+            return scoped_operation(state, legacy, request);
+        }
+        let home = Layout::profile(&state.home, &request.profile, &request.container)?;
+        if request.profile == "default" { import_default_skills(&legacy, &home, &request.container)?; }
+        // Android's host-supervised environment fixes these native config roots.
+        // Do not reinterpret user-provided arbitrary filesystem paths as owners.
+        request.config_dirs.clear();
+        let meta = fs::symlink_metadata(&home.home)?;
+        request.home_identity = format!("{}:{}", meta.dev(), meta.ino());
+        scoped_operation(state, home, request)
     })
 }
 
@@ -536,6 +708,72 @@ async fn dispatch(State(state): State<Store>, Json(request): Json<Request>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actual_profile_native_skill_paths_and_private_generic_survive_assignment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let prepare = |profile: &str| {
+            let p = root.join("agent-data/profiles").join(profile).join("runtime-skills/agclio-test/agents");
+            fs::create_dir_all(p.join("skills")).unwrap();
+            fs::write(p.join(".ready"), "").unwrap();
+            Layout::profile(root, profile, "agclio-test").unwrap()
+        };
+        let a = prepare("default"); let b = prepare("work");
+        let shared = dir(&a, "shared", true).unwrap().join("lint");
+        fs::create_dir(&shared).unwrap(); fs::write(shared.join("SKILL.md"), "# lint").unwrap();
+        assert_eq!(guest_path(&a,"codex").unwrap(), Path::new("/opt/agclio/agent-data/profiles/default/codex/skills"));
+        assert_eq!(guest_path(&a,"agy").unwrap(), Path::new("/root/.gemini/antigravity/skills"));
+        assert_eq!(guest_path(&a,"agents").unwrap(), Path::new("/root/.agents/skills"));
+        let private = dir(&a,"agents",true).unwrap().join("private");
+        fs::create_dir(&private).unwrap(); fs::write(private.join("SKILL.md"), "native").unwrap();
+        for agent in AGENTS { assign(&a,agent,"lint",true).unwrap(); assert!(owned_link(&a,agent,"lint").unwrap()); }
+        assert!(!owned_link(&b,"agents","lint").unwrap());
+        assert!(assign(&a,"agents","private",false).is_err());
+        assert!(private.join("SKILL.md").is_file());
+        for agent in AGENTS { assign(&a,agent,"lint",false).unwrap(); }
+        assert!(private.join("SKILL.md").is_file());
+    }
+    #[test]
+    fn shared_delete_requires_revoking_same_profile_other_runtime_native_link() {
+        let tmp=tempfile::tempdir().unwrap(); let root=tmp.path();
+        let mount=|container:&str| {
+            let p=root.join("agent-data/profiles/work/runtime-skills").join(container).join("agents");
+            fs::create_dir_all(p.join("skills")).unwrap(); fs::write(p.join(".ready"),"").unwrap();
+            Layout::profile(root,"work",container).unwrap()
+        };
+        let a=mount("agclio-debian"); let b=mount("agclio-fedora");
+        let source=dir(&a,"shared",true).unwrap().join("lint"); fs::create_dir(&source).unwrap();
+        fs::write(source.join("SKILL.md"),"# Native link fixture").unwrap();
+        assign(&b,"agents","lint",true).unwrap();
+        assert!(fs::symlink_metadata(dir(&b,"agents",false).unwrap().join("lint")).unwrap().file_type().is_symlink());
+        assert!(!owned_link(&a,"agents","lint").unwrap());
+        assert!(archive::remove(&a,"shared","lint").is_err());
+        assert!(source.join("SKILL.md").is_file());
+        assign(&b,"agents","lint",false).unwrap();
+        archive::remove(&a,"shared","lint").unwrap();
+        assert!(!source.exists());
+    }
+    #[test]
+    fn default_import_keeps_native_private_and_rebases_managed_links() {
+        let tmp=tempfile::tempdir().unwrap(); let root=tmp.path();
+        let legacy=root.join("legacy-home"); fs::create_dir_all(&legacy).unwrap();
+        let old=Layout::independent(&legacy);
+        let original=dir(&old,"shared",true).unwrap().join("lint");
+        fs::create_dir(&original).unwrap(); fs::write(original.join("SKILL.md"),"# lint").unwrap();
+        assign(&old,"agents","lint",true).unwrap();
+        let ready=root.join("agent-data/profiles/default/runtime-skills/agclio-test/agents");
+        fs::create_dir_all(ready.join("skills/private")).unwrap(); fs::write(ready.join(".ready"),"").unwrap();
+        fs::write(ready.join("skills/private/SKILL.md"),"native").unwrap();
+        symlink(guest_path(&old,"shared").unwrap().join("lint"), ready.join("skills/lint")).unwrap();
+        let new=Layout::profile(root,"default","agclio-test").unwrap();
+        import_default_skills(&old,&new,"agclio-test").unwrap();
+        assert!(owned_link(&new,"agents","lint").unwrap());
+        assert!(original.join("SKILL.md").is_file());
+        assign(&new,"agents","lint",false).unwrap();
+        import_default_skills(&old,&new,"agclio-test").unwrap();
+        assert!(!owned_link(&new,"agents","lint").unwrap());
+        assert!(ready.join("skills/private/SKILL.md").is_file());
+    }
     #[test]
     fn chat_preview_reads_only_bounded_shared_skill_bytes() {
         let tmp = tempfile::tempdir().unwrap();

@@ -365,6 +365,10 @@ fn update_mcp_server(previous: Option<&Value>, patch: Value) -> io::Result<Value
     Ok(Value::Object(next))
 }
 
+fn matches_shared_mcp(expected:&Value,actual:&Value)->bool{
+ let (Some(expected),Some(actual))=(expected.as_object(),actual.as_object())else{return false};
+ expected.iter().all(|(k,v)|actual.get(k)==Some(v)||(actual.get(k).is_none_or(Value::is_null)&&(v.as_object().is_some_and(|m|m.is_empty())||v.as_array().is_some_and(|a|a.is_empty()))))&&if expected.contains_key("url"){actual.get("command").is_none_or(Value::is_null)}else{actual.get("url").is_none_or(Value::is_null)}
+}
 fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     let _guard = state.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
     let (dir, _owner) = command_directory(state, &c)?;
@@ -378,6 +382,16 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
             providers.sort_by_key(|p| p["name"].as_str().unwrap_or("").to_lowercase());
             return Ok(json!({"success":true,"providers":providers}));
         }
+        "mcp.inspect"|"mcp.apply"=>{
+            if state.remote.is_some()||!valid_id(&c.id,128,false){return Err(err("Native shared MCP requires its local owner"));}
+            let expected=if c.action=="mcp.inspect"{&c.value}else{&c.value["expected"]};
+            let current=config["mcp"]["servers"].get(&c.id);let matches=|v:&Value|matches_shared_mcp(expected,v);
+            if c.action=="mcp.inspect"{return Ok(json!({"success":true,"present":current.is_some(),"matching":current.is_some_and(matches)}));}
+            let enable=c.value["enabled"].as_bool().ok_or_else(||err("Invalid shared MCP intent"))?;
+            if enable{if current.is_some(){return Err(err("Native MCP name collision"));}}else if !current.is_some_and(matches){return Err(err("Native MCP configuration changed"));}
+            let servers=object_field(object_field(&mut config,"mcp")?,"servers")?;if enable{servers.insert(c.id,update_mcp_server(None,expected.clone())?);}else{servers.remove(&c.id);}
+            json!({"success":true})
+        },
         "mcp.list" => {
             let raw = config.get("mcp").and_then(|m| m.get("servers")).cloned().unwrap_or_else(|| json!({}));
             return Ok(json!({"success":true,"servers": redact_mcp_servers(&raw)}));
@@ -463,7 +477,7 @@ fn model_request(state: &ConfigState, c: Command) -> io::Result<(String,String,b
 async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenCodeProxy>>,
     headers: HeaderMap, Json(command): Json<Command>) -> Response {
     let reload = headers.contains_key("x-agclio-opencode-generation")
-        && matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete");
+        && matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete" | "mcp.apply");
     let result = if command.action=="models.fetch" {
         match tokio::task::spawn_blocking(move || model_request(&state,command)).await {
             Ok(Ok((base,key,anthropic,owner))) => {
@@ -530,6 +544,12 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: ConfigState, proxy
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_shared_mcp_compare_confirms_credentials_without_exposing_them(){
+      let home=tempfile::tempdir().unwrap();let state=ConfigState::local(home.path().to_path_buf());let expected=json!({"type":"remote","url":"https://example.invalid/mcp","headers":{"Authorization":"secret"}});
+      let call=|op:&str,value:Value|run(&state,serde_json::from_value(json!({"directory":home.path(),"action":op,"id":"shared","value":value})).unwrap());
+      assert!(call("mcp.apply",json!({"enabled":true,"expected":expected})).is_ok());let inspected=call("mcp.inspect",expected.clone()).unwrap();assert_eq!(inspected["matching"],true);assert!(!inspected.to_string().contains("secret"));assert!(call("mcp.apply",json!({"enabled":false,"expected":{"type":"remote","url":"https://example.invalid/mcp","headers":{"Authorization":"wrong"}}})).is_err());assert!(call("mcp.apply",json!({"enabled":false,"expected":expected})).is_ok());assert_eq!(call("mcp.inspect",json!({})).unwrap()["present"],false);
+    }
     #[test]
     fn remote_configuration_rejects_other_environment_selectors() {
         let home = tempfile::tempdir().unwrap();

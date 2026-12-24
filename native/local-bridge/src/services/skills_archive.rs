@@ -48,8 +48,7 @@ fn same_source(value: Option<&Value>, repo: &str, path: &str) -> bool {
     value.is_some_and(|v| v["repo"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(repo)) && v["path"] == path)
 }
 fn assigned(home: &Layout, id: &str) -> io::Result<bool> {
-    for agent in AGENTS { if owned_link(home, agent, id)? { return Ok(true); } }
-    Ok(false)
+    assigned_any_runtime(home,id)
 }
 pub(super) fn source_for_update(home: &Layout, agent: &str, id: &str) -> io::Result<Value> {
     if !valid_id(id) { return Err(invalid("Invalid skill ID")); }
@@ -170,7 +169,7 @@ impl Snapshot {
 
 // Exclusive rename or atomic exchange, never delete an old folder before its
 // replacement exists. Android's supported Linux filesystems must support renameat2.
-fn publish(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
+pub(super) fn publish(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
     let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;

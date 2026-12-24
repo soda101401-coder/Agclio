@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -28,6 +28,7 @@ pub(super) struct Owner {
     ready: AtomicBool,
     steering_supported: AtomicBool,
     negotiated_capabilities: std::sync::Mutex<Option<crate::session_runtime::types::ProviderCapabilities>>,
+    mcp_transports:AtomicU8,
     stop: watch::Sender<bool>,
 }
 
@@ -163,7 +164,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0),
             stop: stop_tx,
         });
         let channel = Arc::new(channel);
@@ -185,6 +186,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
     owner.steering_supported.store(supports_steering, Ordering::Relaxed);
     *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(caps.to_provider_capabilities());
+    owner.mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2),Ordering::Relaxed);
     owner.ready.store(true, Ordering::Release);
     let auth_methods = initialized.get("authMethods").filter(|v| v.is_array());
     if caps.can_auth_status() {
@@ -255,6 +257,8 @@ impl Host {
             .then(|| owner.steering_supported.load(Ordering::Relaxed))
     }
 
+    pub(crate) fn channel_mcp_transports(&self,profile:&str,session:Option<&str>,execution:Option<&str>)->Option<u8>{let channel=self.resolve_channel(profile,session,execution).ok()?;let owner=channel.native.as_ref()?;if !owner.ready.load(Ordering::Acquire)||*owner.stop.borrow(){return None}Some(owner.mcp_transports.load(Ordering::Relaxed))}
+
     pub(crate) fn channel_capabilities(
         &self,
         profile: &str,
@@ -294,7 +298,7 @@ impl Host {
             cwd: "/repo".to_owned(),
             ready: AtomicBool::new(true),
             steering_supported: AtomicBool::new(caps.supports_steer),
-            negotiated_capabilities: std::sync::Mutex::new(Some(caps)),
+            negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0),
             stop: stop_tx,
         });
         self.channels
@@ -451,7 +455,7 @@ impl Host {
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
             cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), stop,
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
         super::FixtureStdin(rx)
@@ -496,7 +500,7 @@ mod tests {
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0),
             stop,
         });
         let ch = Arc::new(ch);

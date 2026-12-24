@@ -606,6 +606,9 @@ internal suspend fun CodexSessionFacade.configuredMcpServersImpl(binding: RustCo
 internal suspend fun CodexSessionFacade.writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
         editing: Boolean = false, phonePreset: Boolean = false) : Result<Unit> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
+    writeMcpAtBinding(client,binding,name,value,editing,phonePreset,verify={if(threadId==null)checkMcpSettingsBinding(binding,expectedTarget)}).getOrThrow()
+}.onFailure { if(it is kotlinx.coroutines.CancellationException)throw it }
+internal suspend fun writeMcpAtBinding(client:CodexBridgeClient,binding:RustCodexRuntime.Binding?,name:String,value:JsonElement,editing:Boolean=false,phonePreset:Boolean=false,requireAbsent:Boolean=false,expectedExisting:JsonObject?=null,verify:()->Unit={}):Result<Unit> = runCatching {
     val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
         timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
     val user = response.a("layers").orEmpty().mapNotNull { it.obj() }.singleOrNull { layer ->
@@ -617,6 +620,8 @@ internal suspend fun CodexSessionFacade.writeMcp(name: String, value: JsonElemen
     val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
     val old = user.o("config").o("mcp_servers")?.get(name) as? JsonObject
     val effective = response.o("config").o("mcp_servers")?.get(name)
+    if(requireAbsent)check(old==null&&(effective==null||effective==JsonNull)){"Native MCP name collision"}
+    if(expectedExisting!=null)check(old==expectedExisting&&ai.antigem.data.agent.extensions.matchesMcpConfig(expectedExisting,effective as? JsonObject ?: error("Native MCP configuration changed"))){"Native MCP configuration changed"}
     if (phonePreset) {
         check(binding != null && !AuthPreferences.isRemoteEndpoint()) { "Local Codex required" }
         if (old != null) {
@@ -638,7 +643,7 @@ internal suspend fun CodexSessionFacade.writeMcp(name: String, value: JsonElemen
         check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
         value
     }
-    if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
+    verify()
     val result = client.rpc("config/batchWrite", buildJsonObject {
         put("filePath", file)
         put("expectedVersion", version)

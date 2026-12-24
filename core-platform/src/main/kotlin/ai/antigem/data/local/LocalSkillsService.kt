@@ -92,6 +92,7 @@ object LocalSkillsService {
             return@withContext null
         }
         val context = checkNotNull(app) { "Local skills service is not initialized" }
+        val profile = AgentPersistentStorage.configuredProfile(context)
         val runtime = RuntimeEnvironments.current(context)
         check(expectedRuntimeId == null || runtime.id == expectedRuntimeId) { "Skills 运行环境已切换，请刷新。" }
         val distro = RuntimeEnvironments.independentDistro(runtime)
@@ -107,17 +108,27 @@ object LocalSkillsService {
         val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
         try {
             val identity = homeIdentity(context, runtime)
+            if (distro != null) {
+                AgentPersistentStorage.prepareForLinuxLaunch(context, distro, profile)
+                check(prepareProfileAgentsSkills(context, distro, LinuxEnvironmentManager.rootfs(context, distro), profile) != null) {
+                    "Original native skills were preserved; the profile volume could not safely be prepared"
+                }
+            }
             val binding = PublicServiceBinding.acquire(context, "guest-skills-scope-v1", runtime.identity)
             val dirs = runtime.processEnvironmentDefaults()
                 .filterKeys { it in configKeys }.filterValues { it.isNotEmpty() }
             val payload = JSONObject(body)
                 .put("container", distro?.container.orEmpty()).put("termux", termux)
                 .put("home_identity", identity).put("config_dirs", JSONObject(dirs))
-                .put("operation", path.removePrefix("/"))
+                .put("profile", profile).put("operation", path.removePrefix("/"))
             fun call(data: JSONObject): JSONObject {
                 binding.requireCurrent()
-                return binding.call("/api/local/extensions/skills", data,
+                check(AgentPersistentStorage.configuredProfile(context) == profile) { "Skills profile changed; reopen settings" }
+                val result = binding.call("/api/local/extensions/skills", data,
                     if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
+                binding.requireCurrent()
+                check(AgentPersistentStorage.configuredProfile(context) == profile) { "Skills profile changed; reopen settings" }
+                return result
             }
             if (path in setOf("/inspect", "/install", "/update")) {
                 val source = if (path == "/update") {

@@ -282,7 +282,8 @@ impl SessionRuntime {
                         shutdown: self.shutdown.clone(),
                     }),
             )
-            .merge(auth.routes());
+            .merge(auth.routes())
+            .merge(crate::services::shared_mcp::routes(self.host_requests.clone()));
         if let Some(broker)=self.host_requests.as_ref(){routes.merge(broker.routes())}else{routes}
     }
 }

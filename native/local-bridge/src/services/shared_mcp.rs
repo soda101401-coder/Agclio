@@ -3,7 +3,7 @@ use axum::{
     extract::State,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get,post},
     Json, Router,
 };
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -24,7 +24,8 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024 - 4096;
 #[derive(Clone)]
 struct Catalog {
     path: PathBuf,
-    lock: Arc<Mutex<()>>,
+    lock: Arc<tokio::sync::Mutex<()>>,
+    broker: Option<crate::session_runtime::host_requests::HostRequests>,
 }
 
 #[derive(Deserialize)]
@@ -33,7 +34,7 @@ struct Update {
     catalog: Value,
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(broker:Option<crate::session_runtime::host_requests::HostRequests>) -> Router<S> {
     let Some(path) = std::env::var_os("AGCLIO_SHARED_MCP_CATALOG").map(PathBuf::from) else {
         return Router::new();
     };
@@ -42,8 +43,14 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     }
     Router::new()
         .route("/api/local/shared-mcp/catalog", get(read).post(write))
-        .with_state(Catalog { path, lock: Arc::new(Mutex::new(())) })
+        .route("/api/local/shared-mcp/change",post(ops::change))
+        .route("/api/local/shared-mcp/native",post(ops::native_assignment))
+        .with_state(Catalog { path, lock:Arc::new(tokio::sync::Mutex::new(())),broker })
 }
+
+#[path="shared_mcp_ops.rs"]
+mod ops;
+pub(crate) use ops::{assigned_acp,merge_acp_servers,validate_revealed_acp};
 
 fn revision(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
@@ -82,7 +89,7 @@ fn valid_transport(item: &Value) -> bool {
             return false;
         }
         if !base64::engine::general_purpose::STANDARD.decode(encoded).is_ok_and(|bytes|
-            bytes.len() >= 29 && bytes[0] == 1) { return false; }
+            bytes.len() >= 29 && matches!(bytes[0],1|2)) { return false; }
     }
     if url.trim().is_empty() {
         return command.and_then(|a| a.first()).and_then(Value::as_str)
@@ -147,7 +154,7 @@ fn load(path: &Path) -> io::Result<(Value, String)> {
 }
 
 fn store(path: &Path, update: Update) -> io::Result<Option<String>> {
-    let (_, current) = load(path)?;
+    let (previous, current) = load(path)?;
     if current != update.revision { return Ok(None); }
     validate(&update.catalog)?;
     // Legacy plaintext can be read for migration, but new writes must protect
@@ -155,6 +162,17 @@ fn store(path: &Path, update: Update) -> io::Result<Option<String>> {
     if update.catalog.as_array().is_some_and(|items| items.iter().any(|item|
         ["headers", "env"].iter().any(|key| item.get(*key).and_then(Value::as_object).is_some_and(|m| !m.is_empty())))) {
         return Err(io::Error::other("Shared MCP credentials require Android encryption"));
+    }
+    // The old credential envelope only bound record ID + transport kind. Never allow it
+    // to be retargeted to a different URL/argv. v2 Android AAD also binds that source.
+    use base64::Engine as _;
+    for item in update.catalog.as_array().into_iter().flatten(){
+        if let Some(encoded)=item["credential_v1"].as_str(){
+            if base64::engine::general_purpose::STANDARD.decode(encoded).is_ok_and(|v|v.first()==Some(&1)){
+                let prior=previous.as_array().into_iter().flatten().find(|old|old["id"]==item["id"]&&old["credential_v1"]==item["credential_v1"]);
+                if !prior.is_some_and(|old|["name","url","command"].iter().all(|k|old.get(*k)==item.get(*k))){return Err(io::Error::other("Legacy MCP credentials must be resealed for changed target"));}
+            }
+        }
     }
     let bytes = serde_json::to_vec(&update.catalog).map_err(io::Error::other)?;
     if bytes.len() as u64 > MAX_BYTES { return Err(io::Error::other("Catalog too large")); }
@@ -183,8 +201,8 @@ fn failure(status: StatusCode, message: &str) -> Response {
 }
 
 async fn read(State(state): State<Catalog>) -> Response {
+    let _lock=state.lock.clone().lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
-        let _lock = state.lock.lock().map_err(|_| "Catalog lock failed")?;
         load(&state.path).map_err(|_| "Cannot read existing shared MCP catalog")
     })
     .await;
@@ -195,8 +213,11 @@ async fn read(State(state): State<Catalog>) -> Response {
     }
 }
 async fn write(State(state): State<Catalog>, Json(update): Json<Update>) -> Response {
+    let _lock=state.lock.clone().lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
-        let _lock = state.lock.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Catalog lock failed"))?;
+        let (old,rev)=load(&state.path).map_err(|_|(StatusCode::INTERNAL_SERVER_ERROR,"Cannot read MCP catalog"))?;
+        if rev!=update.revision{return Err((StatusCode::CONFLICT,"Shared MCP catalog changed; reload before editing"));}
+        if !ops::credential_migration_only(&old,&update.catalog){return Err((StatusCode::BAD_REQUEST,"Use typed shared MCP catalog operations"));}
         match store(&state.path, update) {
             Ok(Some(revision)) => Ok(revision),
             Ok(None) => Err((StatusCode::CONFLICT, "Shared MCP catalog changed; reload before editing")),
@@ -249,7 +270,7 @@ mod tests {
         let mut next = legacy;
         next[0]["env"] = json!({});
         let mut envelope = vec![0u8; 29];
-        envelope[0] = 1;
+        envelope[0] = 2;
         next[0]["credential_v1"] = json!(base64::engine::general_purpose::STANDARD.encode(envelope));
         assert!(store(&path, Update { revision: rev, catalog: next.clone() }).unwrap().is_some());
         assert_eq!(load(&path).unwrap().0, next);

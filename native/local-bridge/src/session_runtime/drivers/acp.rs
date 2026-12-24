@@ -86,6 +86,20 @@ impl AcpDriver {
         Ok(registry.providers.into_iter().find(|config| config.id == provider && config.enabled && config.detected_runtime_id.as_deref().is_none_or(|id| id == runtime_id)).map(|config| config.mcp_servers).unwrap_or_default())
     }
 
+    async fn shared_mcp_servers(&self,ctx:&DriverContext,params:&Value,provider:Option<&str>,runtime:Option<&str>,session:Option<&str>,execution:Option<&str>)->Result<Vec<Value>,DriverError>{
+        let existing=self.configured_mcp_servers(params,provider,runtime)?;
+        let (Some(runtime),Some(_))=(runtime,provider)else{return Ok(existing)};
+        let defs=crate::services::shared_mcp::assigned_acp(&ctx.profile,runtime).map_err(|_|DriverError::unavailable("Shared MCP catalog unavailable"))?;
+        if defs.is_empty(){return Ok(existing)}
+        let caps=self.require_host()?.channel_mcp_transports(&ctx.profile,session,execution).ok_or_else(||DriverError::unavailable("ACP native MCP capabilities not negotiated"))?;
+        let revealed=if defs.iter().any(|d|d.get("credential_v1").is_some()){
+            let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Acp,profile:ctx.profile.clone(),runtime_id:Some(runtime.to_owned()),conversation_id:session.map(str::to_owned),kind:"sharedMcpCredentials".into(),intent:json!({"definitions":defs})}).await?;
+            receipt["definitions"].as_array().cloned().ok_or_else(||DriverError::unavailable("Shared MCP credential receipt incomplete"))?
+        }else{defs.clone()};
+        crate::services::shared_mcp::validate_revealed_acp(&defs,&revealed).map_err(|_|DriverError::conflict("Shared MCP credential receipt changed"))?;
+        if crate::services::shared_mcp::assigned_acp(&ctx.profile,runtime).map_err(|_|DriverError::unavailable("Shared MCP catalog unavailable"))?!=defs{return Err(DriverError::conflict("Shared MCP assignment changed; retry before opening session"));}
+        Ok(crate::services::shared_mcp::merge_acp_servers(existing,&revealed,caps))
+    }
     fn parse_initial_config(params: &Value) -> Result<Vec<AcpInitialConfigValue>, DriverError> {
         let Some(items) = params["configOptions"].as_array() else {
             return Ok(Vec::new());
@@ -516,7 +530,7 @@ impl ProviderDriver for AcpDriver {
             } else if process.is_none() {
                 return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
             }
-            let mcp_servers = self.configured_mcp_servers(&params, provider_id, runtime_id)?;
+            let mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
             let (exec_id, result) = host
@@ -600,10 +614,10 @@ impl ProviderDriver for AcpDriver {
             }
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
             let initial_config = Self::parse_initial_config(&params)?;
-            let mcp_servers = self.configured_mcp_servers(&params, ext.and_then(|e| e["acpProvider"].as_str()), ext.and_then(|e| e["runtimeId"].as_str()))?;
             let mut resumed_live = false;
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
                 let exec_hint = requested_exec;
+                let mcp_servers=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
                 let load_frame = encode_session_setup(
                     1, "session/load", cwd, mcp_servers.clone(), Some(&key.conversation_id), metadata.clone(), &initial_config,
                 ).map_err(|e| DriverError::bad_request(e.to_string()))?;
@@ -952,7 +966,7 @@ impl ProviderDriver for AcpDriver {
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).or_else(|| ext.as_ref().and_then(|e|e["cwd"].as_str()).filter(|s| !s.is_empty())).unwrap_or("/");
             let provider_id=ext.as_ref().and_then(|e|e["acpProvider"].as_str());
             let runtime_id=ext.as_ref().and_then(|e|e["runtimeId"].as_str());
-            let mcp_servers = self.configured_mcp_servers(&params, provider_id, runtime_id)?;
+            let mcp_servers=self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,Some(&key.conversation_id),ctx.instance_id.as_deref()).await?;
             let metadata = match params["agyForkStep"].as_str().filter(|s| !s.is_empty()) {
                 Some(step) => Some(agy_fork_metadata(step).map_err(|e| DriverError::bad_request(e.to_string()))?),
                 None => params.get("_meta").cloned(),

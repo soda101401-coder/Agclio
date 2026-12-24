@@ -64,6 +64,8 @@ internal object AndroidCliHost {
                 }
                 else -> error("Unsupported platform capability")
             }
+            "sharedMcpCredentials"->{check(provider=="acp");result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
+            "sharedMcpNative"->result.put("observation",ai.antigem.data.agent.extensions.executeSharedMcpNative(app,runtime,profile,provider,intent,::current))
             "controlCatalog", "authStatus", "authAction" -> {
                 check(provider == "claude") { "Provider owns its native operation" }
                 val op = intent.string("operation") ?: if (kind == "authStatus") "status" else "info"

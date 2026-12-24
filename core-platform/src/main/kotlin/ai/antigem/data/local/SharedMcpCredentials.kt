@@ -47,8 +47,13 @@ internal object SharedMcpCredentials {
     private fun field(record: JSONObject): String =
         if (record.optString("url").isNotBlank()) "headers" else "env"
 
-    private fun aad(record: JSONObject): ByteArray =
-        ("Agclio shared MCP v1|" + id(record) + "|" + field(record)).toByteArray(Charsets.UTF_8)
+    private fun aad(record:JSONObject,version:Int):ByteArray{
+        val prefix="Agclio shared MCP v$version|"+id(record)+"|"+field(record)
+        if(version==1)return prefix.toByteArray(Charsets.UTF_8)
+        val source=if(field(record)=="headers")JSONArray().put(record.getString("url"))else record.getJSONArray("command")
+        return (prefix+"|"+source.toString()).toByteArray(Charsets.UTF_8)
+    }
+    fun needsUpgrade(array:JSONArray):Boolean=records(array).any{it.has(FIELD)&&Base64.decode(it.getString(FIELD),Base64.NO_WRAP).firstOrNull()==1.toByte()}
 
     private fun records(array: JSONArray): Sequence<JSONObject> =
         (0 until array.length()).asSequence().map { array.getJSONObject(it) }
@@ -69,10 +74,10 @@ internal object SharedMcpCredentials {
             val payload = record.get(FIELD) as? String ?: error("Invalid MCP credential envelope")
             require(payload.length <= MAX_BYTES)
             val bytes = Base64.decode(payload, Base64.NO_WRAP)
-            require(bytes.size in 29..MAX_BYTES && bytes[0] == 1.toByte()) { "Invalid MCP credential envelope" }
+            require(bytes.size in 29..MAX_BYTES && bytes[0] in byteArrayOf(1,2)) { "Invalid MCP credential envelope" }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
-            cipher.updateAAD(aad(record))
+            cipher.updateAAD(aad(record,bytes[0].toInt()))
             val decoded = JSONObject(cipher.doFinal(bytes.copyOfRange(13, bytes.size)).toString(Charsets.UTF_8))
             require(decoded.length() > 0 && decoded.keys().asSequence().all { decoded.get(it) is String }) {
                 "Invalid decrypted MCP credential fields"
@@ -95,9 +100,9 @@ internal object SharedMcpCredentials {
             if (values.length() == 0) continue
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key(!requireExistingKey))
-            cipher.updateAAD(aad(record))
+            cipher.updateAAD(aad(record,2))
             check(cipher.iv.size == 12)
-            val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(values.toString().toByteArray(Charsets.UTF_8))
+            val bytes = byteArrayOf(2) + cipher.iv + cipher.doFinal(values.toString().toByteArray(Charsets.UTF_8))
             record.put(FIELD, Base64.encodeToString(bytes, Base64.NO_WRAP))
             record.put(active, JSONObject())
         }
