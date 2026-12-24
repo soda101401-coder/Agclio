@@ -73,7 +73,7 @@ object UnifiedHistorySync {
         // A native history read may have populated the Rust mirror while loading.
         // The explicit import must not replace an already present authoritative row.
         if (!legacyOnly) {
-            val existing = UnifiedConversationStore.get(conversation.id, scope = historyScope)
+            val existing = UnifiedConversationStore.get(conversation.id, scope = historyScope, provider = UnifiedConversationStore.providerFor(conversation))
             if (existing.isSuccess) return canWrite()
             if (!UnifiedConversationStore.isMissing(existing.exceptionOrNull()) || !canWrite()) return false
         }
@@ -101,6 +101,7 @@ object UnifiedHistorySync {
             messages = normalized,
             scope = historyScope,
             onlyIfMissing = !legacyOnly,
+            provider = UnifiedConversationStore.providerFor(conversation),
         ).isSuccess
         // Modern Rust sessions already own the catalog; only legacy execution writes a row.
         if (ok && catalogScope != null && canWrite() && source.ownsLegacyConversationHistory(conversation)) {

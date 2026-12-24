@@ -83,6 +83,7 @@ impl SessionSync {
 
         let row = ConversationCatalogRow {
             id: id.clone(),
+            provider:Some(snapshot.key.provider),
             title: title.clone(),
             primary_agent: primary_agent.clone(),
             acp_provider,
@@ -117,6 +118,7 @@ impl SessionSync {
             let _ = unified_history::sync_thread_snapshot(
                 &self.home_dir,
                 profile,
+                snapshot.key.provider,
                 id.clone(),
                 title,
                 history_agent,
@@ -134,6 +136,7 @@ impl SessionSync {
             let _ = usage_ledger::sync_session_usage(
                 &self.home_dir,
                 profile,
+                snapshot.key.provider,
                 id,
                 snapshot.usage.input_tokens,
                 snapshot.usage.output_tokens,
@@ -147,6 +150,7 @@ impl SessionSync {
         let _ = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
+            key.provider,
             key.conversation_id.clone(),
             ConversationMutation::Rename {
                 title: title.to_owned(),
@@ -158,6 +162,7 @@ impl SessionSync {
         let _ = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
+            key.provider,
             key.conversation_id.clone(),
             ConversationMutation::Archive { archived },
         );
@@ -167,12 +172,14 @@ impl SessionSync {
         let _ = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
+            key.provider,
             key.conversation_id.clone(),
             ConversationMutation::Delete,
         );
         let _ = unified_history::delete_thread_by_id(
             &self.home_dir,
             &key.profile,
+            key.provider,
             &key.conversation_id,
         );
     }

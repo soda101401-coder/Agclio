@@ -3,6 +3,17 @@
 use super::*;
 
 impl ProviderDriver for AgyDriver {
+    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(async move {
+            if key.profile!=ctx.profile || key.provider!=ProviderId::Agy || self.persisted_binding(key).is_none(){return Err(DriverError::conflict("Team AGY session is not published"));}
+            let mut wanted=ctx.clone();if let Some(runtime)=ctx.runtime_selection(){wanted.runtime_id=Some(runtime.to_owned());}
+            let target=self.resolve_session_target(&wanted,key,&json!({}),false).await?;
+            let (runtime,generation)=target.runtime_binding.ok_or_else(||DriverError::conflict("Team AGY owner is not live"))?;
+            if ctx.team_generation!=Some(generation) {return Err(DriverError::conflict("Team AGY generation changed"));}
+            let mut scoped=wanted;scoped.runtime_id=Some(runtime);scoped.team_generation=Some(generation);Ok(scoped)
+        })
+    }
+
     fn id(&self) -> ProviderId {
         ProviderId::Agy
     }
@@ -75,6 +86,7 @@ impl ProviderDriver for AgyDriver {
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
         Box::pin(async move{
             use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
+            let scoped=self.ready_catalog_context(ctx).await?;let ctx=&scoped;
             let key=SessionKey {profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
             let target=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
             let raw=self.rpc(&target,"GetAuthStatus",&json!({}),DEFAULT_RPC_TIMEOUT).await?;
@@ -98,8 +110,20 @@ impl ProviderDriver for AgyDriver {
         })
     }
 
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,_params:Value)->BoxFuture<'a,Result<Value,DriverError>>{
+        Box::pin(async move{
+            let action=match action{"login"|"loginStart"|"login-start"|"login_start"=>"login","logout"=>"logout","status"|"loginStatus"|"login-state"|"login_state"=>return serde_json::to_value(self.probe_auth(ctx).await?).map_err(|_|DriverError::internal("Cannot encode AGY auth status")),_=>return Err(DriverError::not_implemented("AGY authentication is cancelled by closing its native auth stream"))};
+            let scoped=self.ready_catalog_context(ctx).await?;
+            let key=SessionKey{profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
+            let target=self.resolve_catalog_target(&scoped,&key,&json!({})).await?;
+            let runtime=target.runtime_binding.as_ref().map(|(id,_)|id).ok_or_else(||DriverError::unavailable("AGY auth runtime missing"))?;
+            Ok(json!({"executionMode":"nativeInteractiveStream","streamPath":"/api/v2/auth/stream","provider":"agy","profile":ctx.profile,"runtimeId":runtime,"action":action}))
+        })
+    }
+
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {
+            let scoped=if key.is_none(){self.ready_catalog_context(ctx).await?}else{ctx.clone()};let ctx=&scoped;
             let catalog_key=SessionKey { profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-catalog".into() };
             let target=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
             let models=self.rpc(&target,"GetAvailableModels",&json!({"forceRefresh":false}),DEFAULT_RPC_TIMEOUT).await?;
@@ -156,6 +180,7 @@ impl ProviderDriver for AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let scoped=self.ready_creation_context(ctx,&params).await?;let ctx=&scoped;
             let target = self.resolve_target(ctx, &params).await?;
             let (requested_id, req_body) = build_start_cascade_request(&params);
             let resp = self
@@ -195,6 +220,7 @@ impl ProviderDriver for AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let scoped=self.ready_session_context(ctx,key,&params).await?;let ctx=&scoped;
             let target = self.resolve_session_target(ctx, key, &params, true).await?;
             let mut req = Map::new();
             req.insert("cascadeId".to_owned(), json!(key.conversation_id));
@@ -250,7 +276,8 @@ impl ProviderDriver for AgyDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            if let Some((runtime, generation)) = self.persisted_binding(key) {
+            let scoped=self.ready_session_context(ctx,key,&params).await?;let ctx=&scoped;
+            if !ctx.team_dispatch { if let Some((runtime, generation)) = self.persisted_binding(key) {
                 if params["generation"].is_null() && params["runtimeId"].as_str().is_none_or(|requested| requested == runtime) {
                     let binding = json!({ "runtimeId": runtime });
                     let target = self.resolve_session_target(ctx, key, &binding, true).await?;
@@ -258,7 +285,7 @@ impl ProviderDriver for AgyDriver {
                         self.resume_session(ctx, key, binding).await?;
                     }
                 }
-            }
+            } }
             let target = self.resolve_session_target(ctx, key, &params, false).await?;
             let mut params = params;
             if params["queued"].is_null() && params["deliveryStrategy"].is_null()

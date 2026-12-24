@@ -138,6 +138,8 @@ class CodexBridgeClient(
     }
 
     private val draftEnvironments = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal var projectedRuntimeId: (String)->String? = { null }
+    private fun scopedThreadKey(threadId:String):String = "${context?.let { ai.antigem.data.local.AgentPersistentStorage.activeProfile(it) } ?: "default"}:$threadId"
 
     internal fun pinDraftRuntime(threadId: String) {
         if (AuthPreferences.isRemoteEndpoint()) return
@@ -149,15 +151,16 @@ class CodexBridgeClient(
 
     internal fun runtimeIdForThread(threadId: String?): String? =
         if (threadId == null || AuthPreferences.isRemoteEndpoint()) null
-        else draftEnvironments[threadId] ?: threadEnvironments?.getString(threadId, null)
+        else draftEnvironments[threadId] ?: projectedRuntimeId(threadId) ?: threadEnvironments?.getString(scopedThreadKey(threadId), null)
 
     internal fun rememberThreadBinding(threadId: String, binding: RustCodexRuntime.Binding?) {
         if (binding == null || AuthPreferences.isRemoteEndpoint()) return
         val targetId = binding.runtime.identity.id
+        if (projectedRuntimeId(threadId) != null) return
         val prior = runtimeIdForThread(threadId)
         if (prior == null || (prior != targetId && draftEnvironments[threadId] == null &&
                 ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(prior, targetId))) {
-            threadEnvironments?.edit()?.putString(threadId, targetId)?.apply()
+            threadEnvironments?.edit()?.putString(scopedThreadKey(threadId), targetId)?.apply()
         }
     }
 
@@ -174,21 +177,18 @@ class CodexBridgeClient(
                 throw cancelled
             } catch (_: Exception) { false }
         }
-        val candidates = RustCodexRuntime.activeBindings(app)
+        val profile=ai.antigem.data.local.AgentPersistentStorage.activeProfile(app)
+        val candidates = RustCodexRuntime.activeBindings(app).filter { it.profile==profile }
         val matches = candidates.filter { contains(it) }.toMutableList()
         val selected = ai.antigem.data.local.RuntimeEnvironments.current(app).id
-        if (matches.isEmpty() && candidates.none { it.runtime.id == selected }) {
-            val current = try {
-                RustCodexRuntime.bindForRuntime(app, selected)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) { null }
-            if (current != null && contains(current)) matches.add(current)
+        val legacyHint=threadEnvironments?.getString(threadId,null)
+        val targets=listOfNotNull(legacyHint,selected).distinct()
+        if(matches.isEmpty())for (wanted in targets.filter { id->candidates.none { it.runtime.id==id } }){
+            val current=try{RustCodexRuntime.bindForRuntime(app,wanted)}catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}catch(_:Exception){null}
+            if(current!=null && current.profile==profile && contains(current))matches.add(current)
+            if(matches.isNotEmpty())break
         }
-        val match = matches.singleOrNull() ?: if (matches.size > 1 &&
-            matches.all { ai.antigem.data.local.AgentPersistentStorage.isIndependentLinuxRuntimeId(it.runtime.id) }) {
-            matches.firstOrNull { it.runtime.id == selected } ?: matches.first()
-        } else error(if (matches.isEmpty())
+        val match = matches.singleOrNull() ?: error(if (matches.isEmpty())
             "未在当前及已连接的 Codex 环境中找到此会话，请打开原运行环境后重试。"
             else "多个 Codex 环境包含相同会话，无法确认唯一归属。")
         rememberThreadBinding(threadId, match)
@@ -202,16 +202,10 @@ class CodexBridgeClient(
         if (threadId == null) return directOrRequireInstalled()
         if (threadId.startsWith("codex-new-")) return bindForNewSession(threadId)
         val app = checkNotNull(context)
-        val runtimeId = runtimeIdForThread(threadId) ?: return discoverThreadBinding(threadId)
-        val currentId = ai.antigem.data.local.RuntimeEnvironments.current(app).id
-        val adoptable = runtimeId != currentId &&
-            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, currentId)
-        if (adoptable && RustCodexRuntime.activeBindings(app).none { it.runtime.id == runtimeId }) {
-            RustCodexRuntime.bindForRuntime(app, currentId)?.let { adopted ->
-                rememberThreadBinding(threadId, adopted)
-                return adopted
-            }
+        projectedRuntimeId(threadId)?.let { original ->
+            return checkNotNull(RustCodexRuntime.bindForRuntime(app,original)) { "Codex 原运行环境不可用。" }
         }
+        val runtimeId = runtimeIdForThread(threadId) ?: return discoverThreadBinding(threadId)
         return checkNotNull(RustCodexRuntime.bindForRuntime(app, runtimeId)) {
             "此会话所属的 Codex 环境不可用：$runtimeId"
         }
@@ -334,7 +328,6 @@ class CodexBridgeClient(
             ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, binding.runtime.identity.id)) {
             "Codex 会话所属的运行环境与请求绑定不一致。"
         }
-        if (threadId != null && binding != null) rememberThreadBinding(threadId, binding)
         val route = binding ?: when {
             threadId != null -> captureLocalBinding(threadId)
             method == "thread/start" -> bindForNewSession()
@@ -394,7 +387,7 @@ class CodexBridgeClient(
                 outer
             }
         }
-        if (method == "thread/start" || method == "thread/fork") {
+        if (method == "thread/start" || method == "thread/fork" || method == "thread/read" || method == "thread/resume") {
             envelope.result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
         }
         envelope

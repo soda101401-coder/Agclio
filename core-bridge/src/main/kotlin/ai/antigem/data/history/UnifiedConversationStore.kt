@@ -4,6 +4,7 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -96,9 +97,17 @@ object UnifiedConversationStore {
         val title: String,
         val sourceAgent: String,
         val context: String,
+        val nativeId: String? = null,
+        val nativeProvider: String? = null,
     )
 
     fun storageScope(): String = RustPublicServices.sharedMemoryScope()
+
+    fun providerFor(conversation: Conversation): String = when {
+        conversation.paseo -> "paseo"
+        !conversation.acpProvider.isNullOrBlank() -> "acp"
+        else -> conversation.agent.name.lowercase()
+    }
 
     private val baseUrl: String
         get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/conversations"
@@ -155,8 +164,9 @@ object UnifiedConversationStore {
     suspend fun get(
         id: String,
         scope: String = storageScope(),
+        provider: String? = null,
     ): Result<UnifiedThread> =
-        call(requestBuilder("/get?id=${enc(id)}", scope).get().build()).mapCatching { obj ->
+        call(requestBuilder("/get?id=${enc(id)}" + (provider?.let { "&provider=${enc(it)}" } ?: ""), scope).get().build()).mapCatching { obj ->
             val el = obj["thread"] ?: error("Missing thread payload")
             json.decodeFromJsonElement(el)
         }
@@ -172,6 +182,7 @@ object UnifiedConversationStore {
         messages: List<UnifiedMessage>,
         scope: String = storageScope(),
         onlyIfMissing: Boolean = false,
+        provider: String? = null,
     ): Result<UnifiedThreadSummary> {
         val bindingsObj = JSONObject()
         engineBindings.forEach { (k, v) ->
@@ -199,6 +210,7 @@ object UnifiedConversationStore {
             .put("engine_bindings", bindingsObj)
             .put("messages", messagesArr)
             .put("only_if_missing", onlyIfMissing)
+        provider?.let { body.put("provider", it) }
         return call(
             requestBuilder("/upsert", scope)
                 .post(body.toString().toRequestBody(jsonType))
@@ -220,6 +232,7 @@ object UnifiedConversationStore {
         maxMessages: Int = 12,
         maxChars: Int = 12_000,
         scope: String = storageScope(),
+        provider: String? = null,
     ): Result<HandoffContext> {
         val body = JSONObject()
             .put("id", id)
@@ -227,6 +240,7 @@ object UnifiedConversationStore {
             .put("mode", mode)
             .put("max_messages", maxMessages)
             .put("max_chars", maxChars)
+        provider?.let { body.put("provider", it) }
         return call(
             requestBuilder("/handoff", scope)
                 .post(body.toString().toRequestBody(jsonType))
@@ -237,6 +251,8 @@ object UnifiedConversationStore {
                 title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 sourceAgent = obj["source_agent"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 context = obj["context"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                nativeId = obj["native_id"]?.jsonPrimitive?.contentOrNull,
+                nativeProvider = obj["native_provider"]?.jsonPrimitive?.contentOrNull,
             )
         }
     }

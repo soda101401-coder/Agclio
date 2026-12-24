@@ -26,6 +26,7 @@ pub mod mcp_memory;
 mod mcp_protocol;
 pub mod mcp_team;
 pub mod team_control;
+pub(crate) mod attachment_resources;
 pub(crate) mod shared_mcp;
 pub(crate) mod skills_catalog;
 pub mod projects;

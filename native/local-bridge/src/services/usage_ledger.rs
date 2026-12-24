@@ -21,6 +21,9 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
+use crate::session_runtime::types::ProviderId;
+use sha2::{Digest,Sha256};
+static USAGE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -79,6 +82,8 @@ pub struct ContextCompactionRecord {
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummary {
     pub conversation_id: String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub provider: Option<ProviderId>,
     #[serde(default)]
     pub total_input_tokens: u64,
     #[serde(default)]
@@ -110,6 +115,7 @@ impl UsageSummary {
     fn empty(conversation_id: String) -> Self {
         Self {
             conversation_id,
+            provider:None,
             total_input_tokens: 0,
             total_output_tokens: 0,
             total_reasoning_tokens: 0,
@@ -146,6 +152,8 @@ impl UsageSummary {
 #[serde(rename_all = "camelCase")]
 struct RecordUsageRequest {
     conversation_id: String,
+    #[serde(default)]
+    provider:Option<ProviderId>,
     /// `"add"` (default), `"prefer_larger_totals"`, or `"replace"`
     #[serde(default)]
     mode: Option<String>,
@@ -184,6 +192,7 @@ struct RecordUsageRequest {
 pub(crate) fn sync_session_usage(
     home_dir: &Path,
     profile: &str,
+    provider:ProviderId,
     conversation_id: String,
     input_tokens: u64,
     output_tokens: u64,
@@ -195,6 +204,7 @@ pub(crate) fn sync_session_usage(
         &dir,
         RecordUsageRequest {
             conversation_id,
+            provider:Some(provider),
             mode: Some("prefer_larger_totals".to_owned()),
             model_id: None,
             fallback_model_id: None,
@@ -237,6 +247,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
 }
 
 fn resolve_ledger_dir(base: &Path, profile: &str) -> io::Result<PathBuf> {
+    if !super::mcp_memory::persistence_scope::shared_profile(profile){return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid ledger profile"));}
     let root = base
         .canonicalize()
         .unwrap_or_else(|_| base.to_path_buf())
@@ -274,6 +285,14 @@ fn conversation_file_key(id: &str) -> io::Result<String> {
     Ok(format!("{safe_prefix}-{hash:016x}.json"))
 }
 
+fn scoped_usage_key(id:&str,provider:Option<ProviderId>)->io::Result<String>{
+    let legacy=conversation_file_key(id)?; let Some(provider)=provider else{return Ok(legacy)};
+    let digest=Sha256::digest(format!("{}\0{}",provider.as_str(),id.trim()).as_bytes());
+    Ok(format!("session-v2-{}.json",hex::encode(digest)))
+}
+fn usage_native_provider(query:&HashMap<String,String>)->io::Result<Option<ProviderId>>{
+    query.get("provider").map(|p|ProviderId::parse(p).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"invalid usage provider"))).transpose()
+}
 fn read_summary_file(path: &Path) -> io::Result<Option<UsageSummary>> {
     match fs::read(path) {
         Ok(bytes) => {
@@ -447,10 +466,15 @@ fn apply_prefer_larger_totals(summary: &mut UsageSummary, req: &RecordUsageReque
 }
 
 fn record_usage_in_dir(dir: &Path, req: RecordUsageRequest) -> io::Result<UsageSummary> {
-    let conversation_id = req.conversation_id.trim().to_owned();
-    let path = dir.join(conversation_file_key(&conversation_id)?);
-    let mut summary = read_summary_file(&path)?
-        .unwrap_or_else(|| UsageSummary::empty(conversation_id.clone()));
+    let _guard=USAGE_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let conversation_id=req.conversation_id.trim().to_owned();
+    let provider=req.provider;
+    let path=dir.join(scoped_usage_key(&conversation_id,provider)?);
+    if provider.is_none() && list_summaries_in_dir(dir)?.iter().any(|s|s.conversation_id==conversation_id && s.provider.is_some()){
+        return Err(io::Error::new(io::ErrorKind::InvalidInput,"native usage record requires provider"));
+    }
+    let mut summary=read_summary_file(&path)?.unwrap_or_else(||{let mut s=UsageSummary::empty(conversation_id.clone());s.provider=provider;s});
+    if summary.conversation_id!=conversation_id || summary.provider!=provider{return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}
 
     let mode = req.mode.as_deref().unwrap_or("add").trim();
     match mode {
@@ -536,11 +560,11 @@ async fn list_usage(
     .unwrap_or_else(|e| Err(io::Error::other(e)));
 
     match outcome {
-        Ok(summaries) => (
-            StatusCode::OK,
-            Json(json!({ "success": true, "summaries": summaries })),
-        )
-            .into_response(),
+        Ok(summaries) => {
+            let scoped:std::collections::HashSet<_>=summaries.iter().filter(|s|s.provider.is_some()).map(|s|s.conversation_id.clone()).collect();
+            let (legacy,active):(Vec<_>,Vec<_>)=summaries.into_iter().partition(|s|s.provider.is_none()&&scoped.contains(&s.conversation_id));
+            (StatusCode::OK,Json(json!({"success":true,"summaries":active,"legacySummaries":legacy}))).into_response()
+        },
         Err(e) => reply_err(e),
     }
 }
@@ -569,14 +593,22 @@ async fn get_usage(
         }
     };
 
+    let provider=match usage_native_provider(&query){Ok(p)=>p,Err(e)=>return reply_err(e)};
+    let legacy=query.get("legacy").is_some_and(|v|v=="true");
     let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
     let cache = state.cache.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Option<UsageSummary>> {
         let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
-        let key = conversation_file_key(&conversation_id)?;
-        Ok(cache.read(&dir.join(key))?.as_deref().cloned())
+        if provider.is_none() && !legacy{
+            let mut matches=list_summaries_in_dir(&dir)?.into_iter().filter(|s|s.conversation_id==conversation_id);
+            let first=matches.next(); if matches.next().is_some(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"ambiguous usage; select provider or legacy"));}return Ok(first)
+        }
+        let key=scoped_usage_key(&conversation_id,provider)?;
+        let result=cache.read(&dir.join(key))?.as_deref().cloned();
+        if result.as_ref().is_some_and(|s|s.conversation_id!=conversation_id||s.provider!=provider){return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}
+        Ok(result)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
@@ -651,12 +683,15 @@ async fn delete_usage(
         }
     };
 
+    let provider=match usage_native_provider(&query){Ok(p)=>p,Err(e)=>return reply_err(e)};
     let _guard = state.locks.for_profile(&profile).write_owned().await;
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<bool> {
         let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
-        let path = dir.join(conversation_file_key(&conversation_id)?);
+        let _disk_guard=USAGE_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        let path=dir.join(scoped_usage_key(&conversation_id,provider)?);
+        if let Some(s)=read_summary_file(&path)?{if s.conversation_id!=conversation_id||s.provider!=provider{return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}}
         match fs::remove_file(&path) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -683,6 +718,7 @@ mod tests {
     fn base_req(conversation_id: &str) -> RecordUsageRequest {
         RecordUsageRequest {
             conversation_id: conversation_id.to_owned(),
+            provider:None,
             mode: None,
             model_id: None,
             fallback_model_id: None,
@@ -700,6 +736,17 @@ mod tests {
             compaction_records: None,
             model_records: None,
         }
+    }
+
+    #[test]
+    fn native_usage_same_id_never_overwrites_other_provider_or_unowned_legacy(){
+        let home=tempfile::tempdir().unwrap();let dir=resolve_ledger_dir(home.path(),"default").unwrap();
+        let mut old=base_req("same");old.input_tokens=7;record_usage_in_dir(&dir,old).unwrap();
+        sync_session_usage(home.path(),"default",ProviderId::Codex,"same".into(),100,4,0,10).unwrap();
+        sync_session_usage(home.path(),"default",ProviderId::Claude,"same".into(),200,5,0,10).unwrap();
+        let records=list_summaries_in_dir(&dir).unwrap();assert_eq!(records.len(),3);
+        for (provider,count) in [(None,7),(Some(ProviderId::Codex),100),(Some(ProviderId::Claude),200)]{assert_eq!(records.iter().find(|r|r.provider==provider).unwrap().total_input_tokens,count);}
+        assert!(record_usage_in_dir(&dir,base_req("same")).is_err());
     }
 
     #[test]

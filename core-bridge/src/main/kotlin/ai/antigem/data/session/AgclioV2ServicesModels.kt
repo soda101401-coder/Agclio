@@ -255,6 +255,7 @@ data class PaseoV2ConfigUpdateRequest(
     val clearPassword: Boolean? = null,
     val localCredential: String? = null,
     val clearLocalCredential: Boolean? = null,
+    val importAndroidLegacy: Boolean? = null,
 )
 
 @Serializable

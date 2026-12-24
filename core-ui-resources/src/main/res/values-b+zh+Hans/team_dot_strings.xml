@@ -309,4 +309,5 @@
     <string name="team_dot_schedule_saved">已创建「%1$s」。下次运行：%2$s。可在「定时任务」里管理。</string>
     <string name="team_dot_schedule_queued">首次执行已排队。</string>
     <string name="team_dot_schedule_save_failed">保存失败。请检查本机运行环境、Agent 账号和工作目录后再试。</string>
+    <string name="team_dot_approval_native_required">请在原生会话中处理实际权限请求。</string>
 </resources>

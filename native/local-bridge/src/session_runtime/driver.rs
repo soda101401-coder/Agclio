@@ -109,9 +109,18 @@ pub struct DriverContext {
     pub instance_id: Option<String>,
     // Public, logical host runtime selection, not proof of an executing process.
     pub runtime_id: Option<String>,
+    pub(crate) host_requests: Option<super::host_requests::HostRequests>,
+    // Private Team admission scope. Never inferred from ordinary public requests.
+    pub(crate) team_dispatch: bool,
+    pub(crate) team_generation: Option<u64>,
 }
 
 impl DriverContext {
+    pub fn has_host_requests(&self)->bool{self.host_requests.is_some()}
+    pub async fn request_host(&self,request:super::host_requests::HostRequest)->Result<Value,DriverError>{
+        if request.profile!=self.profile || self.runtime_id.as_deref().is_some_and(|id| request.runtime_id.as_deref()!=Some(id)){return Err(DriverError::conflict("Host capability scope changed"));}
+        self.host_requests.as_ref().ok_or_else(||DriverError::unavailable("Platform host capability unavailable"))?.request(request).await
+    }
     /// For adapters whose historic instance header selected a logical runtime.
     pub(super) fn runtime_selection(&self) -> Option<&str> {
         self.runtime_id.as_deref().or(self.instance_id.as_deref())
@@ -127,12 +136,22 @@ pub trait ProviderDriver: Send + Sync {
         Err(DriverError::not_implemented("This provider has no verified Team dispatch binding"))
     }
 
+    /// Verify and pin the live native owner once, before Team dispatch. Existing ACP keeps its exact execution check.
+    fn pin_dispatch_owner<'a>(&'a self, ctx:&'a DriverContext, key:&'a SessionKey) -> BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(async move { self.verify_dispatch_owner(ctx,key)?; Ok(ctx.clone()) })
+    }
+
     fn capabilities(&self) -> super::types::ProviderCapabilities {
         super::types::ProviderCapabilities::minimal(self.id())
     }
 
     fn session_capabilities(&self, _key: &SessionKey) -> Option<super::types::ProviderCapabilities> {
         None
+    }
+
+    /// Dispatch a native provider auth operation. No catalog-only sign-in simulation.
+    fn auth_action<'a>(&'a self, _ctx: &'a DriverContext, _action: &'a str, _params: Value) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async { Err(DriverError::not_implemented("Provider has no native auth action")) })
     }
 
     /// Actual provider auth observation, never infer login from installation.

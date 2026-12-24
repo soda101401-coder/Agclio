@@ -300,6 +300,23 @@ internal fun CodexSessionFacade.modelCatalogThreadId() : String? = store.current
     isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
 }?.id
 
+internal fun CodexSessionFacade.persistCodexDefault(id: String, value: String) {
+    val origin = modelCatalogScope()
+    val binding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application, origin) else null
+    if (client.usesRustRuntime() && binding == null) return
+    val profile = binding?.profile ?: "default"
+    fun current() = modelCatalogScope() == origin && (binding == null ||
+        (ai.antigem.data.local.AgentPersistentStorage.activeProfile(application) == profile && RustCodexRuntime.isActiveBinding(application, binding)))
+    val token = "$profile:$origin:${binding?.generation}"
+    val headers = binding?.let { mapOf(ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty()
+    backendScope.launch {
+        try {
+            prefs.write(token,id,value, { action, args -> rustBackend.providerAction(action,args,origin.takeUnless { it.startsWith("remote:") },headers) }, ::current)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (error: Exception) { if (current()) _toasts.tryEmit(error.message ?: "Codex defaults were not saved") }
+    }
+}
+
 internal fun CodexSessionFacade.refreshModelsImpl() {
     val origin = modelCatalogScope()
     val threadId = modelCatalogThreadId()
@@ -332,6 +349,12 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                 binding?.let { mapOf(ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty()).getOrThrow()
             check(reply.source=="native"){reply.catalogError?:"Codex native controls unavailable"}
             val catalog=reply.catalog
+            if (!current()) return@launch
+            val profile=binding?.profile ?: reply.profile
+            val token="$profile:$origin:${binding?.generation}"
+            val headers=binding?.let { mapOf(ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty()
+            prefs.refresh(token,catalog.nativeExt.obj()?.get("chatDefaults"),binding != null,
+                { action,args -> rustBackend.providerAction(action,args,origin.takeUnless { it.startsWith("remote:") },headers) }, ::current)
             if (!current()) return@launch
             runCatching { catalog.nativeExt.obj().a("models").orEmpty().mapNotNull { it.obj() } }
                 .onSuccess { models ->

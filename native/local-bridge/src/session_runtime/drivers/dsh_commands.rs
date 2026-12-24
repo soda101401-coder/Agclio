@@ -5,6 +5,13 @@ impl ProviderDriver for DshDriver {
         ProviderId::Dsh
     }
 
+    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        if ctx.profile!=key.profile || key.provider!=ProviderId::Dsh{return Err(DriverError::conflict("DSH Team scope changed"));}
+        let Some(EndpointOwner::Hosted{runtime_id,generation})=session_owner(&self.store,key) else{return Err(DriverError::conflict("DSH Team requires its existing hosted session"));};
+        if ctx.instance_id.as_deref()!=Some(generation.as_str()) || ctx.runtime_id.as_deref().is_some_and(|id|id!=runtime_id){return Err(DriverError::conflict("DSH Team generation changed"));}
+        let mut pinned=ctx.clone();pinned.runtime_id=Some(runtime_id);pinned.host_requests=None;pinned.team_dispatch=true;
+        self.resolve_session_endpoint(&pinned,key,None,false).await?;Ok(pinned)
+    })}
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities {
         crate::session_runtime::types::ProviderCapabilities {
             provider: ProviderId::Dsh,
@@ -74,12 +81,18 @@ impl ProviderDriver for DshDriver {
                 "list_providers".to_owned(),
                 "list_configurable_providers".to_owned(),
                 "discover_provider_models".to_owned(),
+                "team_scope_probe".to_owned(),"team_scope_attach".to_owned(),"team_close".to_owned(),
                 "settings_describe".to_owned(),
                 "settings_mutate".to_owned(),
             ],
         }
     }
 
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
+      let native=match action{"sign_in"|"account_start_sign_in"=>"account_start_sign_in","cancel_sign_in"|"account_cancel_sign_in"=>"account_cancel_sign_in","sign_out"|"account_sign_out"=>"account_sign_out","set_api_key"=>"set_api_key","clear_api_key"=>"clear_api_key","describe_credentials"=>"describe_credentials",_=>return Err(DriverError::not_implemented("Unsupported DSH authentication operation"))};
+      let key=SessionKey::validated(&ctx.profile,ProviderId::Dsh,"settings").map_err(DriverError::bad_request)?;
+      self.native_action(ctx,&key,native,params).await
+    })}
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>> {Box::pin(async move {
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
         let ep=self.resolve_endpoint(ctx,None).await?; let state=self.call_rpc(&ep,"account/getState",json!({})).await?; let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Dsh); out.runtime_id=ctx.runtime_id.clone();
@@ -171,6 +184,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| DriverError::internal("DSH session/create returned no sessionId"))?;
             let key = SessionKey::validated(&ctx.profile, ProviderId::Dsh, id).map_err(DriverError::bad_request)?;
+            let setup=async {
             self.record_session_owner(&key, &ep, None).await?;
             if let Some(preset) = res["agentPreset"].as_str() {
                 self.store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "agentPreset": preset }) });
@@ -186,9 +200,13 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             }
             if let Some(mut selection) = selection {
                 selection["sessionId"] = json!(key.conversation_id);
+                let expected_provider=selection["provider"].clone();let expected_model=selection["model"].clone();
                 let selected = self.call_rpc(&ep, "session/selectModel", json!({ "request": selection })).await?;
                 validate_selected_model(&selected)?;
+                if selected["selected"]["provider"]!=expected_provider || selected["selected"]["model"]!=expected_model{return Err(DriverError::conflict("DSH returned another selected model"));}
             }
+            Ok::<(),DriverError>(()) }.await;
+            if let Err(error)=setup{let _=self.call_rpc(&ep,"workspace/archiveSession",json!({"request":{"sessionId":key.conversation_id,"stopActivity":true}})).await;return Err(error);}
             Ok(self.store.snapshot_or_empty(&key))
         })
     }
@@ -491,7 +509,9 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             // Native catalog/account actions can use an unbound settings key. Actions that
             // name a conversation always require its owner; a bound chat keeps using
             // that same owner for its account/catalog calls as well.
-            let session_action = matches!(action, "action_card" | "update_queue" | "goal_get" | "goal_edit" |
+            let scoped_team=matches!(action,"team_scope_probe"|"team_scope_attach"|"team_close");
+            let mut pinned=ctx.clone();if scoped_team{pinned.host_requests=None;}let ctx=&pinned;
+            let session_action = matches!(action, "team_scope_attach"|"team_close"|"action_card" | "update_queue" | "goal_get" | "goal_edit" |
                 "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "list_commands" | "execute_command" | "list_skills" |
                 "fork_edit_message" | "regenerate_message");
             let ep = if session_action || session_owner(&self.store, key).is_some() {
@@ -604,6 +624,30 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 "list_skills" => self.call_rpc(&ep, "skills/list", json!({ "request": { "sessionId": key.conversation_id } })).await,
                 "list_permission_presets" => self.call_rpc(&ep, "permissionPresets/catalog", json!({})).await,
                 "list_agent_presets" => self.call_rpc(&ep, "agentPresets/list", json!({})).await,
+                "team_scope_probe"=>self.call_team_scope(&ep,json!({"action":"probe"})).await,
+                "team_scope_attach"=>{
+                    let Some((team,listener))=self.native_team.as_ref() else{return Err(DriverError::unavailable("Native Team enrollment unavailable"));};
+                    let EndpointOwner::Hosted{runtime_id,generation}=&ep.owner else{return Err(DriverError::conflict("Hosted DSH Team owner required"));};
+                    if params["generation"].as_str()!=Some(generation.as_str()){return Err(DriverError::conflict("DSH Team generation changed"));}
+                    let actor=params["actor"].as_str().filter(|a|!a.is_empty()).ok_or_else(||DriverError::bad_request("Team actor required"))?;
+                    let actor_token=params["actorToken"].as_str().filter(|a|!a.is_empty()).ok_or_else(||DriverError::bad_request("Team actor capability required"))?;
+                    let host=self.host.clone().ok_or_else(||DriverError::unavailable("DSH host disappeared"))?;let store=self.store.clone();let owner=ep.owner.clone();let runtime=runtime_id.clone();let native_generation=generation.clone();let exact=key.clone();
+                    let guard=Arc::new(move|candidate:&SessionKey,write:bool|{if candidate!=&exact||!host.is_generation_live(&runtime,&native_generation)||session_owner(&store,candidate).as_ref()!=Some(&owner){return false}if !write{return true}store.inspect_snapshot(candidate,|s|matches!(s.run_state.phase,RunPhase::Running|RunPhase::WaitingApproval)&&s.native_ext["plan"]["active"]!=true&&s.native_ext["plan"]["target"]!=true&&s.native_ext["permissions"]["currentValue"].as_str().is_some_and(|p|p!="read-only")&&s.native_ext["permissions"]["sandboxMode"]!="read-only").unwrap_or(false)});
+                    if !team.bind_native_member(actor,actor_token,key.clone(),runtime_id,generation,guard){return Err(DriverError::conflict("Native Team actor enrollment changed"));}
+                    let payload=json!({"action":"attach","sessionId":key.conversation_id,"actor":actor,"actorToken":actor_token,"url":format!("http://{listener}/api/mcp/team")});
+                    match self.call_team_scope(&ep,payload).await{Ok(receipt)=>Ok(receipt),Err(err)=>{
+                        if let Ok(receipt)=self.call_team_scope(&ep,json!({"action":"status","sessionId":key.conversation_id,"actor":actor})).await{return Ok(receipt)}
+                        team.retire_native_member(key,runtime_id,generation);Err(err)
+                    }}
+                }
+                "team_close"=>{
+                    let Some(EndpointOwner::Hosted{runtime_id,generation})=session_owner(&self.store,key) else{return Err(DriverError::conflict("DSH Team requires hosted owner"));};
+                    if params["generation"].as_str()!=Some(generation.as_str()) || !matches!(&ep.owner,EndpointOwner::Hosted{generation:g,..} if g==&generation){return Err(DriverError::conflict("DSH Team owner changed"));}
+                    if let Some((team,_))=self.native_team.as_ref(){team.retire_native_member(key,&runtime_id,&generation);}
+                    if let Some(actor)=params["actor"].as_str(){let _=self.call_team_scope(&ep,json!({"action":"detach","sessionId":key.conversation_id,"actor":actor})).await;}
+                    self.call_rpc(&ep,"workspace/archiveSession",json!({"request":{"sessionId":key.conversation_id,"stopActivity":true}})).await?;
+                    Ok(json!({"confirmed":true}))
+                }
                 "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await,
                 "settings_mutate" => {
                     let ns = params["ns"].as_str().filter(|ns| !ns.is_empty())

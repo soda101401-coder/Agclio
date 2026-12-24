@@ -264,7 +264,6 @@ class OpenCodeSessionFacade(
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
 
-    internal val teamSessionEvents = MutableSharedFlow<OpenCodeTeamEvent>(extraBufferCapacity = 64)
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(rustBackend.configOptions, chatCatalog, prefs.agent, prefs.permissionMode) { native, catalog, agent, permission ->
@@ -381,18 +380,18 @@ class OpenCodeSessionFacade(
     }
 
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
-    fun nativeRuntimeId(sessionId: String): String? = rustBackend.openCodeRuntimeId(sessionId) ?: client.sessionRuntimeId(sessionId)
+    fun nativeRuntimeId(sessionId: String): String? = rustBackend.openCodeRuntimeId(sessionId)
 
     suspend fun prepareNativeSessionHeaders(conversationId: String?, ownerRuntimeId: String?, start: Boolean): Map<String, String> {
         if (!client.usesRustRuntime()) return emptyMap()
-        val knownOwner = ownerRuntimeId ?: conversationId?.let(client::sessionRuntimeId)
+        val knownOwner = ownerRuntimeId ?: conversationId?.let(rustBackend::openCodeRuntimeId)
+        check(ownerRuntimeId==null || conversationId==null || rustBackend.openCodeRuntimeId(conversationId)?.let{it==ownerRuntimeId}!=false) { "OpenCode 会话所属运行环境已切换。" }
         check(conversationId == null || knownOwner != null) { "OpenCode 会话所属运行环境未确认，请先刷新会话列表。" }
         val runtimeId = knownOwner ?: RuntimeEnvironments.current(application).id
         val connection = if (start) RustOpenCodeRuntime.bindForRuntime(application, runtimeId)
             else RustOpenCodeRuntime.activeConnection(application, runtimeId) ?: error("OpenCode 未运行。")
         check(client.usesRustRuntime() && connection.runtimeId == runtimeId &&
             (knownOwner != null || RuntimeEnvironments.current(application).id == runtimeId)) { "OpenCode 运行环境已切换。" }
-        if (conversationId != null) client.rememberSessionRuntime(conversationId, runtimeId)
         return mapOf("x-agclio-opencode-generation" to connection.generation, AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
     }
     private fun focusedOpenCode(): Conversation? = currentConversation.value?.takeIf {
@@ -400,8 +399,8 @@ class OpenCodeSessionFacade(
     }
 
     suspend fun nativeSessionState(sessionId: String): OpenCodeState? {
-        if (client.usesRustRuntime() && nativeRuntimeId(sessionId) == null) return null
-        return when (client.nativeSessionRunning(sessionId)) {
+        val owner=nativeRuntimeId(sessionId) ?: return null
+        return when (client.nativeSessionRunning(owner)) {
             true -> OpenCodeState.READY
             false -> OpenCodeState.INACTIVE
             null -> _state.value
@@ -794,12 +793,6 @@ class OpenCodeSessionFacade(
             put("providerID", provider)
             if (!variant.isNullOrBlank()) put("variant", variant)
         }
-    }
-
-    suspend fun interrupt(id: String): Result<Unit> = runCatching {
-        val scope = client.mcpLocation(null, id)
-        client.post("/session/$id/interrupt", location = scope).getOrThrow()
-        Unit
     }
 
     suspend fun mcpSettingsLocation(

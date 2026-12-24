@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.extensions.scopedTeamMcpName
 import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.TeamNativeOwner
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
@@ -19,10 +20,18 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.toSessionAttachment
+import ai.antigem.data.local.RustLocalBridge
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.domain.chat.ProtoStepTranscriptMapper
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
@@ -47,7 +56,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /** Native AGY Hub (`agy --hub`) team child provider using dedicated cascade streams. */
-internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProvider {
+internal class AgyHubTeamProvider(private val app: Application,private val currentHost: () -> RustLocalBridge.Session?) : NativeTeamProvider {
     private val catalog = AgclioV2ServicesClient.forSharedBridge()
     override val kinds: Set<AgentKind> = setOf(AgentKind.AGY)
     override val capabilities = TeamProviderCapabilities(
@@ -169,6 +178,9 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             throw TeamDispatchRefused(failure.message ?: "AGY Hub is unavailable.")
         }
 
+        val host=checkNotNull(currentHost()) { "AGY Team host unavailable" }
+        val owner=checkNotNull(LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)) { "AGY Team runtime unavailable" }
+        check(host.isAlive && owner.hostGeneration==host.generation) { "AGY Team host changed" }
         val rawPath = binding.workspace.removePrefix("file://").ifBlank { binding.cwd }
         val mappedPath = RuntimeEnvironments.projectPathForRuntime(app, binding.runtime, rawPath)
         val workspaceUri = if (mappedPath.isNotBlank()) "file://$mappedPath" else ""
@@ -176,14 +188,16 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         if (request.isolatedDotBranch || request.dotImMode) {
             ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(cascadeId)
         }
-        return Child(
+        val child=Child(
             cascadeId = cascadeId,
             modelId = request.profile.modelId,
             workspaceUri = workspaceUri,
             binding = binding,
             pinned = pinned,
             teamMcpEndpoint = request.teamMcpEndpoint,
+            host=host, hubOwner=owner,
         )
+        try{child.prepareNative();return child}catch(failure:Throwable){withContext(NonCancellable){runCatching{child.close()}};throw failure}
     }
 
     private fun enabled(kind: AgentKind): Boolean =
@@ -196,9 +210,24 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         private val binding: TeamRuntimeBinding,
         private val pinned: AgyHubPinnedOperation,
         private val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint?,
+        private val host: RustLocalBridge.Session,
+        private val hubOwner:LocalServerManager.AgyHubRpcBinding,
     ) : NativeTeamChild {
         override val id: String = cascadeId
         private val hubClient = AgyHubClient()
+        private val key=SessionKey(binding.profile,ProviderId.AGY,id)
+        override val nativeOwner:TeamNativeOwner? get()=if(started && !canceled && binding.isLive() && host.isAlive && LocalServerManager.isCurrentAgyHubRpcBinding(hubOwner)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,hubOwner.generation.toString()) else null
+        private val session=AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
+        private val dispatch=TeamControlClient({host.baseUrl},{mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
+        private val route=mapOf("x-agclio-team-generation" to hubOwner.generation.toString())
+        private suspend fun sendNative(text:String,attachments:List<ChatAttachment>,strategy:MessageDeliveryStrategy,supplement:Boolean=false):Result<kotlinx.serialization.json.JsonElement>{
+            pinned.verify()
+            check(host.isAlive && currentHost()===host)
+            val imageItems=attachments.filter { it.isImage && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path="",url=null,reference=false) }
+            return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),imageItems,params=buildJsonObject {
+                put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy.name);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
+            },extraHeaders=route)
+        }
         private val stepsByIndex = TreeMap<Int, Step>()
         private val hubUrl = AuthPreferences.currentHubUrl
         private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
@@ -208,15 +237,35 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
         @Volatile private var mcpServerName: String? = null
 
-        private fun toAgyMedia(attachments: List<ChatAttachment>): List<AgyMediaItem> =
-            attachments.mapNotNull { att ->
-                val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@mapNotNull null
-                AgyMediaItem(
-                    mimeType = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg",
-                    base64 = b64,
-                    description = att.name,
-                )
-            }
+        suspend fun prepareNative()=withContext(Dispatchers.IO+pinned){
+                check(binding.isLive() && host.isAlive && currentHost()===host);pinned.verify()
+                if (teamMcpEndpoint != null && mcpServerName == null) {
+                    val plannedName = teamMcpEndpoint.headers["X-Agclio-Team-Session"]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::scopedTeamMcpName)
+                    if (plannedName != null) {
+                        mcpServerName = plannedName
+                        check(upsertAgyTeamMcp(app,teamMcpEndpoint,hubClient,hubUrl)==plannedName){"AGY Team MCP config was not confirmed"}
+                        val ready=withTimeoutOrNull(15_000){while(binding.isLive()){pinned.verify();val state=hubClient.getMcpServerStates(hubUrl).getOrNull()?.firstOrNull{it.name==plannedName && it.isEnabled && it.status=="MCP_SERVER_STATUS_READY" && it.tools.isNotEmpty()};if(state!=null)return@withTimeoutOrNull true;delay(250)};false}==true
+                        check(ready){"AGY native Team MCP is not connected"}
+                    }
+                }
+                val policy = hubClient.fetchGlobalUserSettings(hubUrl).getOrNull()
+                    ?.autoExecutionPolicy
+                    ?.takeIf { it.isNotBlank() }
+                    ?: DEFAULT_POLICY
+                autoExecutionPolicy = policy
+
+                val startRes=session.createSession(binding.profile,ProviderId.AGY,buildJsonObject {
+                    put("cascadeId",id);put("modelEnum",modelEnum);put("workspaceUri",workspaceUri);put("runtimeId",binding.runtime.id);put("generation",hubOwner.generation);put("autoExecutionPolicy",autoExecutionPolicy)
+                },extraHeaders=mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to binding.runtime.id))
+                startRes.exceptionOrNull()?.let { if(it is CancellationException) throw it }
+                val created=startRes.getOrNull()
+                if(created==null || created.key!=key || created.canonicalMeta.runtimeId!=binding.runtime.id || !LocalServerManager.observeAgyHubCascade(hubOwner,id,false)) {
+                    throw TeamDispatchRefused(startRes.exceptionOrNull()?.message ?: "AGY native owner was not confirmed")
+                }
+                started=true
+        }
 
         override suspend fun run(
             prompt: String,
@@ -234,56 +283,16 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 check(binding.isLive()) { "The original runtime is unavailable." }
                 pinned.verify()
-                started = true
+                if(!started || nativeOwner==null) return@withContext NativeTeamOutcome(TeamSessionStatus.FAILED,"AGY native owner changed")
                 stepsByIndex.clear()
-
-                if (teamMcpEndpoint != null && mcpServerName == null) {
-                    val plannedName = teamMcpEndpoint.headers["X-Agclio-Team-Session"]
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let(::scopedTeamMcpName)
-                    if (plannedName != null) {
-                        mcpServerName = plannedName
-                        runCatching {
-                            upsertAgyTeamMcp(app, teamMcpEndpoint, hubClient, hubUrl)
-                        }.onFailure { if (it is CancellationException) throw it }
-                    }
-                }
-                val policy = hubClient.fetchGlobalUserSettings(hubUrl).getOrNull()
-                    ?.autoExecutionPolicy
-                    ?.takeIf { it.isNotBlank() }
-                    ?: DEFAULT_POLICY
-                autoExecutionPolicy = policy
-
-                val startRes = hubClient.startCascade(
-                    cascadeId = id,
-                    modelEnum = modelEnum,
-                    workspaceUri = workspaceUri,
-                    hubUrl = hubUrl,
-                )
-                if (startRes.isFailure &&
-                    startRes.exceptionOrNull()?.message?.contains("already exists", ignoreCase = true) != true
-                ) {
-                    return@withContext NativeTeamOutcome(
-                        TeamSessionStatus.FAILED,
-                        startRes.exceptionOrNull()?.message.orEmpty(),
-                    )
-                }
                 if (canceled) {
-                    runCatching { hubClient.cancelCascadeInvocation(id, hubUrl) }
+                    runCatching { dispatch.dispatchCancel(key,binding.runtime.id,route) }
                     return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
                 }
 
                 val formattedPrompt = formatTeamPromptWithAttachments(prompt, attachments)
-                val sendRes = hubClient.sendUserPrompt(
-                    cascadeId = id,
-                    text = "Task delegated by the local team:\n\n$formattedPrompt",
-                    modelEnum = modelEnum,
-                    media = toAgyMedia(attachments),
-                    autoExecutionPolicy = autoExecutionPolicy,
-                    hubUrl = hubUrl,
-                    deliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
-                    clientMessageId = UUID.randomUUID().toString(),
-                )
+                val sendRes=sendNative("Task delegated by the local team:\n\n$formattedPrompt",attachments,MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION)
+                sendRes.exceptionOrNull()?.let { if(it is CancellationException) throw it }
                 if (sendRes.isFailure) {
                     return@withContext NativeTeamOutcome(
                         TeamSessionStatus.FAILED,
@@ -313,17 +322,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
                 }
                 runCatching {
                     pinned.verify()
-                    hubClient.sendUserPrompt(
-                        cascadeId = id,
-                        text = formatTeamPromptWithAttachments(text, attachments),
-                        modelEnum = modelEnum,
-                        media = toAgyMedia(attachments),
-                        autoExecutionPolicy = autoExecutionPolicy,
-                        hubUrl = hubUrl,
-                        deliveryStrategy = strategy,
-                        clientMessageId = UUID.randomUUID().toString(),
-                        isSupplement = mode == TeamDeliveryMode.STEER,
-                    ).isSuccess
+                    sendNative(formatTeamPromptWithAttachments(text,attachments),attachments,strategy,mode==TeamDeliveryMode.STEER).isSuccess
                 }.getOrDefault(false)
             }
 
@@ -342,7 +341,7 @@ internal class AgyHubTeamProvider(private val app: Application) : NativeTeamProv
             if (!started) return@withContext true
             runCatching {
                 pinned.verify()
-                hubClient.cancelCascadeInvocation(id, hubUrl).isSuccess
+                dispatch.dispatchCancel(key,binding.runtime.id,route).isSuccess
             }.getOrDefault(false)
         }
 

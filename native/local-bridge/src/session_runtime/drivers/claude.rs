@@ -132,7 +132,12 @@ impl ClaudeDriver {
         if previous.as_ref().is_some_and(|(runtime, _)| ctx.runtime_id.as_deref().is_some_and(|id| id != runtime)) {
             return Err(DriverError::conflict("Claude session belongs to another runtime"));
         }
-        let Some((runtime, generation)) = self.host().live_session_identity(&key.conversation_id).await else { return Ok(None); };
+        let Some((runtime, generation)) = self.host().live_session_identity(&key.conversation_id).await else {
+            if ctx.team_dispatch { return Err(DriverError::conflict("Team Claude session is not live")); }
+            return Ok(None);
+        };
+        if ctx.team_dispatch && ctx.team_generation != Some(generation) { return Err(DriverError::conflict("Team Claude generation changed")); }
+        let recover = recover && !ctx.team_dispatch;
         let Some(runtime) = runtime else {
             if previous.is_some() { return Err(DriverError::conflict("Claude native runtime ownership unavailable")); }
             return Ok(Some(generation)); // Standalone remote/test owner is the actual fixed native host.
@@ -199,6 +204,9 @@ impl ClaudeDriver {
                 remote.control_plan(cwd).map_err(map_io_err)
             }
             ClaudeSource::Local { .. } => {
+                if std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() {
+                    return Err(DriverError::unavailable("Claude managed control requires trusted host preparation"));
+                }
                 if params["plan"].is_object() {
                     return claude_stdio::ControlPlan::from_value(&params["plan"])
                         .map_err(DriverError::bad_request_io);
@@ -329,9 +337,9 @@ impl ClaudeDriver {
             }
             snap.native_ext["modelRef"] = json!(model_ref);
         }
-        if let Some(owner) = self.store.inspect_snapshot(key, |s| s.native_ext.get("claudeOwner").cloned()).flatten() {
-            if !snap.native_ext.is_object() { snap.native_ext = json!({}); }
-            snap.native_ext["claudeOwner"] = owner;
+        if let Some(old) = self.store.inspect_snapshot(key, |s| s.native_ext.clone()) {
+            if !snap.native_ext.is_object(){snap.native_ext=json!({});}
+            for field in ["claudeOwner","cwd","runtimeIntent","hostPreparePending"]{if let Some(actual)=old.get(field){snap.native_ext[field]=actual.clone();}}
         }
         self.store.replace_snapshot_at_revision(snap, Some(revision)).unwrap_or_else(|| self.store.snapshot_or_empty(key))
     }

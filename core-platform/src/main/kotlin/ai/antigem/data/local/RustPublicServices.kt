@@ -181,6 +181,8 @@ object RustPublicServices {
         expectedHost: RustLocalBridge.Session? = null,
     ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/nodes", body, expectedHost)
 
+    suspend fun teamControlAdmission(context:Context,body:JSONObject,expectedHost:RustLocalBridge.Session?=null):JSONObject? = teamControlPostImpl(context,"/api/local/team/control/admission",body,expectedHost)
+
     suspend fun teamControlMailbox(
         context: Context,
         body: JSONObject,

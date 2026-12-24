@@ -65,7 +65,8 @@ internal fun ChatLocalTeamStatus(
     val team = viewModel.teamRuntime
     val sessions by team.sessions.collectAsStateWithLifecycle()
     val unconfirmedWakeRoots by team.unconfirmedWakeRoots.collectAsStateWithLifecycle()
-    if (currentId in unconfirmedWakeRoots) {
+    val graphCurrent=sessions.filter{team.matchesNativeConversation(it,conversation)}.maxByOrNull{it.updatedAtMs}
+    if(graphCurrent?.sessionId?.let { it in unconfirmedWakeRoots } == true) {
         DsHintBanner(
             text = stringResource(R.string.chat_local_team_wake_unconfirmed),
             tone = DsStatusTone.WARNING,
@@ -78,12 +79,12 @@ internal fun ChatLocalTeamStatus(
     } == true
 
     val treeRows = remember(sessions, currentId, scope) {
-        val currentNode = sessions.firstOrNull { it.sessionId == currentId && it.parentSessionId != null }
+        val currentNode = graphCurrent
         val pool = if (currentNode != null) {
             sessions.filter { it.rootSessionId == currentNode.rootSessionId && it.parentSessionId != null }
         } else {
             sessions.filter {
-                it.rootSessionId == currentId && it.parentSessionId != null && team.receiptBelongsTo(it, scope)
+                it.rootSessionId == graphCurrent?.rootSessionId && it.parentSessionId != null && team.receiptBelongsTo(it, scope)
             }
         }
         val byParent = pool.groupBy { it.parentSessionId }
@@ -97,7 +98,7 @@ internal fun ChatLocalTeamStatus(
                 visit(node.sessionId, relativeDepth + 1)
             }
         }
-        visit(currentId, 1)
+        graphCurrent?.sessionId?.let{visit(it,1)}
         if (currentNode == null) {
             pool.sortedBy { it.createdAtMs }.forEach { node ->
                 if (visited.add(node.sessionId)) {
@@ -289,7 +290,7 @@ internal fun ChatLocalTeamStatus(
                 showChevron = true,
                 onClick = {
                     if (stillShowingOriginal()) {
-                        openConversation(child.sessionId)
+                        openConversation(child.nativeOwner?.conversationId ?: child.sessionId)
                     }
                 },
                 trailing = cancelAction,

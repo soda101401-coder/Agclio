@@ -582,6 +582,41 @@ pub(crate) fn project_agy_event_inner(
     None
 }
 
+// A native cascade can coalesce input and sparse step updates. Never equate its
+// trajectory ID (long-lived) or generic idle with a particular completed Team turn.
+pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame:&Value,runtime:&str,generation:u64){
+    let update=frame.get("update").filter(|v|v.is_object()).unwrap_or(frame);
+    if update["conversationId"].as_str().is_some_and(|id|!id.is_empty()&&id!=key.conversation_id){return;}
+    let owns=|s:&SessionSnapshot|s.native_ext["agyHub"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["agyHub"]["generation"].as_u64()==Some(generation);
+    let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
+    let Some(trajectory)=update["trajectoryId"].as_str().filter(|id|!id.is_empty()).or_else(||snapshot.native_ext["trajectoryId"].as_str().filter(|id|!id.is_empty())) else{return};
+    let step_update=&update["mainTrajectoryUpdate"]["stepsUpdate"];
+    let total=step_update["totalLength"].as_u64().or_else(||snapshot.native_ext["stepCount"].as_u64());
+    if let Some(total)=total.filter(|len|*len>0){
+        let last=total-1;
+        if let Some(step)=step_update["steps"].as_array().and_then(|rows|rows.iter().enumerate().find_map(|(position,step)|{
+            let index=step_update["indices"].as_array().and_then(|indices|indices.get(position)).and_then(Value::as_u64).unwrap_or(position as u64);
+            (index==last).then_some(step)
+        })){
+            let marker=json!({"trajectoryId":trajectory,"totalLength":total,"stepIndex":last,"stepStatus":step["status"],"runtimeId":runtime,"generation":generation});
+            let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"agyTeamLastStep":marker})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["trajectoryId"].as_str()==Some(trajectory)));
+        }
+    }
+    if update["status"]!="CASCADE_RUN_STATUS_IDLE" || update["fullyIdle"]!=true{return;}
+    let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
+    if !snapshot.pending_approvals.is_empty(){return;}
+    let marker=&snapshot.native_ext["agyTeamLastStep"];
+    if marker["trajectoryId"].as_str()!=Some(trajectory)||marker["totalLength"].as_u64()!=total||marker["runtimeId"].as_str()!=Some(runtime)||marker["generation"].as_u64()!=Some(generation){return;}
+    let Some(last)=marker["stepIndex"].as_u64()else{return};
+    let terminal=if update["mainTrajectoryUpdate"]["lastStepError"].is_object(){"FAILED"}else{match marker["stepStatus"].as_str(){Some("CORTEX_STEP_STATUS_DONE")=>"COMPLETED",Some("CORTEX_STEP_STATUS_ERROR")=>"FAILED",Some("CORTEX_STEP_STATUS_CANCELED"|"CORTEX_STEP_STATUS_INTERRUPTED")=>"CANCELLED",_=>return}};
+    let Some(user)=snapshot.messages.iter().filter(|m|m.role=="user"&&m.meta["stepIndex"].as_u64().is_some_and(|i|i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64())else{return};
+    let Some(turn)=user.meta["clientMessageId"].as_str().filter(|id|!id.is_empty()).or_else(||user.meta["tags"].as_array()?.iter().filter_map(Value::as_str).find_map(|tag|tag.strip_prefix("client_msg:").filter(|id|!id.is_empty())))else{return};
+    let user_idx=user.meta["stepIndex"].as_u64().unwrap_or(last);
+    let summary=snapshot.messages.iter().filter(|m|m.role=="assistant"&&!m.streaming&&m.meta["stepIndex"].as_u64().is_some_and(|i|i>user_idx&&i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64()).map(|m|m.text.chars().take(4000).collect::<String>());
+    let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":terminal,"summary":summary,"runtimeId":runtime,"generation":generation_text});
+    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
+}
+
 fn project_agent_state_update(
     store: &SessionStore,
     key: &SessionKey,
@@ -969,4 +1004,19 @@ fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
         }
         _ => {}
     }
+}
+
+#[cfg(test)]
+#[test]
+fn team_native_receipt_requires_echo_terminal_and_same_hub(){
+    let store=SessionStore::new();let key=SessionKey::validated("default",ProviderId::Agy,"cascade").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());snapshot.native_ext=json!({"agyHub":{"runtimeId":"app:termux","generation":9}});store.replace_snapshot(snapshot);
+    let mut frame=json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory","status":"CASCADE_RUN_STATUS_IDLE","fullyIdle":false,"mainTrajectoryUpdate":{"stepsUpdate":{"totalLength":2,"indices":[0,1],"steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"clientMessageId":"m-1","items":[{"text":"question"}]}},{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"answer"}}]}}}});
+    project_agy_event_inner(&store,&key,&frame);project_agy_team_receipt(&store,&key,&frame,"app:termux",9);
+    assert!(store.snapshot(&key).unwrap().native_ext.get("teamTurnReceipt").is_none());
+    frame["update"]["fullyIdle"]=json!(true);
+    project_agy_team_receipt(&store,&key,&frame,"app:termux",8);
+    assert!(store.snapshot(&key).unwrap().native_ext.get("teamTurnReceipt").is_none());
+    project_agy_team_receipt(&store,&key,&frame,"app:termux",9);
+    let receipt=store.snapshot(&key).unwrap().native_ext["teamTurnReceipt"].clone();assert_eq!(receipt["turnId"],"m-1");assert_eq!(receipt["status"],"COMPLETED");assert_eq!(receipt["runtimeId"],"app:termux");assert_eq!(receipt["generation"],"9");
 }

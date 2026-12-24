@@ -14,6 +14,7 @@ pub mod graph;
 pub mod mailbox;
 pub mod model;
 mod dispatch;
+mod admission;
 mod nodes;
 mod rooms;
 mod group_files;
@@ -172,7 +173,7 @@ impl TeamControlPlane {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let p = plane.clone();
-                        let _ = tokio::task::spawn_blocking(move || p.tick_supervisor(now_ms())).await;
+                        let _=tokio::task::spawn_blocking(move||{nodes::reconcile_native_turns(&p);p.tick_supervisor(now_ms())}).await;
                     }
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() {
@@ -335,6 +336,13 @@ impl TeamControlPlane {
         serde_json::to_value(snap).unwrap_or_else(|_| json!({"ready": true}))
     }
 
+    // Caller holds save_lock -> inner, with an exact pre-mutation snapshot. Never publish a decision before disk confirms it.
+    fn persist_locked_mutation(&self,inner:&mut ControlInner,before:PersistedControlState,ts:u64)->std::io::Result<()> {
+        inner.state.updated_at_ms=ts;
+        if let Err(error)=self.store.save(&inner.state){inner.state=before;return Err(error)}
+        inner.mark_dirty();inner.saved_gen=inner.dirty_gen;Ok(())
+    }
+
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         Router::new()
             .route("/api/local/team/control/health", get(handle_health))
@@ -342,6 +350,7 @@ impl TeamControlPlane {
             .route("/api/local/team/control/events", get(handle_events))
             .route("/api/local/team/control/nodes", post(nodes::handle_nodes))
             .route("/api/local/team/control/dispatch", post(dispatch::handle_dispatch))
+            .route("/api/local/team/control/admission",post(admission::handle))
             .route("/api/local/team/control/roles", post(roles::handle))
             .route("/api/local/team/control/mailbox", post(handle_mailbox))
             .route(
@@ -477,10 +486,12 @@ async fn handle_snapshot(
         .map(|(k, v)| (k.clone(), *v))
         .collect();
 
+    let root_receipt_scopes:std::collections::BTreeMap<_,_>=guard.state.roots.iter().filter(|(id,_)|root_filter.is_none()||root_filter==Some(id.as_str())).map(|(id,scope)|(id,&scope.receipt_scope)).collect();
     ok_json(json!({
         "epoch": guard.events.epoch(),
         "seq": guard.events.seq(),
         "nodes": nodes,
+        "root_receipt_scopes":root_receipt_scopes,
         "mailbox": mailbox,
         "pending_wakeups": pending_wakeups,
         "subscriptions": subscriptions,
@@ -527,6 +538,8 @@ enum MailboxAction {
         body: String,
         #[serde(default)]
         from_subscription: bool,
+        #[serde(default)]
+        recorded_delivery: bool,
         source_turn: Option<u32>,
     },
     Claim {
@@ -534,7 +547,6 @@ enum MailboxAction {
     },
     Ack {
         message_id: String,
-        #[serde(default = "default_ack_delivered")]
         delivered: bool,
     },
     Hold {
@@ -549,17 +561,17 @@ enum MailboxAction {
     },
 }
 
-fn default_ack_delivered() -> bool {
-    true
-}
-
 async fn handle_mailbox(
     State(plane): State<TeamControlPlane>,
     Json(req): Json<MailboxAction>,
 ) -> Response {
     let ts = now_ms();
+    // The claim becomes externally visible only after the existing atomic Team store commits it.
+    let _save_guard=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());
     let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
     let inner = &mut *guard;
+    let before=inner.state.clone();
+    macro_rules! commit {() => { if let Err(err)=plane.persist_locked_mutation(inner,before,ts){return err_json(StatusCode::INTERNAL_SERVER_ERROR,format!("Team mailbox persistence failed: {err}"));} }}
 
     match req {
         MailboxAction::Enqueue {
@@ -568,6 +580,7 @@ async fn handle_mailbox(
             mode,
             body,
             from_subscription,
+            recorded_delivery,
             source_turn,
         } => {
             if recipient_session_id.trim().is_empty()
@@ -579,6 +592,7 @@ async fn handle_mailbox(
                     "recipient_session_id, sender_session_id, and body are required",
                 );
             }
+            if recorded_delivery && from_subscription {return err_json(StatusCode::BAD_REQUEST,"A native accepted receipt cannot be a queued wakeup");}
             let caps = inner
                 .state
                 .nodes
@@ -589,7 +603,7 @@ async fn handle_mailbox(
                 .nodes
                 .get(&recipient_session_id)
                 .map(|n| n.root_session_id.clone());
-            match mailbox::enqueue_message(
+            let enqueued = if recorded_delivery {Ok(mailbox::record_delivered(&mut inner.state.mailbox,recipient_session_id,sender_session_id,mode,body,source_turn,ts))} else {mailbox::enqueue_message(
                 &mut inner.state.mailbox,
                 recipient_session_id,
                 sender_session_id,
@@ -599,11 +613,12 @@ async fn handle_mailbox(
                 from_subscription,
                 source_turn,
                 ts,
-            ) {
+            )};
+            match enqueued {
                 Ok(res) => {
-                    inner.mark_dirty();
+                    commit!();
                     let ev = inner.events.emit(
-                        "mailbox_enqueued",
+                        if recorded_delivery {"mailbox_delivery_recorded"} else {"mailbox_enqueued"},
                         root_id,
                         serde_json::to_value(&res.message).unwrap_or(Value::Null),
                         ts,
@@ -624,9 +639,7 @@ async fn handle_mailbox(
         } => {
             let claimed =
                 mailbox::claim_next_queued(&mut inner.state.mailbox, &recipient_session_id, ts);
-            if claimed.is_some() {
-                inner.mark_dirty();
-            }
+            if claimed.is_some() {commit!();}
             ok_json(json!({ "message": claimed }))
         }
         MailboxAction::Ack {
@@ -635,7 +648,9 @@ async fn handle_mailbox(
         } => match mailbox::resolve_dispatching(&mut inner.state.mailbox, &message_id, delivered, ts)
         {
             Some(msg) => {
-                inner.mark_dirty();
+                commit!();
+                let root_id=inner.state.nodes.get(&msg.recipient_session_id).map(|n|n.root_session_id.clone());
+                inner.events.emit(if delivered {"mailbox_delivered"} else {"mailbox_uncertain"},root_id,serde_json::to_value(&msg).unwrap_or(Value::Null),ts,Some(&plane.ws_hub));
                 ok_json(json!({ "message": msg }))
             }
             None => err_json(
@@ -648,9 +663,7 @@ async fn handle_mailbox(
         } => {
             let held =
                 mailbox::hold_queued_for_recipient(&mut inner.state.mailbox, &recipient_session_id, ts);
-            if held > 0 {
-                inner.mark_dirty();
-            }
+            if held > 0 {commit!();}
             ok_json(json!({ "held_count": held }))
         }
         MailboxAction::Resume {
@@ -661,9 +674,7 @@ async fn handle_mailbox(
                 &recipient_session_id,
                 ts,
             );
-            if resumed > 0 {
-                inner.mark_dirty();
-            }
+            if resumed > 0 {commit!();}
             ok_json(json!({ "resumed_count": resumed }))
         }
         MailboxAction::FlushWakeups { force_all } => {
@@ -676,8 +687,8 @@ async fn handle_mailbox(
                 force_all,
             );
             if !flushed.is_empty() {
+                commit!();
                 TeamControlPlane::emit_flushed_wakeups(inner, &flushed, ts, &plane.ws_hub);
-                inner.mark_dirty();
             }
             ok_json(json!({ "flushed": flushed }))
         }

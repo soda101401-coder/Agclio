@@ -50,7 +50,8 @@ object RustLocalBridge {
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
-        val generation: String = UUID.randomUUID().toString().replace("-", "")
+        val generation: String = UUID.randomUUID().toString().replace("-", ""),
+        private val hostControlSecret: String? = null,
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
@@ -211,6 +212,14 @@ object RustLocalBridge {
                 check(isAlive)
             }
 
+        internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")
+
+        internal fun completeSessionHostRequest(id: Long, success: Boolean, result: JSONObject?, error: String?): Boolean =
+            call("/api/local/session-host/receipt", JSONObject().put("requestId", id).put("success", success)
+                .put("result", result ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL), 10, hostControlHeaders()).optBoolean("accepted")
+
+        private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))
+
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,
             headers: Map<String, String> = emptyMap()): JSONObject {
             check(isAlive) { "Rust host is unavailable" }
@@ -318,10 +327,14 @@ object RustLocalBridge {
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val startMs = SystemClock.elapsedRealtime()
         val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
+        val hostControlFile = File.createTempFile("rust-host-control-", ".secret", app.cacheDir)
+        val hostControlSecret = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
         try {
             tokenFile.writeText(token)
+            hostControlFile.writeText(hostControlSecret)
             val env = mapOf(
                 "HOME" to home.absolutePath,
+                "AGCLIO_HOST_CONTROL_FILE" to hostControlFile.absolutePath,
                 "AGCLIO_COMPONENTS_DIR" to components.absolutePath,
                 "AGCLIO_PROJECTS_DIR" to projects.absolutePath,
                 "PATH" to "/system/bin",
@@ -383,7 +396,7 @@ object RustLocalBridge {
                     }
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
-                    generation = nonce)
+                    generation = nonce, hostControlSecret = hostControlSecret)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 val tail = synchronized(stderrTail) { stderrTail.toString().trim() }
@@ -394,6 +407,7 @@ object RustLocalBridge {
             }
         } finally {
             tokenFile.delete()
+            hostControlFile.delete()
         }
     }
 

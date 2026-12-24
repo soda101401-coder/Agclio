@@ -128,6 +128,8 @@ impl ControlStore {
             }
         };
 
+        let mut recovered_attempts=false;
+        for attempt in state.attempts.values_mut(){if matches!(attempt.state.as_str(),"reserved"|"prepared"){attempt.state="uncertain".into();attempt.observed_at_ms=now_ms;recovered_attempts=true;}}
         // 1. Reconcile orphaned live nodes: never assume stale RUNNING/PENDING authority survived reboot.
         for node in state.nodes.values_mut() {
             if matches!(
@@ -150,16 +152,16 @@ impl ControlStore {
             }
         }
 
-        // 2. Reconcile in-flight mailbox messages back to QUEUED so they can be verified/redelivered.
+        // 2. A persisted claim may already have been accepted by a native provider. Never replay it blindly.
         for msg in &mut state.mailbox {
             if msg.status == MailboxStatus::Dispatching {
-                msg.status = MailboxStatus::Queued;
+                msg.status = MailboxStatus::Uncertain;
                 msg.updated_at_ms = now_ms;
                 stats.recovered_messages += 1;
             }
         }
 
-        // 3. Reset in-progress tasks whose assigned worker was interrupted.
+        // 3. Keep interrupted assignments blocked until a native terminal receipt or an explicit new assignment.
         let interrupted_sessions: std::collections::HashSet<String> = state
             .nodes
             .values()
@@ -174,8 +176,7 @@ impl ControlStore {
                     .map(|sid| interrupted_sessions.contains(sid))
                     .unwrap_or(true);
                 if assignee_lost {
-                    task.status = TaskStatus::Pending;
-                    task.assigned_session_id = None;
+                    task.status = TaskStatus::Blocked;
                     task.updated_at_ms = now_ms;
                     stats.recovered_tasks += 1;
                 }
@@ -188,6 +189,7 @@ impl ControlStore {
         if stats.recovered_nodes > 0
             || stats.recovered_messages > 0
             || stats.recovered_tasks > 0
+            || recovered_attempts
         {
             self.write_atomic_locked(&self.state_path(), &state)?;
         }

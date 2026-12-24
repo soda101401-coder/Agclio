@@ -38,9 +38,21 @@ pub struct SessionTokenRecord {
     pub depth: u32,
     pub allow_spawn: bool,
     native_root: Option<Arc<NativeRootBinding>>,
+    native_member: Option<Arc<NativeMemberBinding>>,
 }
 
 type NativeRootGuard = Arc<dyn Fn(&crate::session_runtime::types::SessionKey, bool) -> bool + Send + Sync>;
+
+struct NativeMemberBinding {
+    key: crate::session_runtime::types::SessionKey,
+    runtime_id: String,
+    generation: String,
+    guard: NativeRootGuard,
+}
+impl NativeMemberBinding {
+    fn live(&self, requires_write:bool)->bool {(self.guard)(&self.key,requires_write)}
+    fn receipt(&self)->Value{json!({"key":self.key,"runtimeId":self.runtime_id,"generation":self.generation,"executionId":(self.key.provider==crate::session_runtime::types::ProviderId::Acp).then_some(&self.generation)})}
+}
 
 struct NativeRootBinding {
     profile: String,
@@ -158,6 +170,7 @@ struct PendingToolCall {
 
 #[derive(Clone)]
 pub struct TeamMcpState {
+    provider_hosts: Arc<Mutex<HashMap<String, Arc<ProviderHostScope>>>>,
     ws_hub: ws_hub::WsHub,
     tokens: Arc<Mutex<HashMap<String, SessionTokenRecord>>>,
     pending: Arc<Mutex<HashMap<String, PendingToolCall>>>,
@@ -179,7 +192,7 @@ impl TeamMcpState {
     ) -> Option<NativeTeamRootLease> {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let record = tokens.get_mut(actor)?;
-        if record.depth != 0 || !record.allow_spawn || record.native_root.is_some() {
+        if record.depth != 0 || !record.allow_spawn || record.native_root.is_some() || record.native_member.is_some() {
             return None;
         }
         let scope = Arc::new(NativeRootBinding {
@@ -192,9 +205,27 @@ impl TeamMcpState {
         })
     }
 
+    /// Claim an already-enrolled actor only for its actual published native member.
+    /// No actor identity or token is synthesized by an Adapter; existing TeamControl enrollment is the authority.
+    pub(crate) fn bind_native_member(&self,actor:&str, token:&str,key:crate::session_runtime::types::SessionKey,runtime_id:&str,generation:&str,guard:NativeRootGuard)->bool {
+        if runtime_id.is_empty()||generation.is_empty()||!(guard)(&key,false){return false}
+        let mut tokens=self.tokens.lock().unwrap_or_else(|e|e.into_inner());
+        if tokens.iter().any(|(other,r)|other!=actor&&r.native_member.as_ref().is_some_and(|m|m.key==key&&m.runtime_id==runtime_id&&m.generation==generation)){return false}
+        let Some(record)=tokens.get_mut(actor) else{return false};
+        if record.native_root.is_some()||!constant_time_eq(record.token.as_bytes(),token.as_bytes()){return false}
+        if let Some(old)=record.native_member.as_ref(){return old.key==key&&old.runtime_id==runtime_id&&old.generation==generation&&old.live(false)}
+        record.native_member=Some(Arc::new(NativeMemberBinding{key,runtime_id:runtime_id.to_owned(),generation:generation.to_owned(),guard}));true
+    }
+    pub(crate) fn retire_native_member(&self,key:&crate::session_runtime::types::SessionKey,runtime_id:&str,generation:&str){
+        let mut tokens=self.tokens.lock().unwrap_or_else(|e|e.into_inner());
+        let actors:Vec<_>=tokens.iter().filter_map(|(actor,r)|r.native_member.as_ref().filter(|m|m.key==*key&&m.runtime_id==runtime_id&&m.generation==generation).map(|_|actor.clone())).collect();
+        for actor in &actors{tokens.remove(actor);}
+        self.pending.lock().unwrap_or_else(|e|e.into_inner()).retain(|_,p|!actors.contains(&p.caller_session_id));
+    }
     pub fn with_timeout(ws_hub: ws_hub::WsHub, timeout: Duration) -> Self {
         Self {
             ws_hub,
+            provider_hosts: Arc::new(Mutex::new(HashMap::new())),
             tokens: Arc::new(Mutex::new(HashMap::new())),
             pending: Arc::new(Mutex::new(HashMap::new())),
             timeout,
@@ -202,9 +233,82 @@ impl TeamMcpState {
     }
 }
 
+type ProviderHostGuard = Arc<dyn Fn() -> bool + Send + Sync>;
+struct ProviderHostScope {
+    profile:String,
+    provider:crate::session_runtime::types::ProviderId,
+    runtime:String,
+    generation:String,
+    published:std::sync::atomic::AtomicBool,
+    registered:Mutex<std::collections::HashSet<String>>,
+    guard:ProviderHostGuard,
+}
+impl ProviderHostScope {
+    fn live(&self)->bool { self.published.load(Ordering::Acquire) && (self.guard)() }
+    fn owns(&self,member:&NativeMemberBinding)->bool { member.key.profile==self.profile && member.key.provider==self.provider && member.runtime_id==self.runtime && member.generation==self.generation }
+}
+pub(crate) struct ProviderHostLease { state:TeamMcpState, token:String, scope:Arc<ProviderHostScope> }
+impl ProviderHostLease {
+    pub(crate) fn token(&self)->&str { &self.token }
+    pub(crate) fn publish(&self){self.scope.published.store(true,Ordering::Release)}
+}
+impl Drop for ProviderHostLease {
+    fn drop(&mut self){
+        self.scope.published.store(false,Ordering::Release);
+        {let mut hosts=self.state.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());if hosts.get(&self.token).is_some_and(|scope|Arc::ptr_eq(scope,&self.scope)){hosts.remove(&self.token);}}
+        let mut tokens=self.state.tokens.lock().unwrap_or_else(|e|e.into_inner());
+        let actors:Vec<_>=tokens.iter().filter_map(|(actor,record)|record.native_member.as_ref().filter(|member|self.scope.owns(member)).map(|_|actor.clone())).collect();
+        for actor in &actors{tokens.remove(actor);}
+        self.state.pending.lock().unwrap_or_else(|e|e.into_inner()).retain(|_,call|!actors.contains(&call.caller_session_id));
+    }
+}
+impl TeamMcpState {
+    pub(crate) fn register_provider_host(&self,profile:&str,provider:crate::session_runtime::types::ProviderId,runtime:&str,generation:&str,guard:ProviderHostGuard)->std::io::Result<ProviderHostLease>{
+        use std::io::Read as _;
+        let mut entropy=[0u8;32];std::fs::File::open("/dev/urandom")?.read_exact(&mut entropy)?;
+        let token=hex::encode(entropy);
+        let scope=Arc::new(ProviderHostScope{profile:profile.into(),provider,runtime:runtime.into(),generation:generation.into(),published:false.into(),registered:Mutex::new(std::collections::HashSet::new()),guard});
+        self.provider_hosts.lock().unwrap_or_else(|e|e.into_inner()).insert(token.clone(),scope.clone());
+        Ok(ProviderHostLease{state:self.clone(),token,scope})
+    }
+    pub(crate) fn provider_host_ready(&self,profile:&str,provider:crate::session_runtime::types::ProviderId,runtime:&str,generation:&str,directory:&str)->bool{
+        self.provider_hosts.lock().unwrap_or_else(|e|e.into_inner()).values().any(|h|h.profile==profile&&h.provider==provider&&h.runtime==runtime&&h.generation==generation&&h.live()&&h.registered.lock().unwrap_or_else(|e|e.into_inner()).contains(directory))
+    }
+    fn provider_actor(&self,host:&ProviderHostScope,session:&str)->Option<(String,SessionTokenRecord)>{
+        if !host.live()||host.registered.lock().unwrap_or_else(|e|e.into_inner()).is_empty(){return None}
+        let tokens=self.tokens.lock().unwrap_or_else(|e|e.into_inner());
+        let mut matching=tokens.iter().filter(|(_,r)|r.native_member.as_ref().is_some_and(|m|host.owns(m)&&m.key.conversation_id==session&&m.live(false)));
+        let (actor,record)=matching.next()?;if matching.next().is_some(){return None} Some((actor.clone(),record.clone()))
+    }
+}
+async fn provider_host_rpc(State(state):State<TeamMcpState>,headers:HeaderMap,Json(req):Json<Value>)->Response{
+    let denied=|| (StatusCode::FORBIDDEN,Json(json!({"ok":false}))).into_response();
+    if headers.contains_key(axum::http::header::ORIGIN)||!headers.get(axum::http::header::HOST).and_then(|h|h.to_str().ok()).is_some_and(crate::auth::is_loopback_host){return denied()}
+    let Some(token)=headers.get("x-agclio-provider-host").and_then(|h|h.to_str().ok()).filter(|v|v.len()==64) else{return denied()};
+    let host={let hosts=state.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());hosts.iter().find(|(candidate,_)|constant_time_eq(candidate.as_bytes(),token.as_bytes())).map(|(_,h)|h.clone())};
+    let Some(host)=host else{return denied()};
+    let action=req["action"].as_str().unwrap_or_default();
+    if action=="register"{let Some(directory)=req["directory"].as_str().filter(|v|!v.is_empty())else{return denied()};host.registered.lock().unwrap_or_else(|e|e.into_inner()).insert(directory.to_owned());return Json(json!({"ok":true})).into_response()}
+    if action=="catalog"&&req["sessionId"].is_null(){return Json(mcp_team_tools_schema(true)).into_response()}
+    let Some(session)=req["sessionId"].as_str().filter(|v|!v.is_empty()) else{return denied()};
+    let authority=state.provider_actor(&host,session);
+    if action=="catalog"{return Json(authority.map(|(_,r)|mcp_team_tools_schema(r.allow_spawn)).unwrap_or_else(||json!({"tools":[]}))).into_response()}
+    let Some((actor,record))=authority else{return denied()};
+    let mut authorized=HeaderMap::new();
+    let Ok(actor_header)=actor.parse::<axum::http::HeaderValue>() else{return denied()};let Ok(token_header)=record.token.parse::<axum::http::HeaderValue>() else{return denied()};
+    authorized.insert(TEAM_SESSION_HEADER,actor_header);authorized.insert(TEAM_TOKEN_HEADER,token_header);
+    let rpc=match action{
+        "call" if req["requestId"].is_string()&&req["name"].is_string()=>json!({"jsonrpc":"2.0","id":req["requestId"],"method":"tools/call","params":{"name":req["name"],"arguments":req["arguments"]}}),
+        "cancel" if req["requestId"].is_string()=>json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":req["requestId"]}}),
+        _=>return denied(),
+    };
+    team_mcp(State(state),authorized,Json(rpc)).await
+}
+
 pub(super) fn model_routes<S: Clone + Send + Sync + 'static>(state: TeamMcpState) -> Router<S> {
     Router::new()
         .route("/api/mcp/team", post(team_mcp).layer(axum::extract::DefaultBodyLimit::max(64 * 1024)))
+        .route("/api/mcp/team/provider", post(provider_host_rpc).layer(axum::extract::DefaultBodyLimit::max(64 * 1024)))
         .with_state(state)
 }
 
@@ -317,7 +421,7 @@ fn authenticate(
         let retired = record.native_root.as_ref().is_some_and(|scope| {
             scope.bound_key().is_some_and(|key| !(scope.guard)(&key, false))
         });
-        if retired { return None; }
+        if retired || record.native_member.as_ref().is_some_and(|member|!member.live(false)) { return None; }
         Some((session_id.to_owned(), record))
     } else {
         None
@@ -653,6 +757,10 @@ pub async fn team_mcp(
                     return mcp_tool_result(id, "The native team caller is not bound or permitted for this operation.".to_owned(), None, true);
                 };
                 Some(json!({ "key": key, "generation": scope.generation }))
+            } else if let Some(member)=session.native_member.as_ref(){
+                let write=matches!(tool_name.as_str(),"create_child_agent"|"send_to_agent");
+                if !member.live(write){return mcp_tool_result(id,"The native team member is not live or permitted for this operation.".to_owned(),None,true)}
+                Some(member.receipt())
             } else { None };
 
             let request_id = next_request_id();
@@ -669,6 +777,7 @@ pub async fn team_mcp(
                 {
                     return mcp_tool_result(id, "The native team caller has retired.".to_owned(), None, true);
                 }
+                if let Some(member)=session.native_member.as_ref() && !tokens.get(&caller_session_id).and_then(|r|r.native_member.as_ref()).is_some_and(|owned|Arc::ptr_eq(owned,member)) {return mcp_tool_result(id,"The native team member has retired.".to_owned(),None,true)}
                 let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
                 pending.insert(
                     request_id.clone(),
@@ -772,7 +881,7 @@ async fn manage_tokens(
                     .into_response();
             };
             let mut tokens = state.tokens.lock().unwrap_or_else(|e| e.into_inner());
-            if tokens.get(session_id).is_some_and(|record| record.native_root.is_some()) {
+            if tokens.get(session_id).is_some_and(|record| record.native_root.is_some()||record.native_member.is_some()) {
                 return (StatusCode::CONFLICT, Json(json!({ "ok": false, "error": "Native team root is owned by SessionRuntime" }))).into_response();
             }
             tokens.insert(
@@ -782,6 +891,7 @@ async fn manage_tokens(
                     depth: req.depth,
                     allow_spawn: req.allow_spawn,
                     native_root: None,
+                    native_member: None,
                 },
             );
             (

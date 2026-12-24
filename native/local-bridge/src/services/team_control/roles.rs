@@ -615,6 +615,11 @@ fn execute(store: &ControlStore, request: Request) -> io::Result<Value> {
     store.with_home_lock(|home| run(home, &request.profile, request.action, now_ms()))
 }
 
+pub(super) fn current_depth(store:&ControlStore,profile:&str)->io::Result<u32>{
+    let reply=execute(store,Request{profile:profile.to_owned(),action:Action::Depth})?;
+    reply["settings"]["maxDepth"].as_u64().filter(|n|(1..=5).contains(n)).map(|n|n as u32).ok_or_else(||io::Error::other("Team depth unavailable"))
+}
+
 /// The Settings editor is local even when the selected development endpoint is remote.
 /// Use the same native command and lock without booting a server or any Agent.
 pub(crate) fn run_roles_tool() -> io::Result<()> {

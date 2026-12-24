@@ -43,6 +43,7 @@ fn read_with_persistent_fallback(
             Err(error) => return Err(error),
         }
     }
+    if profile!=DEFAULT_PROFILE { return Err(invalid(NOT_FOUND_ERR)); }
     with_scope(state, headers, |scoped| read(&scoped.home_dir, request))
 }
 
@@ -255,11 +256,11 @@ pub(crate) struct LocalAcpSession {
 }
 
 fn meta_store_path(home_dir: &Path, profile: &str) -> PathBuf {
-    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
+    debug_assert!(shared_profile(profile));
     home_dir
         .join("agent-data")
         .join("profiles")
-        .join(safe_profile)
+        .join(profile)
         .join("acp-session-meta.json")
 }
 
@@ -289,6 +290,7 @@ pub(crate) fn update_session_meta(
     title: Option<&str>,
     archived: Option<bool>,
 ) -> io::Result<()> {
+    if !shared_profile(profile){return Err(invalid("无效的配置档案名称。"));}
     let mut map = load_meta_map(home_dir, profile);
     let entry = map
         .entry(session_id.to_owned())
@@ -313,6 +315,7 @@ pub(crate) fn delete_session_meta(
     profile: &str,
     session_id: &str,
 ) -> io::Result<()> {
+    if !shared_profile(profile){return Err(invalid("无效的配置档案名称。"));}
     let mut map = load_meta_map(home_dir, profile);
     if map.remove(session_id).is_some() {
         save_meta_map(home_dir, profile, &map)?;
@@ -321,10 +324,11 @@ pub(crate) fn delete_session_meta(
 }
 
 pub(crate) fn list_local_sessions(home_dir: &Path, profile: &str) -> Vec<LocalAcpSession> {
+    if !shared_profile(profile){return Vec::new();}
     let meta = load_meta_map(home_dir, profile);
     let mut seen = std::collections::BTreeMap::<String, LocalAcpSession>::new();
-    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
-    let homes = [persistent_agy_home(home_dir, safe_profile), home_dir.to_path_buf()];
+    let mut homes=vec![persistent_agy_home(home_dir,profile)];
+    if profile==DEFAULT_PROFILE {homes.push(home_dir.to_path_buf());}
     for root in homes {
         let data = root.join(".gemini");
         if !directory(&data).unwrap_or(false) {
@@ -384,11 +388,11 @@ pub(crate) fn read_session_transcript(
     profile: &str,
     session_id: &str,
 ) -> Option<Vec<Value>> {
-    if !native_id(session_id) {
+    if !shared_profile(profile) || !native_id(session_id) {
         return None;
     }
-    let safe_profile = if shared_profile(profile) { profile } else { DEFAULT_PROFILE };
-    let homes = [persistent_agy_home(home_dir, safe_profile), home_dir.to_path_buf()];
+    let mut homes=vec![persistent_agy_home(home_dir,profile)];
+    if profile==DEFAULT_PROFILE {homes.push(home_dir.to_path_buf());}
     for root in homes {
         if let Ok(brain) = root_dir(&root, session_id) {
             let parent = brain.join(session_id).join(".system_generated");
@@ -466,6 +470,20 @@ mod tests {
         assert!(!native_id("../foreign"));
         fs::create_dir_all(home.path().join(".gemini/antigravity-cli/brain").join(ROOT)).unwrap();
         assert!(read(home.path(), &tasks).is_err());
+    }
+
+    #[test]
+    fn native_legacy_history_is_only_owned_by_default_profile() {
+        let home=tempfile::tempdir().unwrap();
+        let root=home.path().join(".gemini/antigravity-acp/brain").join(ROOT).join(".system_generated/logs");
+        fs::create_dir_all(&root).unwrap();fs::write(root.join("transcript_full.jsonl"),b"{\"origin\":\"default\"}\n").unwrap();
+        assert_eq!(list_local_sessions(home.path(),"default").len(),1);
+        assert!(list_local_sessions(home.path(),"work").is_empty());assert!(list_local_sessions(home.path(),"../bad").is_empty());
+        assert!(read_session_transcript(home.path(),"work",ROOT).is_none());assert!(read_session_transcript(home.path(),"../bad",ROOT).is_none());
+        assert!(read_session_transcript(home.path(),"default",ROOT).is_some());
+        let work=persistent_agy_home(home.path(),"work").join(".gemini/antigravity-acp/brain").join(ROOT).join(".system_generated/logs");fs::create_dir_all(&work).unwrap();fs::write(work.join("transcript_full.jsonl"),b"{\"origin\":\"work\"}\n").unwrap();
+        assert_eq!(read_session_transcript(home.path(),"work",ROOT).unwrap(),vec![json!({"origin":"work"})]);
+        assert_eq!(read_session_transcript(home.path(),"default",ROOT).unwrap(),vec![json!({"origin":"default"})]);
     }
 
     #[test]

@@ -137,6 +137,11 @@ struct Ready {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|mode| mode == "attachment-index-v1") {
+        if args.len() != 2 { return Err("missing attachment index directory".into()); }
+        services::attachment_resources::run(std::path::Path::new(&args[1]))?;
+        return Ok(());
+    }
     if args.as_slice() == ["team-roles-tool"] {
         services::team_control::run_roles_tool()?;
         return Ok(());
@@ -538,6 +543,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             team_control_plane = Some(tc_plane);
             Some((state, address))
         } else { None };
+        if let (Some(host),Some((state,addr)))=(&local_opencode_cleanup,&native_team){host.attach_team_state(state.clone(),*addr);}
         let managed_profiles = host_core.is_some() && address.ip().is_loopback() && !server_managed
             && env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some();
         protected = protected.merge(services.routes(managed_profiles));
@@ -551,6 +557,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone())
             .with_shutdown(shutdown_requested.subscribe());
+        if let Some(path)=std::env::var_os("AGCLIO_HOST_CONTROL_FILE") {
+            let secret=std::fs::read_to_string(&path)?;
+            std::fs::remove_file(&path)?;
+            session_builder=session_builder.with_host_requests(session_runtime::host_requests::HostRequests::new(secret)?);
+            capabilities.push("session-host-requests-v1");
+        }
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),
@@ -568,7 +580,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let oc_driver = Arc::new(session_runtime::drivers::opencode::OpenCodeDriver::new(
                 opencode_proxy,
                 session_builder.store(),
-            ));
+            ).with_native_team(native_team.as_ref().map(|(team,_)|team.clone())));
             session_builder = session_builder.register_driver(oc_driver);
         }
         let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store());
@@ -627,10 +639,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             acp.attach_auth_catalog(session_builder.auth_catalog());
             let acp_driver = session_runtime::drivers::acp::AcpDriver::with_host(
                 acp.clone(), session_builder.store(),
-            );
+            ).with_native_team(native_team.as_ref().map(|(state,_)|state.clone()));
             let dsh_driver = session_runtime::drivers::dsh::DshDriver::with_host(
                 dsh.clone(), session_builder.store(),
-            );
+            ).with_native_team(native_team.clone());
             session_builder = session_builder
                 .register_driver(Arc::new(acp_driver))
                 .register_driver(Arc::new(dsh_driver));

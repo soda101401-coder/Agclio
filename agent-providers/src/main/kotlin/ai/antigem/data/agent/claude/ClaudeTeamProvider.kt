@@ -3,6 +3,7 @@ package ai.antigem.data.agent.claude
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.team.NativeTeamChild
+import ai.antigem.data.agent.team.TeamNativeOwner
 import ai.antigem.data.agent.team.NativeTeamOutcome
 import ai.antigem.data.agent.team.NativeTeamProvider
 import ai.antigem.data.agent.team.TeamChildSpawnRequest
@@ -13,6 +14,15 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.local.RustLocalBridge
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.toSessionAttachment
+import kotlinx.serialization.json.JsonPrimitive
+import org.json.JSONObject
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
@@ -38,7 +48,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Native Claude Code team member provider backed by ClaudeBridgeClient + RustClaudeRuntime. */
-internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProvider {
+internal class ClaudeTeamProvider(private val app: Application, private val currentHost: () -> RustLocalBridge.Session?) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.CLAUDE)
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,
@@ -144,7 +154,9 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             disable_slash_commands = if (request.dotImMode) true else null,
             setting_sources = if (request.dotImMode) "user" else null,
         )
-        return Child(childId, spawn, binding)
+        val child=Child(childId,spawn,binding)
+        child.prepareNative()
+        return child
     }
 
     private sealed interface StreamEvent {
@@ -164,21 +176,44 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         @Volatile private var socketJob: Job? = null
         @Volatile private var canceled = false
         private val cleanedUp = AtomicBoolean(false)
+        private val key=SessionKey(binding.profile,ProviderId.CLAUDE,id)
+        private var owner: ai.antigem.data.local.RustClaudeSessionBinding? = null
+        override val nativeOwner:TeamNativeOwner? get()=owner?.takeIf{it.isCurrent() && binding.isLive()}?.let{TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,it.generation.toString())}
+        private var dispatch: TeamControlClient?=null
+        private fun route():Map<String,String> = mapOf("x-agclio-team-generation" to checkNotNull(owner).generation.toString())
+        private fun liveOwner() = owner?.isCurrent()==true && binding.isLive()
+        private suspend fun sendNative(text:String, attachments:List<ChatAttachment>, mode:TeamDeliveryMode?=null):Result<kotlinx.serialization.json.JsonElement> {
+            if (!liveOwner()) return Result.failure(IllegalStateException("Claude Team owner changed"))
+            val imageItems=attachments.filter { it.isImage && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path="",url=null,reference=false) }
+            return checkNotNull(dispatch).dispatchSend(key,binding.runtime.id,JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),imageItems,
+                params=buildJsonObject { mode?.let { put("teamDeliveryMode",it.name.lowercase()) } },extraHeaders=route())
+        }
 
-        private fun buildClaudeBlocks(text: String, attachments: List<ChatAttachment>): List<ClaudeContentBlock> {
-            val blocks = ArrayList<ClaudeContentBlock>(1 + attachments.size)
-            attachments.forEach { att ->
-                val b64 = att.base64?.takeIf { att.isImage && it.isNotBlank() } ?: return@forEach
-                val mime = att.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
-                blocks.add(
-                    ClaudeContentBlock(
-                        type = "image",
-                        source = ClaudeBlockSource(type = "base64", media_type = mime, data = b64),
-                    )
-                )
+        suspend fun prepareNative() {
+            try {
+                RustClaudeRuntime.prepareSend(id,JSONObject(ClaudeJson.encodeToString(spawn)),existing=false,expectedProfile=binding.profile,expectedRuntimeId=binding.runtime.id, trustedTeamMcpConfig=spawn.mcp_config?.let { JSONObject(it.toString()) })
+                val exact=checkNotNull(RustClaudeRuntime.chatBinding(id)) { "Claude host did not establish a live owner" }
+                val host=checkNotNull(currentHost()) { "Team host unavailable" }
+                check(exact.isCurrent() && host.isAlive && LocalServerManager.rustHostConnection().generation==host.generation)
+                owner=exact
+                val session=AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
+                val opened=session.resumeSession(key,extraHeaders=mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to binding.runtime.id)).getOrThrow()
+                check(opened.key==key && opened.canonicalMeta.runtimeId==binding.runtime.id && exact.isCurrent()) { "Claude Team owner changed" }
+                dispatch=TeamControlClient({host.baseUrl},{mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
+                if(spawn.mcp_config!=null){
+                    val observed=session.nativeAction(key,"mcp_status",buildJsonObject{put("live",true)},runtimeId=binding.runtime.id).getOrThrow() as? JsonObject
+                    val payload=(observed?.get("response") as? JsonObject)
+                    val native=(observed?.get("subtype") as? JsonPrimitive)?.contentOrNull=="success" && (payload?.get("mcpServers") as? kotlinx.serialization.json.JsonArray)?.any { row ->
+                        val item=row as? JsonObject
+                        (item?.get("name") as? JsonPrimitive)?.contentOrNull=="agclio_team" && (item?.get("status") as? JsonPrimitive)?.contentOrNull=="connected"
+                    }==true
+                    check(native && exact.isCurrent()){ "Claude native Team MCP is not connected" }
+                }
+            } catch (failure:Throwable) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { owner?.takeIf{it.isCurrent()}?.control("stop") } }
+                cleanup()
+                throw failure
             }
-            blocks.add(ClaudeContentBlock(type = "text", text = formatTeamPromptWithAttachments(text, attachments)))
-            return blocks
         }
 
         override suspend fun run(
@@ -197,15 +232,9 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             if (!binding.isLive() || !RustClaudeRuntime.managesLocal()) {
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude runtime is unavailable.")
             }
-            val prepared = client.prepareSend(id, spawn, existing = false)
-            if (prepared.isFailure) {
-                return NativeTeamOutcome(
-                    TeamSessionStatus.FAILED,
-                    prepared.exceptionOrNull()?.message ?: "Failed to prepare Claude child session.",
-                )
-            }
+            if(!liveOwner()) return NativeTeamOutcome(TeamSessionStatus.FAILED,"Claude Team owner changed")
             startSocketStream()
-            val ws = try {
+            try {
                 opened.await()
             } catch (e: CancellationException) {
                 throw e
@@ -220,13 +249,9 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
                 cleanup()
                 return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
             }
-            val frame = ClaudeJson.encodeToString(
-                ClaudeUserMessage(
-                    uuid = UUID.randomUUID().toString(),
-                    message = ClaudeOutgoingMessage(buildClaudeBlocks(prompt, attachments)),
-                )
-            )
-            if (!ws.send(frame)) {
+            val receipt=sendNative(prompt,attachments)
+            receipt.exceptionOrNull()?.let { if(it is CancellationException) throw it }
+            if ((receipt.getOrNull() as? JsonObject)?.get("written") != JsonPrimitive(true)) {
                 cleanup()
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Failed to send prompt to Claude child.")
             }
@@ -257,10 +282,11 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             socketJob = scope.launch {
                 var lastSeq = -1L
                 var backoffMs = 1_000L
-                while (!canceled && binding.isLive()) {
+                while (!canceled && liveOwner()) {
                     var terminal = false
                     var terminalError: String? = null
                     client.connect(id, if (lastSeq >= 0) lastSeq + 1 else -1L, spawn).collect { ev ->
+                        if (!liveOwner()) return@collect
                         when (ev) {
                             is ClaudeSocketEvent.Opened -> {
                                 backoffMs = 1_000L
@@ -424,31 +450,15 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
             mode: TeamDeliveryMode,
         ): Boolean {
             if (canceled || !binding.isLive()) return false
-            val ws = socket?.takeIf { it.isCurrent() } ?: return false
-            val frame = ClaudeJson.encodeToString(
-                ClaudeUserMessage(
-                    uuid = UUID.randomUUID().toString(),
-                    message = ClaudeOutgoingMessage(buildClaudeBlocks(text, attachments)),
-                )
-            )
-            val sent = ws.send(frame)
-            if (sent && (mode == TeamDeliveryMode.STEER || mode == TeamDeliveryMode.INTERRUPT)) {
-                ws.send(
-                    ClaudeJson.encodeToString(
-                        ClaudeControlRequest(
-                            request_id = "app_${UUID.randomUUID()}",
-                            request = ClaudeControlRequestBody(subtype = "interrupt"),
-                        )
-                    )
-                )
-            }
-            return sent
+            val receipt=sendNative(text,attachments,mode)
+            receipt.exceptionOrNull()?.let { if(it is CancellationException) throw it }
+            return (receipt.getOrNull() as? JsonObject)?.get("written")==JsonPrimitive(true)
         }
 
         override suspend fun close() {
             if (!canceled) {
                 canceled = true
-                runCatching { client.kill(id) }
+                runCatching { owner?.takeIf{it.isCurrent()}?.control("stop") }
             }
             cleanup()
         }
@@ -456,17 +466,10 @@ internal class ClaudeTeamProvider(private val app: Application) : NativeTeamProv
         override suspend fun cancel(): Boolean {
             if (canceled) return false
             canceled = true
-            socket?.send(
-                ClaudeJson.encodeToString(
-                    ClaudeControlRequest(
-                        request_id = "app_${UUID.randomUUID()}",
-                        request = ClaudeControlRequestBody(subtype = "interrupt"),
-                    )
-                )
-            )
-            client.kill(id)
+            val cancelled=if(liveOwner()) dispatch?.dispatchCancel(key,binding.runtime.id,route()) else null
+            val stopped=runCatching { owner?.takeIf{it.isCurrent()}?.control("stop")?.let { JSONObject(it).optBoolean("success") }==true }
             cleanup()
-            return true
+            return cancelled?.isSuccess==true || stopped.getOrDefault(false)
         }
     }
 }

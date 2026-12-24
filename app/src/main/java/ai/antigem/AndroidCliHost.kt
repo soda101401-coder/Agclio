@@ -1,0 +1,105 @@
+package ai.antigem
+
+import ai.antigem.data.local.*
+import ai.antigem.data.agent.acp.AcpSessionFacade
+import ai.antigem.data.preferences.AuthPreferences
+import android.app.Application
+import org.json.JSONObject
+
+/** Platform capabilities for Rust's existing CLI drivers. No session ownership or UI dependencies. */
+internal object AndroidCliHost {
+    suspend fun execute(app: Application, request: JSONObject): RuntimeBridgeHooks.SessionHostReceipt {
+        fun JSONObject.string(name: String) = optString(name).takeUnless { isNull(name) || it.isBlank() }
+        val profile = request.getString("profile")
+        val provider = request.getString("provider")
+        val kind = request.getString("kind")
+        val intent = request.getJSONObject("intent")
+        val id = request.string("conversationId")
+        val requestedRuntime = request.string("runtimeId")
+        val ownerGeneration = LocalServerManager.rustHostConnection().generation ?: error("Rust host unavailable")
+        check(id == null || requestedRuntime != null || !intent.optBoolean("existing", true)) { "Session has no confirmed runtime" }
+        val runtime = if (requestedRuntime == null) RuntimeEnvironments.current(app) else
+            checkNotNull(RuntimeEnvironments.byId(app, requestedRuntime)) { "Runtime unavailable" }
+        fun current() = !AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
+            LocalServerManager.rustHostConnection().generation == ownerGeneration &&
+            (if (requestedRuntime == null) RuntimeEnvironments.current(app).identity else RuntimeEnvironments.byId(app, runtime.id)?.identity) == runtime.identity
+        check(current()) { "Platform scope changed" }
+        val result = JSONObject().put("runtimeId", runtime.id)
+        var release: suspend () -> Unit = {}
+        when (kind) {
+            "prepare" -> when (provider) {
+                "codex" -> {
+                    val bound = checkNotNull(RustCodexRuntime.bindForRuntime(app, runtime.id))
+                    check(bound.profile == profile && bound.runtime.id == runtime.id && bound.session.generation == ownerGeneration)
+                    result.put("generation", bound.generation)
+                }
+                "opencode" -> {
+                    val bound = RustOpenCodeRuntime.bindForRuntime(app, runtime.id)
+                    check(bound.host.generation == ownerGeneration && bound.runtimeId == runtime.id)
+                    result.put("generation", bound.generation)
+                }
+                "agy" -> {
+                    check(LocalServerManager.prepareAgyChat(app,runtime.id)==runtime.id)
+                    val bound=checkNotNull(LocalServerManager.currentAgyHubRpcBinding(runtime.id))
+                    check(bound.hostGeneration==ownerGeneration && bound.runtimeId==runtime.id)
+                    result.put("generation",bound.generation)
+                }
+                "dsh" -> check(DshLocalRuntime.ensureStarted(app, autoInstallIfMissing = false,
+                    userInitiated = true, runtimeId = runtime.id, stillRequested = ::current).runtimeId == runtime.id)
+                "paseo" -> RustPaseoRuntime.ensureStarted(app, runtime)
+                "acp" -> {
+                    val bound = checkNotNull(AcpSessionFacade.get(app).prepareNativeLaunch(profile,
+                        intent.getString("providerId"), intent.string("cwd"), runtime.id))
+                    release = bound.release
+                    if (bound.runtimeId != runtime.id || bound.hostGeneration != ownerGeneration || !current()) {
+                        release(); error("ACP host owner changed")
+                    }
+                    result.put("executionId", bound.executionId).put("cwd", bound.cwd)
+                }
+                "claude" -> {
+                    val sessionId=checkNotNull(id)
+                    RustClaudeRuntime.prepareSend(sessionId,intent.optJSONObject("options") ?: intent,intent.optBoolean("existing", false),expectedProfile=profile,expectedRuntimeId=runtime.id)
+                    val bound=checkNotNull(RustClaudeRuntime.chatBinding(sessionId));check(bound.isCurrent())
+                    result.put("generation",bound.generation)
+                }
+                else -> error("Unsupported platform capability")
+            }
+            "controlCatalog", "authStatus", "authAction" -> {
+                check(provider == "claude") { "Provider owns its native operation" }
+                val op = intent.string("operation") ?: if (kind == "authStatus") "status" else "info"
+                suspend fun read(operation: String): JSONObject = JSONObject(checkNotNull(RustClaudeRuntime.read(operation,
+                    cwd = intent.string("cwd"), sessionId = id, targetRuntimeId = runtime.id, expectedProfile = profile)))
+                fun merge(native: JSONObject) { for (key in native.keys()) if (key != "runtimeId") result.put(key, native.get(key)) }
+                when (kind) {
+                    "controlCatalog" -> {
+                        check(op == "info" || op == "mcp" || op == "settings")
+                        merge(read(op))
+                    }
+                    "authStatus" -> when (op) {
+                        "usage" -> result.put("usage", read("usage").opt("usage") ?: JSONObject.NULL)
+                        "status" -> {
+                            val status = read("status")
+                            result.put("status", status)
+                            if (intent.optBoolean("includeUsage") && status.optJSONObject("auth")?.optBoolean("loggedIn") == true) {
+                                try { result.put("usage", read("usage").opt("usage") ?: JSONObject.NULL) }
+                                catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                                catch(_:Exception){ /* Native usage absent; preserve confirmed auth. */ }
+                            }
+                        }
+                        else -> error("Unsupported Claude auth observation")
+                    }
+                    "authAction" -> {
+                        check(op == "login-start" || op == "login-state" || op == "login-code" || op == "login-cancel" || op == "logout")
+                        val args = JSONObject()
+                        for (name in listOf("method", "id", "code")) intent.string(name)?.let { args.put(name, it) }
+                        merge(JSONObject(checkNotNull(RustClaudeRuntime.manage(op, cwd = intent.string("cwd"),
+                            args = args, targetRuntimeId = runtime.id, expectedProfile = profile))))
+                    }
+                }
+            }
+            else -> error("Unsupported host operation")
+        }
+        if (!current()) { release(); error("Platform host scope changed") }
+        return RuntimeBridgeHooks.SessionHostReceipt(result, release)
+    }
+}

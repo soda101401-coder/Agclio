@@ -79,6 +79,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             hubPort = BuildConfig.HUB_PORT
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
+            executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
             agyTasksRunning = { _ ->
                 ai.antigem.data.session.RustBridgeControlStore.refreshing.value
             }

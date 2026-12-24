@@ -4,6 +4,7 @@
 pub mod auth_catalog;
 pub mod driver;
 pub mod drivers;
+pub mod host_requests;
 pub(crate) mod provider_capabilities;
 pub mod screen_view;
 pub mod store;
@@ -14,7 +15,7 @@ pub mod types;
 #[cfg(test)]
 mod tests;
 
-use crate::services::storage::resolve_profile;
+use crate::services::{storage::resolve_profile,attachment_resources as resources};
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
     http::HeaderMap,
@@ -133,6 +134,7 @@ pub struct SessionRuntime {
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+    host_requests: Option<host_requests::HostRequests>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
 }
@@ -152,6 +154,7 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),
             runtime_status: None,
+            host_requests: None,
         }
     }
 
@@ -163,6 +166,7 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::from_env())),
             runtime_status: None,
+            host_requests: None,
         }
     }
 
@@ -185,7 +189,7 @@ impl SessionRuntime {
         (hasher.finish() as usize) % self.session_locks.len()
     }
 
-    async fn lock_session(&self, key: &SessionKey) -> tokio::sync::MutexGuard<'_, ()> {
+    pub(crate) async fn lock_session(&self, key: &SessionKey) -> tokio::sync::MutexGuard<'_, ()> {
         let idx = self.session_lock_shard(key);
         self.session_locks[idx].lock().await
     }
@@ -249,14 +253,17 @@ impl SessionRuntime {
         let runtime = self.clone();
         let store = self.store.clone();
         let auth = self.auth.clone();
-        Router::new()
+        let routes: Router<S> = Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/providers/controls", get(get_provider_controls))
             .route("/api/v2/auth/status", post(post_provider_auth_status))
+            .route("/api/v2/auth/action", post(post_provider_auth_action))
+            .route("/api/v2/auth/stream", get(provider_auth_stream))
             .route("/api/v2/preflight", get(get_preflight))
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route("/api/v2/resources", get(get_resources))
             .route("/api/v2/sessions/screen", get(get_screen_view))
             .route(
                 "/api/v2/sessions/command",
@@ -275,7 +282,8 @@ impl SessionRuntime {
                         shutdown: self.shutdown.clone(),
                     }),
             )
-            .merge(auth.routes())
+            .merge(auth.routes());
+        if let Some(broker)=self.host_requests.as_ref(){routes.merge(broker.routes())}else{routes}
     }
 }
 
@@ -286,6 +294,7 @@ pub struct SessionRuntimeBuilder {
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+    host_requests: Option<host_requests::HostRequests>,
 }
 
 impl SessionRuntimeBuilder {
@@ -307,6 +316,8 @@ impl SessionRuntimeBuilder {
         self
     }
 
+    pub fn with_host_requests(mut self,broker:host_requests::HostRequests)->Self {self.host_requests=Some(broker);self}
+
     pub fn with_runtime_status(
         mut self,
         status: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
@@ -323,6 +334,7 @@ impl SessionRuntimeBuilder {
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,
             runtime_status: self.runtime_status,
+            host_requests: self.host_requests,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
         }
@@ -353,12 +365,15 @@ pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<Stri
         opencode_generation,
         instance_id,
         runtime_id: None,
+        host_requests: None,
+        team_dispatch: false,
+        team_generation: None,
     })
 }
 
 // The HTTP/WS transport carries selection, not provider-specific execution authority.
 // A host header and public route must never disagree about the target.
-fn transport_context(headers: &HeaderMap, profile: Option<String>, runtime_id: Option<String>) -> Result<DriverContext, DriverError> {
+pub(crate) fn transport_context(headers: &HeaderMap, profile: Option<String>, runtime_id: Option<String>) -> Result<DriverContext, DriverError> {
     // Public query and private header must share the same profile validator.
     let requested = profile.as_deref().map(|value| {
         let mut query_header = HeaderMap::new();
@@ -456,9 +471,10 @@ async fn list_provider_capabilities(
 async fn get_provider_controls(
     State(runtime): State<SessionRuntime>, headers: HeaderMap, Query(query): Query<ListQuery>,
 ) -> Response {
-    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+    let mut ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(ctx) => ctx, Err(err) => return err_response(err),
     };
+    ctx.host_requests=runtime.host_requests.clone();
     let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
         return err_response(DriverError::bad_request("provider is required"));
     };
@@ -502,9 +518,10 @@ async fn post_provider_auth_status(
     if query.profile.as_deref().zip(req.profile.as_deref()).is_some_and(|(query,body)| query.trim_start_matches("shared:") != body.trim_start_matches("shared:")) {
         return err_response(DriverError::conflict("Conflicting auth profile"));
     }
-    let ctx=match transport_context(&headers, req.profile.clone().or(query.profile), query.runtime_id) {
+    let mut ctx=match transport_context(&headers, req.profile.clone().or(query.profile), query.runtime_id) {
         Ok(ctx)=>ctx, Err(err)=>return err_response(err),
     };
+    ctx.host_requests=runtime.host_requests.clone();
     let status=if req.probe_only {
         let driver=match runtime.driver(req.provider) {Ok(driver)=>driver,Err(err)=>return err_response(err)};
         let mut observed=match driver.probe_auth(&ctx).await {Ok(observed)=>observed,Err(err)=>return err_response(err)};
@@ -518,6 +535,30 @@ async fn post_provider_auth_status(
         } else { runtime.auth.upsert(observed) }
     } else { runtime.auth.apply_update_for_runtime(&ctx.profile,ctx.runtime_id.as_deref(),req) };
     auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"status":status}))
+}
+
+#[derive(Deserialize)]
+struct NativeAuthAction { provider:ProviderId, action:String, #[serde(default)] params:serde_json::Value }
+
+async fn post_provider_auth_action(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<CommandQuery>,Json(req):Json<NativeAuthAction>)->Response {
+    let mut ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(ctx)=>ctx,Err(err)=>return err_response(err)};
+    ctx.host_requests=runtime.host_requests.clone();
+    let driver=match runtime.driver(req.provider){Ok(driver)=>driver,Err(err)=>return err_response(err)};
+    if req.action.trim()!=req.action || req.action.is_empty() || req.action.len()>128 || req.action.chars().any(char::is_control){return err_response(DriverError::bad_request("Invalid native auth action"));}
+    let params=if req.params.is_null(){json!({})}else if req.params.is_object(){req.params}else{return err_response(DriverError::bad_request("Native auth params must be an object"));};
+    match driver.auth_action(&ctx,&req.action,params).await {
+        Ok(result)=>auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"result":result})),
+        Err(err)=>err_response(err),
+    }
+}
+#[derive(Deserialize)] #[serde(rename_all="camelCase")]
+struct NativeAuthStreamQuery { profile:Option<String>,runtime_id:Option<String>,provider:ProviderId,action:String }
+async fn provider_auth_stream(headers:HeaderMap,Query(query):Query<NativeAuthStreamQuery>,ws:axum::extract::ws::WebSocketUpgrade)->Response {
+    let ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(ctx)=>ctx,Err(err)=>return err_response(err)};
+    match query.provider {
+        ProviderId::Agy=>crate::agy_hub_host::session_auth_stream(&ctx.profile,ctx.runtime_id.as_deref(),&query.action,ws).await,
+        _=>err_response(DriverError::not_implemented("Provider has no native interactive auth stream")),
+    }
 }
 
 pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
@@ -738,6 +779,14 @@ struct SnapshotQuery {
     conversation_id: String,
 }
 
+async fn get_resources(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<SnapshotQuery>)->Response{
+    let ctx=match transport_context(&headers,query.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};
+    let Some(provider)=ProviderId::parse(&query.provider) else{return err_response(DriverError::bad_request("Unsupported provider"));};
+    let key=match SessionKey::validated(&ctx.profile,provider,query.conversation_id){Ok(k)=>k,Err(e)=>return err_response(DriverError::bad_request(e))};
+    let snapshot=runtime.store.snapshot(&key);
+    match resources::list_native(runtime.store.sync().map(|s|s.home_dir()),&key,snapshot.as_ref()).await{Ok(v)=>Json(v).into_response(),Err(e)=>err_response(DriverError::internal(e.to_string()))}
+}
+
 async fn get_snapshot(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -822,10 +871,11 @@ async fn dispatch_command(
     if runtime.is_shutting_down() && !matches!(command, SessionCommand::Cancel { .. }) {
         return err_response(DriverError::unavailable("Bridge is shutting down"));
     }
-    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+    let mut ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
+    ctx.host_requests=runtime.host_requests.clone();
     if let (Some(requested), Some((provider, id))) = (ctx.runtime_id.as_deref(), command.session_target()) {
         let key = match SessionKey::validated(&ctx.profile, provider, id) {
             Ok(key) => key,
@@ -838,16 +888,20 @@ async fn dispatch_command(
         }
     }
     match command {
-        SessionCommand::Create { provider, params } => {
+        SessionCommand::Create { provider, mut params } => {
             let driver = match runtime.driver(provider) {
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            let home=runtime.store.sync().map(|s|s.home_dir());
+            let key=SessionKey{profile:ctx.profile.clone(),provider,conversation_id:"pending-create".into()};
+            let attachments:Vec<types::SessionAttachment>=if provider==ProviderId::Paseo { match params.get("attachments").cloned().map(serde_json::from_value).transpose(){Ok(v)=>v.unwrap_or_default(),Err(_)=>return err_response(DriverError::bad_request("Invalid attachments"))} }else{Vec::new()};
+            let resource=match resources::stage_native(home,&key,None,&attachments,&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             match driver.create_session(&ctx, params).await {
-                Ok(snapshot) => {
-                    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+                Ok(snapshot) => {let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
+                    Json(json!({ "success": true, "snapshot": snapshot,"resourcesPending":!committed })).into_response()
                 }
-                Err(e) => err_response(e),
+                Err(e) => {resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
             }
         }
         SessionCommand::Resume {
@@ -942,17 +996,20 @@ async fn dispatch_command(
                     }
                 }
             }
+            let home=runtime.store.sync().map(|s|s.home_dir());
+            let resource_snapshot=runtime.store.snapshot(&key);
+            let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             match driver
                 .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
             {
                 Ok(result) => {
-                    if let Some(id) = txn_id {
-                        runtime.record_txn(&key, id, result.clone());
-                    }
-                    Json(json!({ "success": true, "result": result })).into_response()
+                    let after=runtime.store.snapshot(&key);
+                    let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
+                    if let Some(id) = txn_id {runtime.record_txn(&key,id,result.clone());}
+                    Json(json!({ "success": true, "result": result,"resourcesPending":!committed })).into_response()
                 }
-                Err(e) => err_response(e),
+                Err(e)=>{resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
             }
         }
         SessionCommand::Cancel {
@@ -1027,12 +1084,15 @@ async fn dispatch_command(
                 Err(e) => return err_response(e),
             };
             let _session_guard = runtime.lock_session(&key).await;
+            let resource_snapshot=runtime.store.snapshot(&key);
+            let home=runtime.store.sync().map(|s|s.home_dir());
             match driver.delete_session(&ctx, &key).await {
                 Ok(reply) => {
                     match runtime.store.remove_session(&key) {
                         Ok(()) => {
                             runtime.clear_txns_for_session(&key);
-                            Json(json!({ "success": true, "result": reply })).into_response()
+                            let committed=resources::release_native(home,&key,resource_snapshot.as_ref()).await;
+                            Json(json!({ "success": true, "result": reply,"resourcesPending":!committed })).into_response()
                         }
                         Err(error) => err_response(DriverError::internal(format!(
                             "Session delete command completed, but the local session snapshot could not be removed: {error}"
@@ -1116,9 +1176,12 @@ async fn dispatch_command(
                 Err(e) => return err_response(e),
             };
             let _session_guard = runtime.lock_session(&key).await;
+            let resource_snapshot=runtime.store.snapshot(&key);
+            let home=runtime.store.sync().map(|s|s.home_dir());
             match driver.fork_session(&ctx, &key, params).await {
                 Ok(snapshot) => {
-                    Json(json!({ "success": true, "snapshot": snapshot })).into_response()
+                    let committed=resources::fork_native(home,&key,resource_snapshot.as_ref(),&snapshot).await;
+                    Json(json!({ "success": true, "snapshot": snapshot,"resourcesPending":!committed })).into_response()
                 }
                 Err(e) => err_response(e),
             }

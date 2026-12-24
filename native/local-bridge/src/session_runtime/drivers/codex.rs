@@ -661,6 +661,13 @@ fn is_method_not_found(reply: &Value) -> bool {
     msg.contains("method not found") || msg.contains("unknown method") || msg.contains("-32601")
 }
 
+pub(super) fn native_start_settings(result:&Value)->Value{
+    let mut selected=serde_json::Map::new();for field in ["approvalPolicy","sandbox","activePermissionProfile","collaborationMode","model","effort","reasoningEffort","serviceTier"]{
+        if let Some(value)=result.get(field).filter(|v|!v.is_null()){selected.insert(field.to_owned(),value.clone());}
+    }
+    if !selected.contains_key("sandbox"){if let Some(value)=result.get("sandboxPolicy").filter(|v|!v.is_null()){selected.insert("sandbox".into(),value.clone());}}
+    Value::Object(selected)
+}
 fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
     if reply["success"] == true {
         Ok(&reply["result"])
@@ -674,6 +681,9 @@ fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
         Err(error)
     }
 }
+
+#[path="codex_defaults.rs"]
+mod defaults;
 
 #[cfg(test)]
 #[path = "codex_tests.rs"]

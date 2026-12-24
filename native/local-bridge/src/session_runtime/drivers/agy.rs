@@ -200,6 +200,55 @@ impl AgyDriver {
         true
     }
 
+    async fn ready_catalog_context(&self,ctx:&DriverContext)->Result<DriverContext,DriverError>{
+        let mut scoped=ctx.clone();
+        let explicit=ctx.runtime_selection().map(str::to_owned);
+        if let Some(wanted)=explicit.as_ref(){
+            match self.resolve_target(ctx,&json!({"runtimeId":wanted})).await{
+                Ok(target) if target.runtime_binding.as_ref().is_some_and(|(id,_)|id==wanted)=>{scoped.runtime_id=Some(wanted.clone());return Ok(scoped);},
+                Ok(_)=>return Err(DriverError::conflict("AGY host runtime changed")),
+                Err(e) if e.status==axum::http::StatusCode::SERVICE_UNAVAILABLE=>{},
+                Err(e)=>return Err(e),
+            }
+        }
+        if explicit.is_none() && !ctx.has_host_requests(){
+            let target=self.resolve_target(ctx,&json!({})).await?;
+            let (runtime,_)=target.runtime_binding.ok_or_else(||DriverError::unavailable("AGY runtime ownership is not established"))?;
+            scoped.runtime_id=Some(runtime);return Ok(scoped);
+        }
+        if !ctx.has_host_requests(){return Err(DriverError::unavailable("AGY selected runtime is not ready"));}
+        let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Agy,profile:ctx.profile.clone(),runtime_id:explicit.clone(),conversation_id:None,kind:"prepare".into(),intent:json!({"operation":"providerRead"})}).await?;
+        let runtime=receipt["runtimeId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::unavailable("AGY host did not confirm runtime"))?;
+        if explicit.as_deref().is_some_and(|id|id!=runtime){return Err(DriverError::conflict("AGY host runtime changed"));}
+        scoped.runtime_id=Some(runtime.to_owned());
+        Ok(scoped)
+    }
+
+    async fn ready_creation_context(&self,ctx:&DriverContext,params:&Value)->Result<DriverContext,DriverError>{
+        let mut scoped=ctx.clone();
+        if let Some(runtime)=params["runtimeId"].as_str().filter(|id|!id.is_empty()){
+            if ctx.runtime_selection().is_some_and(|wanted|wanted!=runtime){return Err(DriverError::conflict("AGY runtime selections disagree"));}
+            scoped.runtime_id=Some(runtime.to_owned());
+        }
+        if params["generation"].as_u64().is_some() || !ctx.has_host_requests() { return Ok(scoped); }
+        self.ready_catalog_context(&scoped).await
+    }
+
+    async fn ready_session_context(&self,ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<DriverContext,DriverError>{
+        if ctx.team_dispatch || params["generation"].as_u64().is_some() || !ctx.has_host_requests(){return Ok(ctx.clone());}
+        match self.resolve_session_target(ctx,key,params,true).await {
+            Ok(_)=>Ok(ctx.clone()),
+            Err(e) if e.status==axum::http::StatusCode::SERVICE_UNAVAILABLE=>{
+                let owner=self.persisted_binding(key).map(|(id,_)|id).or_else(||self.session_configs.lock().unwrap_or_else(|e|e.into_inner()).get(key).and_then(|c|c.discovered_hub.as_ref().map(|(id,_)|id.clone())));
+                let explicit=params["runtimeId"].as_str().or(ctx.runtime_selection());
+                if owner.as_deref().zip(explicit).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("AGY session belongs to another runtime"));}
+                let runtime=owner.or_else(||explicit.map(str::to_owned)).ok_or_else(||DriverError::conflict("AGY session runtime has not been established"))?;
+                let mut scoped=ctx.clone();scoped.runtime_id=Some(runtime);
+                self.ready_catalog_context(&scoped).await
+            },Err(e)=>Err(e)
+        }
+    }
+
     async fn resolve_catalog_target(&self, ctx: &DriverContext, key: &SessionKey, params: &Value) -> Result<AgyHubTarget, DriverError> {
         if ctx.profile != key.profile { return Err(DriverError::conflict("AGY storage profile changed")); }
         let bound = self.persisted_binding(key).is_some() || self.session_configs.lock().unwrap_or_else(|e|e.into_inner()).get(key).is_some_and(|config|config.discovered_hub.is_some());
@@ -219,6 +268,8 @@ impl AgyDriver {
         &self, ctx: &DriverContext, key: &SessionKey, params: &Value, resuming: bool,
     ) -> Result<AgyHubTarget, DriverError> {
         let persisted = self.persisted_binding(key);
+        if ctx.team_dispatch && persisted.as_ref().map(|(_,generation)|*generation)!=ctx.team_generation { return Err(DriverError::conflict("Team AGY generation changed")); }
+        let resuming = resuming && !ctx.team_dispatch;
         let discovered = self.session_configs.lock().unwrap_or_else(|e| e.into_inner())
             .get(key).and_then(|config| config.discovered_hub.clone());
         let Some((runtime, old_generation)) = persisted.or(discovered) else {
@@ -314,7 +365,9 @@ impl AgyDriver {
             move |frame| {
                 let current = store.inspect_snapshot(&target_key, Self::snapshot_binding).flatten();
                 if current != stream_binding { return None; }
-                project_agy_event_inner(&store, &target_key, frame)
+                let cursor=project_agy_event_inner(&store,&target_key,frame);
+                if let Some((runtime,generation))=stream_binding.as_ref(){projection::project_agy_team_receipt(&store,&target_key,frame,runtime,*generation);}
+                cursor
             },
         );
     }

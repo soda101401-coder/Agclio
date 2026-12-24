@@ -200,15 +200,24 @@ object DshLocalRuntime {
     private fun prepareStartupPatchGuestPath(context: Context, runtime: RuntimeEnvironment): String? {
         AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.DSH)
         runCatching { AgentPersistentStorage.hostDshNodeCompileCacheDir(context) }
-        val yaml = dshStartupPatchYaml(
+        val startupYaml = dshStartupPatchYaml(
             headlessFastBoot = isHeadlessFastBootEnabled(context),
             optionalDisabledRows = disabledOptionalModules(context).flatMap { it.rowIds },
         )
         val guestDshHome = AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH)
         val guestPatchPath = "$guestDshHome/$STARTUP_PATCH_FILENAME"
+        val pluginName="agclio-dsh-team.mjs"
+        val pluginGuestPath="$guestDshHome/$pluginName".replace("'","''")
+        val yaml=startupYaml+"- insert:\n    - id: agclio-scoped-team\n      name: '$pluginGuestPath'\n"
         return runCatching {
             AgentPersistentStorage.withAgentLock(context, AgentPersistentStorage.AgentScope.DSH) {
                 val hostDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH)
+                val plugin=java.io.File(hostDir,pluginName)
+                val source=context.assets.open("linux/$pluginName").use{it.readBytes()}
+                if(!plugin.isFile||!plugin.readBytes().contentEquals(source)){
+                    val temp=java.nio.file.Files.createTempFile(hostDir.toPath(),".team-plugin-",".tmp")
+                    try{java.nio.file.Files.write(temp,source);java.nio.file.Files.move(temp,plugin.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}finally{java.nio.file.Files.deleteIfExists(temp)}
+                }
                 val hostFile = java.io.File(hostDir, STARTUP_PATCH_FILENAME)
                 val existing = if (hostFile.isFile) runCatching { hostFile.readText(Charsets.UTF_8) }.getOrNull() else null
                 if (existing != yaml) {
@@ -255,6 +264,7 @@ object DshLocalRuntime {
             defaultEnvForRuntime = { context, runtime ->
                 mapOf(
                     "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH),
+                    "AGCLIO_DSH_TEAM_STDIN" to "1",
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
                     "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
                     "UV_THREADPOOL_SIZE" to "2",

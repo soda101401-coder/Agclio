@@ -1,0 +1,106 @@
+//! Existing TeamControl admission owns graph authority and durable native-launch reservations.
+use super::*;
+use crate::session_runtime::{driver::DriverContext,types::{ProviderId,SessionKey}};
+use serde::{Deserialize,Serialize};
+use sha2::{Digest,Sha256};
+
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub(crate) struct RootScope {pub profile:String,pub runtime_id:String,pub receipt_scope:String,pub binding_epoch:String,pub owner:NativeOwner}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
+pub(crate) struct NativeOwner {pub profile:String,pub provider:ProviderId,pub conversation_id:String,pub runtime_id:Option<String>,pub generation:Option<String>,pub execution_id:Option<String>}
+#[derive(Debug,Clone,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
+pub(crate) struct Attempt {pub attempt_id:String,pub task_id:String,pub scope:String,pub root:String,pub caller:String,pub epoch:String,pub request_key:Option<String>,pub fingerprint:String,pub profile_id:String,pub agent_kind:String,pub model_id:String,pub title:String,pub read_only:bool,pub state:String,pub observed_at_ms:u64,pub owner:Option<NativeOwner>}
+#[derive(Deserialize)] #[serde(tag="action",rename_all="snake_case")]
+pub(super) enum Action {
+ RegisterRoot{node:TeamNodeRecord,owner:NativeOwner,receipt_scope:String},
+ Reserve{caller:String,epoch:String,attempt_id:String,task_id:String,request_key:Option<String>,request:Value,profile_id:String,agent_kind:String,model_id:String,title:String,read_only:bool},
+ Commit{attempt_id:String,epoch:String,owner:NativeOwner,capabilities:TeamProviderCapabilities,worktree_path:Option<String>},
+ Refuse{attempt_id:String,epoch:String,definitely_not_started:bool},
+ EnqueueSend{caller:String,target:String,epoch:String,mode:DeliveryMode,body:String},
+ ResolveCancel{caller:String,target:String,epoch:String},
+ Status{caller:String,epoch:String,target:Option<String>},
+}
+type Failure=(StatusCode,String);
+fn bad(message:&str)->Failure{(StatusCode::BAD_REQUEST,message.to_owned())}fn conflict(message:&str)->Failure{(StatusCode::CONFLICT,message.to_owned())}fn offline(message:&str)->Failure{(StatusCode::SERVICE_UNAVAILABLE,message.to_owned())}
+pub(super) fn node_id(owner:&NativeOwner,epoch:&str)->String{let mut h=Sha256::new();for v in [owner.profile.as_str(),owner.provider.as_str(),owner.conversation_id.as_str(),epoch]{h.update(format!("{}:",v.as_bytes().len()));h.update(v.as_bytes());}format!("team-{:x}",h.finalize())}
+fn caller_scope<'a>(state:&'a PersistedControlState,caller:&str,epoch:&str)->Result<(&'a TeamNodeRecord,&'a RootScope),Failure>{
+ let node=state.nodes.get(caller).filter(|node|node.binding_epoch==epoch&&!node.status.is_terminal()).ok_or_else(||conflict("Team caller no longer owns its binding"))?;
+ let root=state.roots.get(&node.root_session_id).filter(|scope|scope.binding_epoch==epoch).ok_or_else(||conflict("Team root binding changed"))?;
+ Ok((node,root))
+}
+fn descendant(state:&PersistedControlState,caller:&str,target:&str,epoch:&str)->bool{
+ if caller==target{return false}let mut cursor=Some(target);let mut seen=std::collections::HashSet::new();while let Some(id)=cursor{if !seen.insert(id){return false}let Some(node)=state.nodes.get(id).filter(|n|n.binding_epoch==epoch)else{return false};cursor=node.parent_session_id.as_deref();if cursor==Some(caller){return true}}false
+}
+fn postorder(state:&PersistedControlState,root:&str,epoch:&str,out:&mut Vec<String>){fn walk(state:&PersistedControlState,root:&str,epoch:&str,out:&mut Vec<String>,seen:&mut std::collections::HashSet<String>){if !seen.insert(root.to_owned()){return;}for node in state.nodes.values().filter(|n|n.parent_session_id.as_deref()==Some(root)&&n.binding_epoch==epoch){walk(state,&node.session_id,epoch,out,seen);}if state.nodes.get(root).is_some_and(|n|!n.status.is_terminal()&&n.status!=TeamNodeStatus::CancelRequested){out.push(root.to_owned())}}walk(state,root,epoch,out,&mut std::collections::HashSet::new());}
+async fn pin_owner(plane:&TeamControlPlane,owner:&NativeOwner)->Result<(),Failure>{
+ let runtime=plane.session_runtime().ok_or_else(||offline("Native SessionRuntime unavailable"))?;let key=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).map_err(|_|bad("Invalid native Team key"))?;
+ let mut ctx=DriverContext{profile:owner.profile.clone(),runtime_id:owner.runtime_id.clone(),..Default::default()};
+ match owner.provider {
+   ProviderId::Codex=>{ctx.codex_generation=owner.generation.as_deref().and_then(|g|g.parse().ok());ctx.instance_id=owner.runtime_id.clone();},
+   ProviderId::Claude|ProviderId::Agy=>{ctx.team_generation=owner.generation.as_deref().and_then(|g|g.parse().ok());ctx.instance_id=owner.runtime_id.clone();},
+   ProviderId::Opencode=>{ctx.opencode_generation=owner.generation.clone();ctx.instance_id=owner.runtime_id.clone();},
+   ProviderId::Dsh=>ctx.instance_id=owner.generation.clone(),
+   ProviderId::Acp=>ctx.instance_id=owner.execution_id.clone(),
+   ProviderId::Paseo=>ctx.instance_id=owner.runtime_id.clone(),
+ }
+ let driver=runtime.driver(owner.provider).map_err(|err|(err.status,err.message))?;driver.pin_dispatch_owner(&ctx,&key).await.map_err(|err|(err.status,err.message))?;Ok(())
+}
+fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<Value,Failure>{
+ let _save=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());let mut inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());let before=inner.state.clone();let ts=now_ms();let state=&mut inner.state;
+ let mut event=None;
+ let value=match action {
+  Action::RegisterRoot{mut node,owner,receipt_scope}=>{
+   let profile=owner.profile.clone();let runtime_id=owner.runtime_id.clone().ok_or_else(||bad("Root runtime is required"))?;
+   if node.session_id!=node_id(&owner,&node.binding_epoch){return Err(conflict("Team graph ID does not match native owner and binding"))}
+   node.native_owner=Some(owner.clone());
+   if !crate::session_runtime::types::valid_profile(&profile)||node.session_id!=node.root_session_id||node.parent_session_id.is_some()||node.binding_epoch.is_empty()||runtime_id.is_empty()||receipt_scope.len()!=64||!receipt_scope.bytes().all(|b|b.is_ascii_hexdigit()){return Err(bad("Invalid Team root scope"))}
+   if state.nodes.get(&node.session_id).is_some_and(|n|!n.status.is_terminal()&&n.binding_epoch!=node.binding_epoch&&state.roots.contains_key(&node.session_id)){return Err(conflict("Another live Team root owns this identity"))}
+   state.roots.insert(node.session_id.clone(),RootScope{profile,runtime_id,receipt_scope,binding_epoch:node.binding_epoch.clone(),owner});state.nodes.insert(node.session_id.clone(),node.clone());event=Some(("node_upserted",node.root_session_id.clone(),json!(node)));json!({"node":node})
+  }
+  Action::Reserve{caller,epoch,attempt_id,task_id,request_key,request,profile_id,agent_kind,model_id,title,read_only}=>{
+   let(caller_node,scope)=caller_scope(state,&caller,&epoch)?;let root=caller_node.root_session_id.clone();let receipt_scope=scope.receipt_scope.clone();
+   if !request.is_object()||attempt_id.is_empty()||attempt_id.len()>160||task_id.is_empty()||profile_id.is_empty()||request_key.as_ref().is_some_and(|k|k.is_empty()||k.len()>128||!k.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b))){return Err(bad("Invalid Team attempt"))}
+   let fingerprint=format!("{:x}",Sha256::digest(serde_json::to_vec(&request).map_err(|_|bad("Invalid dispatch intent"))?));
+   if let Some(previous)=state.attempts.values().find(|a|a.scope==receipt_scope&&a.caller==caller&&(request_key.as_ref().is_some_and(|k|a.request_key.as_ref()==Some(k))||request_key.is_none()&&a.request_key.is_none()&&a.fingerprint==fingerprint&&(a.epoch==epoch||matches!(a.state.as_str(),"reserved"|"uncertain")))){return Ok(json!({"replayed":true,"attempt":previous}))}
+   if state.attempts.contains_key(&attempt_id){return Err(conflict("Attempt ID already used"))}
+   if request_key.is_some()&&state.attempts.values().filter(|a|a.request_key.is_some()).count()>=512{return Err(offline("Existing keyed receipt budget reached"))}
+   if caller_node.depth>=max_depth.ok_or_else(||offline("Team role depth unavailable"))?{return Err(conflict("Maximum delegation depth reached"))}
+   let active_children=state.nodes.values().filter(|n|n.parent_session_id.as_deref()==Some(caller.as_str())&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.caller==caller&&a.epoch==epoch&&a.state=="reserved").count();
+   let active_total=state.nodes.values().filter(|n|n.root_session_id==root&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.root==root&&a.epoch==epoch&&a.state=="reserved").count();
+   if active_children>=32||active_total>=64{return Err(conflict("Team active delegation capacity reached"))}
+   let a=Attempt{attempt_id:attempt_id.clone(),task_id,scope:receipt_scope,root:root.clone(),caller,epoch,request_key,fingerprint,profile_id,agent_kind,model_id,title,read_only,state:"reserved".into(),observed_at_ms:ts,owner:None};let mut attempts=state.attempts.clone();attempts.insert(attempt_id,a.clone());
+   let mut terminal_unkeyed=attempts.values().filter(|a|a.request_key.is_none()&&matches!(a.state.as_str(),"rejected"|"completed"|"failed"|"cancelled")).map(|a|(a.observed_at_ms,a.attempt_id.clone())).collect::<Vec<_>>();terminal_unkeyed.sort();let drop_count=terminal_unkeyed.len().saturating_sub(128);for(_,id)in terminal_unkeyed.into_iter().take(drop_count){attempts.remove(&id);}
+   if serde_json::to_vec(&attempts).map_err(|_|offline("Team receipt serialization failed"))?.len()>384*1024{return Err(offline("Existing durable Team receipt budget exhausted"))}state.attempts=attempts;event=Some(("attempt_reserved",root,json!(a)));json!({"replayed":false,"attempt":a})
+  }
+  Action::Commit{attempt_id,epoch,owner,capabilities,worktree_path}=>{
+   let baseline=plane.session_runtime().and_then(|runtime|SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok().and_then(|key|runtime.store().inspect_snapshot(&key,|snap|snap.native_ext["teamTurnReceipt"]["turnId"].as_str().filter(|id|!id.is_empty()).map(str::to_owned)).flatten()));
+   let a=state.attempts.get(&attempt_id).filter(|a|a.state=="reserved"&&a.epoch==epoch).cloned().ok_or_else(||conflict("Team attempt is not reserved"))?;let(caller,scope)=caller_scope(state,&a.caller,&epoch)?;if owner.profile!=scope.profile||owner.runtime_id.as_deref()!=Some(scope.runtime_id.as_str())||state.nodes.contains_key(&node_id(&owner,&epoch)){return Err(conflict("Prepared native owner conflicts with Team scope"))}
+   let node=TeamNodeRecord{session_id:node_id(&owner,&epoch),root_session_id:a.root.clone(),parent_session_id:Some(a.caller.clone()),depth:caller.depth+1,profile_id:a.profile_id.clone(),agent_kind:a.agent_kind.clone(),model_id:a.model_id.clone(),title:a.title.clone(),status:TeamNodeStatus::Pending,turn_count:0,read_only:a.read_only,worktree_path,binding_epoch:epoch.clone(),native_owner:Some(owner.clone()),last_native_turn_id:baseline,last_summary:String::new(),error:None,capabilities,checkpoints:Vec::new(),last_triggered_by:None,last_heartbeat_ms:ts,created_at_ms:ts,updated_at_ms:ts};
+   state.nodes.insert(node.session_id.clone(),node.clone());let entry=state.attempts.get_mut(&attempt_id).unwrap();entry.state="prepared".into();entry.owner=Some(owner);entry.observed_at_ms=ts;event=Some(("node_upserted",a.root,json!(node)));json!({"node":node,"attempt":entry})
+  }
+  Action::Refuse{attempt_id,epoch,definitely_not_started}=>{let a=state.attempts.get_mut(&attempt_id).filter(|a|a.epoch==epoch&&a.state=="reserved").ok_or_else(||conflict("Team attempt is not pending"))?;a.state=if definitely_not_started{"rejected"}else{"uncertain"}.into();a.observed_at_ms=ts;event=Some(("attempt_settled",a.root.clone(),json!(a)));json!({"attempt":a})}
+  Action::EnqueueSend{caller,target,epoch,mode,body}=>{
+   let (sender,_)=caller_scope(state,&caller,&epoch)?;let root=sender.root_session_id.clone();if !descendant(state,&caller,&target,&epoch){return Err(conflict("Target is outside caller's team descendants"))}if body.trim().is_empty(){return Err(bad("Missing Team message"))}
+   let n=state.nodes.get(&target).filter(|n|!n.status.is_terminal()).ok_or_else(||conflict("Target is terminal"))?;let caps=n.capabilities.clone();let turns=n.turn_count;let outstanding=state.mailbox.iter().filter(|m|m.recipient_session_id==target&&matches!(m.status,MailboxStatus::Queued|MailboxStatus::Held|MailboxStatus::Dispatching)).count() as u32;if turns.saturating_add(outstanding)>=16{return Err(conflict("Team turn capacity reached"))}
+   let enqueued=mailbox::enqueue_message(&mut state.mailbox,target,caller,mode,Some(&caps),body,false,Some(turns+1),ts).map_err(|msg|(StatusCode::BAD_REQUEST,msg))?;
+   event=Some(("mailbox_enqueued",root,json!(enqueued.message)));json!({"message":enqueued.message,"effectiveMode":enqueued.message.effective_mode})
+  }
+  Action::ResolveCancel{caller,target,epoch}=>{caller_scope(state,&caller,&epoch)?;if !descendant(state,&caller,&target,&epoch){return Err(conflict("Target is outside caller's team descendants"))}let mut ids=Vec::new();postorder(state,&target,&epoch,&mut ids);return Ok(json!({"sessionIds":ids}))}
+  Action::Status{caller,epoch,target}=>{let(n,_)=caller_scope(state,&caller,&epoch)?;let rows=state.nodes.values().filter(|row|row.root_session_id==n.root_session_id&&row.binding_epoch==epoch&&target.as_ref().is_none_or(|id|id==&row.session_id)).cloned().collect::<Vec<_>>();if target.is_some()&&rows.is_empty(){return Err(conflict("Target is outside caller's team"))}return Ok(json!({"rootSessionId":n.root_session_id,"nodes":rows}))}
+ };
+ plane.persist_locked_mutation(&mut inner,before,ts).map_err(|_|offline("Team authority could not be durably committed"))?;if let Some((kind,root,payload))=event{inner.events.emit(kind,Some(root),payload,ts,Some(&plane.ws_hub));}Ok(value)
+}
+pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Json<Action>)->Response {
+ if let Action::Commit{owner,..}|Action::RegisterRoot{owner,..}=&action{if let Err((code,msg))=pin_owner(&plane,owner).await{return err_json(code,msg)}}
+ let depth=if let Action::Reserve{caller,epoch,..}=&action{let profile={let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());match caller_scope(&inner.state,caller,epoch){Ok((_,scope))=>scope.profile.clone(),Err((code,msg))=>return err_json(code,msg)}};match roles::current_depth(&plane.store,&profile){Ok(n)=>Some(n),Err(_)=>return err_json(StatusCode::SERVICE_UNAVAILABLE,"Team role depth unavailable")}}else{None};
+ match tokio::task::spawn_blocking(move||mutate(&plane,action,depth)).await{Ok(Ok(value))=>ok_json(value),Ok(Err((code,msg)))=>err_json(code,msg),Err(_)=>err_json(StatusCode::SERVICE_UNAVAILABLE,"Team authority unavailable")}
+}
+
+#[cfg(test)] mod tests {
+ use super::*;
+ fn owner(profile:&str,provider:ProviderId)->NativeOwner {NativeOwner{profile:profile.into(),provider,conversation_id:"same-id".into(),runtime_id:Some("app:linux:debian".into()),generation:Some("1".into()),execution_id:None}}
+ fn root(owner:&NativeOwner,epoch:&str)->TeamNodeRecord {let id=node_id(owner,epoch);TeamNodeRecord{session_id:id.clone(),root_session_id:id,parent_session_id:None,depth:0,profile_id:"root".into(),agent_kind:"CODEX".into(),model_id:"".into(),title:"Root".into(),status:TeamNodeStatus::Running,turn_count:0,read_only:false,worktree_path:None,binding_epoch:epoch.into(),native_owner:Some(owner.clone()),last_native_turn_id:None,last_summary:String::new(),error:None,capabilities:TeamProviderCapabilities::default(),checkpoints:vec![],last_triggered_by:None,last_heartbeat_ms:1,created_at_ms:1,updated_at_ms:1}}
+ #[test]fn same_native_id_is_distinct_and_reservation_replay_survives_restart(){let d=tempfile::tempdir().unwrap();let plane=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());plane.load_and_recover().unwrap();let a=owner("work",ProviderId::Codex);let b=owner("work",ProviderId::Claude);let c=owner("personal",ProviderId::Codex);let root_a=root(&a,"e");assert_ne!(node_id(&a,"e"),node_id(&b,"e"));assert_ne!(node_id(&a,"e"),node_id(&c,"e"));assert_ne!(node_id(&a,"e"),node_id(&a,"next"));for (o,scope) in [(&a,"a".repeat(64)),(&b,"b".repeat(64)),(&c,"c".repeat(64))]{mutate(&plane,Action::RegisterRoot{node:root(o,"e"),owner:o.clone(),receipt_scope:scope},None).unwrap();}assert_eq!(plane.inner.lock().unwrap().state.nodes.len(),3);
+ let reserve=|id:&str|Action::Reserve{caller:root_a.session_id.clone(),epoch:"e".into(),attempt_id:id.into(),task_id:format!("task-{id}"),request_key:Some("request-1".into()),request:json!({"prompt":"test"}),profile_id:"codex".into(),agent_kind:"CODEX".into(),model_id:"model".into(),title:"Child".into(),read_only:false};assert_eq!(mutate(&plane,reserve("a1"),Some(3)).unwrap()["replayed"],false);assert_eq!(mutate(&plane,reserve("a2"),Some(3)).unwrap()["replayed"],true);assert_eq!(plane.inner.lock().unwrap().state.attempts.len(),1);drop(plane);
+ let recovered=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());recovered.load_and_recover().unwrap();let g=recovered.inner.lock().unwrap();assert_eq!(g.state.attempts["a1"].state,"uncertain");assert_eq!(g.state.nodes.len(),3);assert!(g.state.nodes.values().all(|n|n.status==TeamNodeStatus::Interrupted));}
+}

@@ -379,6 +379,23 @@ object RustOpenCodeRuntime {
         }
     }
 
+    // Code only. Neither a host token nor an actor token is stored in a config file.
+    private fun installScopedTeamPlugin(context:Context,configDir:String):Boolean=runCatching {
+        val profile=java.io.File(configDir).parentFile?.parentFile?.parentFile?.name ?: error("Missing profile root")
+        AgentPersistentStorage.withAgentLock(context, AgentPersistentStorage.AgentScope.OPENCODE,profile) {
+            val root=java.io.File(java.io.File(configDir).parentFile ?: error("Missing XDG config root"),"opencode/plugins/agclio-native-team-v2")
+            check(root.isDirectory||root.mkdirs())
+            check(root.canonicalFile==root.absoluteFile)
+            val target=java.io.File(root,"index.js")
+            val source=context.assets.open("linux/agclio-opencode-team.js").use{it.readBytes()}
+            if(!target.isFile||!target.readBytes().contentEquals(source)) {
+                val temp=java.nio.file.Files.createTempFile(root.toPath(),".agclio-team-",".tmp")
+                try{java.nio.file.Files.write(temp,source);java.nio.file.Files.move(temp,target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}finally{java.nio.file.Files.deleteIfExists(temp)}
+            }
+            true
+        }
+    }.getOrDefault(false)
+
     suspend fun session(context: Context, restart: Boolean = false): Connection =
         bind(context, restart, runtimeId = null).admitChatUse()
 
@@ -429,7 +446,7 @@ object RustOpenCodeRuntime {
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
                     val password = "__AGCLIO_OPENCODE_PASSWORD__"
-                    val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password)
+                    val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password) + if(installScopedTeamPlugin(app,configDir)) mapOf("AGCLIO_OC_TEAM_STDIN" to "1") else emptyMap()
                     val env = runtime.processEnvironmentDefaults() +
                         AgentPersistentStorage.guestXdgEnvironment(app, runtime) +
                         openCodeStandaloneEnvironment("opencode", runtime.identity.type) +

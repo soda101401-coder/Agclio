@@ -24,8 +24,9 @@ internal fun PhoneCallTeamEffect(
         val previous = mutableMapOf<String, TeamSessionStatus>()
         team.sessions.collect { sessions ->
             if (!origin.matchesDestination(viewModel.currentSendOrigin().snapshot())) return@collect
+            val current=sessions.filter{team.matchesNativeConversation(it,root)}.maxByOrNull{it.updatedAtMs}
             val children = sessions.filter {
-                it.rootSessionId == root.id && it.parentSessionId != null && team.receiptBelongsTo(it, receiptScope)
+                it.rootSessionId == current?.rootSessionId && it.parentSessionId != null && team.receiptBelongsTo(it, receiptScope)
             }
             val announcements = children.mapNotNull { child ->
                 val before = previous.put(child.sessionId, child.status)

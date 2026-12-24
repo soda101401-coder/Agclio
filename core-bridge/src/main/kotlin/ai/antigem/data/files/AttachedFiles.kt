@@ -17,7 +17,7 @@ import java.util.Base64
  * cards again.
  *
  * Persistent phone copies are deduplicated by SHA-256 content hash under `filesDir/chat_attachments/blobs/` and
- * reference-counted per chat in `chat_uploads` preferences; the underlying file is reclaimed once the last referencing
+ * reference-counted by the native Rust session resource index; the underlying file is reclaimed once the last referencing
  * chat is deleted or withdrawn. Legacy per-attachment folders (`att_<uuid>/`) remain readable and reclaimable.
  *
  * Files picked in the app's Files screen are used where they are. Files from Android's picker are first streamed to
@@ -164,6 +164,7 @@ object AttachedFiles {
     }
 
     /** Save a picked attachment for chat preview with SHA-256 content deduplication. */
+    @Synchronized
     fun saveLocal(
         context: Context,
         attachment: ChatAttachment,
@@ -265,14 +266,8 @@ object AttachedFiles {
     fun discardLocal(context: Context, attachment: ChatAttachment) {
         val key = localKey(context, attachment) ?: return
         releaseDraftHold(key, attachment.id)
-        if (hasDraftHold(key)) return
-        if (index(context).all.values.any { key in (it as? Set<*>).orEmpty() }) return
-        if (key.startsWith(BLOB_PREFIX)) {
-            val blobName = key.removePrefix(BLOB_PREFIX)
-            if (BLOB_NAME.matches(blobName)) blobFile(context, blobName).delete()
-        } else if (key.startsWith(LOCAL_PREFIX)) {
-            localDirectory(context, attachment.id).deleteRecursively()
-        }
+        // Host GC uses durable Rust references and grace, never UI dismissal as ownership proof.
+
     }
 
     /** Historical native inline payloads need no second persistent copy; materialize only on preview. */
@@ -302,37 +297,6 @@ object AttachedFiles {
         return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
-    /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
-    private fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
-        when {
-            key.startsWith(MESSAGE_PREFIX) -> {
-                val hash = key.removePrefix(MESSAGE_PREFIX)
-                if (MESSAGE_HASH.matches(hash)) synchronized(this) {
-                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
-                        android.util.AtomicFile(messageFile(context, hash)).delete()
-                }
-                false
-            }
-            key.startsWith(BLOB_PREFIX) -> {
-                val blobName = key.removePrefix(BLOB_PREFIX)
-                if (BLOB_NAME.matches(blobName)) synchronized(this) {
-                    if (!hasDraftHold(key) && index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
-                        blobFile(context, blobName).delete()
-                }
-                false
-            }
-            key.startsWith(LOCAL_PREFIX) -> {
-                val id = key.removePrefix(LOCAL_PREFIX)
-                if (LOCAL_ID.matches(id)) synchronized(this) {
-                    if (!hasDraftHold(key) && index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
-                        localDirectory(context, id).deleteRecursively()
-                }
-                false
-            }
-            else -> true
-        }
-    }
-
     /** Total persistent attachment storage bytes (blobs, legacy copies, and message association records). */
     fun persistentBytes(context: Context): Long = directorySize(rootDir(context))
 
@@ -343,12 +307,8 @@ object AttachedFiles {
      */
     @Synchronized
     fun scanOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
-        val referenced = buildSet {
-            for (value in index(context).all.values) {
-                for (key in (value as? Set<*>).orEmpty()) if (key is String) add(key)
-            }
-            addAll(activeDraftKeys())
-        }
+        check(!File(rootDir(context), "gc-blocked").exists()) { "Unconfirmed attachment ownership; retaining physical files" }
+        val referenced = resourceCommand(context, org.json.JSONObject().put("op", "references")) + activeDraftKeys()
         return scanOrphansInDirectory(rootDir(context), referenced, System.currentTimeMillis(), gracePeriodMs)
     }
 
@@ -562,74 +522,42 @@ object AttachedFiles {
         return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: OCTET
     }
 
-    // ---- which chat uses which copies, so deleting a chat deletes its copies (never the user's own files) ----
-
-    private fun index(context: Context) = context.getSharedPreferences("chat_uploads", Context.MODE_PRIVATE)
-
-    /** Remembers the copies [refs] use under chat [chatId]. */
-    @Synchronized
-    fun rememberCopies(context: Context, chatId: String, refs: List<Ref>, attachments: List<ChatAttachment> = emptyList()) {
-        val attachmentKeys = attachments.mapNotNull { att -> localKey(context, att)?.let { it to att.id } }
-        val folders = (refs.mapNotNull { uploadFolderOf(it.path) } + attachmentKeys.map { it.first }).toSet()
-        rememberKeys(context, chatId, folders)
-        attachmentKeys.forEach { (key, holderId) -> releaseDraftHold(key, holderId) }
+    data class ResourceOwner(val host: String, val profile: String, val provider: String, val conversationId: String) {
+        fun json() = org.json.JSONObject().put("host",host).put("profile",profile).put("provider",provider).put("conversationId",conversationId)
     }
-
-    private fun rememberKeys(context: Context, chatId: String, keys: Set<String>) {
-        if (keys.isEmpty() || chatId.isBlank()) return
-        val prefs = index(context)
-        val existing = prefs.getStringSet(chatId, emptySet()).orEmpty()
-        if (keys.all { it in existing }) return
-        prefs.edit().putStringSet(chatId, existing + keys).apply()
+    fun teamResourceOwner(id:String, group:Boolean)=ResourceOwner("local","product",if(group)"team-group" else "team-solo",id)
+    private fun resourceCommand(context:Context,command:org.json.JSONObject):Set<String>{
+        val prefs=context.getSharedPreferences("chat_uploads",Context.MODE_PRIVATE)
+        val legacy=command.optJSONObject("legacy")?:org.json.JSONObject();val old=prefs.all
+        old.forEach { (id,raw)->if(raw is Set<*> && raw.all {it is String}) legacy.put(id,org.json.JSONArray(raw)) }
+        if(legacy.length()>0)command.put("legacy",legacy)
+        val input=File.createTempFile("resource-in-",".json",context.cacheDir);val output=File.createTempFile("resource-out-",".json",context.cacheDir)
+        try {
+            input.writeText(command.toString());val exe=ai.antigem.data.local.RustLocalBridge.componentExecutable(context)
+            val process=ProcessBuilder(exe.absolutePath,"attachment-index-v1",context.filesDir.absolutePath).redirectInput(input).redirectOutput(output).redirectError(File("/dev/null")).start()
+            try{check(process.waitFor(15,java.util.concurrent.TimeUnit.SECONDS)&&process.exitValue()==0){"Rust attachment index unavailable"}}finally{if(process.isAlive)process.destroyForcibly()}
+            check(output.length() in 1..(32L*1024*1024));val receipt=org.json.JSONObject(output.readText());check(receipt.optBoolean("success",false));val array=receipt.getJSONArray("references");val result=(0 until array.length()).map{array.getString(it)}.toSet()
+            if(old.isNotEmpty()){val editor=prefs.edit();old.forEach{(id,raw)->if(raw is Set<*> && raw.all{it is String} && prefs.all[id]==raw)editor.remove(id)};check(editor.commit())}
+            return result
+        }finally{input.delete();output.delete()}
     }
-
-    /** A chat got its final id (a new Codex chat's temporary id is replaced once its thread exists). */
-    @Synchronized
-    fun moveCopies(context: Context, fromId: String, toId: String) {
-        if (fromId == toId) return
-        val prefs = index(context)
-        val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
-    }
-
-    /** Copy the ownership index when a native fork inherits the message history. */
-    @Synchronized
-    fun shareCopies(context: Context, fromId: String, toId: String) {
-        if (fromId == toId) return
-        val prefs = index(context)
-        val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
-    }
-
-    /** Run only after the owning backend has confirmed deletion. */
-    suspend fun deleteChatCopies(context: Context, chatId: String, connection: String): Unit =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val remote = deleteLocalCopies(context, takeCopiesOf(context, chatId))
-            if (remote.isNotEmpty()) FileExplorerApi.deleteScoped(remote, connection)
-            Unit
+    private fun resourceKeys(context:Context,attachments:List<ChatAttachment>,refs:List<Ref> = refsOf(attachments)):Set<String> = attachments.mapNotNull{localKey(context,it)}.toSet()+refs.map{ref->uploadFolderOf(ref.path)?.let{"upload:$it"}?:"external:${ref.path}"}
+    // Only host-validated opaque physical keys, never Android file/URI paths. Remote CLI host cannot read these.
+    @Synchronized fun prepareHostResourceKeys(context:Context,attachments:List<ChatAttachment>,remote:Boolean):List<String>{
+        val physical=attachments.mapNotNull{a->localKey(context,a)?.also{acquireDraftHold(it,a.id)}}.distinct()
+        if(remote && physical.isNotEmpty()){
+            // Local bridge is disabled in global remote mode. Preserve physical copies once per actual attachment send.
+            // No fabricated remote account owner. Existing Rust migration namespace safely retains these until reconciliation.
+            val legacy=org.json.JSONObject().put("remote-physical:${digest(physical.sorted().joinToString("\n"))}",org.json.JSONArray(physical))
+            runCatching{resourceCommand(context,org.json.JSONObject().put("op","references").put("legacy",legacy))}.onFailure{
+                val marker=File(rootDir(context),"gc-blocked");marker.parentFile?.mkdirs();runCatching{marker.writeText("Unconfirmed remote resource ownership")}
+                android.util.Log.e("AgclioResources","Retaining physical remote attachments; ownership receipt unavailable",it)
+            }
+            return emptyList()
         }
-
-    /** Forgets chat [chatId] and returns its copies that no other chat still uses: the ones to delete. */
-    @Synchronized
-    fun takeCopiesOf(context: Context, chatId: String): List<String> {
-        val prefs = index(context)
-        val folders = prefs.getStringSet(chatId, null) ?: return emptyList()
-        prefs.edit().remove(chatId).commit()
-        // Subtract shared keys from this chat rather than materializing everyone else's attachments.
-        val unshared = LinkedHashSet<Any?>(folders)
-        if (unshared.isEmpty()) return emptyList()
-        for ((id, value) in prefs.all) {
-            if (id == chatId || value !is Set<*>) continue
-            unshared.removeAll(value)
-            if (unshared.isEmpty()) return emptyList()
-        }
-        return folders.filter {
-            it in unshared && (
-                isUploadCopy("$it/") ||
-                    it.startsWith(BLOB_PREFIX) ||
-                    it.startsWith(LOCAL_PREFIX) ||
-                    it.startsWith(MESSAGE_PREFIX)
-                )
-        }
+        return physical
     }
+    @Synchronized fun acceptedHostCopies(context:Context,attachments:List<ChatAttachment>){attachments.forEach{a->localKey(context,a)?.let{releaseDraftHold(it,a.id)}}}
+    @Synchronized fun stageCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","stage").put("txn",txn).put("owner",owner.copy(conversationId=txn).json()).put("keys",org.json.JSONArray(resourceKeys(context,attachments))))}
+    @Synchronized fun replaceCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","replace").put("txn",txn).put("owner",owner.json()));acceptedHostCopies(context,attachments)}
 }

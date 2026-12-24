@@ -133,7 +133,7 @@ pub fn compute_waiting_on(
             m.recipient_session_id == session_id
                 && matches!(
                     m.status,
-                    MailboxStatus::Queued | MailboxStatus::Dispatching
+                    MailboxStatus::Queued | MailboxStatus::Dispatching | MailboxStatus::Uncertain
                 )
         })
         .count();

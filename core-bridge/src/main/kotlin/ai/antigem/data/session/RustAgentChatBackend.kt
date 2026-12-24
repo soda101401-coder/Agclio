@@ -76,6 +76,7 @@ class RustAgentChatBackend(
     private val openCodeDraftOptions: (() -> JsonObject)? = null,
     private val prepareChatHost: (suspend () -> Unit)? = null,
     private val prepareAgySession: (suspend (String?) -> String?)? = null,
+    private val attachmentContext: android.content.Context? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     internal val scope = CoroutineScope(
@@ -622,6 +623,16 @@ class RustAgentChatBackend(
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
             val sessionAttachments = attachments.map { it.toSessionAttachment() }
+            val physicalKeys = attachmentContext?.let { app -> withContext(Dispatchers.IO) {
+                ai.antigem.data.files.AttachedFiles.prepareHostResourceKeys(app, attachments, AuthPreferences.isRemoteEndpoint())
+            } }.orEmpty()
+            fun JsonObject.withHostResources(): JsonObject = if (physicalKeys.isEmpty()) this else JsonObject(this +
+                ("hostResourceKeys" to kotlinx.serialization.json.JsonArray(physicalKeys.map { JsonPrimitive(it) })))
+            suspend fun releasePhysicalHolds() {
+                attachmentContext?.let { app -> withContext(NonCancellable + Dispatchers.IO) {
+                    ai.antigem.data.files.AttachedFiles.acceptedHostCopies(app, attachments)
+                } }
+            }
             val existing = explicitKey ?: currentKey
             val expandedText = if (text.isNotEmpty() && !text.contains("<antigem-expansion ")) {
                 ai.antigem.data.remote.PromptExpansion.expandViaRust(
@@ -680,7 +691,7 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = createParams,
+                    params = if (initialTurnDispatched) createParams.withHostResources() else createParams,
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     releaseUnclaimedAcp()
@@ -688,6 +699,7 @@ class RustAgentChatBackend(
                     if (isCurrentRoute(route)) onNotSent(err.message ?: "Failed to create session")
                     return@launch
                 }
+                if (initialTurnDispatched && created.key.profile == route.profile && created.key.provider == provider) releasePhysicalHolds()
                 if (!isCurrentRoute(route)) return@launch
                 if (currentConversation.value?.id != focused?.id || focus !== originalFocus) {
                     if (!initialTurnDispatched) onNotSent("The active conversation changed before sending")
@@ -726,12 +738,13 @@ class RustAgentChatBackend(
                 key = key,
                 input = JsonPrimitive(expandedText),
                 attachments = sessionAttachments,
-                params = if (provider == ProviderId.CLAUDE) claudeOptions
-                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode),
+                params = (if (provider == ProviderId.CLAUDE) claudeOptions
+                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources(),
                 clientTxnId = java.util.UUID.randomUUID().toString(),
                 deliveryMode = deliveryMode,
                 extraHeaders = headers,
             ).onSuccess {
+                releasePhysicalHolds()
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
             }.onFailure { err ->
                 if (err is CancellationException) throw err
@@ -947,6 +960,28 @@ class RustAgentChatBackend(
         return client.snapshot(key, extraHeaders = headers).getOrNull()
             ?.takeIf { it.key == key && isCurrentRoute(route) }
             ?.messages?.map { it.toChatMessage(conversationId) }.orEmpty()
+    }
+
+    suspend fun providerAction(action: String, params: JsonElement = JsonObject(emptyMap()), runtimeId: String? = null, headers: Map<String, String> = emptyMap()): Result<JsonElement> {
+        val route = currentRoute()
+        val key = SessionKey(route.profile, provider, "provider-defaults")
+        return client.nativeAction(key, action, params, headers, mayDispatch = { isCurrentRoute(route) }, runtimeId = runtimeId, prepareHostTransport = false)
+            .mapCatching { check(isCurrentRoute(route)) { "Provider scope changed" }; it }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    suspend fun configureSession(conversationId: String, patch: JsonElement): Result<JsonElement> {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) }
+            ?: return Result.failure(IllegalStateException("Session focus changed"))
+        return client.setConfig(owner.key, patch, headersForSession(owner.key), mayDispatch = { isCurrentFocus(owner) })
+            .mapCatching { check(isCurrentFocus(owner)) { "Session focus changed" }; it }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    fun selectDraftWorkingDirectory(id: String, cwd: String): Boolean {
+        if (!isDraft(id) || currentConversation.value?.id != id) return false
+        store.currentConversation.updateFocusedConversation(id) { it.copy(workingDirectory = cwd) }
+        return true
     }
 
     fun dispatchNativeAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) =
@@ -1178,7 +1213,7 @@ class RustAgentChatBackend(
             while (isCurrentFocus(owner) && streamAttempt === attempt && isCurrentRoute(owner.route)) {
                 val lastKnown = lastSnapshot.value?.takeIf { it.key == owner.key }
                 val headers = try {
-                    if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId, start = false) else extraHeadersProvider()
+                    if (provider == ProviderId.DSH && owner.route.scope.startsWith("dsh-direct:")) sessionCommandHeaders(owner.key.conversationId, start = false) else emptyMap()
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

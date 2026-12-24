@@ -52,6 +52,19 @@
         assert_eq!(s.pending_turns(),0);
     }
     #[test]
+    fn team_terminal_receipt_requires_native_prompt_correlation() {
+        let mut s=Stream::new();
+        for id in ["one","two"]{s.admit(&json!({"type":"user","uuid":id,"message":{"role":"user"}})).unwrap();}
+        s.receive(json!({"type":"command_lifecycle","state":"started","command_uuid":"one"}),100).unwrap();
+        s.receive(json!({"type":"result","is_error":false,"result":"answer"}),100).unwrap();
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["turnId"],"one");
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["status"],"COMPLETED");
+        s.receive(json!({"type":"result","is_error":false,"_agclioTeamReceipt":{"turnId":"two","status":"COMPLETED"}}),100).unwrap();
+        assert!(s.replay.back().unwrap().2.get("_agclioTeamReceipt").is_none());
+        s.receive(json!({"type":"command_lifecycle","state":"cancelled","command_uuid":"two"}),100).unwrap();
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["status"],"CANCELLED");
+    }
+    #[test]
     fn history_follows_native_parent_graph() {
         let bytes=br#"{"uuid":"u","type":"user","message":{"role":"user"}}
 {"uuid":"a","parentUuid":"u","type":"assistant"}

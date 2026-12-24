@@ -218,6 +218,8 @@ struct Stream {
     seen_prompts: BTreeSet<String>,
     anonymous: usize,
     saw_lifecycle: bool,
+    result_prompt: Option<String>,
+    ambiguous_result_prompt: bool,
     exit_code: Option<i32>,
     reason: Option<&'static str>,
     last_activity: std::time::Instant,
@@ -227,12 +229,37 @@ impl Stream {
     fn new() -> Self {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
             pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeMap::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
-            seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false,
+            seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false, result_prompt:None, ambiguous_result_prompt:false,
             exit_code:None, reason:None, last_activity:std::time::Instant::now() }
     }
     fn first(&self) -> u64 { self.replay.front().map_or(self.next, |e| e.0) }
-    fn receive(&mut self, value: Value, bytes: usize) -> io::Result<()> {
+    fn receive(&mut self, mut value: Value, bytes: usize) -> io::Result<()> {
         self.last_activity = std::time::Instant::now();
+        // Only this trusted native stream may correlate terminal events with a prompt it admitted.
+        if let Some(obj)=value.as_object_mut(){obj.remove("_agclioTeamReceipt");}
+        let kind=value["type"].as_str();
+        let lifecycle=kind==Some("command_lifecycle") || (kind==Some("system") && value["subtype"]=="command_lifecycle");
+        let mut receipt=None;
+        if lifecycle {
+            if let Some(id)=value["command_uuid"].as_str().filter(|id|self.open_prompts.iter().any(|open|open==*id)) {
+                match value["state"].as_str(){
+                    Some("started")=>{
+                        if self.result_prompt.as_deref().is_some_and(|old|old!=id){self.ambiguous_result_prompt=true;}
+                        self.result_prompt=Some(id.to_owned());
+                    },
+                    Some("cancelled")=>{
+                        receipt=Some(json!({"turnId":id,"status":"CANCELLED"}));
+                        if self.result_prompt.as_deref()==Some(id){self.result_prompt=None;self.ambiguous_result_prompt=false;}
+                    },
+                    _=>{}
+                }
+            }
+        }else if kind==Some("result") && self.anonymous==0 {
+            let prompt=if self.saw_lifecycle {let id=self.result_prompt.take();let ambiguous=std::mem::replace(&mut self.ambiguous_result_prompt,false);id.filter(|_|!ambiguous)} else {self.open_prompts.front().cloned()};
+            let terminal=if value["is_error"].as_bool()==Some(true)||value["subtype"].as_str().is_some_and(|s|s.starts_with("error")){Some("FAILED")}else if value["is_error"].as_bool()==Some(false)||value["subtype"]=="success"{Some("COMPLETED")}else{None};
+            if let (Some(id),Some(status))=(prompt,terminal){let summary=value["result"].as_str().map(|s|s.chars().take(4000).collect::<String>());receipt=Some(json!({"turnId":id,"status":status,"summary":summary}));}
+        }
+        if let Some(receipt)=receipt{value["_agclioTeamReceipt"]=receipt;}
         let v = Arc::new(value);
         match v["type"].as_str() {
             Some("control_request") => {

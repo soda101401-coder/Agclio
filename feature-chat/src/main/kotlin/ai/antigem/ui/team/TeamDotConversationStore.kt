@@ -28,6 +28,7 @@ internal data class TeamDotThreadMeta(
     val lastPreview: String = "",
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
     val boundBackendConversationIds: Set<String> = emptySet(),
+    val boundTeamRootIds:Set<String> = emptySet(),
 )
 
 /**
@@ -47,6 +48,9 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val messagesCache = HashMap<String, List<TeamDotThreadItem>>(2)
     private val dirtyThreadSnapshots = LinkedHashMap<String, List<TeamDotThreadItem>>(2)
+    // Optimization only: native Rust store owns refs; touched solely by existing serial persistScope.
+    private val lastIndexedAttachments = HashMap<String, List<ai.antigem.domain.model.ChatAttachment>>()
+    private val lastResourceAttempt = HashMap<String, Pair<List<ai.antigem.domain.model.ChatAttachment>, Long>>()
     private var indexDirty = false
     private var persistScheduled = false
 
@@ -255,8 +259,15 @@ internal class TeamDotConversationStore private constructor(private val appConte
         saveIndexLocked()
     }
 
+    fun bindTeamRoot(threadId:String,rootId:String)=synchronized(lock){
+        if(rootId.isBlank())return@synchronized
+        val meta=_threads.value.firstOrNull{it.id==threadId} ?: return@synchronized
+        if(rootId in meta.boundTeamRootIds)return@synchronized
+        _threads.update{it.map{row->if(row.id==threadId)row.copy(boundTeamRootIds=row.boundTeamRootIds+rootId)else row}}
+        saveIndexLocked()
+    }
     fun threadIdForBackend(id: String): String? = synchronized(lock) {
-        _threads.value.firstOrNull { it.id == id || id in it.boundBackendConversationIds }?.id
+        _threads.value.firstOrNull { it.id == id || id in it.boundBackendConversationIds || id in it.boundTeamRootIds }?.id
     }
 
     fun messagesOfThread(threadId: String): List<TeamDotThreadItem> = synchronized(lock) {
@@ -338,6 +349,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         mode = TeamDotMode.entries.firstOrNull { it.name == obj.optString("mode") }
                             ?: TeamDotMode.COORDINATOR,
                         boundBackendConversationIds = bound,
+                        boundTeamRootIds=obj.optJSONArray("boundTeamRootIds")?.let{a->(0 until a.length()).mapNotNull{a.optString(it).takeIf(String::isNotBlank)}.toSet()}.orEmpty(),
                     )
                 }
                 loadedThreads = parsed.sortedByDescending { it.updatedAtMs }
@@ -409,6 +421,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             updatedAtMs = group.maxOf { it.updatedAtMs },
                             lastPreview = previewOf(allMsgs.lastOrNull()),
                             boundBackendConversationIds = bound,
+                            boundTeamRootIds = group.flatMap{it.boundTeamRootIds}.toSet(),
                         )
                         mergedMessagesByStream[canonicalId] = allMsgs
                         group.filter { it.id != canonicalId }.forEach { obsoleteFiles += threadFile(it.id) }
@@ -743,7 +756,29 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 }
                 arr.put(obj)
             }
+            val files = ai.antigem.data.files.AttachedFiles
+            val newAttachments = items.takeLast(MAX_PERSISTED_MESSAGES).filterIsInstance<TeamDotThreadItem.UserBubble>()
+                .flatMap { it.attachments }.map { a -> ai.antigem.domain.model.ChatAttachment(
+                    id=a.id, name=a.name, path=a.path, isImage=a.isImage, localUri=a.localUri,
+                    size=a.size, mimeType=a.mimeType, reference=a.reference,
+                ) }.distinct()
+            val attempt = lastResourceAttempt[threadId]
+            val now = android.os.SystemClock.elapsedRealtime()
+            val changed = lastIndexedAttachments[threadId] != newAttachments &&
+                (attempt == null || attempt.first != newAttachments || now - attempt.second >= 60_000L)
+            val mode = synchronized(lock) { _threads.value.firstOrNull { it.id == threadId }?.mode }
+            val owner = files.teamResourceOwner(threadId, mode == TeamDotMode.GROUP_CHAT)
+            val txn = if (changed && mode != null) UUID.randomUUID().toString() else null
+            if (txn != null) lastResourceAttempt[threadId] = newAttachments to now
+            val staged = txn != null && runCatching { files.stageCopies(appContext, owner, txn, newAttachments) }
+                .onFailure { android.util.Log.e("AgclioResources", "Could not stage Dot resources", it) }.isSuccess
+            // Product history must survive index failure; pending/draft holds and persisted history protect physical copies.
             writeAtomically(threadFile(threadId), arr.toString())
+            if (staged && txn != null) runCatching {
+                files.replaceCopies(appContext, owner, txn, newAttachments)
+                lastIndexedAttachments[threadId] = newAttachments
+                lastResourceAttempt.remove(threadId)
+            }.onFailure { android.util.Log.e("AgclioResources", "Could not commit Dot resources", it) }
         }
     }
 
@@ -760,6 +795,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                     put("lastPreview", meta.lastPreview)
                     put("mode", meta.mode.name)
                     put("boundBackendConversationIds", JSONArray(meta.boundBackendConversationIds.toList()))
+                    put("boundTeamRootIds",JSONArray(meta.boundTeamRootIds.toList()))
                 }
                 arr.put(obj)
             }

@@ -151,6 +151,7 @@ impl Host {
             reuse_policy: ReusePolicy::ReplayExact,
             service_label: "Paseo",
             port_reservation: None,
+            private_startup_frame:None,
         };
         self.inner.bind(spec, probe).await?;
         Ok(json!({"success": true}))

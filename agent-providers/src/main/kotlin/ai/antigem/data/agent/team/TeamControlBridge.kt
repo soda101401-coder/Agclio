@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
  */
 internal interface TeamControlBridge {
     fun isActive(): Boolean = false
+    val ownsOrchestration:Boolean get()=false
+    suspend fun admission(body:org.json.JSONObject):org.json.JSONObject?=null
 
     fun mirrorUpsertNode(node: TeamSessionNode)
     fun mirrorNodePhase(
@@ -90,6 +92,7 @@ internal fun TeamProviderCapabilities.toControlCapabilities(): TeamControlCapabi
 internal class RustTeamControlBridge(
     private val client: TeamControlClient,
     scope: CoroutineScope,
+    private val hostProvider:()->ai.antigem.data.local.RustLocalBridge.Session?={null},
 ) : TeamControlBridge {
 
     private sealed class WriteOp {
@@ -164,27 +167,15 @@ internal class RustTeamControlBridge(
                             client.closeRoot(op.rootSessionId)
                         }
                         is WriteOp.DeliveredMailbox -> {
-                            val enqueued = client.enqueueMailbox(
+                            client.enqueueMailbox(
                                 recipientSessionId = op.recipientSessionId,
                                 senderSessionId = op.senderSessionId,
                                 bodyText = op.body,
                                 mode = op.mode,
                                 fromSubscription = false,
                                 sourceTurn = op.sourceTurn,
+                                recordedDelivery = true,
                             )
-                            if (enqueued != null) {
-                                // Two-phase mailbox protocol: claim (QUEUED -> DISPATCHING), then ack (DISPATCHING -> DELIVERED).
-                                // Guard against claiming an earlier subscription wakeup ahead in the FIFO queue.
-                                val claimed = client.claimNextMailboxMessage(op.recipientSessionId)
-                                if (claimed != null) {
-                                    if (claimed.messageId == enqueued.message.messageId) {
-                                        client.ackMailboxMessage(claimed.messageId, delivered = true)
-                                    } else {
-                                        // Release the unrelated message back to QUEUED so wakeups are never swallowed.
-                                        client.ackMailboxMessage(claimed.messageId, delivered = false)
-                                    }
-                                }
-                            }
                         }
                     }
                 } catch (e: CancellationException) {
@@ -197,6 +188,11 @@ internal class RustTeamControlBridge(
     }
 
     override fun isActive(): Boolean = client.isActive()
+    override val ownsOrchestration:Boolean get()=true
+    override suspend fun admission(body:org.json.JSONObject):org.json.JSONObject? {
+        val host=hostProvider() ?: return null
+        return client.admission(body,host)?.takeIf { hostProvider()===host }
+    }
 
     override fun mirrorUpsertNode(node: TeamSessionNode) {
         queue.trySend(WriteOp.UpsertNode(node))

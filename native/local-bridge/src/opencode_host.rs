@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::{g
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::{self, Read}, net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 type Slot = Arc<AsyncMutex<Option<Running>>>;
@@ -43,6 +43,7 @@ pub(crate) struct Host {
     proxy: OpenCodeProxy,
     shutdown: watch::Receiver<bool>,
     instances: Arc<Mutex<BTreeMap<String, Slot>>>,
+    team:Arc<Mutex<Option<(crate::services::mcp_team::TeamMcpState,std::net::SocketAddr)>>>,
 }
 
 struct Running {
@@ -140,9 +141,19 @@ struct ExactBinding {
 impl Host {
     pub(crate) fn new(core: PathBuf, config: ConfigState, proxy: OpenCodeProxy,
         shutdown: watch::Receiver<bool>) -> Self {
-        Self { core, config, proxy, shutdown, instances: Arc::default() }
+        Self { core, config, proxy, shutdown, instances: Arc::default(), team:Arc::default() }
     }
 
+    pub(crate) fn attach_team_state(&self,state:crate::services::mcp_team::TeamMcpState,addr:std::net::SocketAddr){*self.team.lock().unwrap()=Some((state,addr));}
+    fn team_profile(path:&std::path::Path)->Option<String>{
+        if path.file_name()?.to_str()? != "opencode-agclio" {return None}
+        let config=path.parent()?;if config.file_name()?.to_str()? != "config"{return None}
+        let xdg=config.parent()?;if xdg.file_name()?.to_str()? != "xdg"{return None}
+        let profile=xdg.parent()?;let profiles=profile.parent()?;
+        if profiles.file_name()?.to_str()? != "profiles"||profiles.parent()?.file_name()?.to_str()? != "agent-data"{return None}
+        let profile=profile.file_name()?.to_str()?;
+        crate::session_runtime::types::SessionKey::validated(profile,crate::session_runtime::types::ProviderId::Opencode,"probe").ok().map(|k|k.profile)
+    }
     async fn bind(&self, mut plan: Bind) -> io::Result<Value> {
         let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
         let mut current = slot.lock().await;
@@ -168,13 +179,27 @@ impl Host {
             &id[12..16], &id[16..20], &id[20..]);
         let (reservation, port, password) = plan.prepare_endpoint()?;
         self.config.prepare(plan.config_directory.clone())?;
+        let wants_team=plan.env.get("AGCLIO_OC_TEAM_STDIN").is_some_and(|v|v=="1")||plan.argv.iter().any(|v|v=="AGCLIO_OC_TEAM_STDIN=1");
+        let team=self.team.lock().unwrap().clone();
+        let scope=if wants_team{match (team,Self::team_profile(&plan.config_directory)){
+            (Some((state,addr)),Some(profile)) if addr.ip().is_loopback()=>{
+                let proxy=self.proxy.clone();let runtime=plan.runtime_id.clone();let expected=generation.clone();
+                let lease=state.register_provider_host(&profile,crate::session_runtime::types::ProviderId::Opencode,&plan.runtime_id,&generation,Arc::new(move||proxy.generation_for_runtime(&runtime).as_deref()==Some(expected.as_str())))?;
+                Some((lease,addr))
+            }
+            _=>None
+        }}else{None};
         let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))?;
-        let (mut child, input, mut stdout, mut stderr) =
+        let (mut child, mut input, mut stdout, mut stderr) =
             launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || {
                 // Release the port as the supervisor delivers the launch frame.
                 drop(reservation);
                 Ok(())
             }).await?;
+        if let Some((lease,addr))=scope.as_ref(){
+            let frame=format!("AGCLIO_OC_TEAM1 {} {}\n",lease.token(),addr);
+            if !matches!(tokio::time::timeout(Duration::from_secs(5),input.write_all(frame.as_bytes())).await,Ok(Ok(()))){drop(input);let _=terminate(&mut child).await;return Err(io::Error::other("OpenCode private startup channel failed"))}
+        }
         let stdout = tokio::spawn(async move { let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await; });
         // Keep only a bounded startup diagnostic; continue draining after readiness.
         let startup_tail = Arc::new(Mutex::new(Some(Vec::new())));
@@ -231,6 +256,7 @@ impl Host {
                 return Err(error);
             }
         };
+        if let Some((lease,_))=scope.as_ref(){lease.publish();}
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
         let _ = startup_tail.lock().unwrap().take();
@@ -246,6 +272,7 @@ impl Host {
             };
             drop(input);
             proxy.unpublish(&owned_generation);
+            drop(scope);
             stdout.abort();
             stderr.abort();
             let cleanup = finish_process(status);

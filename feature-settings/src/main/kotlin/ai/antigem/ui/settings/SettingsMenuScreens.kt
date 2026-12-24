@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
@@ -331,10 +332,9 @@ private fun MainSettingsMenu(
     var fallbackPaseoEnabled by remember(context) { mutableStateOf(false) }
     LaunchedEffect(context, paseo) {
         if (paseo == null) {
-            fallbackPaseoEnabled = withContext(Dispatchers.IO) {
-                ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled
-            }
-        }
+            val stamp=ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
+            runCatching { ai.antigem.data.agent.paseo.readNativePaseoConfig(context,ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(),stamp) }.onSuccess{if(ai.antigem.data.local.RustPublicServices.sharedBridgeScope()==stamp)fallbackPaseoEnabled=it.enabled}
+        } else paseo.refreshIfInUse()
     }
     val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsStateWithLifecycle()

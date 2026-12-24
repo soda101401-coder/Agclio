@@ -554,15 +554,9 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
                     invalidEndpointMessage
                 } else null
                 if (localSaveError == null) {
-                    runCatching {
-                        backend.saveConnectionConfig(saved.copy(
-                            mode = mode,
-                            endpoint = endpoint.trim(),
-                            authMode = auth,
-                            dataDirectory = dataDirectory.trim(),
-                            password = password.ifBlank { saved.password }
-                        ))
-                    }.onSuccess { showLocalEditor = false }.onFailure { localSaveError = it.message }
+                    backend.saveConnectionConfig(saved.copy(mode=mode,endpoint=endpoint.trim(),authMode=auth,dataDirectory=dataDirectory.trim(),password=password.takeIf(String::isNotBlank))) { result ->
+                        result.onSuccess{password="";showLocalEditor=false}.onFailure{localSaveError=it.message}
+                    }
                 }
             },
         )

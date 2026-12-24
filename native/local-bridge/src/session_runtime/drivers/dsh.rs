@@ -78,6 +78,7 @@ pub struct DshDriver {
     cookies: Arc<Mutex<HashMap<TransportKey, String>>>,
     direct_endpoints: Arc<Mutex<HashMap<TransportKey, DshEndpoint>>>,
     owner_commit: Arc<Mutex<()>>,
+    native_team:Option<(crate::services::mcp_team::TeamMcpState,std::net::SocketAddr)>,
     mux_pool: Arc<tokio::sync::Mutex<HashMap<TransportKey, Arc<MuxHandle>>>>,
 }
 
@@ -88,6 +89,21 @@ impl DshDriver {
 
     pub(crate) fn with_host(host: dsh_host::Host, store: SessionStore) -> Self {
         Self::build(Some(host), store)
+    }
+
+    pub(crate) fn with_native_team(mut self,team:Option<(crate::services::mcp_team::TeamMcpState,std::net::SocketAddr)>)->Self{self.native_team=team;self}
+    pub(super) async fn call_team_scope(&self,ep:&DshEndpoint,body:Value)->Result<Value,DriverError>{
+        let EndpointOwner::Hosted{runtime_id,generation}=&ep.owner else{return Err(DriverError::not_implemented("DSH scoped Team requires the hosted native plugin"));};
+        let host=self.host.as_ref().ok_or_else(||DriverError::unavailable("DSH hosted runtime unavailable"))?;
+        let token=host.team_scope_token(&ep.profile,runtime_id,generation).await.ok_or_else(||DriverError::unavailable("DSH scoped Team host channel unavailable"))?;
+        let cookie=self.ensure_cookie(ep).await?.ok_or_else(||DriverError::unavailable("DSH native cookie unavailable"))?;
+        self.check_endpoint_live(ep).await?;
+        let reply=self.no_redirect_client.post(format!("{}/agclio/team-scope",ep.base_url)).header("Host",&ep.authority).header("Cookie",cookie).header("x-agclio-dsh-host-token",token).json(&body).send().await.map_err(|_|DriverError::unavailable("DSH scoped Team receipt unavailable; outcome unknown"))?;
+        if !reply.status().is_success(){return Err(DriverError::unavailable("DSH scoped Team plugin did not admit the operation"));}
+        let value:Value=reply.json().await.map_err(|_|DriverError::internal("Invalid scoped Team native receipt"))?;
+        self.check_endpoint_live(ep).await?;
+        if value["ok"]!=true || body["action"]!="probe" && (value["sessionId"]!=body["sessionId"]||value["actor"]!=body["actor"]){return Err(DriverError::conflict("DSH scoped Team receipt owner changed"));}
+        Ok(value)
     }
 
     fn build(host: Option<dsh_host::Host>, store: SessionStore) -> Self {
@@ -111,6 +127,7 @@ impl DshDriver {
             cookies: Arc::new(Mutex::new(HashMap::new())),
             direct_endpoints: Arc::new(Mutex::new(HashMap::new())),
             owner_commit: Arc::new(Mutex::new(())),
+            native_team:None,
             mux_pool: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
     }
@@ -385,7 +402,7 @@ fn handle_mux_frame(
                     }
                 }
                 DshHostEvent::Emit { name, payload } => {
-                    if let Some(sid) = payload["sessionId"].as_str().or_else(|| payload["agentId"].as_str()) {
+                    if let Some(sid) = payload["sessionId"].as_str().or_else(|| payload["agentId"].as_str()).or_else(||(name=="api-session/error").then(||payload[0].as_str()).flatten()) {
                         if let Ok(key) = SessionKey::validated(profile, ProviderId::Dsh, sid) {
                             if !owns(&key) { return; }
                             store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "lastHostEvent": { "name": name, "payload": payload } }) });
@@ -425,7 +442,7 @@ fn handle_mux_frame(
             let follow = streams.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id)
                 .map(|follow| (follow.key.clone(), follow.ready.clone()));
             if let Some((key, ready)) = follow.filter(|(key, _)| owns(key)) {
-                project_follow_frame(store, &key, &value);
+                project_follow_frame(store, &key, &value,owner);
                 if value["type"].as_str() == Some("snapshot") {
                     ready.send_replace(true);
                 }
@@ -456,7 +473,7 @@ fn native_queue_view(queue: &Value) -> Value {
     }).collect())
 }
 
-fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value) {
+fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner) {
     match frame["type"].as_str() {
         Some("snapshot") => {
             commands::project_control_baseline(store, key, &frame["projections"]);
@@ -504,6 +521,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value) {
         Some("event") => {
             let ev = frame.get("event").unwrap_or(frame);
             project_dsh_durable_event(store, key, ev);
+            project_dsh_team_terminal(store,key,ev,owner);
         }
         Some("assistant-stream") => {
             let msg_id = frame["attemptId"].as_str().unwrap_or("dsh-live").to_owned();
@@ -528,6 +546,21 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value) {
     }
 }
 
+fn project_dsh_team_terminal(store:&SessionStore,key:&SessionKey,ev:&Value,owner:&EndpointOwner){
+ if ev["type"]!="turn/end"{return}
+ let EndpointOwner::Hosted{runtime_id,generation}=owner else{return};
+ let data=&ev["data"];let Some(turn)=data["turn"].as_u64() else{return};let Some(seq)=ev["seq"].as_u64() else{return};
+ let (kind,status)=match data["reason"]["kind"].as_str(){Some("completed")=>("completed","COMPLETED"),Some("aborted")=>("cancelled","CANCELLED"),Some("error"|"blocked"|"max-tokens")=>("failed","FAILED"),_=>return};
+ let turn_id=turn.to_string();let expected=serde_json::to_value(owner).expect("DSH native owner serializes");
+ let Some((counter,summary))=store.inspect_snapshot(key,|s|{
+  if s.native_ext["dshOwner"]!=expected{return None}
+  let last=&s.native_ext["dshTeamTerminal"];if last["generation"]==generation.as_str()&&last["seq"].as_u64().is_some_and(|old|seq<=old){return None}
+  let summary=s.messages.iter().rev().find(|m|m.role=="assistant"&&!m.streaming&&(m.turn_id.as_deref()==Some(turn_id.as_str())||m.meta["data"]["turn"].as_u64()==Some(turn))).map(|m|m.text.chars().take(4000).collect::<String>());
+  Some((last["counter"].as_u64().unwrap_or(0).saturating_add(1),summary))
+ }).flatten() else{return};
+ let receipt=json!({"turnId":turn_id,"status":status,"summary":summary,"runtimeId":runtime_id,"generation":generation});
+ let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"dshTeamTerminal":{"counter":counter,"seq":seq,"kind":kind,"generation":generation},"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|s.native_ext["dshOwner"]==expected&&!(s.native_ext["dshTeamTerminal"]["generation"]==generation.as_str()&&s.native_ext["dshTeamTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
+}
 fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     let data = ev.get("data").unwrap_or(ev);
     match ev["type"].as_str() {

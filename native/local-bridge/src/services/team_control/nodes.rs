@@ -59,14 +59,40 @@ fn default_running() -> TeamNodeStatus {
     TeamNodeStatus::Running
 }
 
+fn native_terminal(plane:&TeamControlPlane,node:&TeamNodeRecord)->Option<(String,TeamNodeStatus,String)> {
+    use crate::session_runtime::types::{ProviderId,SessionKey};
+    let owner=node.native_owner.as_ref()?;
+    let runtime=plane.session_runtime()?;
+    let key=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok()?;
+    let snapshot=runtime.store().snapshot(&key)?;
+    let receipt=&snapshot.native_ext["teamTurnReceipt"];
+    if receipt["runtimeId"].as_str()!=owner.runtime_id.as_deref(){return None}
+    if owner.provider==ProviderId::Acp {if owner.execution_id.is_none()||receipt["executionId"].as_str()!=owner.execution_id.as_deref(){return None}}
+    else {let observed=receipt["generation"].as_str().map(str::to_owned).or_else(||receipt["generation"].as_u64().map(|v|v.to_string()));if owner.generation.is_none()||observed!=owner.generation{return None}}
+    let turn=receipt["turnId"].as_str().filter(|id|!id.is_empty())?.to_owned();
+    if node.last_native_turn_id.as_deref()==Some(turn.as_str()){return None}
+    let status=match receipt["status"].as_str()?{"COMPLETED"=>TeamNodeStatus::Completed,"FAILED"=>TeamNodeStatus::Failed,"CANCELLED"=>TeamNodeStatus::Cancelled,_=>return None};
+    Some((turn,status,receipt["summary"].as_str().unwrap_or("").to_owned()))
+}
+
+pub(super) fn reconcile_native_turns(plane:&TeamControlPlane){
+    let nodes={let guard=plane.inner.lock().unwrap_or_else(|e|e.into_inner());guard.state.nodes.values().filter(|n|n.parent_session_id.is_some()&&n.native_owner.is_some()&&(!n.status.is_terminal()||n.status==TeamNodeStatus::Interrupted)).cloned().collect::<Vec<_>>()};
+    for node in nodes {if let Some((_,status,summary))=native_terminal(plane,&node){let _=apply_node_action(plane,NodeAction::TurnFinished{session_id:node.session_id,status,summary,checkpoint_id:None,immediate_wake:false,suppress_wakeup:node.status==TeamNodeStatus::Interrupted});}}
+}
+
 pub(super) async fn handle_nodes(
     State(plane): State<TeamControlPlane>,
     Json(req): Json<NodeAction>,
 ) -> Response {
-    let ts = now_ms();
-    let mut guard = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
-    let inner = &mut *guard;
+    match tokio::task::spawn_blocking(move||apply_node_action(&plane,req)).await {Ok(response)=>response,Err(_)=>err_json(StatusCode::SERVICE_UNAVAILABLE,"Team lifecycle unavailable")}
+}
 
+fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
+    let ts=now_ms();
+    let _save=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());
+    let mut guard=plane.inner.lock().unwrap_or_else(|e|e.into_inner());
+    let inner=&mut *guard;
+    let before=inner.state.clone();
     match req {
         NodeAction::Upsert {
             session_id,
@@ -90,6 +116,7 @@ pub(super) async fn handle_nodes(
                 );
             }
             let existing = inner.state.nodes.get(&session_id).cloned();
+            if existing.as_ref().is_some_and(|n|n.native_owner.is_some()){return err_json(StatusCode::CONFLICT,"Native Team node uses authoritative admission")}
             let record = TeamNodeRecord {
                 session_id: session_id.clone(),
                 root_session_id: root_session_id.clone(),
@@ -104,6 +131,8 @@ pub(super) async fn handle_nodes(
                 read_only,
                 worktree_path: worktree_path.or_else(|| existing.as_ref().and_then(|n| n.worktree_path.clone())),
                 binding_epoch,
+                native_owner: existing.as_ref().and_then(|n|n.native_owner.clone()),
+                last_native_turn_id: existing.as_ref().and_then(|n|n.last_native_turn_id.clone()),
                 last_summary: existing.as_ref().map(|e| e.last_summary.clone()).unwrap_or_default(),
                 error: existing.as_ref().and_then(|e| e.error.clone()),
                 capabilities,
@@ -138,6 +167,7 @@ pub(super) async fn handle_nodes(
             let Some(node) = inner.state.nodes.get_mut(&session_id) else {
                 return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
             };
+            if node.native_owner.is_some(){if node.status.is_terminal(){return err_json(StatusCode::CONFLICT,"Native Team node already settled")}if status.is_terminal()&&status!=TeamNodeStatus::Interrupted{return err_json(StatusCode::CONFLICT,"Native terminal requires correlated receipt")}}
             node.status = status;
             if let Some(s) = summary {
                 node.last_summary = clip_summary(&s);
@@ -148,7 +178,7 @@ pub(super) async fn handle_nodes(
             node.last_heartbeat_ms = ts;
             node.updated_at_ms = ts;
             let updated = node.clone();
-            inner.mark_dirty();
+            if plane.persist_locked_mutation(inner,before,ts).is_err(){return err_json(StatusCode::SERVICE_UNAVAILABLE,"Team phase could not be committed")}
             let ev = inner.events.emit(
                 "node_phase_changed",
                 Some(updated.root_session_id.clone()),
@@ -187,6 +217,10 @@ pub(super) async fn handle_nodes(
                 return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
             };
 
+            let (status,summary,native_turn)=if existing.native_owner.is_some(){
+                let Some((turn,actual,actual_summary))=native_terminal(plane,&existing) else {return err_json(StatusCode::CONFLICT,"Native Team terminal is not confirmed or was already observed");};
+                (actual,actual_summary,Some(turn))
+            }else{(status,summary,None)};
             let waiting_summary = graph::compute_waiting_on(
                 &session_id,
                 &inner.state.nodes,
@@ -196,7 +230,7 @@ pub(super) async fn handle_nodes(
 
             // If child reports COMPLETED while still waiting on active descendants/subscriptions,
             // keep it IDLE rather than prematurely waking its parent.
-            let effective_status = if status == TeamNodeStatus::Completed && waiting_summary.total_waiting_on > 0 {
+            let effective_status = if status == TeamNodeStatus::Completed && existing.status!=TeamNodeStatus::Interrupted && waiting_summary.total_waiting_on > 0 {
                 TeamNodeStatus::Idle
             } else {
                 status
@@ -206,6 +240,7 @@ pub(super) async fn handle_nodes(
             let updated = {
                 let node = inner.state.nodes.get_mut(&session_id).unwrap();
                 node.turn_count = node.turn_count.saturating_add(1);
+                if let Some(turn)=native_turn.as_ref(){node.last_native_turn_id=Some(turn.clone());}
                 node.status = effective_status;
                 if !clipped.is_empty() {
                     node.last_summary = clipped.clone();
@@ -218,7 +253,7 @@ pub(super) async fn handle_nodes(
             // Determine wake targets: parent (if settled/terminal) + any explicit subscribers,
             // applying Paseo-style loop suppression.
             let mut wake_targets: Vec<String> = Vec::new();
-            if effective_status.is_terminal() && !suppress_wakeup {
+            if effective_status.is_terminal() && !suppress_wakeup && existing.status!=TeamNodeStatus::Interrupted {
                 if let Some(parent_id) = updated.parent_session_id.as_ref() {
                     if !graph::should_suppress_completion_notice(&updated, parent_id) {
                         wake_targets.push(parent_id.clone());
@@ -283,10 +318,14 @@ pub(super) async fn handle_nodes(
                     true,
                     Some(&buffered_for),
                 );
-                TeamControlPlane::emit_flushed_wakeups(inner, &flushed_messages, ts, &plane.ws_hub);
             }
-
-            inner.mark_dirty();
+            if native_turn.is_some()&&effective_status.is_terminal(){
+                for attempt in inner.state.attempts.values_mut().filter(|a|a.epoch==updated.binding_epoch&&a.owner.as_ref().is_some_and(|o|super::admission::node_id(o,&a.epoch)==updated.session_id)){
+                    attempt.state=match effective_status {TeamNodeStatus::Completed=>"completed",TeamNodeStatus::Cancelled=>"cancelled",TeamNodeStatus::Failed=>"failed",_=>"uncertain"}.to_owned();attempt.observed_at_ms=ts;
+                }
+            }
+            if plane.persist_locked_mutation(inner,before,ts).is_err(){return err_json(StatusCode::SERVICE_UNAVAILABLE,"Native Team terminal could not be committed")}
+            if !flushed_messages.is_empty(){TeamControlPlane::emit_flushed_wakeups(inner,&flushed_messages,ts,&plane.ws_hub);}
             let ev = inner.events.emit(
                 "node_turn_finished",
                 Some(existing.root_session_id),
@@ -315,7 +354,7 @@ pub(super) async fn handle_nodes(
                 if node.root_session_id == root_session_id {
                     root_sessions.insert(node.session_id.clone());
                     if node.status.is_active() {
-                        node.status = TeamNodeStatus::Cancelled;
+                        node.status = if node.native_owner.is_some(){TeamNodeStatus::Interrupted}else{TeamNodeStatus::Cancelled};
                         node.updated_at_ms = ts;
                         closed += 1;
                     }
@@ -342,11 +381,12 @@ pub(super) async fn handle_nodes(
                         MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching
                     )
                 {
-                    msg.status = MailboxStatus::Cancelled;
+                    msg.status = if msg.status==MailboxStatus::Dispatching {MailboxStatus::Uncertain} else {MailboxStatus::Cancelled};
                     msg.updated_at_ms = ts;
                 }
             }
-            inner.mark_dirty();
+            for attempt in inner.state.attempts.values_mut().filter(|a|a.root==root_session_id&&matches!(a.state.as_str(),"reserved"|"prepared")){attempt.state="uncertain".into();attempt.observed_at_ms=ts;}
+            if plane.persist_locked_mutation(inner,before,ts).is_err(){return err_json(StatusCode::SERVICE_UNAVAILABLE,"Team root closure could not be committed")}
             let ev = inner.events.emit(
                 "root_closed",
                 Some(root_session_id.clone()),

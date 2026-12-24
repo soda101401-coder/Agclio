@@ -10,12 +10,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
+import org.json.JSONArray
 
 /**
  * Pure JVM native team orchestration engine.
@@ -31,6 +34,7 @@ internal class TeamOrchestrator(
     private val maxDepthProvider: suspend (String) -> Int? = { guardrails.maxDepth },
     private val controlPlane: TeamControlBridge? = null,
 ) {
+    private val rustAuthority get()=controlPlane?.ownsOrchestration==true
     private val isControlPlaneActive: Boolean
         get() = controlPlane?.isActive() == true
 
@@ -67,6 +71,7 @@ internal class TeamOrchestrator(
         title: String = "Main",
         receiptScope: String? = null,
         bindingEpoch: String? = null,
+        nativeOwner:TeamNativeOwner?=null,
     ): TeamSessionNode {
         require(sessionId.isNotBlank()) { "sessionId must not be blank" }
         val node = registryMutex.withLock {
@@ -89,12 +94,18 @@ internal class TeamOrchestrator(
                 updatedAtMs = now,
                 receiptScope = receiptScope,
                 bindingEpoch = bindingEpoch,
+                nativeOwner = nativeOwner,
             )
             nodes[sessionId] = created
             publishSnapshotLocked()
             created
         }
-        controlPlane?.mirrorUpsertNode(node)
+        if(rustAuthority){
+            val owner=checkNotNull(nativeOwner){"Missing exact native Team root owner"}
+            val payload=JSONObject().put("action","register_root").put("owner",owner.toNativeJson()).put("receipt_scope",checkNotNull(receiptScope))
+                .put("node",JSONObject(node.toJson().toString()).put("binding_epoch",bindingEpoch).put("created_at_ms",node.createdAtMs).put("updated_at_ms",node.updatedAtMs))
+            if(controlPlane?.admission(payload)==null){registryMutex.withLock{nodes.remove(sessionId);publishSnapshotLocked()};error("Rust Team root registration was not confirmed")}
+        }else controlPlane?.mirrorUpsertNode(node)
         return node
     }
 
@@ -400,7 +411,7 @@ internal class TeamOrchestrator(
             return TeamToolResult(false, "Invalid idempotency_key: use 1–128 letters, digits, dots, dashes or underscores.")
         }
         val scope = callerSnapshot.receiptScope
-        if (requestKey != null && (journal == null || scope == null)) {
+        if (!rustAuthority && requestKey != null && (journal == null || scope == null)) {
             return TeamToolResult(false, "Durable keyed dispatch requires a registered team scope.")
         }
         val requestedRole = arguments.stringArg("role_instructions")?.trim()
@@ -417,7 +428,7 @@ internal class TeamOrchestrator(
         )
 
         // A replay remains inspectable even if a provider is now offline.
-        registryMutex.withLock { priorDispatchLocked(callerSnapshot, key, requestKey) }?.let { return it }
+        if(!rustAuthority) registryMutex.withLock { priorDispatchLocked(callerSnapshot,key,requestKey) }?.let{return it}
         val profile = directory.forSession(callerSnapshot.sessionId, null).firstOrNull { it.id == profileId }
             ?: return TeamToolResult(false, "Profile not found: $profileId")
         if (!profile.available) return TeamToolResult(false, "Profile is unavailable: $profileId")
@@ -446,12 +457,17 @@ internal class TeamOrchestrator(
             append(rawPrompt)
             if (readOnly) append(READ_ONLY_PROMPT_SUFFIX)
         }
-        val effectiveMaxDepth = maxDepthProvider(callerSnapshot.sessionId)
+        val effectiveMaxDepth = if(rustAuthority) 5 else maxDepthProvider(callerSnapshot.sessionId)
             ?.coerceIn(TeamSettingsConfig.MIN_MAX_DEPTH, TeamSettingsConfig.MAX_MAX_DEPTH)
             ?: return TeamToolResult(false, "Team settings unavailable")
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
-        registryMutex.withLock {
+        if(rustAuthority){
+            val payload=JSONObject().put("action","reserve").put("caller",callerSnapshot.sessionId).put("epoch",checkNotNull(callerSnapshot.bindingEpoch)).put("attempt_id",intent.attemptId).put("task_id",intent.taskId).put("request_key",requestKey ?: JSONObject.NULL).put("request",JSONObject(arguments.toString())).put("profile_id",profile.id).put("agent_kind",profile.agentKind.name).put("model_id",profile.modelId).put("title",title).put("read_only",readOnly)
+            val reply=controlPlane?.admission(payload) ?: return TeamToolResult(false,"Rust Team admission was not confirmed; no native launch was issued")
+            if(reply.optBoolean("replayed"))return TeamToolResult(true,"Existing Rust dispatch receipt; no new child started",Json.parseToJsonElement(reply.getJSONObject("attempt").toString()) as JsonObject)
+            registryMutex.withLock{preparing[key]=Preparation(callerSnapshot,intent.attemptId)}
+        }else registryMutex.withLock {
             priorDispatchLocked(callerSnapshot, key, requestKey)?.let { return it }
             val caller = nodes[callerSnapshot.sessionId] ?: return TeamToolResult(false, "Unknown team caller")
             if (caller.depth >= effectiveMaxDepth) {
@@ -497,18 +513,21 @@ internal class TeamOrchestrator(
                 bindingEpoch = callerSnapshot.bindingEpoch,
             ))
         } catch (e: CancellationException) {
+            if(rustAuthority)withContext(NonCancellable){controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))}
             releasePreparation(key, intent.attemptId)
             throw e
         } catch (e: TeamDispatchRefused) {
+            if(rustAuthority)controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",true))
             registryMutex.withLock {
                 removePreparationLocked(key, intent.attemptId)
                 unconfirmedDispatches -= key
-                if (!isControlPlaneActive || requestKey != null) {
+                if (!rustAuthority && (!isControlPlaneActive || requestKey != null)) {
                     scope?.let { journal?.save(it, intent.copy(status = TeamSessionStatus.REJECTED, observedAtMs = clockMs())) }
                 }
             }
             return TeamToolResult(false, e.message.orEmpty())
         } catch (_: Exception) {
+            if(rustAuthority)controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))
             releasePreparation(key, intent.attemptId)
             return TeamToolResult(false, "Team dispatch could not be confirmed. Inspect the parent chat.")
         }
@@ -516,6 +535,12 @@ internal class TeamOrchestrator(
         // Once prepared, either register and start the exact reservation, or leave a durable no-retry receipt.
         var handedOff = false
         try {
+            if(rustAuthority){
+                val owner=spawned.nativeOwner ?: return TeamToolResult(false,"Native child did not publish its exact owner")
+                val payload=JSONObject().put("action","commit").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("owner",owner.toNativeJson()).put("capabilities",(spawned.capabilities ?: profile.capabilities).toControlCapabilities().toJson()).put("worktree_path",spawned.worktreePath ?: worktreePath ?: JSONObject.NULL)
+                val receipt=controlPlane?.admission(payload) ?: return TeamToolResult(false,"Rust did not commit the prepared child; no first turn was issued")
+                check(receipt.getJSONObject("node").getString("session_id")==spawned.sessionId){"Native Team identity mismatch"}
+            }
             val createdNode = registryMutex.withLock {
                 val reservation = removePreparationLocked(key, intent.attemptId)
                 val current = nodes[callerSnapshot.sessionId]
@@ -547,6 +572,7 @@ internal class TeamOrchestrator(
                     hasKeyedReceipt = requestKey != null,
                     roleInstructions = roleInstructions,
                     capabilities = spawned.capabilities ?: profile.capabilities,
+                    nativeOwner = spawned.nativeOwner,
                 ).observeReceipt(spawned.initialStatus, now)
                 nodes[node.sessionId] = node
                 requestedChildren[key] = node.sessionId
@@ -554,7 +580,7 @@ internal class TeamOrchestrator(
                 publishSnapshotLocked()
                 node
             } ?: return TeamToolResult(false, "No child start was issued. Check the original attempt before retrying.")
-            controlPlane?.mirrorUpsertNode(createdNode)
+            if(!rustAuthority)controlPlane?.mirrorUpsertNode(createdNode)
             spawned.start?.invoke()
             handedOff = true
             return TeamToolResult(
@@ -632,6 +658,12 @@ internal class TeamOrchestrator(
         val mode = parseDeliveryMode(arguments.stringArg("mode") ?: if (roleInstructions != null) "steer" else null)
             ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
 
+        if(rustAuthority){
+            val outgoing=if(roleInstructions==null)message else "[Updated Role Instructions]\n"+roleInstructions+if(message.isBlank())"" else "\n\n[Follow-up Task]\n$message"
+            val body=JSONObject().put("action","enqueue_send").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch).put("mode",mode.name).put("body",outgoing)
+            val reply=controlPlane?.admission(body) ?: return TeamToolResult(false,"Rust Team delivery admission was not confirmed")
+            return TeamToolResult(true,"Queued by Rust TeamControl; native delivery is not yet confirmed",Json.parseToJsonElement(reply.toString()) as JsonObject)
+        }
         return laneFor(targetId).withLock {
             var targetCapabilities = TeamProviderCapabilities()
             val checkError = registryMutex.withLock {
@@ -804,7 +836,10 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
         val reason = arguments.stringArg("reason")?.trim()?.takeIf { it.isNotBlank() }
 
-        val toCancel = registryMutex.withLock {
+        val toCancel = if(rustAuthority){
+            val reply=controlPlane?.admission(JSONObject().put("action","resolve_cancel").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch)) ?: return TeamToolResult(false,"Rust Team cancellation admission refused")
+            reply.getJSONArray("sessionIds").let{ids->(0 until ids.length()).map(ids::getString)}
+        } else registryMutex.withLock {
             if (targetId !in nodes) {
                 return TeamToolResult(ok = false, text = "Target session not found: $targetId")
             }
@@ -878,7 +913,7 @@ internal class TeamOrchestrator(
     ): TeamSessionNode {
         val evidence = attempt?.copy(status = phase, observedAtMs = time, delivery = delivery ?: attempt.delivery)
             ?: return this
-        if (!isControlPlaneActive || hasKeyedReceipt) {
+        if (!rustAuthority && (!isControlPlaneActive || hasKeyedReceipt)) {
             receiptScope?.let { journal?.save(it, evidence) } // If saving fails, recovery retains the last durable fact.
         }
         return copy(attempt = evidence)

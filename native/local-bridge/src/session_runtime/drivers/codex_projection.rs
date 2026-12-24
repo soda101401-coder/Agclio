@@ -72,6 +72,8 @@ pub(crate) fn build_codex_snapshot(
         cfg = extract_config_options(result);
     }
     snapshot.config_options = cfg;
+    let mut thread=result["thread"].as_object().cloned().unwrap_or_default();thread.remove("turns");
+    snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result)});
     snapshot
 }
 

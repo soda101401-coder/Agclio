@@ -22,6 +22,8 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
+use crate::session_runtime::types::ProviderId;
+static CATALOG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -52,6 +54,8 @@ struct ConversationCatalogState {
 #[serde(rename_all = "camelCase")]
 pub struct ConversationCatalogRow {
     pub id: String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub provider: Option<ProviderId>,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -137,6 +141,8 @@ pub enum ConversationMutation {
 #[serde(rename_all = "camelCase")]
 pub struct MutateConversationRowRequest {
     pub id: String,
+    #[serde(default)]
+    pub provider: Option<ProviderId>,
     #[serde(flatten)]
     pub mutation: ConversationMutation,
     #[serde(default)]
@@ -164,6 +170,7 @@ pub(crate) fn sync_session_row(
 pub(crate) fn sync_mutate_row(
     home_dir: &Path,
     profile: &str,
+    provider: ProviderId,
     id: String,
     mutation: ConversationMutation,
 ) -> io::Result<()> {
@@ -173,6 +180,7 @@ pub(crate) fn sync_mutate_row(
         profile,
         MutateConversationRowRequest {
             id,
+            provider:Some(provider),
             mutation,
             updated_at_ms: None,
         },
@@ -204,6 +212,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
 }
 
 fn resolve_catalog_path(base: &Path, profile: &str) -> io::Result<PathBuf> {
+    if !super::mcp_memory::persistence_scope::shared_profile(profile){return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid catalog profile"));}
     let dir = base
         .canonicalize()
         .unwrap_or_else(|_| base.to_path_buf())
@@ -267,6 +276,12 @@ fn dedup_engines(
     out
 }
 
+fn inferred_provider(row:&ConversationCatalogRow)->Option<ProviderId>{
+    row.provider.or_else(|| if row.acp_provider.as_deref().is_some_and(|p|!p.trim().is_empty()) || row.primary_agent.starts_with("acp:"){Some(ProviderId::Acp)}else{ProviderId::parse(&row.primary_agent)})
+}
+fn catalog_key(row:&ConversationCatalogRow)->(String,String){
+    (inferred_provider(row).map(|p|p.as_str().to_owned()).unwrap_or_else(||format!("legacy:{}",row.primary_agent.to_ascii_lowercase())),row.id.clone())
+}
 fn normalize_row(
     mut row: ConversationCatalogRow,
     source_is_local: bool,
@@ -275,6 +290,7 @@ fn normalize_row(
     row.id = sanitize_id(&row.id)?;
     row.primary_agent = row.primary_agent.trim().to_ascii_lowercase();
     row.acp_provider = normalize_opt_str(row.acp_provider);
+    row.provider=inferred_provider(&row);
     row.workspace_uri = row.workspace_uri.trim().to_owned();
     row.title = truncate_chars(row.title.trim(), MAX_TITLE_CHARS);
     row.preview = normalize_single_line(&row.preview, MAX_PREVIEW_CHARS);
@@ -362,6 +378,7 @@ fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow)
 
     ConversationCatalogRow {
         id: existing.id,
+        provider: existing.provider.or(incoming.provider),
         title,
         primary_agent,
         acp_provider,
@@ -403,6 +420,8 @@ fn read_snapshot(path: &Path, profile: &str) -> io::Result<ConversationCatalogSn
             if snap.profile.is_empty() {
                 snap.profile = profile.to_owned();
             }
+            if snap.profile != profile {return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog profile mismatch"));}
+            for row in &mut snap.rows {row.provider=inferred_provider(row);}
             Ok(snap)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -417,6 +436,7 @@ fn upsert_in_path(
     profile: &str,
     req: UpsertCatalogRowsRequest,
 ) -> io::Result<ConversationCatalogSnapshot> {
+    let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut snapshot = read_snapshot(path, profile)?;
     let source_is_local = req
         .source
@@ -429,43 +449,20 @@ fn upsert_in_path(
         .filter_map(|id| sanitize_id(&id).ok())
         .collect();
 
-    let mut by_id: BTreeMap<String, ConversationCatalogRow> = snapshot
-        .rows
-        .into_iter()
-        .map(|r| (r.id.clone(), r))
-        .collect();
-
-    let incoming_ids: HashSet<String> = req
-        .rows
-        .iter()
-        .filter_map(|row| sanitize_id(&row.id).ok())
-        .collect();
+    let mut by_id:BTreeMap<(String,String),ConversationCatalogRow>=snapshot.rows.into_iter().map(|r|(catalog_key(&r),r)).collect();
+    let incoming_keys:HashSet<(String,String)>=req.rows.iter().filter_map(|raw|sanitize_id(&raw.id).ok().map(|id|{let mut key=catalog_key(raw);key.1=id;key})).collect();
+    let ack_is_unique=|id:&str,rows:&BTreeMap<(String,String),ConversationCatalogRow>|rows.keys().chain(incoming_keys.iter()).filter(|k|k.1==id).collect::<HashSet<_>>().len()==1;
     for ack_id in &ack_set {
-        if incoming_ids.contains(ack_id) {
-            continue;
-        }
-        if let Some(row) = by_id.get_mut(ack_id) {
-            if row.local_optimistic {
-                row.local_optimistic = false;
-                row.revision = row.revision.saturating_add(1);
-            }
-        }
+        if incoming_keys.iter().any(|k|k.1==*ack_id) || !ack_is_unique(ack_id,&by_id){continue;}
+        if let Some(row)=by_id.values_mut().find(|row|row.id==*ack_id && row.local_optimistic){row.local_optimistic=false;row.revision=row.revision.saturating_add(1);}
     }
-
     for raw in req.rows {
-        let id_key = sanitize_id(&raw.id)?;
-        let acked = ack_set.contains(&id_key);
-        let mut normalized = normalize_row(raw, source_is_local, acked)?;
-        if let Some(existing) = by_id.remove(&id_key) {
-            let merged = merge_row(existing, normalized);
-            by_id.insert(id_key, merged);
-        } else {
-            if normalized.title.is_empty() {
-                normalized.title = DEFAULT_TITLE.to_owned();
-            }
-            normalized.revision = normalized.revision.max(1);
-            by_id.insert(id_key, normalized);
-        }
+        let id=sanitize_id(&raw.id)?;
+        let acked=ack_set.contains(&id)&&ack_is_unique(&id,&by_id);
+        let mut normalized=normalize_row(raw,source_is_local,acked)?;
+        let key=catalog_key(&normalized);
+        if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized));}
+        else{if normalized.title.is_empty(){normalized.title=DEFAULT_TITLE.to_owned();}normalized.revision=normalized.revision.max(1);by_id.insert(key,normalized);}
     }
 
     let mut rows: Vec<ConversationCatalogRow> = by_id.into_values().collect();
@@ -487,19 +484,22 @@ fn mutate_in_path(
     req: MutateConversationRowRequest,
 ) -> io::Result<(ConversationCatalogSnapshot, bool, bool)> {
     let id = sanitize_id(&req.id)?;
+    let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut snapshot = read_snapshot(path, profile)?;
     let now = req
         .updated_at_ms
         .filter(|&ts| ts > 0)
         .unwrap_or_else(|| Utc::now().timestamp_millis());
 
+    let matches = |r:&ConversationCatalogRow|r.id==id && req.provider.is_none_or(|p|inferred_provider(r)==Some(p));
+    if snapshot.rows.iter().filter(|r|matches(r)).count()>1 {return Err(io::Error::new(io::ErrorKind::InvalidInput,"ambiguous conversation; select provider"));}
     let mut deleted = false;
     let mut changed = false;
 
     match req.mutation {
         ConversationMutation::Delete => {
             let before = snapshot.rows.len();
-            snapshot.rows.retain(|r| r.id != id);
+            snapshot.rows.retain(|r| !matches(r));
             deleted = snapshot.rows.len() < before;
             changed = deleted;
         }
@@ -514,7 +514,7 @@ fn mutate_in_path(
             let row = snapshot
                 .rows
                 .iter_mut()
-                .find(|r| r.id == id)
+                .find(|r| matches(r))
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.title = clean;
             row.updated_at_ms = row.updated_at_ms.max(now);
@@ -525,7 +525,7 @@ fn mutate_in_path(
             let row = snapshot
                 .rows
                 .iter_mut()
-                .find(|r| r.id == id)
+                .find(|r| matches(r))
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.archived = archived;
             row.updated_at_ms = row.updated_at_ms.max(now);
@@ -536,7 +536,7 @@ fn mutate_in_path(
             let row = snapshot
                 .rows
                 .iter_mut()
-                .find(|r| r.id == id)
+                .find(|r| matches(r))
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.is_running = is_running;
             row.updated_at_ms = row.updated_at_ms.max(now);
@@ -756,6 +756,7 @@ mod tests {
     fn row(id: &str, agent: &str, updated_at_ms: i64) -> ConversationCatalogRow {
         ConversationCatalogRow {
             id: id.to_owned(),
+            provider:None,
             title: format!("Title {id}"),
             primary_agent: agent.to_owned(),
             acp_provider: None,
@@ -869,6 +870,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::Rename { title: "   ".into() },
                 updated_at_ms: Some(110),
             },
@@ -880,6 +882,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::Rename { title: "Renamed".into() },
                 updated_at_ms: Some(120),
             },
@@ -892,6 +895,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::Archive { archived: true },
                 updated_at_ms: Some(130),
             },
@@ -906,6 +910,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::SetRunning { is_running: true },
                 updated_at_ms: Some(140),
             },
@@ -918,6 +923,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::Delete,
                 updated_at_ms: Some(150),
             },
@@ -928,6 +934,7 @@ mod tests {
             "default",
             MutateConversationRowRequest {
                 id: "c1".into(),
+                provider:None,
                 mutation: ConversationMutation::Delete,
                 updated_at_ms: Some(160),
             },
@@ -935,6 +942,18 @@ mod tests {
         .unwrap();
         assert!(deleted1);
         assert!(!deleted2);
+    }
+
+    #[test]
+    fn native_catalog_same_id_stays_distinct_and_mutates_only_owner(){
+        let tmp=tempfile::tempdir().unwrap();let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+        let mut a=row("same","codex",100);a.provider=Some(ProviderId::Codex);
+        let mut b=row("same","claude",200);b.provider=Some(ProviderId::Claude);
+        let snap=upsert_in_path(&path,"default",UpsertCatalogRowsRequest{rows:vec![a,b],..Default::default()}).unwrap();assert_eq!(snap.rows.len(),2);
+        assert!(mutate_in_path(&path,"default",MutateConversationRowRequest{id:"same".into(),provider:None,mutation:ConversationMutation::Delete,updated_at_ms:None}).is_err());
+        sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Rename{title:"only Codex".into()}).unwrap();
+        let snap=read_snapshot(&path,"default").unwrap();assert_eq!(snap.rows.iter().find(|r|r.provider==Some(ProviderId::Codex)).unwrap().title,"only Codex");assert_eq!(snap.rows.iter().find(|r|r.provider==Some(ProviderId::Claude)).unwrap().title,"Title same");
+        sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();assert_eq!(read_snapshot(&path,"default").unwrap().rows[0].provider,Some(ProviderId::Claude));
     }
 
     #[test]

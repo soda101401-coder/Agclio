@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit
 @Serializable
 data class ConversationCatalogRowDto(
     val id: String = "",
+    val provider: String? = null,
     val title: String = "",
     val primaryAgent: String = "",
     val acpProvider: String? = null,
@@ -66,6 +67,7 @@ data class ConversationCatalogRowDto(
             val rawPreview = previewOverride ?: (conversation.latestDigest ?: conversation.summary).orEmpty()
             return ConversationCatalogRowDto(
                 id = conversation.id,
+                provider = when { conversation.paseo -> "paseo"; acp != null -> "acp"; else -> primary },
                 title = conversation.title.trim().ifBlank { "New Chat" },
                 primaryAgent = primary,
                 acpProvider = acp,

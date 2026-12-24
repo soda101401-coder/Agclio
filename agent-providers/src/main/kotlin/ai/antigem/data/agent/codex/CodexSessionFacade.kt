@@ -63,6 +63,8 @@ class CodexSessionFacade(
     val client: CodexBridgeClient = CodexBridgeClient(context = application),
 ) : AgentChatOptionsBackend {
 
+    init { client.projectedRuntimeId = rustBackend::sessionRuntimeId }
+
     val kind: AgentKind = AgentKind.CODEX
     val localTeam = CodexLocalTeam(this)
 
@@ -211,7 +213,6 @@ class CodexSessionFacade(
     internal val wantedId: String?
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
     internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
-    internal val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
     internal val _answeringRequests = MutableStateFlow<Set<String>>(emptySet())
     val answeringRequests = _answeringRequests.asStateFlow()
     internal var loopJob: Job? = null
@@ -279,9 +280,20 @@ class CodexSessionFacade(
 
     fun changeWorkingDirectory(id: String, directory: String): String? {
         if (!canChangeWorkingDirectory()) return "远程模式不支持修改本地工作目录。"
-        directoryPreferences.edit().putString("cwd:$id", directory).apply()
-        val current = store.currentConversation.value
-        if (current?.id == id) store.currentConversation.value = current.copy(workingDirectory = directory)
+        val current = store.currentConversation.value?.takeIf { it.id == id } ?: return "Codex 会话已切换。"
+        if (rustBackend.isDraft(id)) {
+            rustBackend.selectDraftWorkingDirectory(id,directory)
+            return null
+        }
+        val runtimeId=rustBackend.sessionRuntimeId(id) ?: return "请重新打开 Codex 会话后修改工作目录。"
+        val binding=ai.antigem.data.local.RustCodexRuntime.existingBinding(application,runtimeId)
+            ?: return "Codex 原运行环境尚未就绪。"
+        val cwd=runCatching { ai.antigem.data.local.RustCodexRuntime.workingDirectory(application,binding.runtime,directory) }
+            .getOrElse { return it.message ?: "Codex 工作目录不可用。" }
+        backendScope.launch {
+            val result=rustBackend.configureSession(id,kotlinx.serialization.json.buildJsonObject { put("configId","cwd");put("value",cwd) })
+            result.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; _toasts.tryEmit(it.message ?: "Codex 工作目录未确认更新。") }
+        }
         return null
     }
 

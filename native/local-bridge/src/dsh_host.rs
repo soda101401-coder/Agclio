@@ -17,12 +17,16 @@ pub(crate) struct Host {
     inner: DaemonHost<LaunchEndpoint>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct LaunchEndpoint {
     profile: String,
     port: u16,
     base_url: String,
     launch_url: String,
+    team_token:Option<String>,
+}
+impl std::fmt::Debug for LaunchEndpoint {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.debug_struct("LaunchEndpoint").field("profile",&self.profile).field("port",&self.port).field("base_url",&self.base_url).finish_non_exhaustive()}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +84,10 @@ impl Host {
 
     async fn bind(&self, launch: BindRequest) -> io::Result<Value> {
         let profile = profile_from_dsh_home(launch.env.get("DSH_HOME").map(String::as_str))?;
+        let wants_private_scope=launch.env.get("AGCLIO_DSH_TEAM_STDIN").is_some_and(|v|v=="1")||launch.argv.iter().any(|v|v=="AGCLIO_DSH_TEAM_STDIN=1");
+        let token=if wants_private_scope{
+            let mut secret=[0u8;32];std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?,&mut secret)?;Some(hex::encode(secret))
+        }else{None};
         let spec = LaunchSpec {
             runtime_id: launch.runtime_id,
             execution_id: launch.execution_id,
@@ -94,11 +102,12 @@ impl Host {
             reuse_policy: ReusePolicy::ReuseLive,
             service_label: "DSH",
             port_reservation: None,
+            private_startup_frame:token.as_ref().map(|value|format!("AGCLIO_DSH_TEAM1 {value}\n").into_bytes()),
         };
         let launch_profile = profile.clone();
         let probe = OutputLineProbe::new(
             "DSH output stream closed before printing launch URL",
-            move |line| extract_launch_endpoint(line, &launch_profile),
+            move |line|extract_launch_endpoint(line,&launch_profile).map(|mut endpoint|{endpoint.team_token=token.clone();endpoint}),
         );
         let bound = self.inner.bind(spec, probe).await?;
         if bound.metadata.profile != profile {
@@ -176,9 +185,14 @@ impl Host {
             port,
             base_url: format!("http://127.0.0.1:{port}"),
             launch_url: format!("http://127.0.0.1:{port}"),
+            team_token:None,
         }, "DSH")
     }
 
+    pub(crate) fn is_generation_live(&self,runtime:&str,generation:&str)->bool{self.inner.is_generation_live(runtime,generation)}
+    pub(crate) async fn team_scope_token(&self,profile:&str,runtime:&str,generation:&str)->Option<String>{
+        self.inner.with_running(runtime,|bound|if bound.metadata.profile==profile&&bound.generation==generation{bound.metadata.team_token}else{None}).await.flatten()
+    }
     pub(crate) fn active_count(&self) -> usize {
         self.inner.active_count()
     }
@@ -523,6 +537,7 @@ fn extract_launch_endpoint(line: &str, profile: &str) -> Option<LaunchEndpoint> 
                         port,
                         base_url: format!("http://127.0.0.1:{port}"),
                         launch_url: raw.to_owned(),
+                        team_token:None,
                     });
                 }
             }
@@ -628,6 +643,7 @@ mod tests {
                 port: 41234,
                 base_url: "http://127.0.0.1:41234".into(),
                 launch_url: "http://127.0.0.1:41234/?token=live-token".into(),
+                team_token:None,
             },
             "DSH",
         );

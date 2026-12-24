@@ -71,6 +71,7 @@ struct OpenCodeOwner {
 }
 
 pub struct OpenCodeDriver {
+    native_team:Option<crate::services::mcp_team::TeamMcpState>,
     proxy: OpenCodeProxy,
     store: SessionStore,
     attached_sse: Arc<Mutex<HashMap<(u16, String, Option<String>), tokio::sync::watch::Receiver<bool>>>>,
@@ -83,12 +84,37 @@ impl OpenCodeDriver {
         Self {
             proxy,
             store,
+            native_team:None,
             attached_sse: Arc::new(Mutex::new(HashMap::new())),
             configs: Arc::new(Mutex::new(HashMap::new())),
             owners: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
+    pub(crate) fn with_native_team(mut self,team:Option<crate::services::mcp_team::TeamMcpState>)->Self{self.native_team=team;self}
+    fn native_team_scope(&self,ctx:&DriverContext,key:&SessionKey,action:&str,params:&Value)->Result<Value,DriverError>{
+        if ctx.profile!=key.profile||key.provider!=ProviderId::Opencode{return Err(DriverError::conflict("OpenCode native Team owner mismatch"))}
+        let state=self.native_team.as_ref().ok_or_else(||DriverError::unavailable("Native Team is unavailable"))?;
+        let owner=self.owners.lock().unwrap().get(key).cloned().ok_or_else(||DriverError::conflict("OpenCode has no admitted native owner"))?;
+        let runtime=owner.runtime_id.as_deref().ok_or_else(||DriverError::conflict("OpenCode has no managed runtime"))?;
+        let generation=owner.generation.as_str();
+        if ctx.runtime_selection().is_some_and(|r|r!=runtime)||ctx.opencode_generation.as_deref().is_some_and(|g|g!=generation){return Err(DriverError::conflict("OpenCode Team owner changed"))}
+        if action=="team_scope_release"{state.retire_native_member(key,runtime,generation);return Ok(json!({"retired":true}))}
+        let resolved=self.resolved_context(ctx,Some(key))?;
+        let directory=self.store.inspect_snapshot(key,|s|super::opencode_approvals::session_directory(s).filter(|d|!d.is_empty()).map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("OpenCode native Team has no confirmed location"))?;
+        if resolved.opencode_generation.as_deref()!=Some(generation)||!state.provider_host_ready(&key.profile,ProviderId::Opencode,runtime,generation,&directory){return Err(DriverError::unavailable("Native OpenCode Team plugin has not registered for this runtime location"))}
+        if action=="team_scope_probe"{return Ok(json!({"ready":true,"runtimeId":runtime,"generation":generation,"directory":directory}))}
+        let actor=params["actor"].as_str().filter(|v|!v.is_empty()).ok_or_else(||DriverError::bad_request("Team actor required"))?;
+        let token=params["actorToken"].as_str().filter(|v|!v.is_empty()).ok_or_else(||DriverError::bad_request("Team actor token required"))?;
+        let proxy=self.proxy.clone();let store=self.store.clone();let owners=self.owners.clone();let configs=self.configs.clone();let runtime_id=runtime.to_owned();let generation_id=generation.to_owned();let owned_directory=directory.clone();
+        let guard=Arc::new(move|key:&SessionKey,write:bool|{
+            if proxy.generation_for_runtime(&runtime_id).as_deref()!=Some(generation_id.as_str())||!owners.lock().unwrap().get(key).is_some_and(|o|o.runtime_id.as_deref()==Some(runtime_id.as_str())&&o.generation==generation_id){return false}
+            if write&&configs.lock().unwrap().get(key).is_some_and(|cfg|cfg.agent.as_deref()==Some("plan")){return false}
+            store.inspect_snapshot(key,|s|s.native_ext["openCodeRuntimeId"]==runtime_id&&super::opencode_approvals::session_directory(s)==Some(owned_directory.as_str())&&(!write||s.run_state.phase==RunPhase::Running)).unwrap_or(false)
+        });
+        if !state.bind_native_member(actor,token,key.clone(),runtime,generation,guard){return Err(DriverError::conflict("OpenCode Team actor binding rejected"))}
+        Ok(json!({"attached":true,"runtimeId":runtime,"generation":generation,"sessionId":key.conversation_id}))
+    }
     fn resolved_context(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<DriverContext, DriverError> {
         if !self.proxy.requires_generation() { return Ok(ctx.clone()); }
         let saved = key.and_then(|key| self.store.inspect_snapshot(key, |snap| {
@@ -111,6 +137,19 @@ impl OpenCodeDriver {
         resolved.instance_id = Some(runtime);
         resolved.opencode_generation = Some(generation);
         Ok(resolved)
+    }
+
+    async fn resolved_context_with_host(&self,ctx:&DriverContext,key:Option<&SessionKey>)->Result<DriverContext,DriverError>{
+        match self.resolved_context(ctx,key){
+            Ok(resolved)=>Ok(resolved),
+            Err(err) if err.status==StatusCode::SERVICE_UNAVAILABLE && ctx.has_host_requests() && self.proxy.requires_generation() && ctx.opencode_generation.is_none()=>{
+                let owner=key.and_then(|k|self.store.inspect_snapshot(k,|s|s.native_ext["openCodeRuntimeId"].as_str().map(str::to_owned)).flatten());
+                let runtime=owner.or_else(||ctx.runtime_selection().map(str::to_owned)).ok_or(err)?;
+                ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Opencode,profile:ctx.profile.clone(),runtime_id:Some(runtime.clone()),conversation_id:key.map(|k|k.conversation_id.clone()),kind:"prepare".into(),intent:json!({})}).await?;
+                let mut bound=ctx.clone();bound.runtime_id=Some(runtime);self.resolved_context(&bound,key)
+            }
+            Err(err)=>Err(err)
+        }
     }
 
     fn owner_is_live(&self, owner: &OpenCodeOwner) -> bool {
@@ -210,11 +249,23 @@ impl OpenCodeDriver {
         let proxy = self.proxy.clone();
         tokio::spawn(async move {
             let project = |event: &Value| {
-                if let Some(generation) = generation.as_ref() {
-                    let Some(key) = opencode_event_key(&profile, event) else { return; };
-                    if !owners.lock().unwrap().get(&key).is_some_and(|owner| &owner.generation == generation) { return; }
+                let mut owned=None;
+                if let Some(generation)=generation.as_ref(){
+                    let Some(key)=opencode_event_key(&profile,event) else{return};
+                    let Some(owner)=owners.lock().unwrap().get(&key).filter(|owner|&owner.generation==generation).cloned() else{return};
+                    owned=Some((key,owner));
                 }
-                project_opencode_sse_event(&store, &profile, event);
+                project_opencode_sse_event(&store,&profile,event);
+                if let Some((key,owner))=owned.as_ref(){
+                    let Some(runtime)=owner.runtime_id.as_deref() else{return};
+                    let (kind,status)=match event["type"].as_str(){Some("session.execution.succeeded")=>("completed","COMPLETED"),Some("session.execution.failed")=>("failed","FAILED"),Some("session.execution.interrupted")=>("cancelled","CANCELLED"),_=>return};
+                    let Some(event_id)=event["id"].as_str().filter(|id|!id.is_empty()) else{return};
+                    let Some(seq)=event["durable"]["seq"].as_u64() else{return};
+                    if event["durable"]["aggregateID"].as_str()!=Some(key.conversation_id.as_str()){return}
+                    let Some(counter)=store.inspect_snapshot(key,|s|{let last=&s.native_ext["openCodeTerminal"];if last["generation"]==owner.generation.as_str()&&last["seq"].as_u64().is_some_and(|old|seq<=old){None}else{Some(last["counter"].as_u64().unwrap_or(0).saturating_add(1))}}).flatten() else{return};
+                    let receipt=json!({"turnId":event_id,"status":status,"summary":null,"runtimeId":runtime,"generation":owner.generation});
+                    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeTerminal":{"kind":kind,"counter":counter,"executionId":event_id,"generation":owner.generation,"seq":seq},"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|s.native_ext["openCodeRuntimeId"].as_str()==Some(runtime)&&owners.lock().unwrap().get(key).is_some_and(|o|o.generation==owner.generation&&o.runtime_id==owner.runtime_id)&&!(s.native_ext["openCodeTerminal"]["generation"]==owner.generation.as_str()&&s.native_ext["openCodeTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
+                }
             };
             let url = format!("http://127.0.0.1:{port}/api/event");
             const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;

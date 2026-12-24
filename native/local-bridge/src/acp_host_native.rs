@@ -314,7 +314,7 @@ impl Host {
             owner.ready.load(Ordering::Acquire) && !*owner.stop.borrow() && owner.runtime_id == runtime_id && owner.provider_id == provider_id && owner.cwd == cwd
         }));
         let execution = matching.next().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "ACP provider has not been initialized"))?.execution_id.clone();
-        if matching.next().is_some() { return Err(io::Error::new(io::ErrorKind::NotConnected, "ACP native owner is ambiguous")); }
+        if matching.next().is_some() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP native owner is ambiguous")); }
         Ok(execution)
     }
 

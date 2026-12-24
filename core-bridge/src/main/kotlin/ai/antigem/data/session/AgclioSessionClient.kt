@@ -430,6 +430,8 @@ class AgclioSessionClient(
         params: JsonElement = JsonObject(emptyMap()),
         extraHeaders: Map<String, String> = emptyMap(),
         mayDispatch: () -> Boolean = { true },
+        runtimeId: String? = null,
+        prepareHostTransport: Boolean = true,
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -439,7 +441,7 @@ class AgclioSessionClient(
                 put("action", action)
                 put("params", params)
             }
-            postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch, runtimeId, prepareHostTransport)["result"] ?: JsonNull
         }
     }
 
@@ -479,11 +481,13 @@ class AgclioSessionClient(
         body: JsonObject,
         extraHeaders: Map<String, String>,
         mayDispatch: () -> Boolean = { true },
+        runtimeId: String? = null,
+        prepareHostTransport: Boolean = true,
     ): JsonObject {
         val destination = baseUrl()
         val command = (body["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val codex = if ((body["provider"] as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
-            extraHeaders.keys.none { it.equals(CODEX_GENERATION_HEADER, ignoreCase = true) }) {
+        val codex = if (prepareHostTransport && ((body["provider"] as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
+            extraHeaders.keys.none { it.equals(CODEX_GENERATION_HEADER, ignoreCase = true) })) {
             try {
                 prepareCodexCommand?.invoke(
                     profile, command, (body["conversationId"] as? JsonPrimitive)?.contentOrNull,
@@ -501,6 +505,7 @@ class AgclioSessionClient(
         val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
         val url = (destination + "/api/v2/sessions/command").toHttpUrl().newBuilder()
             .addQueryParameter("profile", profile)
+            .apply { runtimeId?.let { addQueryParameter("runtimeId", it) } }
             .build()
         val req = Request.Builder()
             .url(url)

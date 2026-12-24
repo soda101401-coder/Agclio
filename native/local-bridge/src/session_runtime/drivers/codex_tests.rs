@@ -346,3 +346,13 @@ fn native_catalog_extensions_preserve_vendor_arguments() {
     let (_,params,_)=resolve_codex_native_action("mcpServer/oauth/login","catalog",json!({"name":"sample"})).unwrap();
     assert!(params.get("threadId").is_none());
 }
+
+#[tokio::test]
+async fn product_defaults_are_durable_and_profile_isolated(){
+ let dir=tempfile::tempdir().unwrap();let handler:MockRpcFn=Arc::new(|_,_|json!({"success":true,"result":{}}));
+ let ctx=DriverContext{profile:"default".into(),..Default::default()};let key=SessionKey::validated("default",ProviderId::Codex,"provider-defaults").unwrap();
+ let driver=CodexDriver::new(CodexSource::Mock(handler.clone(),None),SessionStore::with_home_dir(dir.path().to_owned()));
+ let value=driver.native_action(&ctx,&key,"chat/defaults/importAndroidLegacy",json!({"model":"m1","effort":"high","permissionMode":"full"})).await.unwrap();assert_eq!(value["model"],"m1");assert!(value.get("permissionMode").is_none());
+ let driver=CodexDriver::new(CodexSource::Mock(handler,None),SessionStore::with_home_dir(dir.path().to_owned()));let reread=driver.native_action(&ctx,&key,"chat/defaults/read",json!({})).await.unwrap();assert_eq!(reread["effort"],"high");
+ let other=DriverContext{profile:"other".into(),..ctx};let other_key=SessionKey::validated("other",ProviderId::Codex,"provider-defaults").unwrap();let empty=driver.native_action(&other,&other_key,"chat/defaults/read",json!({})).await.unwrap();assert!(empty["model"].is_null());
+}

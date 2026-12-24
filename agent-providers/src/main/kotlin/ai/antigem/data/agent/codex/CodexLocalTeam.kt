@@ -6,6 +6,13 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.data.agent.team.TeamNativeOwner
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.SessionSnapshot
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionNode
@@ -42,33 +49,53 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
 
     internal fun cancel(id: String?) {
         if (id != null && sessions.value.any {
-                it.rootSessionId == id && it.parentSessionId != null && !it.status.isTerminal
-            }) runtime.stopRoot(id)
+                it.nativeOwner?.provider=="codex" && it.parentSessionId != null && runtime.sessions.value.any{r->r.sessionId==it.rootSessionId&&r.nativeOwner?.conversationId==id&&r.nativeOwner?.provider=="codex"} && !it.status.isTerminal
+            }) runtime.stopRoot(id,"codex")
     }
 
     internal fun onThreadDeleted(id: String) {
-        runtime.stopRoot(id)
-        runtime.setWakeUnconfirmed(id, false)
+        runtime.stopRoot(id,"codex")
+        runtime.setWakeUnconfirmed(id,false,"codex")
     }
 
     internal fun onBindingsChanged() = runtime.retireUnavailableBindings()
+
+    private fun sessionClient(binding:RustCodexRuntime.Binding)=AgclioSessionClient({binding.session.baseUrl},{mapOf(binding.session.authHeaderName to "1")})
+    private fun route(binding:RustCodexRuntime.Binding)=mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to binding.runtime.id,AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString())
+    private fun nativeResult(snapshot:SessionSnapshot,binding:RustCodexRuntime.Binding):JsonElement {
+        check(snapshot.key.profile==binding.profile && snapshot.key.provider==ProviderId.CODEX && snapshot.canonicalMeta.runtimeId==binding.runtime.id){"Codex native owner changed"}
+        val ext=snapshot.nativeExt.obj()
+        check(ext.o("thread").str("id")==snapshot.key.conversationId){"Codex thread identity missing"}
+        return JsonObject(ext.o("nativeStartSettings").orEmpty()+mapOf("thread" to checkNotNull(ext.o("thread")),"agclioTeamRoot" to (ext?.get("codexTeamRoot")?:kotlinx.serialization.json.JsonNull)))
+    }
+    private fun boundRoot(raw:JsonObject?,binding:RustCodexRuntime.Binding,enrollment:NativeTeamRuntime.Enrollment):String? {
+        val root=raw.o("agclioTeamRoot");val id=raw.o("thread").str("id")
+        return id?.takeIf{root.str("actor")==enrollment.actor&&root.str("generation")==binding.generation.toString()&&RustCodexRuntime.isActiveBinding(codex.application,binding)}
+    }
+    private fun nativeEnrollment(enrollment:NativeTeamRuntime.Enrollment,binding:RustCodexRuntime.Binding,id:String):NativeTeamRuntime.Enrollment {
+        val key=SessionKey(binding.profile,ProviderId.CODEX,id)
+        return enrollment.copy(releaseNative={sessionClient(binding).nativeAction(key,"team_release",buildJsonObject{put("actor",enrollment.actor)},route(binding))})
+    }
 
     internal suspend fun start(
         conversation: Conversation,
         binding: RustCodexRuntime.Binding?,
         params: JsonObject,
         validatePermission: () -> String? = { null },
+        allowTeam:Boolean=true,
     ): Result<JsonElement> {
         suspend fun startNative(input: JsonObject): Result<JsonElement> {
             validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
-            return codex.client.rpc("thread/start", input, binding = binding)
+            if(binding==null) return codex.client.rpc("thread/start",input,binding=null)
+            if(!RustCodexRuntime.isActiveBinding(codex.application,binding)) return Result.failure(IllegalStateException("Codex native owner changed"))
+            return sessionClient(binding).createSession(binding.profile,ProviderId.CODEX,input,route(binding)).mapCatching{nativeResult(it,binding)}
         }
         val app = codex.application
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') }
         val cwd = params.str("cwd")
         val config = (params["config"] as? JsonObject).orEmpty()
         val teamKey = "mcp_servers.agclio_team"
-        if (binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
+        if (!allowTeam || binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
             conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
             workspace == null || cwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
             (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app)))
@@ -83,30 +110,14 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
             ?: return startNative(params)
         var registered = false
         try {
-            val teamConfig = buildJsonObject {
-                put("url", enrollment.endpoint.url)
-                put("http_headers", buildJsonObject {
-                    enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
-                })
-            }
-            val response = startNative(JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))))
-            response.onFailure { if (it is CancellationException) throw it }
-            val id = response.getOrNull().obj().o("thread").str("id") ?: return response
-            val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = binding)
-            queue.onFailure { if (it is CancellationException) throw it }
-            if (queue.isSuccess) {
-                try {
-                    runtime.registerRoot(id, AgentKind.CODEX, params.str("model").orEmpty(), conversation.title,
-                        enrollment, bound, canDispatch = { canDispatch(id) }) { message, mode ->
-                        deliver(id, binding, message, mode)
-                    }
-                    registered = true
-                } catch (_: IllegalStateException) {
-                    if (RustCodexRuntime.isActiveBinding(app, binding)) {
-                        codex._toasts.tryEmit(app.getString(R.string.chat_local_team_unavailable))
-                    }
-                }
-            }
+            val response=startNative(JsonObject(params+mapOf("agclioTeamActor" to JsonPrimitive(enrollment.actor))))
+            response.exceptionOrNull()?.let{if(it is CancellationException)throw it}
+            val id=boundRoot(response.getOrNull().obj(),binding,enrollment)?:return response
+            val owned=nativeEnrollment(enrollment,binding,id)
+            try {
+                runtime.registerRoot(id,AgentKind.CODEX,params.str("model").orEmpty(),conversation.title,owned,bound,canDispatch={true},nativeOwner=TeamNativeOwner(binding.profile,ProviderId.CODEX.wire,id,binding.runtime.id,binding.generation.toString())){text,mode->deliver(id,binding,enrollment.actor,text,mode)}
+                registered=true
+            }catch(failure:Throwable){withContext(NonCancellable){runtime.revoke(owned)};if(failure is CancellationException)throw failure;codex._toasts.tryEmit(app.getString(R.string.chat_local_team_unavailable))}
             return response
         } finally {
             if (!registered) withContext(NonCancellable) { runtime.revoke(enrollment) }
@@ -120,8 +131,11 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
         cwd: String?,
         timeoutMs: Long = 5_000,
     ): Result<JsonElement> {
-        suspend fun resumeNative(input: JsonObject): Result<JsonElement> =
-            codex.client.rpc("thread/resume", input, timeoutMs = timeoutMs, binding = binding)
+        suspend fun resumeNative(input:JsonObject):Result<JsonElement>{
+            if(binding==null)return codex.client.rpc("thread/resume",input,timeoutMs=timeoutMs,binding=null)
+            if(!RustCodexRuntime.isActiveBinding(codex.application,binding))return Result.failure(IllegalStateException("Codex native owner changed"))
+            return sessionClient(binding).resumeSession(SessionKey(binding.profile,ProviderId.CODEX,conversation.id),input,route(binding)).mapCatching{nativeResult(it,binding)}
+        }
 
         val app = codex.application
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') }
@@ -149,28 +163,14 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
                 ?: return resumeNative(params)
             var registered = false
             try {
-                val teamConfig = buildJsonObject {
-                    put("url", enrollment.endpoint.url)
-                    put("http_headers", buildJsonObject {
-                        enrollment.endpoint.headers.forEach { (name, value) -> put(name, value) }
-                    })
-                }
-                val response = resumeNative(JsonObject(params + ("config" to JsonObject(config + (teamKey to teamConfig)))))
-                response.onFailure { if (it is CancellationException) throw it }
-                val id = response.getOrNull().obj().o("thread").str("id") ?: return response
-                val queue = codex.client.rpc("thread/queue/list", buildJsonObject { put("threadId", id) }, binding = binding)
-                queue.onFailure { if (it is CancellationException) throw it }
-                if (queue.isSuccess) {
-                    try {
-                        runtime.registerRoot(id, AgentKind.CODEX, conversation.modelId, conversation.title,
-                            enrollment, bound, canDispatch = { canDispatch(id) }) { message, mode ->
-                            deliver(id, binding, message, mode)
-                        }
-                        registered = true
-                    } catch (_: IllegalStateException) {
-                        // Already registered concurrently or runtime changed during resume.
-                    }
-                }
+                val response=resumeNative(JsonObject(params+mapOf("agclioTeamActor" to JsonPrimitive(enrollment.actor))))
+                response.exceptionOrNull()?.let{if(it is CancellationException)throw it}
+                val id=boundRoot(response.getOrNull().obj(),binding,enrollment)?:return response
+                val owned=nativeEnrollment(enrollment,binding,id)
+                try {
+                    runtime.registerRoot(id,AgentKind.CODEX,conversation.modelId,conversation.title,owned,bound,canDispatch={true},nativeOwner=TeamNativeOwner(binding.profile,ProviderId.CODEX.wire,id,binding.runtime.id,binding.generation.toString())){text,mode->deliver(id,binding,enrollment.actor,text,mode)}
+                    registered=true
+                }catch(failure:Throwable){withContext(NonCancellable){runtime.revoke(owned)};if(failure is CancellationException)throw failure}
                 return response
             } finally {
                 if (!registered) withContext(NonCancellable) { runtime.revoke(enrollment) }
@@ -180,57 +180,17 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
         }
     }
 
-    private fun canDispatch(id: String): Boolean {
-        val permission = codex.effectivePermission.value?.takeIf { it.threadId == id } ?: return false
-        return codex.currentCodexPlan(id) != true && codex.observedCodexPlan(id) != true &&
-            codex.permissionMode.value !in setOf("read-only", ":read-only") &&
-            codexTeamHasWriteScope(permission.sandboxType)
+    private suspend fun deliver(id:String,binding:RustCodexRuntime.Binding,actor:String,text:String,mode:TeamDeliveryMode):Boolean=withContext(codex.worker){
+        if(mode!=TeamDeliveryMode.QUEUE||!RustCodexRuntime.isActiveBinding(codex.application,binding))return@withContext false
+        val result=sessionClient(binding).nativeAction(SessionKey(binding.profile,ProviderId.CODEX,id),"team_deliver",buildJsonObject{
+            put("actor",actor);put("text",text);put("receiptId","agclio-team-${UUID.nameUUIDFromBytes((id+':'+text).toByteArray())}")
+        },route(binding)).getOrNull().obj()
+        val wake=(result?.get("wakeConfirmed") as? JsonPrimitive)?.booleanOrNull
+        if(wake!=null)runtime.setWakeUnconfirmed(id,!wake,"codex")
+        val accepted=(result?.get("accepted") as? JsonPrimitive)?.booleanOrNull==true
+        if(!accepted)codex._toasts.tryEmit(codex.application.getString(R.string.chat_local_team_delivery_unconfirmed))
+        accepted
     }
-
-    private suspend fun deliver(id: String, binding: RustCodexRuntime.Binding, text: String, mode: TeamDeliveryMode): Boolean =
-        withContext(codex.worker) {
-            deliverCodexTeamRoot(
-                codex.application, codex.client, runtime, binding, id, text, codex.textInput(text), mode,
-                isRunning = { codex.isStreaming.value && codex.currentConversation.value?.id == id },
-                onFailure = { codex._toasts.tryEmit(codex.application.getString(R.string.chat_local_team_delivery_unconfirmed)) },
-                onAccepted = { },
-            )
-        }
-}
-
-internal suspend fun deliverCodexTeamRoot(
-    app: Application,
-    client: CodexBridgeClient,
-    runtime: NativeTeamRuntime,
-    binding: RustCodexRuntime.Binding,
-    id: String,
-    text: String,
-    input: JsonObject,
-    mode: TeamDeliveryMode,
-    isRunning: () -> Boolean,
-    onFailure: suspend () -> Unit = {},
-    onAccepted: suspend () -> Unit = {},
-): Boolean {
-    if (mode != TeamDeliveryMode.QUEUE || !RustCodexRuntime.isActiveBinding(app, binding)) return false
-    val receiptId = UUID.nameUUIDFromBytes(("$id:$text").toByteArray()).toString()
-    val queued = client.rpc("thread/queue/add", buildJsonObject {
-        put("threadId", id)
-        put("clientUserMessageId", "agclio-team-$receiptId")
-        put("input", JsonArray(listOf(input)))
-    }, binding = binding)
-    if (queued.isFailure) {
-        // An uncertain acknowledgement never falls back to another chat or resends input.
-        onFailure()
-        return false
-    }
-    if (!isRunning()) {
-        val wakeConfirmed = RustCodexRuntime.isActiveBinding(app, binding) &&
-            client.rpc("thread/queue/start", buildJsonObject { put("threadId", id) }, binding = binding).isSuccess
-        runtime.setWakeUnconfirmed(id, !wakeConfirmed)
-    }
-    // An accepted result remains in this native queue, including when the wake was not confirmed.
-    if (RustCodexRuntime.isActiveBinding(app, binding)) onAccepted()
-    return true
 }
 
 internal fun codexTeamHasWriteScope(sandboxType: String?): Boolean =

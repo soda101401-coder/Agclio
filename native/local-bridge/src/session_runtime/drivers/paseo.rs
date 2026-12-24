@@ -91,8 +91,17 @@ impl PaseoDriver {
             return Err(DriverError::conflict("Paseo session belongs to another runtime"));
         }
         let runtime_id = runtime_id.or(ctx.runtime_selection());
-        let endpoint = self.manager.resolve_endpoint(runtime_id).await
-            .map_err(|err| DriverError::unavailable(err.to_string()))?;
+        let connection_generation=self.manager.operation_generation().await;
+        let endpoint=match self.manager.resolve_endpoint(runtime_id).await {
+            Ok(endpoint)=>endpoint,
+            Err(err)=>{
+                let cfg=self.manager.config_view().await;
+                if !ctx.has_host_requests() || !cfg.enabled || cfg.mode!=crate::services::paseo_connection::PaseoConnectionMode::Auto || runtime_id.is_none(){return Err(DriverError::unavailable(err.to_string()));}
+                let runtime=runtime_id.unwrap();
+                ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Paseo,profile:ctx.profile.clone(),runtime_id:Some(runtime.to_owned()),conversation_id:key.map(|k|k.conversation_id.clone()),kind:"prepare".into(),intent:json!({})}).await?;
+                self.manager.resolve_endpoint(Some(runtime)).await.map_err(|e|DriverError::unavailable(e.to_string()))?
+            }
+        };
         if runtime_id.is_some_and(|id| id != endpoint.runtime_id) {
             return Err(DriverError::conflict("Paseo runtime changed"));
         }
@@ -107,11 +116,11 @@ impl PaseoDriver {
             .get(&slot)
             .filter(|conn| conn.execution_id == endpoint.execution_id && owner.as_ref().is_none_or(|owner| owner.same_origin(&conn.owner)))
         {
+            let _guard=self.manager.generation_guard(connection_generation).await.map_err(DriverError::conflict)?;
             return Ok(conn.clone());
         }
-        let conn = Arc::new(
-            Connection::open(endpoint, Some(self.store.clone()), key.cloned()).await?,
-        );
+        let conn = Arc::new(Connection::open(endpoint,Some(self.store.clone()),key.cloned()).await?);
+        let _guard=self.manager.generation_guard(connection_generation).await.map_err(DriverError::conflict)?;
         if let Some(key) = key {
             timeline::watch(&conn, self.store.clone(), key.clone());
         }
@@ -222,6 +231,10 @@ impl ProviderDriver for PaseoDriver {
         }
     }
 
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,_params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
+        if !matches!(action,"connect"|"probe"){return Err(DriverError::not_implemented("Paseo authentication is the daemon connection; configure credentials or disconnect through the native Paseo connection service"));}
+        let status=self.probe_auth(ctx).await?;serde_json::to_value(status).map_err(|e|DriverError::internal(e.to_string()))
+    })}
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move {
        use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};let cfg=self.manager.config_view().await;let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Paseo);out.runtime_id=ctx.runtime_id.clone();out.auth_mode=serde_json::to_value(cfg.auth_mode).ok().and_then(|v|v.as_str().map(str::to_owned)); if !cfg.enabled{out.native_ext=json!({"enabled":false});return Ok(out)} let conn=self.connection(ctx,None).await?;out.phase=AuthPhase::SignedIn;out.native_ext=json!({"daemonAuthenticated":true,"serverId":conn.server_info.server_id,"enabled":true});Ok(out)
     })}

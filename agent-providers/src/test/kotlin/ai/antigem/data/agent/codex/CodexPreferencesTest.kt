@@ -9,25 +9,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CodexPreferencesTest {
-    @Test fun savedChoicesRestoreForANewDraftAndYieldToNativeSessionReadback() {
-        val store = preferenceStore()
-        with(CodexPreferences(store)) {
-            setModel("luna")
-            setEffort("high")
-            setPermissionMode(CodexPreferences.MODE_READ_ONLY)
-        }
-
-        val reopened = CodexPreferences(store)
-        assertEquals("luna", reopened.model.value)
-        assertEquals(CodexPreferences.MODE_READ_ONLY, reopened.permissionMode.value)
-        val offered = listOf("low", "medium", "high")
-        val submitted = effectiveCodexEffort("", reopened.effort.value, "medium", offered, useDraftDefault = true)
-        assertEquals("high", submitted)
-        assertEquals(submitted, codexPreparedTransition(submitted)?.targetId)
-
-        val observed = mergeCodexSessionControls(null, buildJsonObject { put("reasoningEffort", "medium") })
-        assertEquals("medium", observed?.effort)
-        assertNull(effectiveCodexEffort("", reopened.effort.value, "low", offered, useDraftDefault = false))
+    @Test fun defaultsOnlyPublishFromRustReceipt() = kotlinx.coroutines.runBlocking {
+        val prefs=CodexPreferences(preferenceStore())
+        assertEquals("",prefs.model.value)
+        val receipt=buildJsonObject{put("model","luna");put("effort","high");put("legacyImported",true)}
+        prefs.refresh("work:native",receipt,false,{ _,_->error("unexpected request") },{true})
+        assertEquals("luna",prefs.model.value)
+        val offered=listOf("low","medium","high")
+        assertEquals("high",effectiveCodexEffort("",prefs.effort.value,"medium",offered,useDraftDefault=true))
+        assertNull(effectiveCodexEffort("",prefs.effort.value,"low",offered,useDraftDefault=false))
+        runCatching { prefs.write("work:native","effort","low",{_,_->Result.failure(IllegalStateException("failed"))},{true}) }
+        assertEquals("high",prefs.effort.value)
     }
 
     private fun preferenceStore(): SharedPreferences {

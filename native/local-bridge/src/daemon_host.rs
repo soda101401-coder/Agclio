@@ -152,6 +152,8 @@ pub(crate) struct LaunchSpec {
     pub(crate) reuse_policy: ReusePolicy,
     pub(crate) service_label: &'static str,
     pub(crate) port_reservation: Option<TcpListener>,
+    // Optional strictly private child stdin startup data, never encoded into launch argv/env/log.
+    pub(crate) private_startup_frame:Option<Vec<u8>>,
 }
 
 /// Snapshot of a live bound daemon returned to adapter callers.
@@ -340,7 +342,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             "owned_tree": true,
         }))?;
 
-        let (mut child, input, stdout, stderr) = if let Some(reservation) = spec.port_reservation.take() {
+        let (mut child, mut input, stdout, stderr) = if let Some(reservation) = spec.port_reservation.take() {
             launch_runtime_admitted(&self.core, &spec.cwd, &frame, Some(&record), || {
                 drop(reservation);
                 Ok(())
@@ -350,6 +352,10 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             launch_runtime(&self.core, &spec.cwd, &frame, Some(&record)).await?
         };
 
+        if let Some(private)=spec.private_startup_frame.take(){
+            let sent=tokio::time::timeout(Duration::from_secs(5),input.write_all(&private)).await;
+            if !matches!(sent,Ok(Ok(()))){drop(input);let _=terminate(&mut child).await;return Err(io::Error::other("Private daemon startup channel failed"));}
+        }
         let supervisor_pid = child.id();
         let probe = Arc::new(probe);
         let tail = Arc::new(Mutex::new(P::READINESS_FROM_OUTPUT.then(VecDeque::new)));
@@ -477,6 +483,11 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                 daemon.bound(runtime_id)
             })
             .map(inspect)
+    }
+
+    /// Nonblocking generation proof for an already-authorized native tool call.
+    pub(crate) fn is_generation_live(&self,runtime_id:&str,generation:&str)->bool {
+        self.slot(runtime_id).is_some_and(|slot|slot.try_lock().is_ok_and(|entry|entry.as_ref().is_some_and(|bound|bound.generation==generation&&bound.live())))
     }
 
     pub(crate) fn active_count(&self) -> usize {

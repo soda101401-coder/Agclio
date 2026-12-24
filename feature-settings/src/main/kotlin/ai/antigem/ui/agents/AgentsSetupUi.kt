@@ -38,6 +38,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.PaseoV2ConfigUpdateRequest
+import ai.antigem.data.agent.paseo.readNativePaseoConfig
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -258,10 +266,10 @@ fun AgentsSettingsPage(
     val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var pendingTarget by remember(enabled) { mutableStateOf<Set<AgentKind>?>(null) }
     val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
-    var fallbackPaseoEnabled by remember(context) {
-        mutableStateOf(ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled)
-    }
-    val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled
+    var fallbackPaseoEnabled by remember(context){mutableStateOf<Boolean?>(null)}
+    val paseoScope=rememberCoroutineScope()
+    LaunchedEffect(context,paseo){if(paseo!=null)paseo.refreshIfInUse() else {val stamp=RustPublicServices.sharedBridgeScope();runCatching{readNativePaseoConfig(context,AgclioV2ServicesClient.forPinnedSharedBridge(),stamp)}.onSuccess{if(RustPublicServices.sharedBridgeScope()==stamp)fallbackPaseoEnabled=it.enabled}}}
+    val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled ?: false
     val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
 
     val builtInRows = listOf(
@@ -322,12 +330,10 @@ fun AgentsSettingsPage(
                                 if (paseo != null) {
                                     paseo.setEnabled(next)
                                 } else {
-                                    val prefs = ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context)
-                                    prefs.save(prefs.load().copy(enabled = next))
-                                    fallbackPaseoEnabled = next
+                                    paseoScope.launch {val stamp=RustPublicServices.sharedBridgeScope();val client=AgclioV2ServicesClient.forPinnedSharedBridge();runCatching{readNativePaseoConfig(context,client,stamp);client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled=next)).getOrThrow()}.onSuccess{if(RustPublicServices.sharedBridgeScope()==stamp)fallbackPaseoEnabled=it.enabled}}
                                 }
                             },
-                            enabled = !isApplying
+                            enabled = !isApplying && (paseo!=null || fallbackPaseoEnabled!=null)
                         )
                     },
                     onClick = { onNavigate(SettingsSection.PASEO) }

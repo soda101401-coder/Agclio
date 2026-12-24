@@ -64,12 +64,9 @@ internal fun TeamDotController.cancelNode(node: TeamControlNode) {
     scope.launch(Dispatchers.IO) {
         try {
             val handled = viewModel.teamRuntime.cancelChild(node.rootSessionId, node.sessionId)
-            if (!handled) {
-                client.updateNodePhase(
-                    sessionId = node.sessionId,
-                    status = TeamControlNodeStatus.CANCEL_REQUESTED,
-                )
-            }
+            if (!handled && node.nativeOwner==null) {
+                client.updateNodePhase(sessionId=node.sessionId,status=TeamControlNodeStatus.CANCEL_REQUESTED)
+            } else if(!handled) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed),ChatToastType.ERROR)
             channel.refreshNow()
         } finally {
             cancelingIds.update { it - node.sessionId }
@@ -85,6 +82,13 @@ internal fun TeamDotController.dismissNode(node: TeamControlNode) {
 
 internal fun TeamDotController.resolveApproval(sessionId: String, approved: Boolean) {
     scope.launch(Dispatchers.IO) {
+        val managed=_uiState.value.waitingApprovalNodes.firstOrNull{it.sessionId==sessionId&&it.nativeOwner!=null}
+        if(managed!=null){
+            // The summary row has no native approval request ID. Never fabricate approval.
+            if(approved) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.team_dot_approval_native_required),ChatToastType.INFO)
+            else if(!viewModel.teamRuntime.cancelChild(managed.rootSessionId,managed.sessionId)) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed),ChatToastType.ERROR)
+            channel.refreshNow();return@launch
+        }
         val nextStatus = if (approved) TeamControlNodeStatus.RUNNING else TeamControlNodeStatus.CANCEL_REQUESTED
         client.updateNodePhase(
             sessionId = sessionId,
@@ -296,10 +300,14 @@ private fun TeamDotController.projectUiState(
     val mergedNodesById = LinkedHashMap<String, TeamControlNode>()
     snap.nodes.forEach { mergedNodesById[it.sessionId] = it }
     runtimeAsNodes.forEach { rt -> mergedNodesById.putIfAbsent(rt.sessionId, rt) }
-    val boundRoots = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.boundBackendConversationIds.orEmpty()
-    val activeRootId = boundRoots.lastOrNull() ?: conv.activeThreadId
-    val dotRoots = boundRoots + conv.activeThreadId
-    val allNodes = mergedNodesById.values.filter { it.rootSessionId in dotRoots }
+    val thread=conv.threads.firstOrNull{it.id==conv.activeThreadId}
+    val profile=ai.antigem.data.local.AgentPersistentStorage.activeProfile(appContext)
+    val ownedRoots=mergedNodesById.values.filter{it.parentSessionId==null&&it.nativeOwner?.profile==profile&&it.sessionId in thread?.boundTeamRootIds.orEmpty()}
+    val legacyRoots=mergedNodesById.values.filter{it.parentSessionId==null&&it.nativeOwner==null&&it.sessionId in thread?.boundBackendConversationIds.orEmpty()&&runtimeAsNodes.any{live->live.sessionId==it.sessionId&&live.nativeOwner==null}}.map{it.sessionId}.toSet()
+    val scopedRoots=ownedRoots.map{it.sessionId}.toSet()
+    val activeRootId=ownedRoots.maxByOrNull{it.updatedAtMs}?.sessionId ?: legacyRoots.lastOrNull() ?: conv.activeThreadId
+    val dotRoots=scopedRoots+legacyRoots+conv.activeThreadId
+    val allNodes = mergedNodesById.values.filter { it.rootSessionId in dotRoots && (it.nativeOwner?.let { owner -> owner.profile==profile } ?: true) }
     val childNodes = allNodes.filter { it.depth > 0 || it.parentSessionId != null }
 
     val activeNodes = childNodes.filter {
@@ -460,10 +468,11 @@ private fun TeamSessionNode.toControlNode(): TeamControlNode = TeamControlNode(
     worktreePath = worktreePath,
     bindingEpoch = "",
     lastSummary = this.lastSummary,
-    capabilities = TeamControlCapabilities(),
+    capabilities = TeamControlCapabilities(capabilities.supportsReadOnly,capabilities.supportsWorktree,capabilities.supportsSteer,capabilities.supportsQueue,capabilities.supportsInterrupt,capabilities.supportsMultiHop),
     checkpoints = emptyList(),
     lastTriggeredBy = null,
     lastHeartbeatMs = updatedAtMs,
     createdAtMs = createdAtMs,
     updatedAtMs = updatedAtMs,
+    nativeOwner = nativeOwner?.let { ai.antigem.data.local.TeamControlNativeOwner(it.profile,it.provider,it.conversationId,it.runtimeId,it.generation,it.executionId) },
 )

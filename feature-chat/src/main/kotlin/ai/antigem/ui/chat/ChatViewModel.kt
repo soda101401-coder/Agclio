@@ -59,57 +59,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     internal val store = ai.antigem.data.agent.ChatSessionStore()
-    private fun chatStorageProfile(): String =
-        if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(getApplication<Application>())
-
-    private val dshRemoteRoute = ai.antigem.data.agent.dsh.DshRemoteChatRoute(
-        ai.antigem.data.agent.dsh.DshPreferences(application), ::chatStorageProfile,
-    )
-    private fun selectedDshRuntimeId(): String? =
-        if (dshRemoteRoute.configured()) dshRemoteRoute.instance()
-        else if (AuthPreferences.isRemoteEndpoint()) null
-        else RuntimeEnvironments.current(getApplication<Application>()).id
-
-    private suspend fun prepareDshChat(runtimeId: String?, userInitiated: Boolean): String? {
-        if (dshRemoteRoute.configured()) {
-            check(runtimeId == null || runtimeId.startsWith("dsh-remote-")) { "DSH 会话不属于当前远程连接" }
-            return dshRemoteRoute.ensure()
-        }
-        val selected = selectedDshRuntimeId() ?: return null
-        return ai.antigem.data.local.DshLocalRuntime.ensureStarted(
-            getApplication<Application>(), autoInstallIfMissing = false, userInitiated = userInitiated,
-            runtimeId = runtimeId ?: selected,
-            stillRequested = { selected == selectedDshRuntimeId() },
-        ).runtimeId
-    }
-
-    val rustSessionHub: ai.antigem.data.agent.RustSessionHub = ai.antigem.data.agent.RustSessionHub(
-        store, viewModelScope, preparePaseoSession = { owner -> paseoBackend.prepareLocalSession(owner) },
-        prepareChatHost = { ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(application) },
-        prepareAgySession = { owner ->
-            val runtimeId = owner ?: RuntimeEnvironments.current(application).id
-            val ready = ai.antigem.data.local.LocalServerManager.prepareAgyChat(application, runtimeId)
-            check(owner != null || ready == null || RuntimeEnvironments.current(application).id == runtimeId) {
-                "AGY Hub 运行环境已切换。"
-            }
-            ready
-        },
-        prepareDshSession = { prepareDshChat(it, true) },
-        dshRuntimeId = ::selectedDshRuntimeId,
-        dshRemoteIdentity = dshRemoteRoute::identity,
-        dshDraftOptions = { id -> dshNativeChat.draftParams(id) },
-        prepareOpenCodeSession = { conversationId, runtimeId, start ->
-            openCodeBackend.prepareNativeSessionHeaders(conversationId, runtimeId, start)
-        },
-        openCodeDraftOptions = { openCodeBackend.draftOptions() },
-        acpLaunch = { profile, providerId, cwd, runtimeId ->
-            ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, providerId, cwd, runtimeId)
-        },
-        profileProvider = ::chatStorageProfile,
-        prepareCodexCommand = { profile, command, id, params ->
-            codexBackend.prepareRustCommand(profile, command, id, params)
-        },
-    )
+    val rustSessionHub = ai.antigem.data.agent.RustSessionHub(application, store, viewModelScope)
+    private fun chatStorageProfile(): String = rustSessionHub.chatStorageProfile()
     internal val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {
             ai.antigem.ui.components.ToolCallExpansionCache.setChat(conversationId)
@@ -120,12 +71,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
         }
     }
-    val paseoBackend = ai.antigem.data.agent.paseo.PaseoV2Controller(
-        context = application,
-        scope = viewModelScope,
-        v2 = rustSessionHub.v2Services,
-        rustBackendProvider = { backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.PASEO) },
-    )
+    val paseoBackend = rustSessionHub.paseoBackend
     internal val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     internal val agyBridgeService = ai.antigem.data.remote.AgyBridgeService.instance
     val agyBackend: AgySessionFacade = AgySessionFacade(
@@ -152,20 +98,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val claudeConfig = ai.antigem.data.agent.claude.ClaudeConfigManager(viewModelScope, claudeClient)
 
     /** OpenCode: one `opencode serve` on the bridge for all its chats (any provider, OpenAI-compatible ones included). */
-    internal val openCodePrefs = ai.antigem.data.agent.opencode.OpenCodePreferences(application)
-    val openCodeBackend = ai.antigem.data.agent.opencode.OpenCodeSessionFacade(application, viewModelScope, openCodePrefs, rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE))
-
-    /** Codex: one `codex app-server` on the bridge for all its chats (OpenAI's Codex CLI, ChatGPT sign-in). */
-    internal val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
-    val codexBackend = ai.antigem.data.agent.codex.CodexSessionFacade(application, viewModelScope, store, codexPrefs, rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX))
-    /** DeepSeek Harness (dsh web): on-device or remote DSH engine with official DeepSeek Account OAuth login. */
-    private val dshNativeChat: ai.antigem.data.agent.dsh.DshNativeChat = ai.antigem.data.agent.dsh.DshNativeChat(
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.DSH), rustSessionHub.dshClient,
-        ::chatStorageProfile, ::selectedDshRuntimeId, ::prepareDshChat, viewModelScope, dshRemoteRoute,
-    )
-    val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope, store, dshNativeChat) { conv ->
-        if (conv != null) store.currentConversation.value = conv
-    }
+    internal val openCodePrefs = rustSessionHub.openCodePrefs
+    val openCodeBackend = rustSessionHub.openCodeBackend
+    internal val codexPrefs = rustSessionHub.codexPrefs
+    val codexBackend = rustSessionHub.codexBackend
+    val dshBackend = rustSessionHub.dshBackend
     internal val acpPrefs = ai.antigem.data.agent.acp.AcpPreferences.get(application)
     val acpProviders = combine(acpPrefs.providers, runtimeSelection) { providers, runtime ->
         providers.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id }
@@ -609,7 +546,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         sourceAgent: String,
         targetAgent: AgentKind,
         targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
-    ): Result<Unit> = handoffConversationToEngineImpl(conversationId, title, sourceAgent, targetAgent, targetAcpProvider)
+        sourceProvider: String? = null,
+    ): Result<Unit> = handoffConversationToEngineImpl(conversationId, title, sourceAgent, targetAgent, targetAcpProvider, sourceProvider)
     fun selectConversation(id: String) = selectConversationImpl(id)
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
     fun deleteConversation(id: String) = deleteConversationImpl(id)

@@ -144,6 +144,10 @@ pub struct TeamNodeRecord {
     #[serde(default)]
     pub binding_epoch: String,
     #[serde(default)]
+    pub(crate) native_owner: Option<super::admission::NativeOwner>,
+    #[serde(default)]
+    pub(crate) last_native_turn_id: Option<String>,
+    #[serde(default)]
     pub last_summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -165,6 +169,8 @@ pub enum MailboxStatus {
     Queued,
     Held,
     Dispatching,
+    // Native acceptance or outcome is unknown; never automatically replay.
+    Uncertain,
     Delivered,
     Cancelled,
 }
@@ -391,6 +397,10 @@ pub struct PersistedControlState {
     #[serde(default)]
     pub nodes: BTreeMap<String, TeamNodeRecord>,
     #[serde(default)]
+    pub(crate) roots: BTreeMap<String, super::admission::RootScope>,
+    #[serde(default)]
+    pub(crate) attempts: BTreeMap<String, super::admission::Attempt>,
+    #[serde(default)]
     pub mailbox: Vec<MailboxMessage>,
     #[serde(default)]
     pub pending_wakeups: BTreeMap<String, PendingWakeupBatch>,
@@ -412,6 +422,8 @@ impl Default for PersistedControlState {
             schema_version: SCHEMA_VERSION,
             updated_at_ms: 0,
             nodes: BTreeMap::new(),
+            roots: BTreeMap::new(),
+            attempts: BTreeMap::new(),
             mailbox: Vec::new(),
             pending_wakeups: BTreeMap::new(),
             subscriptions: Vec::new(),

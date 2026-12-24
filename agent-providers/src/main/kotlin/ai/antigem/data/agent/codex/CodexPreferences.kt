@@ -5,40 +5,58 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** Codex choices the app remembers: the model and reasoning effort for new chats, and the approval mode. */
 class CodexPreferences internal constructor(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences("codex_prefs", Context.MODE_PRIVATE))
 
-    private val _model = MutableStateFlow(prefs.getString(KEY_MODEL, "").orEmpty())
-    /** Model id for new chats; blank = Codex's default model. */
+    private val _model = MutableStateFlow("")
     val model: StateFlow<String> = _model.asStateFlow()
-
-    private val _effort = MutableStateFlow(prefs.getString(KEY_EFFORT, "").orEmpty())
-    /** Reasoning effort ("low", "medium", "high", …); blank = the model's default. */
+    private val _effort = MutableStateFlow("")
     val effort: StateFlow<String> = _effort.asStateFlow()
+    private val gate = kotlinx.coroutines.sync.Mutex()
+    private var observedScope: String? = null
 
-    private val _permissionMode = MutableStateFlow(
-        prefs.getString(KEY_PERMISSION_MODE, "inherit")
-            ?.takeIf { it == "inherit" || it in MODES } ?: "inherit"
-    )
-    /** Remembered permission mode for new chats ("inherit" or one of [MODES]). */
-    val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
-
-    fun setModel(id: String) {
-        prefs.edit().putString(KEY_MODEL, id).apply()
-        _model.value = id
+    private fun publish(scope: String, result: kotlinx.serialization.json.JsonElement) {
+        val obj = result as? kotlinx.serialization.json.JsonObject ?: error("Invalid Codex defaults response")
+        _model.value = (obj["model"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
+        _effort.value = (obj["effort"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
+        observedScope = scope
     }
 
-    fun setEffort(effort: String) {
-        prefs.edit().putString(KEY_EFFORT, effort).apply()
-        _effort.value = effort
+    /** Legacy values are read only for one migration; never treated as live settings. */
+    internal suspend fun refresh(scope: String, supplied: kotlinx.serialization.json.JsonElement?, localImport: Boolean,
+        call: suspend (String, kotlinx.serialization.json.JsonElement) -> Result<kotlinx.serialization.json.JsonElement>, current: () -> Boolean) {
+        gate.withLock {
+            if (!current()) return@withLock
+            if (observedScope != scope) { _model.value = ""; _effort.value = ""; observedScope = scope }
+            val oldModel = if (localImport) prefs.getString(KEY_MODEL, null) else null
+            val oldEffort = if (localImport) prefs.getString(KEY_EFFORT, null) else null
+            val result = if (localImport && (!oldModel.isNullOrBlank() || !oldEffort.isNullOrBlank()))
+                call("chat/defaults/importAndroidLegacy", kotlinx.serialization.json.buildJsonObject {
+                    oldModel?.takeIf(String::isNotBlank)?.let { put("model", it) }
+                    oldEffort?.takeIf(String::isNotBlank)?.let { put("effort", it) }
+                }).getOrThrow()
+            else supplied?.takeUnless { it == kotlinx.serialization.json.JsonNull }
+                ?: call("chat/defaults/read", kotlinx.serialization.json.JsonObject(emptyMap())).getOrThrow()
+            if (!current()) return@withLock
+            publish(scope, result)
+            if (localImport) {
+                prefs.edit().remove(KEY_MODEL).remove(KEY_EFFORT).remove(KEY_PERMISSION_MODE).commit()
+            }
+        }
     }
 
-    fun setPermissionMode(mode: String) {
-        val clean = mode.takeIf { it == "inherit" || it in MODES } ?: return
-        prefs.edit().putString(KEY_PERMISSION_MODE, clean).apply()
-        _permissionMode.value = clean
+    internal suspend fun write(scope: String, id: String, value: String,
+        call: suspend (String, kotlinx.serialization.json.JsonElement) -> Result<kotlinx.serialization.json.JsonElement>, current: () -> Boolean) {
+        gate.withLock {
+            if (!current()) return@withLock
+            val result = call("chat/defaults/update", kotlinx.serialization.json.buildJsonObject { put(id, value) }).getOrThrow()
+            if (current()) publish(scope, result)
+        }
     }
 
     companion object {

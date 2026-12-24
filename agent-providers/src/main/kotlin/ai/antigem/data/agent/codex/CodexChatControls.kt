@@ -203,7 +203,7 @@ internal fun CodexSessionFacade.selectModelImpl(modelId: String, persistPreferen
     }
     _selectedModelId.value = modelId
     val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-    if (persistPreference && (current == null || current.id !in created)) prefs.setModel(modelId)
+    if (persistPreference && (current == null || current.id !in created)) persistCodexDefault("model",modelId)
     syncEfforts()
     val supportedEfforts = _efforts.value
     val activeEffort = effectiveCodexEffortForTurn(current?.id, modelId).orEmpty()
@@ -274,7 +274,7 @@ internal fun CodexSessionFacade.setPersistentModeImpl(conversationId: String, mo
 internal fun CodexSessionFacade.selectEffort(effort: String) {
     val conv = currentConversation.value?.takeIf { isFocusedNativeChat(it) && !it.readOnly } ?: return
     stageCodexEffort(conv, selectedModelId.value, effort)
-    if (isCodexDraftId(conv.id)) prefs.setEffort(effort)
+    if (isCodexDraftId(conv.id)) persistCodexDefault("effort",effort)
 }
 
 internal suspend fun CodexSessionFacade.resolveRustTurnControls(
@@ -307,7 +307,6 @@ internal fun CodexSessionFacade.setPermissionModeImpl(mode: String, expectedConv
     if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
     else if (mode in CodexPreferences.MODES) sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, permissionScope(conv))
     else return
-    prefs.setPermissionMode(mode)
     permissionSelectionRevision.incrementAndGet()
     requestedPermission.value = mode
 }

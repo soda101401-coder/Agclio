@@ -123,8 +123,10 @@ internal class RustAcpTeamProvider(
             ))
             val created = wire.create(servers)
             wire.selectModel(created, request.profile.modelId)
+            if(servers.isNotEmpty())wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
             val child = AcpTeamChild(
-                wire, created.key, closed, live, lease.release,
+                wire, created.key, closed, live, {try{if(servers.isNotEmpty())wire.releaseScopedTeam(created.key)}finally{lease.release()}},
+                TeamNativeOwner(binding.profile, "acp",created.key.conversationId,lease.runtimeId,executionId=lease.executionId),
                 capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = servers.isNotEmpty()),
             )
             keep = true
@@ -141,6 +143,7 @@ private class AcpTeamChild(
     private val closed: AtomicBoolean,
     private val live: () -> Boolean,
     private val release: suspend () -> Unit,
+    override val nativeOwner:TeamNativeOwner,
     override val nativeCapabilities: TeamProviderCapabilities,
 ) : NativeTeamChild {
     override val id: String get() = key.conversationId

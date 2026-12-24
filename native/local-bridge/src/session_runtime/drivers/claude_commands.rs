@@ -1,6 +1,68 @@
 use super::*;
 
 impl ClaudeDriver {
+    fn scoped_host_runtime(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<Option<String>, DriverError> {
+        if let Some(key) = key {
+            if key.profile != ctx.profile { return Err(DriverError::conflict("Claude storage profile changed")); }
+            let owner = self.store.inspect_snapshot(key, |s| s.canonical_meta.runtime_id.clone()).flatten()
+                .ok_or_else(|| DriverError::unavailable("Claude session runtime owner is not established"))?;
+            if ctx.runtime_id.as_ref().is_some_and(|id| id != &owner) { return Err(DriverError::conflict("Claude session belongs to another runtime")); }
+            Ok(Some(owner))
+        } else { Ok(ctx.runtime_id.clone()) }
+    }
+
+    async fn request_claude_host(&self, ctx: &DriverContext, key: Option<&SessionKey>, kind: &str, intent: Value) -> Result<Value, DriverError> {
+        if !ctx.has_host_requests() { return Err(DriverError::unavailable("Claude trusted host is unavailable")); }
+        let runtime_id = self.scoped_host_runtime(ctx, key)?;
+        let reply = ctx.request_host(crate::session_runtime::host_requests::HostRequest {
+            provider: ProviderId::Claude, profile: ctx.profile.clone(), runtime_id: runtime_id.clone(),
+            conversation_id: key.map(|k| k.conversation_id.clone()), kind: kind.to_owned(), intent,
+        }).await?;
+        let observed = reply["runtimeId"].as_str().filter(|id| !id.is_empty())
+            .ok_or_else(|| DriverError::unavailable("Claude host did not attest runtime identity"))?;
+        if runtime_id.as_deref().is_some_and(|id| id != observed) ||
+            key.is_some() && self.scoped_host_runtime(ctx, key)?.as_deref() != Some(observed) {
+            return Err(DriverError::conflict("Claude host runtime changed"));
+        }
+        Ok(reply)
+    }
+
+    // The Android supervisor owns actual launch paths and credentials. The driver owns
+    // when to prepare a native session, with persisted logical owner and semantic intent.
+    async fn ready_local_session(&self, ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<(),DriverError>{
+        if ctx.team_dispatch || !ctx.has_host_requests() || !matches!(&self.source,ClaudeSource::Local{..}){return Ok(());}
+        if ctx.profile!=key.profile{return Err(DriverError::conflict("Claude storage profile changed"));}
+        let snap=self.store.snapshot(key).ok_or_else(||DriverError::conflict("Open the Claude session before sending"))?;
+        let owner=snap.canonical_meta.runtime_id.as_deref();
+        let pending=snap.native_ext["hostPreparePending"].as_bool()==Some(true);
+        let intent=snap.native_ext["runtimeIntent"].as_str().filter(|id|!id.is_empty());
+        if owner.or(intent).zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("Claude session belongs to another runtime"));}
+        let runtime=owner.or(intent).or(ctx.runtime_id.as_deref()).map(str::to_owned);
+        if let Some((actual,generation))=self.host().live_session_identity(&key.conversation_id).await{
+            let actual=actual.ok_or_else(||DriverError::conflict("Claude runtime did not attest owner"))?;
+            if runtime.as_deref().is_some_and(|id|id!=actual){return Err(DriverError::conflict("Claude native owner changed"));}
+            let mut scoped=ctx.clone();scoped.runtime_id=Some(actual);
+            if self.confirm_runtime_owner(&scoped,key,true).await?!=Some(generation){return Err(DriverError::conflict("Claude generation changed"));}
+            if pending{self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"hostPreparePending":false})});}
+            return Ok(());
+        }
+        if !pending && runtime.is_none(){return Err(DriverError::conflict("Claude historical runtime is not established"));}
+        let mut options=Map::new();
+        let choose=|names:&[&str]| names.iter().find_map(|name|params.get(name).filter(|v|!v.is_null())).or_else(||names.iter().find_map(|name|snap.native_ext.get(name).filter(|v|!v.is_null()))).cloned();
+        for (field,names) in [("cwd",&["cwd"][..]),("model",&["model"][..]),("effort",&["effort"][..]),("thinking",&["thinking"][..]),("permissionMode",&["permissionMode","permission_mode"][..]),("system_prompt",&["systemPrompt","system_prompt"][..]),("setting_sources",&["settingSources","setting_sources"][..]),("disallowed_tools",&["disallowedTools","disallowed_tools"][..]),("disable_slash_commands",&["disableSlashCommands","disable_slash_commands"][..])]{
+            if let Some(value)=choose(names){options.insert(field.to_owned(),value);}
+        }
+        if !pending && options.get("cwd").and_then(Value::as_str).is_none_or(str::is_empty){return Err(DriverError::bad_request("Claude resume requires its working directory"));}
+        let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Claude,profile:key.profile.clone(),runtime_id:runtime.clone(),conversation_id:Some(key.conversation_id.clone()),kind:"prepare".into(),intent:json!({"operation":"send","existing":!pending,"options":options})}).await?;
+        let actual_runtime=receipt["runtimeId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::unavailable("Claude host runtime missing"))?;
+        let expected=receipt["generation"].as_u64().ok_or_else(||DriverError::unavailable("Claude host generation missing"))?;
+        if runtime.as_deref().is_some_and(|id|id!=actual_runtime){return Err(DriverError::conflict("Claude native owner changed"));}
+        let mut scoped=ctx.clone();scoped.runtime_id=Some(actual_runtime.to_owned());
+        if self.confirm_runtime_owner(&scoped,key,true).await?!=Some(expected){return Err(DriverError::conflict("Claude generation changed before dispatch"));}
+        self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"hostPreparePending":false})});
+        Ok(())
+    }
+
     fn stage_offline_config(&self, key: &SessionKey, requests: &[Value]) -> Value {
         let mut pending = self
             .store
@@ -85,6 +147,20 @@ impl ClaudeDriver {
 }
 
 impl ProviderDriver for ClaudeDriver {
+    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(async move {
+            if key.profile!=ctx.profile || key.provider!=ProviderId::Claude || self.store.snapshot(key).is_none(){return Err(DriverError::conflict("Team Claude session is not published"));}
+            let mut wanted=ctx.clone();
+            if let Some(runtime)=ctx.runtime_selection(){wanted.runtime_id=Some(runtime.to_owned());}
+            let generation=self.confirm_runtime_owner(&wanted,key,false).await?.ok_or_else(||DriverError::conflict("Team Claude session is not live"))?;
+            let (runtime,live)=self.host().live_session_identity(&key.conversation_id).await.ok_or_else(||DriverError::conflict("Team Claude session is not live"))?;
+            if generation!=live || ctx.team_generation!=Some(generation) {return Err(DriverError::conflict("Team Claude generation changed"));}
+            let mut scoped=wanted;
+            if let Some(runtime)=runtime{scoped.runtime_id=Some(runtime);}
+            scoped.team_generation=Some(generation);Ok(scoped)
+        })
+    }
+
     fn id(&self) -> ProviderId {
         ProviderId::Claude
     }
@@ -150,17 +226,21 @@ impl ProviderDriver for ClaudeDriver {
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>> {
         Box::pin(async move{
             use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
-            if self.managed_profile_config(&ctx.profile)?.is_some() || ctx.runtime_id.is_some(){return Err(DriverError::unavailable("Claude auth needs its trusted host control plan"));}
+            let managed=self.managed_profile_config(&ctx.profile)?.is_some();
             let control=self.host().control();
-            let native=control.status(self.resolve_control_plan(&json!({}))?).await.map_err(map_io_err)?;
+            let receipt=if managed { Some(self.request_claude_host(ctx,None,"authStatus",json!({"operation":"status","includeUsage":true})).await?) } else { None };
+            if !managed && ctx.runtime_id.is_some(){return Err(DriverError::unavailable("Claude auth needs its trusted host control plan"));}
+            let native=if let Some(receipt)=receipt.as_ref(){receipt["status"].clone()}else{control.status(self.resolve_control_plan(&json!({}))?).await.map_err(map_io_err)?};
             let auth=&native["auth"];
             let logged=auth["loggedIn"].as_bool().ok_or_else(||DriverError::unavailable("Claude did not confirm authentication"))?;
             let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Claude);
+            status.runtime_id=receipt.as_ref().and_then(|v|v["runtimeId"].as_str()).map(str::to_owned);
             status.phase=if logged{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
             status.email=auth["email"].as_str().map(str::to_owned);status.plan=auth["subscriptionType"].as_str().map(str::to_owned);status.auth_mode=auth["authMethod"].as_str().map(str::to_owned);
             if logged{
-                if let Ok(reply)=control.query_kind(self.resolve_control_plan(&json!({}))?,"usage").await{
-                    let rl=&reply["usage"]["rate_limits"];
+                let usage=if let Some(receipt)=receipt.as_ref(){receipt.get("usage").filter(|v|v.is_object()).cloned()}else{control.query_kind(self.resolve_control_plan(&json!({}))?,"usage").await.ok().and_then(|r|r.get("usage").cloned())};
+                if let Some(usage)=usage{
+                    let rl=&usage["rate_limits"];
                     let mut push=|id:String,label:String,used:Option<f64>,reset:&Value,mins:i64|{if let Some(used)=used.filter(|n|(0.0..=100.0).contains(n)){
                         status.quotas.push(QuotaWindow{id,label:Some(label),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:Some(mins),resets_at_ms:reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis())});
                     }};
@@ -173,14 +253,68 @@ impl ProviderDriver for ClaudeDriver {
         })
     }
 
-    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>> {
+        Box::pin(async move {
+            let operation = match action {
+                "login" | "login_start" | "login-start" | "loginStart" => "login-start",
+                "login_status" | "login_state" | "login-state" | "loginState" => "login-state",
+                "login_code" | "login_callback" | "login-code" | "loginCode" => "login-code",
+                "login_cancel" | "login-cancel" | "loginCancel" => "login-cancel",
+                "logout" => "logout",
+                _ => return Err(DriverError::not_implemented("Unsupported Claude auth action")),
+            };
+            let id=params.get("id").or_else(||params.get("loginId")).or_else(||params.get("login_id"))
+                .and_then(|v|v.as_u64().or_else(||v.as_str().and_then(|s|s.parse::<u64>().ok()))).filter(|id|*id>0);
+            let managed=self.managed_profile_config(&ctx.profile)?.is_some();
+            let method=params["method"].as_str().unwrap_or("claudeai");
+            let code=params["code"].as_str().filter(|s|!s.trim().is_empty());
+            if operation=="login-code" && (code.is_none() || id.is_none()) {return Err(DriverError::bad_request("Claude login-code requires loginId and code"));}
+            if managed {
+                if params.get("plan").is_some() || params.get("binary").is_some() || params.get("usage").is_some() {return Err(DriverError::bad_request("Claude managed auth does not accept caller execution plans or usage receipts"));}
+                if matches!(operation,"login-state"|"login-cancel") && id.is_none(){return Err(DriverError::bad_request("Claude login continuation requires loginId"));}
+                let mut intent=json!({"operation":operation});
+                match operation {
+                    "login-start"=>intent["method"]=json!(method),
+                    "login-code"=>{intent["id"]=json!(id.expect("validated").to_string());intent["code"]=json!(code.expect("validated"));},
+                    "login-state"|"login-cancel"=>intent["id"]=json!(id.expect("validated").to_string()),
+                    _=>{}
+                }
+                return self.request_claude_host(ctx,None,"authAction",intent).await;
+            }
+            let control=self.host().control();
+            match operation {
+                "login-start"=>control.start_login_flow(self.resolve_control_plan(&json!({}))?,method.to_owned()).await.map_err(map_io_err),
+                "login-state"=>control.login_status(id).await.map_err(map_io_err),
+                "login-code"=>control.submit_login_code(id.expect("validated"),code.expect("validated").to_owned()).await.map_err(map_io_err),
+                "login-cancel"=>control.cancel_login_flow(id).await.map_err(map_io_err),
+                "logout"=>control.logout(self.resolve_control_plan(&json!({}))?).await.map_err(map_io_err),
+                _=>unreachable!(),
+            }
+        })
+    }
+
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {
             if let Some(key)=key{self.confirm_runtime_owner(ctx,key,false).await?;}
             let snapshot=key.and_then(|k|self.store.snapshot(k));
             let mut options=snapshot.as_ref().map(|s|s.config_options.clone()).unwrap_or_default();
             let managed=self.managed_profile_config(&ctx.profile)?.is_some();
             let mut models=options.iter().find(|o|o.id=="model").map(|o|o.choices.clone()).unwrap_or_default();
-            if models.is_empty() && key.is_none() && !managed && ctx.runtime_id.is_none(){
+            let mut discovery=if managed{"initializedSession"}else{"fixedHost"};
+            let mut observed_runtime=None::<String>;
+            if models.is_empty() && managed {
+                let target_cwd=snapshot.as_ref().and_then(|s|s.canonical_meta.cwd.as_deref()).or(cwd);
+                let reply=self.request_claude_host(ctx,key,"controlCatalog",json!({"operation":"info","cwd":target_cwd})).await?;
+                models=reply["info"]["models"].as_array().cloned().unwrap_or_default();
+                if reply["success"]!=true || !reply["info"].is_object(){return Err(DriverError::unavailable("Claude native model discovery did not succeed"));}
+                observed_runtime=reply["runtimeId"].as_str().map(str::to_owned);
+                discovery="preparedHost";
+                if key.is_none(){
+                    if let Some(mode)=reply["default_mode"].as_str().or_else(||reply["info"]["current_permission_mode"].as_str()).filter(|s|!s.is_empty()){
+                        upsert_config_option(&mut options,ConfigOption{id:"permission_mode".into(),category:"permission".into(),label:"Permission Mode".into(),description:None,control_type:None,value:json!(mode),choices:Vec::new()});
+                    }
+                }
+            }else if models.is_empty() && key.is_none() && ctx.runtime_id.is_none(){
                 let plan=self.resolve_control_plan(&json!({}))?;
                 let reply=self.host().control().query_kind(plan,"info").await.map_err(map_io_err)?;
                 models=reply["info"]["models"].as_array().cloned().unwrap_or_default();
@@ -206,7 +340,7 @@ impl ProviderDriver for ClaudeDriver {
             if let Some(option)=options.iter_mut().find(|o|o.id=="fast_mode"){
                 if selected_info.as_ref().is_some_and(|m|m["supportsFastMode"]==false){option.choices.clear();option.control_type=Some("select".into());}
             }
-            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Claude,config_options:options,native_ext:json!({"nativeModelDiscovery":if managed{"initializedSession"}else{"fixedHost"}})})
+            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Claude,config_options:options,native_ext:json!({"nativeModelDiscovery":discovery,"runtimeId":observed_runtime})})
         })
     }
     fn list_sessions<'a>(
@@ -320,8 +454,12 @@ impl ProviderDriver for ClaudeDriver {
                 .unwrap_or_else(new_uuid_v4);
             let key = SessionKey::validated(&ctx.profile, ProviderId::Claude, &id)
                 .map_err(DriverError::bad_request)?;
+            let managed=ctx.has_host_requests() && matches!(&self.source,ClaudeSource::Local{..});
+            // An already-published draft can be replayed by the same caller; never erase the native session.
+            if let Some(existing)=self.store.snapshot(&key){if managed && params["prepare"]==true{self.ready_local_session(ctx,&key,&params).await?;self.ensure_event_bridge(&key).await;return Ok(self.store.snapshot(&key).unwrap_or(existing));}return Ok(existing);}
             let mut snapshot = SessionSnapshot::empty(key);
             let mut ext = Map::new();
+            if managed{ext.insert("hostPreparePending".into(),json!(true));if let Some(runtime)=ctx.runtime_id.as_ref(){ext.insert("runtimeIntent".into(),json!(runtime));}}
             if let Some(cwd) = params["cwd"].as_str().filter(|s| !s.is_empty()) {
                 ext.insert("cwd".to_owned(), json!(cwd));
             }
@@ -333,6 +471,11 @@ impl ProviderDriver for ClaudeDriver {
             }
             if !ext.is_empty() {
                 snapshot.native_ext = Value::Object(ext);
+            }
+            if managed {
+                let stored=self.store.replace_snapshot(snapshot);
+                if params["prepare"]==true {self.ready_local_session(ctx,&stored.key,&params).await?;self.ensure_event_bridge(&stored.key).await;return Ok(self.store.snapshot(&stored.key).unwrap_or(stored));}
+                return Ok(stored);
             }
             if params["prepare"].as_bool() == Some(true) {
                 self.ensure_remote_prepared(&id, &params).await?;
@@ -354,8 +497,10 @@ impl ProviderDriver for ClaudeDriver {
             let snapshot = self
                 .hydrate_from_history_and_live(key, Some(&params), full)
                 .await;
+            if params["prepare"]==true { self.ready_local_session(ctx,key,&params).await?; }
             self.ensure_event_bridge(key).await;
             if self.host().session_config_dir(&key.conversation_id).await.is_some() {
+                let generation=if params["prepare"]==true {self.confirm_runtime_owner(ctx,key,true).await?}else{generation};
                 self.flush_pending_config(key, generation).await;
                 return Ok(self.store.snapshot(key).unwrap_or(snapshot));
             }
@@ -385,9 +530,8 @@ impl ProviderDriver for ClaudeDriver {
             let queue_text = input.as_str().map(str::to_owned);
             let frame = build_user_turn_frame(&msg_uuid, input, &attachments, &params, recalled)?;
 
-            self.ensure_remote_prepared(&key.conversation_id, &params)
-                .await?;
-            let generation = self.confirm_runtime_owner(ctx, key, true).await?;
+            if !ctx.team_dispatch { self.ready_local_session(ctx,key,&params).await?;self.ensure_remote_prepared(&key.conversation_id, &params).await?; }
+            let generation = self.confirm_runtime_owner(ctx, key, !ctx.team_dispatch).await?;
             let was_running = self
                 .store
                 .snapshot(key)
@@ -439,7 +583,10 @@ impl ProviderDriver for ClaudeDriver {
                 }
                 return Err(map_io_err(error));
             }
-            Ok(json!({ "written": true, "uuid": msg_uuid, "queued": was_running }))
+            let interrupt=if ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"steer"|"interrupt")) {
+                Some(self.host().send_frame_at(&key.conversation_id,generation,json!({"type":"control_request","request_id":format!("team-interrupt-{msg_uuid}"),"request":{"subtype":"interrupt"}})).await.is_ok())
+            }else{None};
+            Ok(json!({ "written": true, "uuid": msg_uuid, "queued": was_running,"interruptConfirmed":interrupt }))
         })
     }
 
@@ -828,6 +975,32 @@ impl ProviderDriver for ClaudeDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            if ctx.profile != key.profile { return Err(DriverError::conflict("Claude storage profile changed")); }
+            if self.managed_profile_config(&ctx.profile)?.is_some() {
+                if params.get("plan").is_some() || params.get("binary").is_some() || params.get("usage").is_some() {
+                    return Err(DriverError::bad_request("Claude managed control does not accept caller execution plans or usage receipts"));
+                }
+                let scope=if self.store.snapshot(key).is_some(){Some(key)}else{None};
+                if matches!(action,"login"|"login_start"|"login_status"|"login_state"|"login_code"|"login_callback"|"login_cancel"|"logout") {
+                    let mut owner=ctx.clone(); owner.runtime_id=self.scoped_host_runtime(ctx,scope)?;
+                    return self.auth_action(&owner,action,params).await;
+                }
+                if matches!(action,"status"|"auth_status") {
+                    let reply=self.request_claude_host(ctx,scope,"authStatus",json!({"operation":"status"})).await?;
+                    return Ok(reply["status"].clone());
+                }
+                if action=="info" || (matches!(action,"mcp"|"mcp_status") && !(params["live"].as_bool()==Some(true) && self.host().has_live_session(&key.conversation_id).await)) {
+                    let operation=if action=="info"{"info"}else{"mcp"};
+                    return self.request_claude_host(ctx,scope,"controlCatalog",json!({"operation":operation,"cwd":params["cwd"].as_str()})).await;
+                }
+                if matches!(action,"usage"|"quota"|"quota_groups") {
+                    let mut reply=self.request_claude_host(ctx,scope,"authStatus",json!({"operation":"usage"})).await?;
+                    if !reply["usage"].is_object(){return Err(DriverError::unavailable("Claude native usage unavailable"));}
+                    let groups=super::super::claude_projection::publish_quota_groups(&self.store,key,reply.get("usage"),None,params["preferAccount"].as_bool()==Some(true));
+                    reply["success"]=json!(true); reply["usage"]["quotaGroups"]=json!(groups);reply["quotaGroups"]=json!(groups);
+                    return Ok(reply);
+                }
+            }
             let control = self.host().control();
             match action {
                 "status" | "auth_status" => {
@@ -1159,5 +1332,29 @@ impl ProviderDriver for ClaudeDriver {
                 ))),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod host_scope_tests {
+    use super::*;
+    #[tokio::test]
+    async fn managed_discovery_never_substitutes_another_runtime() {
+        let (_tx,rx)=tokio::sync::watch::channel(false);
+        let store=SessionStore::new();
+        let driver=ClaudeDriver::new(claude_stdio::Host::new_for_test(rx),store.clone());
+        let key=SessionKey{profile:"work".into(),provider:ProviderId::Claude,conversation_id:"native-key".into()};
+        let mut snapshot=SessionSnapshot::empty(key.clone());
+        snapshot.native_ext=json!({"claudeOwner":{"runtimeId":"app:linux:debian","generation":1}});
+        store.replace_snapshot(snapshot);
+        let ctx=DriverContext{profile:"work".into(),..Default::default()};
+        assert_eq!(driver.scoped_host_runtime(&ctx,Some(&key)).unwrap().as_deref(),Some("app:linux:debian"));
+        let changed=DriverContext{runtime_id:Some("app:linux:ubuntu".into()),..ctx.clone()};
+        assert!(driver.scoped_host_runtime(&changed,Some(&key)).is_err());
+        let personal=DriverContext{profile:"personal".into(),..Default::default()};
+        assert!(driver.scoped_host_runtime(&personal,Some(&key)).is_err());
+        let unknown=SessionKey{conversation_id:"unknown".into(),..key.clone()};
+        assert!(driver.scoped_host_runtime(&changed,Some(&unknown)).is_err());
+        assert_eq!(driver.scoped_host_runtime(&changed,None).unwrap().as_deref(),Some("app:linux:ubuntu"));
     }
 }

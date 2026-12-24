@@ -30,22 +30,20 @@ suspend fun CodexSessionFacade.captureBackgroundTurn(conversation: Conversation,
             attachedId != id || wantedId != id || store.currentConversation.value?.id != id ||
             AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode
         ) return@withContext null
-        val runtimeId = client.runtimeIdForThread(id) ?: return@withContext null
+        val runtimeId = rustBackend.sessionRuntimeId(id) ?: return@withContext null
         val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return@withContext null
         val turnId = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId") ?: return@withContext null
         if (modelId.isBlank() || !rustBackend.isStreaming.value) return@withContext null
         val profile = AgentPersistentStorage.activeProfile(application)
         val permissions = permissionMode.value
-        val directorySetting = directoryPreferences.getString("cwd:$id", null)
-        val workspaceSetting = directoryPreferences.getString("workspace:$id", null)
+        val directorySetting = rustBackend.nativeExt.value.obj()?.str("cwd")
 
         fun sameTurn(): Boolean {
             val activeTurn = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId")
             return !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
                 AgentPersistentStorage.activeProfile(application) == profile && permissionMode.value == permissions &&
-                client.runtimeIdForThread(id) == runtimeId &&
-                directoryPreferences.getString("cwd:$id", null) == directorySetting &&
-                directoryPreferences.getString("workspace:$id", null) == workspaceSetting &&
+                rustBackend.sessionRuntimeId(id) == runtimeId &&
+                rustBackend.nativeExt.value.obj()?.str("cwd") == directorySetting &&
                 RustCodexRuntime.isActiveBinding(application, binding) &&
                 rustBackend.isStreaming.value && activeTurn == turnId
         }
@@ -80,7 +78,7 @@ suspend fun CodexSessionFacade.captureBackgroundTurn(conversation: Conversation,
                 withContext(worker) {
                     if (!RustCodexRuntime.isActiveBinding(application, binding) ||
                         AgentPersistentStorage.activeProfile(application) != profile ||
-                        client.runtimeIdForThread(id) != runtimeId) null
+                        rustBackend.sessionRuntimeId(id) != runtimeId) null
                     else null
                 }
             })

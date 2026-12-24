@@ -44,14 +44,15 @@ internal object RustClaudeLinux {
     fun executable(runtime: RuntimeEnvironment.IndependentLinux): String =
         RuntimeEnvironments.resolveManagedCli(runtime, "claude") ?: runtime.resolveExecutable("claude", runtime.homePath)
 
-    fun launch(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guestCwd: String): JSONObject {
+    fun launch(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guestCwd: String,
+        profile: String = AgentPersistentStorage.configuredProfile(context)): JSONObject {
         val executable = executable(runtime)
         require(executable.startsWith("/"))
         val directNode = GuestNodeLauncher.resolveDirectNodeLaunch(context, runtime, executable, "claude")
         val launchArgv = if (directNode != null) listOf(directNode.first, directNode.second) else listOf(executable)
         val env = runtime.processEnvironmentDefaults() +
             ("NODE_COMPILE_CACHE" to AgentPersistentStorage.guestClaudeNodeCompileCacheDir(context, runtime))
-        val native = runtime.plan(RuntimeLaunchRequest(launchArgv, guestCwd, env))
+        val native = runtime.plan(RuntimeLaunchRequest(launchArgv, guestCwd, env, storageProfile = profile))
         val argv = native.execArgv
         check(argv.size >= launchArgv.size && argv.takeLast(launchArgv.size) == launchArgv) {
             "Claude Linux executor plan cannot append CLI arguments."

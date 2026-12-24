@@ -122,10 +122,11 @@ internal fun ChatHistoryDrawerHost(
     val unavailableNativeAgents = connectivity.unavailableNativeAgents
     val openCodeChildWaits = connectivity.openCodeChildWaits
     val enabledAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
-    var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var handoffTarget by remember { mutableStateOf<Pair<Triple<String, String, String>, String?>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
     var showUnifiedHistory by remember { mutableStateOf(false) }
-    handoffTarget?.let { (sourceId, sourceTitle, sourceAgentKey) ->
+    handoffTarget?.let { (source, sourceProvider) ->
+        val (sourceId, sourceTitle, sourceAgentKey) = source
         CrossEngineHandoffDialog(
             sourceTitle = sourceTitle,
             sourceAgentKey = sourceAgentKey,
@@ -144,6 +145,7 @@ internal fun ChatHistoryDrawerHost(
                                 sourceAgent = sourceAgentKey,
                                 targetAgent = targetAgent,
                                 targetAcpProvider = targetAcp,
+                                sourceProvider = sourceProvider,
                             ).onSuccess {
                                 handoffTarget = null
                                 showUnifiedHistory = false
@@ -181,7 +183,7 @@ internal fun ChatHistoryDrawerHost(
                 }
             },
             onRequestHandoff = { summary ->
-                handoffTarget = Triple(summary.id, summary.title, summary.primaryAgent)
+                handoffTarget = Triple(summary.id, summary.title, summary.primaryAgent) to null
             },
             onDismiss = { showUnifiedHistory = false },
         )
@@ -249,7 +251,7 @@ internal fun ChatHistoryDrawerHost(
                 onHandoffConversation = { conv ->
                     val sourceKey = conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
                         ?: conv.agent.name.lowercase()
-                    handoffTarget = Triple(conv.id, conv.title, sourceKey)
+                    handoffTarget = Triple(conv.id, conv.title, sourceKey) to ai.antigem.data.history.UnifiedConversationStore.providerFor(conv)
                 },
                 onOpenUnifiedHistory = if (!AuthPreferences.isRemoteEndpoint()) {
                     { showUnifiedHistory = true }

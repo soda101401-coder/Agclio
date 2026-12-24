@@ -46,6 +46,20 @@ class AgclioV2ServicesClient(
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
+        fun forPinnedSharedBridge(): AgclioV2ServicesClient {
+            val url=AuthPreferences.currentBridgeHttpUrl
+            val scope=RustPublicServices.sharedBridgeScope()
+            return AgclioV2ServicesClient(
+                baseUrlProvider={url},
+                requestAuthorizer={req ->
+                    check(RustPublicServices.sharedBridgeScope()==scope) { "Rust Bridge 已切换" }
+                    RustPublicServices.routeSharedBridge(req,scope,AgclioSessionClient.CAPABILITY).also {
+                        check(RustPublicServices.sharedBridgeScope()==scope) { "Rust Bridge 已切换" }
+                    }
+                },
+            )
+        }
+
         fun forSharedBridge(): AgclioV2ServicesClient = AgclioV2ServicesClient(
             baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
             requestAuthorizer = { req ->

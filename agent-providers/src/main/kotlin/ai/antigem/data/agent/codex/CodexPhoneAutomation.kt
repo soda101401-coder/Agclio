@@ -102,7 +102,7 @@ internal suspend fun CodexSessionFacade.startThreadWithPhoneRead(
 ): Result<JsonElement> {
     if (ai.antigem.data.context.DotSessionProfileRegistry.resolve(conversation)?.disableTools == true) {
         validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
-        return client.rpc("thread/start", params, binding = binding)
+        return localTeam.start(conversation,binding,params,validatePermission,allowTeam=false)
     }
     val plan = if (conversation.isCloud || conversation.paseo || conversation.acpProvider != null) null
         else phoneReadPlan(binding, params, params.str("cwd"))

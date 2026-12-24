@@ -26,6 +26,8 @@ fn sample_node(session_id: &str, root: &str, parent: Option<&str>, status: TeamN
         read_only: false,
         worktree_path: None,
         binding_epoch: "ep-1".to_owned(),
+        native_owner: None,
+        last_native_turn_id: None,
         last_summary: String::new(),
         error: None,
         capabilities: TeamProviderCapabilities {
@@ -99,9 +101,10 @@ fn store_recovers_interrupted_nodes_dispatching_mailbox_and_tasks() {
         TeamNodeStatus::Interrupted
     );
     assert_eq!(recovered.nodes.get("root-1").unwrap().status, TeamNodeStatus::Idle);
-    assert_eq!(recovered.mailbox[0].status, MailboxStatus::Queued);
-    assert_eq!(recovered.tasks.get("t-1").unwrap().status, TaskStatus::Pending);
-    assert!(recovered.tasks.get("t-1").unwrap().assigned_session_id.is_none());
+    assert_eq!(recovered.mailbox[0].status, MailboxStatus::Uncertain);
+    assert!(mailbox::claim_next_queued(&mut recovered.mailbox.clone(),"root-1",5_001).is_none());
+    assert_eq!(recovered.tasks.get("t-1").unwrap().status, TaskStatus::Blocked);
+    assert_eq!(recovered.tasks.get("t-1").unwrap().assigned_session_id.as_deref(),Some("child-1"));
 }
 
 #[test]
@@ -425,4 +428,37 @@ fn persisted_state_backward_compatible_with_legacy_b_stack_and_roundtrips_room_c
     assert_eq!(cfg.mode, RoomMode::GroupChat);
     assert_eq!(cfg.routing_policy, GroupRoutingPolicy::MentionOnly);
     assert_eq!(reloaded.member_read_cursors.get("room-1:codex"), Some(&1));
+}
+
+#[test]
+fn failed_or_uncertain_mailbox_receipt_is_never_replayed() {
+    let mut mb=Vec::new();
+    let one=mailbox::enqueue_message(&mut mb,"r".into(),"s".into(),DeliveryMode::Queue,None,"wake".into(),true,None,10).unwrap();
+    let two=mailbox::enqueue_message(&mut mb,"r".into(),"s".into(),DeliveryMode::Queue,None,"next".into(),true,None,11).unwrap();
+    assert_eq!(mailbox::claim_next_queued(&mut mb,"r",12).unwrap().message_id,one.message.message_id);
+    assert!(mailbox::claim_next_queued(&mut mb,"r",13).is_none());
+    let uncertain=mailbox::resolve_dispatching(&mut mb,&one.message.message_id,false,14).unwrap();assert_eq!(uncertain.status,MailboxStatus::Uncertain);
+    assert!(mailbox::resolve_dispatching(&mut mb,&one.message.message_id,true,15).is_none());
+    assert_eq!(mailbox::resume_held_for_recipient(&mut mb,"r",16),0);
+    assert_eq!(mailbox::claim_next_queued(&mut mb,"r",17).unwrap().message_id,two.message.message_id);
+    let direct=mailbox::record_delivered(&mut mb,"x".into(),"s".into(),DeliveryMode::Queue,"accepted".into(),None,18);
+    assert_eq!(direct.message.status,MailboxStatus::Delivered);assert!(mailbox::claim_next_queued(&mut mb,"x",19).is_none());
+}
+#[tokio::test]
+async fn claim_survives_crash_before_supervisor_and_ack_is_durable() {
+    use super::{TeamControlPlane,MailboxAction,handle_mailbox,WsHub};
+    use axum::{extract::State,Json};
+    let dir=TempDir::new().unwrap();let store=ControlStore::new(dir.path());
+    let plane=TeamControlPlane::new(dir.path().to_path_buf(),WsHub::new());plane.load_and_recover().unwrap();
+    let enqueue=|body:&str|MailboxAction::Enqueue{recipient_session_id:"r".into(),sender_session_id:"s".into(),mode:DeliveryMode::Queue,body:body.into(),from_subscription:true,recorded_delivery:false,source_turn:None};
+    assert!(handle_mailbox(State(plane.clone()),Json(enqueue("wake"))).await.status().is_success());
+    assert!(handle_mailbox(State(plane.clone()),Json(MailboxAction::Claim{recipient_session_id:"r".into()})).await.status().is_success());
+    let recovered=store.load_and_recover(100).unwrap().0;assert_eq!(recovered.mailbox[0].status,MailboxStatus::Uncertain);
+    drop(plane);
+    let plane=TeamControlPlane::new(dir.path().to_path_buf(),WsHub::new());plane.load_and_recover().unwrap();
+    assert!(handle_mailbox(State(plane.clone()),Json(enqueue("new"))).await.status().is_success());
+    assert!(handle_mailbox(State(plane.clone()),Json(MailboxAction::Claim{recipient_session_id:"r".into()})).await.status().is_success());
+    let id=plane.inner.lock().unwrap().state.mailbox.iter().find(|m|m.status==MailboxStatus::Dispatching).unwrap().message_id.clone();
+    assert!(handle_mailbox(State(plane.clone()),Json(MailboxAction::Ack{message_id:id,delivered:true})).await.status().is_success());
+    let recovered=store.load_and_recover(101).unwrap().0;assert_eq!(recovered.mailbox[0].status,MailboxStatus::Uncertain);assert_eq!(recovered.mailbox[1].status,MailboxStatus::Delivered);
 }

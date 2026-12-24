@@ -82,6 +82,7 @@ enum class TeamControlMailboxStatus {
     QUEUED,
     HELD,
     DISPATCHING,
+    UNCERTAIN,
     DELIVERED,
     CANCELLED;
 
@@ -89,6 +90,7 @@ enum class TeamControlMailboxStatus {
         fun fromWire(value: String?): TeamControlMailboxStatus = when (value?.trim()?.uppercase()) {
             "HELD" -> HELD
             "DISPATCHING" -> DISPATCHING
+            "UNCERTAIN" -> UNCERTAIN
             "DELIVERED" -> DELIVERED
             "CANCELLED" -> CANCELLED
             else -> QUEUED
@@ -168,6 +170,18 @@ data class TeamControlCheckpoint(
     }
 }
 
+data class TeamControlNativeOwner(val profile:String,val provider:String,val conversationId:String,val runtimeId:String?,val generation:String?=null,val executionId:String?=null) {
+    companion object {
+        fun fromJson(obj:JSONObject?):TeamControlNativeOwner? {
+            obj ?: return null
+            val profile=obj.optNullableString("profile") ?: return null
+            val provider=obj.optNullableString("provider") ?: return null
+            val conversation=obj.optNullableString("conversationId") ?: return null
+            return TeamControlNativeOwner(profile,provider,conversation,obj.optNullableString("runtimeId"),obj.optNullableString("generation"),obj.optNullableString("executionId"))
+        }
+    }
+}
+
 data class TeamControlNode(
     val sessionId: String,
     val rootSessionId: String,
@@ -190,6 +204,7 @@ data class TeamControlNode(
     val lastHeartbeatMs: Long,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    val nativeOwner:TeamControlNativeOwner?=null,
 ) {
     val isInterrupted: Boolean
         get() = status == TeamControlNodeStatus.INTERRUPTED
@@ -226,6 +241,7 @@ data class TeamControlNode(
                 lastHeartbeatMs = obj.optLong("last_heartbeat_ms", 0L),
                 createdAtMs = obj.optLong("created_at_ms", 0L),
                 updatedAtMs = obj.optLong("updated_at_ms", 0L),
+                nativeOwner = TeamControlNativeOwner.fromJson(obj.optJSONObject("native_owner")),
             )
         }
     }
@@ -456,6 +472,7 @@ data class TeamControlSnapshot(
     val subscriptions: List<TeamControlSubscription> = emptyList(),
     val tasks: List<TeamControlTask> = emptyList(),
     val recovery: TeamControlRecoveryStats = TeamControlRecoveryStats(),
+    val rootReceiptScopes:Map<String,String> = emptyMap(),
 ) {
     companion object {
         fun fromJson(obj: JSONObject): TeamControlSnapshot {
@@ -473,6 +490,7 @@ data class TeamControlSnapshot(
                 subscriptions = subscriptions,
                 tasks = tasks,
                 recovery = TeamControlRecoveryStats.fromJson(obj.optJSONObject("recovery")),
+                rootReceiptScopes = obj.optJSONObject("root_receipt_scopes")?.let { scopes -> scopes.keys().asSequence().associateWith { scopes.getString(it) } }.orEmpty(),
             )
         }
     }
@@ -572,6 +590,11 @@ class TeamControlClient(
                 reason = raw.optString("reason", "unknown"),
             )
         }
+    }
+
+    suspend fun admission(body:JSONObject,expectedHost:RustLocalBridge.Session?=null):JSONObject? {
+        val host=resolveHost(expectedHost) ?: return null
+        return RustPublicServices.teamControlAdmission(appContext,body,host)?.takeIf { it.optBoolean("ok",false) }
     }
 
     suspend fun upsertNode(
@@ -680,6 +703,7 @@ class TeamControlClient(
         fromSubscription: Boolean = false,
         sourceTurn: Int? = null,
         expectedHost: RustLocalBridge.Session? = null,
+        recordedDelivery: Boolean = false,
     ): TeamControlEnqueueResult? {
         val host = resolveHost(expectedHost) ?: return null
         val body = JSONObject()
@@ -689,6 +713,7 @@ class TeamControlClient(
             .put("mode", mode.name)
             .put("body", bodyText)
             .put("from_subscription", fromSubscription)
+            .put("recorded_delivery", recordedDelivery)
         if (sourceTurn != null) body.put("source_turn", sourceTurn)
         val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return null
         if (!raw.optBoolean("ok", false)) return null

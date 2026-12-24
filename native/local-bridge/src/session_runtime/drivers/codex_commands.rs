@@ -1,6 +1,44 @@
 use super::*;
 
 impl CodexDriver {
+    async fn ready_provider_context(&self,ctx:&DriverContext,allow_prepare:bool)->Result<DriverContext,DriverError>{
+        let mut scoped=ctx.clone();
+        let CodexSource::Hosted(host)=&self.source else{return Ok(scoped)};
+        let explicit=scoped.runtime_selection().map(str::to_owned);
+        let native=if explicit.is_none() && scoped.codex_generation.is_none() && ctx.has_host_requests(){None}else{match self.resolve_codex(&scoped){
+            Ok(native)=>Some(native),
+            Err(e) if e.status==axum::http::StatusCode::SERVICE_UNAVAILABLE && scoped.codex_generation.is_none()=>None,
+            Err(e)=>return Err(e),
+        }};
+        let native=if let Some(native)=native{native}else{
+            if !allow_prepare||!ctx.has_host_requests(){return Err(DriverError::unavailable("Codex selected runtime is not ready"));}
+            let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Codex,profile:ctx.profile.clone(),runtime_id:explicit.clone(),conversation_id:None,kind:"prepare".into(),intent:json!({"operation":"providerRead"})}).await?;
+            let runtime=receipt["runtimeId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::unavailable("Codex host did not confirm runtime"))?;
+            if explicit.as_deref().is_some_and(|id|id!=runtime){return Err(DriverError::conflict("Codex host runtime changed"));}
+            scoped.runtime_id=Some(runtime.to_owned());
+            self.resolve_codex(&scoped)?
+        };
+        let runtime=host.runtime_for_generation(native.generation()).ok_or_else(||DriverError::conflict("Codex host runtime changed"))?;
+        if explicit.as_deref().is_some_and(|id|id!=runtime){return Err(DriverError::conflict("Codex host runtime changed"));}
+        scoped.codex_generation=Some(native.generation());scoped.runtime_id=Some(runtime);Ok(scoped)
+    }
+
+    async fn ready_session_context(&self,ctx:&DriverContext,key:&SessionKey)->Result<DriverContext,DriverError>{
+        match self.session_context(ctx,key,true){
+            Ok(scoped)=>Ok(scoped),
+            Err(e) if e.status==axum::http::StatusCode::SERVICE_UNAVAILABLE && !ctx.team_dispatch && ctx.codex_generation.is_none() && ctx.has_host_requests()=>{
+                // Only prepare the recorded original runtime (or explicit runtime for native history recovery).
+                let owner=self.store.inspect_snapshot(key,|s|s.native_ext["codexOwner"]["runtimeId"].as_str().map(str::to_owned)).flatten();
+                let explicit=ctx.runtime_selection().map(str::to_owned);
+                if owner.as_ref().zip(explicit.as_ref()).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("Codex session belongs to another runtime"));}
+                let runtime=owner.or(explicit).ok_or_else(||DriverError::conflict("Codex session runtime has not been established"))?;
+                let mut scoped=ctx.clone();scoped.runtime_id=Some(runtime);
+                let prepared=self.ready_provider_context(&scoped,true).await?;
+                self.session_context(&prepared,key,true)
+            },Err(e)=>Err(e)
+        }
+    }
+
     fn stage_offline_config(&self, key: &SessionKey, normalized: &Value) -> Value {
         let mut pending = self
             .store
@@ -69,6 +107,20 @@ impl CodexDriver {
 }
 
 impl ProviderDriver for CodexDriver {
+    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(async move {
+            if key.profile!=ctx.profile || key.provider!=ProviderId::Codex || self.store.snapshot(key).is_none(){return Err(DriverError::conflict("Team Codex session is not published"));}
+            if ctx.codex_generation.is_none() {return Err(DriverError::bad_request("Team Codex dispatch requires its admitted native generation"));}
+            let mut scoped=self.session_context(ctx,key,false)?;
+            let codex=self.resolve_codex(&scoped)?;
+            if scoped.codex_generation.is_some_and(|g|g!=codex.generation()){return Err(DriverError::conflict("Team Codex generation changed"));}
+            scoped.codex_generation=Some(codex.generation());
+            let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(15)).await?;
+            if extract_rpc_result(&reply)?["thread"]["id"].as_str()!=Some(key.conversation_id.as_str()){return Err(DriverError::conflict("Team Codex thread changed"));}
+            Ok(scoped)
+        })
+    }
+
     fn id(&self) -> ProviderId {
         ProviderId::Codex
     }
@@ -103,6 +155,9 @@ impl ProviderDriver for CodexDriver {
                 "skills/list".to_owned(),
                 "hooks/list".to_owned(),
                 "config/read".to_owned(),
+                "chat/defaults/read".to_owned(),
+                "chat/defaults/update".to_owned(),
+                "chat/defaults/importAndroidLegacy".to_owned(),
                 "configRequirements/read".to_owned(),
                 "config/batchWrite".to_owned(),
                 "config/mcpServer/reload".to_owned(),
@@ -170,14 +225,8 @@ impl ProviderDriver for CodexDriver {
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
         Box::pin(async move{
             use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
-            let mut scope=ctx.clone();
-            let mut runtime=ctx.runtime_id.clone();
-            if let CodexSource::Hosted(host)=&self.source{
-                if scope.runtime_selection().is_none() && scope.codex_generation.is_none(){return Err(DriverError::bad_request("Codex auth requires the selected runtime"));}
-                let native=self.resolve_codex(&scope)?;
-                scope.codex_generation=Some(native.generation());
-                runtime=Some(host.runtime_for_generation(native.generation()).ok_or_else(||DriverError::conflict("Codex auth runtime changed"))?);
-            }
+            let scope=self.ready_provider_context(ctx,true).await?;
+            let runtime=scope.runtime_id.clone();
             let r=self.rpc(&scope,"account/read",json!({"refreshToken":false}),Duration::from_secs(15)).await?;
             let body=extract_rpc_result(&r)?;
             let account=&body["account"];
@@ -201,30 +250,28 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{
+        Box::pin(async move{
+            let native=match action{"login"|"loginStart"|"login-start"|"login_start"=>"account/login/start","loginCancel"|"login-cancel"|"login_cancel"=>"account/login/cancel","logout"=>"account/logout","loginStatus"|"login-state"|"login_state"|"status"=>"account/read",_=>return Err(DriverError::not_implemented("Unsupported native Codex auth action"))};
+            let scope=self.ready_provider_context(ctx,native!="account/login/cancel").await?;
+            let(method,wire,timeout)=resolve_codex_native_action(native,"provider-auth",params)?;
+            let receipt=self.rpc(&scope,method,wire,timeout).await?;
+            let result=extract_rpc_result(&receipt)?.clone();
+            Ok(json!({"success":true,"runtimeId":scope.runtime_id,"result":result}))
+        })
+    }
+
     fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, _cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {
             use crate::session_runtime::types::{ConfigOption,ProviderControlCatalog};
-            let mut scoped = if let Some(key) = key { self.session_context(ctx,key,false)? } else { ctx.clone() };
-            if matches!(&self.source,CodexSource::Hosted(_)) {
-                if key.is_none() && scoped.runtime_selection().is_none() && scoped.codex_generation.is_none() {return Err(DriverError::bad_request("Codex catalog requires the selected runtime"));}
-                scoped.codex_generation=Some(self.resolve_codex(&scoped)?.generation());
-            }
+            let mut scoped=if let Some(key)=key{self.session_context(ctx,key,false)?}else{self.ready_provider_context(ctx,true).await?};
+            if key.is_some() && matches!(&self.source,CodexSource::Hosted(_)){scoped.codex_generation=Some(self.resolve_codex(&scoped)?.generation());}
             let model_provider=if let Some(key)=key {
                 let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await?;
                 let r=extract_rpc_result(&reply)?;
                 r["thread"]["modelProvider"].as_str().or_else(||r["modelProvider"].as_str()).filter(|m|!m.is_empty()&&*m!="null").map(str::to_owned)
             }else{None};
-            let mut models=Vec::new();let mut cursor=None::<String>;let mut seen=HashSet::new();
-            loop {
-                let mut params=json!({"limit":100});if let Some(token)=cursor.as_ref(){params["cursor"]=json!(token);}
-                if let Some(provider)=model_provider.as_ref(){params["modelProvider"]=json!(provider);}
-                let reply=self.rpc(&scoped,"model/list",params,Duration::from_secs(30)).await?;
-                let body=extract_rpc_result(&reply)?;
-                let rows=body["data"].as_array().ok_or_else(|| DriverError::internal("Invalid Codex model catalog"))?;
-                models.extend(rows.iter().filter(|m|m["id"].as_str().is_some_and(|id|!id.is_empty())).cloned());
-                cursor=body["nextCursor"].as_str().filter(|s|!s.is_empty()&&*s!="null").map(str::to_owned);
-                if let Some(token)=cursor.as_ref(){if !seen.insert(token.clone()){return Err(DriverError::internal("Repeated Codex model cursor"));}}else{break;}
-            }
+            let models=self.native_model_catalog(&scoped,model_provider.as_deref()).await?;
             let snapshot=key.and_then(|key|self.store.snapshot(key));
             let observed=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
             let current_model=observed("model");
@@ -279,7 +326,7 @@ impl ProviderDriver for CodexDriver {
             }
             if !profiles.is_empty(){opts.push(option("permissionProfile","permission","Permission Profile",observed("permissionProfile"),profiles.iter().map(|r|json!({"id":r["id"],"label":r["id"],"description":r["description"]})).collect()));}
             for (id,field,label) in [("approvalPolicy","allowedApprovalPolicies","Approval Policy"),("sandboxMode","allowedSandboxModes","Sandbox")] { if let Some(rows)=policy[field].as_array() { let choices=rows.iter().filter(|row|row.is_string()).cloned().collect::<Vec<_>>();if !choices.is_empty(){opts.push(option(id,"permission",label,observed(id),choices));} } }
-            Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"diagnostics":errors})})
+            Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"chatDefaults":self.chat_defaults(&scoped).ok(),"diagnostics":errors})})
         })
     }
 
@@ -345,7 +392,9 @@ impl ProviderDriver for CodexDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let scoped=self.ready_provider_context(ctx,true).await?;let ctx=&scoped;
             let mut params = if params.is_object() { params } else { json!({}) };
+            self.apply_chat_defaults(ctx,&mut params).await?;
             apply_permission_overrides(&mut params, false)?;
             let (reply, team) = self.team_launch_rpc(ctx, "thread/start", params).await?;
             let result = extract_rpc_result(&reply)?;
@@ -358,7 +407,7 @@ impl ProviderDriver for CodexDriver {
                 .map_err(DriverError::internal)?;
             let mut snapshot = SessionSnapshot::empty(key);
             snapshot.config_options = extract_config_options(result);
-            snapshot.native_ext = json!({ "thread": result["thread"] });
+            snapshot.native_ext = json!({ "thread": result["thread"], "cwd": result["thread"]["cwd"], "nativeStartSettings":native_start_settings(result) });
             if let Some((codex, launch)) = team {
                 let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
                 let created_key = snapshot.key.clone();
@@ -378,7 +427,7 @@ impl ProviderDriver for CodexDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let scoped = self.session_context(ctx, key, true)?;
+            let scoped = self.ready_session_context(ctx,key).await?;
             let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
@@ -425,9 +474,9 @@ impl ProviderDriver for CodexDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            // A replacement process on the same runtime needs native resume before send.
-            if matches!(&self.source, CodexSource::Hosted(_)) {
-                let live = self.session_context(ctx, key, true)?;
+            // Team dispatch is generation-pinned; ordinary UI may prove replacement by native resume.
+            if !ctx.team_dispatch && matches!(&self.source, CodexSource::Hosted(_)) {
+                let live = self.ready_session_context(ctx,key).await?;
                 let previous = self.store.inspect_snapshot(key, |s| s.native_ext["codexOwner"]["generation"].as_u64()).flatten();
                 if live.codex_generation != previous { self.resume_session(&live, key, json!({})).await?; }
             }
@@ -438,10 +487,16 @@ impl ProviderDriver for CodexDriver {
             }
             let rollout = self.rollout_paths(ctx);
             let inputs = build_codex_turn_inputs(&input, &attachments, &params, rollout).await?;
-            if inputs.is_empty() {
-                return Err(DriverError::bad_request(
-                    "Codex send requires non-empty input or attachments",
-                ));
+            if inputs.is_empty() { return Err(DriverError::bad_request("Codex send requires non-empty input or attachments")); }
+            if ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"queue"|"interrupt")) {
+                let receipt=params["receiptId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::bad_request("Missing Team queue receipt id"))?;
+                let queued=self.rpc(ctx,"thread/queue/add",json!({"threadId":key.conversation_id,"clientUserMessageId":receipt,"input":inputs}),Duration::from_secs(30)).await?;
+                extract_rpc_result(&queued)?;
+                let read=self.rpc(ctx,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(15)).await;
+                let idle=read.as_ref().ok().and_then(|reply|extract_rpc_result(reply).ok()).is_some_and(|r|r["thread"]["id"].as_str()==Some(key.conversation_id.as_str())&&r["thread"]["status"]["type"]=="idle");
+                let wake=if idle { match self.rpc(ctx,"thread/queue/start",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await {Ok(reply)=>Some(extract_rpc_result(&reply).is_ok()),Err(_)=>Some(false)} }
+                else if params["teamDeliveryMode"]=="interrupt" {Some(self.cancel_turn(ctx,key).await.is_ok())}else{None};
+                return Ok(json!({"accepted":true,"wakeConfirmed":wake,"receiptId":receipt}));
             }
             // Flush any settings changed while Codex was sleeping before starting the turn.
             let pending_before = self
@@ -582,7 +637,7 @@ impl ProviderDriver for CodexDriver {
                         if model.as_str().is_none_or(|s|s.is_empty()){return Err(DriverError::unavailable("Codex has not confirmed the current model"));}
                         json!({"collaborationMode":{"mode":mode,"settings":{"model":model,"reasoning_effort":current("effort"),"developer_instructions":Value::Null}}})
                     },
-                    "model"|"effort"|"sandboxMode"|"serviceTier"=>{
+                    "model"|"effort"|"sandboxMode"|"serviceTier"|"cwd"=>{
                         if value.as_str().is_none_or(|s|s.is_empty()){return Err(DriverError::bad_request("Native Codex option id is required"));}json!({(id):value})
                     },
                     "approvalPolicy"=>json!({"approvalPolicy":value}),
@@ -591,6 +646,7 @@ impl ProviderDriver for CodexDriver {
             }else{patch};
             let mut normalized = normalize_codex_config_patch(&patch)?;
             if super::team::turn_denies_team(&normalized) { self.note_team_turn_policy(ctx, key, &normalized); }
+            if let Some(cwd)=normalized.get("cwd"){if cwd.as_str().is_none_or(|s|s.trim().is_empty()||s.chars().any(char::is_control)){return Err(DriverError::bad_request("Invalid Codex working directory"));}}
             normalized["threadId"] = json!(key.conversation_id);
             let reply = match self
                 .rpc(
@@ -602,7 +658,7 @@ impl ProviderDriver for CodexDriver {
                 .await
             {
                 Ok(r) => r,
-                Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE => {
+                Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && normalized.get("cwd").is_none() => {
                     let pending = self.stage_offline_config(key, &normalized);
                     return Ok(json!({
                         "success": true,
@@ -614,6 +670,14 @@ impl ProviderDriver for CodexDriver {
                 Err(err) => return Err(err),
             };
             let result = extract_rpc_result(&reply)?;
+            if normalized.get("cwd").is_some(){
+                let receipt=self.rpc(ctx,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await?;
+                let observed=extract_rpc_result(&receipt)?;
+                let thread=&observed["thread"];
+                if thread["id"].as_str()!=Some(key.conversation_id.as_str()){return Err(DriverError::conflict("Codex cwd readback belongs to another thread"));}
+                let actual=thread["cwd"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::unavailable("Codex did not confirm working directory"))?;
+                self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"cwd":actual,"thread":{"cwd":actual}})});
+            }
             let settings = if result["threadSettings"].is_object() {
                 &result["threadSettings"]
             } else {
@@ -805,6 +869,10 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
+                "chat/defaults/read"|"chat/defaults/update"|"chat/defaults/importAndroidLegacy"=>{
+                    if key.profile!=ctx.profile || key.conversation_id!="provider-defaults" {return Err(DriverError::bad_request("Use provider scope for Codex chat defaults"));}
+                    return self.chat_defaults_action(ctx,action,&params);
+                },
                 history::EXPORT_ACTION => return self.export_history(&self.session_context(ctx, key, false)?, key).await,
                 history::EDIT_ACTION => return self.edit_history_message(&self.session_context(ctx, key, false)?, key, &params).await,
                 _ => {}

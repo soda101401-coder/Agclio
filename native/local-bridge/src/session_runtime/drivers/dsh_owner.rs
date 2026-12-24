@@ -109,6 +109,7 @@ impl DshDriver {
             return Err(DriverError::conflict("DSH session belongs to another owner"));
         }
         let owner = session_owner(&self.store, key);
+        if ctx.team_dispatch && !matches!(&owner,Some(EndpointOwner::Hosted{runtime_id,generation}) if ctx.runtime_id.as_deref()==Some(runtime_id.as_str()) && ctx.instance_id.as_deref()==Some(generation.as_str())){return Err(DriverError::conflict("DSH Team native owner changed"));}
         if owner.is_none() && !resuming {
             return Err(DriverError::conflict("Open the DSH session before sending a command"));
         }
@@ -161,9 +162,15 @@ impl DshDriver {
                 Some(EndpointOwner::Direct { .. }) => return Err(DriverError::conflict("DSH session belongs to a direct endpoint")),
                 None => explicit.or(ctx.instance_id.as_deref()),
             };
-            let active = host.active_endpoint(&ctx.profile, runtime).await.ok_or_else(|| {
-                DriverError::unavailable("DSH runtime unavailable; select the intended instance")
-            })?;
+            let active = match host.active_endpoint(&ctx.profile,runtime).await {
+                Some(active)=>active,
+                None if ctx.has_host_requests() && runtime.is_some()=>{
+                    let runtime_id=runtime.unwrap();
+                    ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Dsh,profile:ctx.profile.clone(),runtime_id:Some(runtime_id.to_owned()),conversation_id:None,kind:"prepare".into(),intent:json!({})}).await?;
+                    host.active_endpoint(&ctx.profile,Some(runtime_id)).await.ok_or_else(||DriverError::unavailable("DSH host did not publish the requested runtime"))?
+                }
+                None=>return Err(DriverError::unavailable("DSH runtime unavailable; select the intended instance"))
+            };
             if params.get("generation").is_some_and(|generation| generation.as_str() != Some(active.generation.as_str())) {
                 return Err(DriverError::conflict("DSH runtime generation changed; reopen the session"));
             }

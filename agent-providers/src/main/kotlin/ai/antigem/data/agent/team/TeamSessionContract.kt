@@ -94,7 +94,16 @@ data class TeamSessionNode(
     internal val hasKeyedReceipt: Boolean = false,
     val roleInstructions: String = "",
     val capabilities: TeamProviderCapabilities = TeamProviderCapabilities(),
+    val nativeOwner: TeamNativeOwner? = null,
 )
+
+data class TeamNativeOwner(val profile:String,val provider:String,val conversationId:String,val runtimeId:String?,val generation:String?=null,val executionId:String?=null)
+internal fun teamNodeId(owner:TeamNativeOwner,epoch:String):String {
+    val hash=java.security.MessageDigest.getInstance("SHA-256")
+    for(value in listOf(owner.profile,owner.provider,owner.conversationId,epoch)){val bytes=value.encodeToByteArray();hash.update("${bytes.size}:".encodeToByteArray());hash.update(bytes)}
+    return "team-"+hash.digest().joinToString(""){"%02x".format(it.toInt() and 0xff)}
+}
+internal fun TeamNativeOwner.toNativeJson()=org.json.JSONObject().put("profile",profile).put("provider",provider).put("conversationId",conversationId).put("runtimeId",runtimeId ?: org.json.JSONObject.NULL).put("generation",generation ?: org.json.JSONObject.NULL).put("executionId",executionId ?: org.json.JSONObject.NULL)
 
 data class TeamGuardrails(
     val maxDepth: Int = 3,
@@ -137,6 +146,7 @@ data class TeamSpawnedSession(
     val start: (() -> Unit)? = null,
     val abandon: (suspend () -> Unit)? = null,
     val capabilities: TeamProviderCapabilities? = null,
+    val nativeOwner: TeamNativeOwner? = null,
 )
 
 interface TeamProfileDirectory {

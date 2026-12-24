@@ -237,6 +237,9 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
+        if ("session-host-requests-v1" in session.capabilities) managerScope.launch(Dispatchers.IO) {
+            serveSessionHostRequests(context.applicationContext, session)
+        }
         managerScope.launch {
             session.awaitExit()
             rustHostLock.withLock {
@@ -648,5 +651,57 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
     hasInitialAutoStarted.set(true)
     scheduleLocalOperation {
         startLocalServices(context, forceRestart = true)
+    }
+}
+
+
+/** The existing platform host executes only claimed Rust capability requests. */
+private suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
+    val permits = kotlinx.coroutines.sync.Semaphore(4)
+    while (session.isAlive && rustHost === session) {
+        if (!isCurrentRustHost(session)) { delay(250); continue }
+        permits.acquire()
+        val item = try { session.nextSessionHostRequest() }
+        catch (cancelled: CancellationException) { permits.release(); throw cancelled }
+        catch (_: Exception) { permits.release(); delay(250); continue }
+        if (item == null) { permits.release(); continue }
+        launch {
+            try {
+                val id = item.getLong("requestId")
+                val request = item.getJSONObject("request")
+                val profile = request.getString("profile")
+                val remaining = item.optLong("remainingMs", 0L)
+                fun current() = isCurrentRustHost(session) && AgentPersistentStorage.configuredProfile(context) == profile && !AuthPreferences.isRemoteEndpoint()
+                fun originalHostAlive() = session.isAlive && rustHost === session
+                var prepared: RuntimeBridgeHooks.SessionHostReceipt? = null
+                var receiptAttempted = false
+                suspend fun releaseKnown() {
+                    val value=prepared ?: return
+                    prepared=null
+                    withContext(NonCancellable){runCatching{value.releaseIfUnclaimed()}}
+                }
+                try {
+                    check(current() && remaining>0){"Platform host request expired or changed scope"}
+                    kotlinx.coroutines.withTimeout(remaining){ prepared=RuntimeBridgeHooks.executeSessionHostCapability(context,request) }
+                    val receipt=checkNotNull(prepared)
+                    if(!current()){
+                        releaseKnown()
+                        if(originalHostAlive()) runCatching{session.completeSessionHostRequest(id,false,null,"Platform host scope changed")}
+                        return@launch
+                    }
+                    receiptAttempted=true
+                    val accepted=try{session.completeSessionHostRequest(id,true,receipt.result,null)}
+                        catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}
+                    if(accepted==false)releaseKnown()
+                } catch(timeout:kotlinx.coroutines.TimeoutCancellationException){
+                    if(!receiptAttempted && originalHostAlive())runCatching{session.completeSessionHostRequest(id,false,null,"Platform host request timed out")}
+                } catch(cancelled:CancellationException){throw cancelled}
+                catch(_:Exception){
+                    if(!receiptAttempted && originalHostAlive())runCatching{session.completeSessionHostRequest(id,false,null,"Platform host could not prepare the requested capability")}
+                } finally { if(!receiptAttempted)releaseKnown() }
+            } catch(cancelled:CancellationException){throw cancelled} catch(_:Exception){
+                // Malformed response: drop this private envelope, never run or retry it.
+            } finally { permits.release() }
+        }
     }
 }

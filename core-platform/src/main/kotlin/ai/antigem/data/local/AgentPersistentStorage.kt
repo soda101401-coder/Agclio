@@ -2,6 +2,9 @@ package ai.antigem.data.local
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -124,6 +127,14 @@ object AgentPersistentStorage {
             cachedActiveProfile = it
         }
     }
+
+    /** Observe the actual profile without falling back to another account. */
+    fun observeActiveProfile(context:Context):kotlinx.coroutines.flow.Flow<String?> = callbackFlow<String?> {
+        val prefs=context.applicationContext.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE)
+        fun read()=runCatching{normalizeProfile(prefs.getString(KEY_ACTIVE_PROFILE,DEFAULT_PROFILE))}.getOrNull()
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->if(key==null||key==KEY_ACTIVE_PROFILE)trySend(read())}
+        prefs.registerOnSharedPreferenceChangeListener(listener);trySend(read());awaitClose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }.distinctUntilChanged()
 
     /** Root directory of decoupled persistent Agent data under Android `filesDir`. */
     fun hostRoot(context: Context): File =

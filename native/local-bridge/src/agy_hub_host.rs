@@ -914,6 +914,25 @@ struct AuthQuery {
 // Only native authentication observations can confirm a pending Login.
 // An initially unknown identity must not be mistaken for an account change.
 async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, ws: WebSocketUpgrade) -> Response {
+    upgrade_auth(host,query,ws)
+}
+
+pub(crate) async fn session_auth_stream(profile:&str,runtime_id:Option<&str>,action:&str,ws:WebSocketUpgrade)->Response{
+    let action=match action{"login"=>AuthAction::Login,"logout"=>AuthAction::Logout,_=>return failure(StatusCode::BAD_REQUEST,"Invalid AGY authentication operation")};
+    let hosts=ACTIVE_HOSTS.get().and_then(|slot|slot.read().ok().map(|g|g.clone())).unwrap_or_default();
+    let mut selected=None;
+    for host in hosts{
+        if let Some(endpoint)=host.live_endpoint(None,Some(profile)).await{
+            if runtime_id.is_some_and(|wanted|wanted!=endpoint.runtime_id){continue;}
+            if selected.is_some(){return failure(StatusCode::CONFLICT,"AGY authentication runtime is ambiguous");}
+            selected=Some((host,endpoint.generation));
+        }
+    }
+    let Some((host,generation))=selected else{return failure(StatusCode::SERVICE_UNAVAILABLE,"AGY authentication runtime unavailable")};
+    upgrade_auth(host,AuthQuery{generation,action},ws)
+}
+
+fn upgrade_auth(host:Host,query:AuthQuery,ws:WebSocketUpgrade)->Response{
     if *host.shutdown.borrow() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
     ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE).on_upgrade(move |mut socket| async move {
         let result = host.run_auth(query, &mut socket).await;

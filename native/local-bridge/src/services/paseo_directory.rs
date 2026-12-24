@@ -78,6 +78,7 @@ pub(super) async fn get(
     State(mgr): State<PaseoConnectionManager>,
     Query(query): Query<DirectoryQuery>,
 ) -> Reply {
+    let generation=mgr.operation_generation().await;
     let conn = match mgr
         .open_control_connection(query.runtime_id.as_deref())
         .await
@@ -86,7 +87,7 @@ pub(super) async fn get(
         Err(error) => return fail(StatusCode::SERVICE_UNAVAILABLE, error),
     };
     match read_directory(&conn).await {
-        Ok(directory) => (StatusCode::OK, Json(directory)),
+        Ok(directory) => { let Ok(_guard)=mgr.generation_guard(generation).await else{return super::stale_paseo_result()};(StatusCode::OK,Json(directory)) },
         Err(error) => fail(StatusCode::BAD_GATEWAY, error),
     }
 }
@@ -159,6 +160,7 @@ pub(super) async fn change_host(
     State(mgr): State<PaseoConnectionManager>,
     Json(change): Json<ChangeHost>,
 ) -> Reply {
+    let generation=mgr.operation_generation().await;
     let conn = match mgr
         .open_control_connection(change.runtime_id.as_deref())
         .await
@@ -168,7 +170,9 @@ pub(super) async fn change_host(
     };
     let request = change.operation.native_request();
     let returns_host = request.request_type != "hosts.remove.request";
-    match conn.call(request, REQUEST_TIMEOUT).await {
+    let result=conn.call(request,REQUEST_TIMEOUT).await;
+    let Ok(_guard)=mgr.generation_guard(generation).await else{return super::stale_paseo_result()};
+    match result {
         Ok(mut response) if returns_host => {
             let host = response
                 .pointer_mut("/host")

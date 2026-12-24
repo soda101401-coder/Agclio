@@ -727,6 +727,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
         }
         _ => {}
     }
+
 }
 
 #[path = "opencode_message_parts.rs"]

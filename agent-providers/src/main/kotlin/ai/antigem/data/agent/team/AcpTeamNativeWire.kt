@@ -47,6 +47,17 @@ internal class AcpTeamNativeWire(
         return created
     }
 
+    suspend fun attachScopedTeam(key:SessionKey,endpoint:ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint){
+        requireCurrent(key)
+        val actor=endpoint.headers.entries.firstOrNull{it.key.equals("X-Agclio-Team-Session",true)}?.value?:error("Missing Team actor")
+        val token=endpoint.headers.entries.firstOrNull{it.key.equals("X-Agclio-Team-Token",true)}?.value?:error("Missing Team actor token")
+        val reply=client.nativeAction(key,"team_scope_attach",buildJsonObject{put("actor",actor);put("actorToken",token)},headers, runtimeId=runtimeId,prepareHostTransport=false).getOrThrow()
+        check((reply as? JsonObject)?.get("attached")?.let{(it as? JsonPrimitive)?.booleanOrNull}==true){"Native ACP Team actor was not admitted"}
+    }
+    suspend fun releaseScopedTeam(key:SessionKey){
+        client.nativeAction(key,"team_scope_release",extraHeaders=headers,runtimeId=runtimeId,prepareHostTransport=false).getOrThrow()
+    }
+
     suspend fun selectModel(initial: SessionSnapshot, modelId: String) {
         if (modelId.isBlank() || initial.selectedModel() == modelId) return
         requireSnapshot(initial, initial.key)

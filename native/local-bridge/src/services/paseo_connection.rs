@@ -69,6 +69,12 @@ pub struct PaseoConnectionConfig {
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_credential: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) password_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) local_credential_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) data_directory_endpoint: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -89,6 +95,9 @@ impl Default for PaseoConnectionConfig {
             data_directory: String::new(),
             password: None,
             local_credential: None,
+            password_endpoint: None,
+            local_credential_endpoint: None,
+            data_directory_endpoint: None,
         }
     }
 }
@@ -138,6 +147,8 @@ struct UpdateConfigRequest {
     clear_password: Option<bool>,
     local_credential: Option<String>,
     clear_local_credential: Option<bool>,
+    #[serde(default)]
+    import_android_legacy: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -246,15 +257,26 @@ impl PaseoConnectionManager {
         config_to_view(&cfg, self.inner.local_host.is_some())
     }
 
+    pub(crate) async fn operation_generation(&self)->u64 {
+        let _guard=self.inner.config.read().await;
+        self.inner.generation.load(Ordering::Acquire)
+    }
+    pub(crate) async fn generation_guard(&self,generation:u64)->Result<tokio::sync::RwLockReadGuard<'_,PaseoConnectionConfig>,String>{
+        let guard=self.inner.config.read().await;
+        if self.inner.generation.load(Ordering::Acquire)!=generation{return Err("Paseo connection changed during the request".into());}
+        Ok(guard)
+    }
+
     pub(crate) async fn resolve_endpoint(
         &self,
         runtime_id: Option<&str>,
     ) -> io::Result<DaemonEndpoint> {
-        let cfg = self.inner.config.read().await.clone();
+        let guard=self.inner.config.read().await;
+        let cfg=guard.clone();let generation=self.inner.generation.load(Ordering::Acquire);drop(guard);
         if !cfg.enabled {
             return Err(io::Error::other("Paseo connection is disabled"));
         }
-        match cfg.mode {
+        let endpoint=match cfg.mode {
             PaseoConnectionMode::Auto => {
                 let host = self.inner.local_host.as_ref().ok_or_else(|| {
                     io::Error::other(
@@ -264,24 +286,43 @@ impl PaseoConnectionManager {
                 host.endpoint(runtime_id).await
             }
             PaseoConnectionMode::Manual => {
-                let generation = self.inner.generation.load(Ordering::Acquire);
                 resolve_manual_endpoint(&cfg, generation).await
             }
-        }
+        }?;
+        let _guard=self.generation_guard(generation).await.map_err(io::Error::other)?;
+        Ok(endpoint)
     }
 
     async fn open_control_connection(
         &self,
         runtime_id: Option<&str>,
     ) -> Result<Connection, String> {
+        let generation=self.operation_generation().await;
         let endpoint = self
             .resolve_endpoint(runtime_id)
             .await
             .map_err(|err| err.to_string())?;
-        Connection::open(endpoint, None, None)
-            .await
-            .map_err(|err| err.message)
+        let conn=Connection::open(endpoint,None,None).await.map_err(|err|err.message)?;
+        let _guard=self.generation_guard(generation).await?;
+        Ok(conn)
     }
+}
+
+impl PaseoConnectionConfig {
+    // Old single-endpoint configs implicitly owned the then-current endpoint.
+    // Pin before editing so switching to another daemon never forwards its secret.
+    fn bind_legacy_credentials(&mut self) {
+        if self.password.is_some() && self.password_endpoint.is_none() { self.password_endpoint=Some(self.endpoint.clone()); }
+        if self.local_credential.is_some() && self.local_credential_endpoint.is_none() { self.local_credential_endpoint=Some(self.endpoint.clone()); }
+        if !self.data_directory.is_empty() && self.data_directory_endpoint.is_none() { self.data_directory_endpoint=Some(self.endpoint.clone()); }
+    }
+    fn owns(&self, endpoint: Option<&str>) -> bool {
+        let prior=endpoint.unwrap_or(&self.endpoint).trim();let current=self.endpoint.trim();
+        match (url::Url::parse(prior),url::Url::parse(current)) { (Ok(a),Ok(b))=>a==b,_=>prior==current }
+    }
+    fn active_password(&self)->Option<&str> { self.password.as_deref().filter(|_|self.owns(self.password_endpoint.as_deref())) }
+    fn active_local_credential(&self)->Option<&str> { self.local_credential.as_deref().filter(|_|self.owns(self.local_credential_endpoint.as_deref())) }
+    fn active_data_directory(&self)->&str { if self.owns(self.data_directory_endpoint.as_deref()) { &self.data_directory } else { "" } }
 }
 
 fn validate_config(cfg: &PaseoConnectionConfig) -> Result<(), String> {
@@ -304,23 +345,22 @@ fn validate_config(cfg: &PaseoConnectionConfig) -> Result<(), String> {
             return Err("Paseo authMode NONE is only permitted for loopback endpoints (127.0.0.1, localhost, ::1)".to_owned());
         }
         if cfg.auth_mode == PaseoAuthMode::Password
-            && cfg.password.as_deref().map(str::trim).unwrap_or("").is_empty()
+            && cfg.active_password().map(str::trim).unwrap_or("").is_empty()
         {
             return Err("Paseo password is required when authMode is PASSWORD".to_owned());
         }
         if cfg.auth_mode == PaseoAuthMode::LocalCredential {
             let has_inline = cfg
-                .local_credential
-                .as_deref()
+                .active_local_credential()
                 .map(str::trim)
                 .is_some_and(|s| !s.is_empty());
-            let has_dir = !cfg.data_directory.trim().is_empty();
+            let has_dir = !cfg.active_data_directory().trim().is_empty();
             if !has_inline && !has_dir {
                 return Err(
                     "Paseo dataDirectory or localCredential is required when authMode is LOCAL_CREDENTIAL".to_owned(),
                 );
             }
-            if let Some(raw) = cfg.local_credential.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(raw) = cfg.active_local_credential().map(str::trim).filter(|s| !s.is_empty()) {
                 validate_local_credential(raw)?;
             }
         }
@@ -369,14 +409,12 @@ fn config_to_view(
         mode: cfg.mode,
         endpoint: cfg.endpoint.clone(),
         auth_mode: cfg.auth_mode,
-        data_directory: cfg.data_directory.clone(),
+        data_directory: cfg.active_data_directory().to_owned(),
         has_password: cfg
-            .password
-            .as_deref()
+            .active_password()
             .is_some_and(|value| !value.trim().is_empty()),
         has_local_credential: cfg
-            .local_credential
-            .as_deref()
+            .active_local_credential()
             .is_some_and(|value| !value.trim().is_empty()),
         console_url: console_url_for(&cfg.endpoint),
         local_host_available,
@@ -393,8 +431,7 @@ async fn resolve_manual_endpoint(
         PaseoAuthMode::None => PaseoAuth::None,
         PaseoAuthMode::Password => {
             let password = cfg
-                .password
-                .as_deref()
+                .active_password()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| io::Error::other("Paseo password is required"))?;
@@ -402,15 +439,14 @@ async fn resolve_manual_endpoint(
         }
         PaseoAuthMode::LocalCredential => {
             if let Some(token) = cfg
-                .local_credential
-                .as_deref()
+                .active_local_credential()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
                 validate_local_credential(token).map_err(io::Error::other)?;
                 PaseoAuth::LocalCredential(token.to_owned())
             } else {
-                let dir = PathBuf::from(cfg.data_directory.trim());
+                let dir = PathBuf::from(cfg.active_data_directory().trim());
                 let token = tokio::task::spawn_blocking(move || {
                     let mut raw = String::new();
                     paseo_host::open_private(&dir.join("local-credential"))?
@@ -568,7 +604,13 @@ async fn update_config(
     State(mgr): State<PaseoConnectionManager>,
     Json(req): Json<UpdateConfigRequest>,
 ) -> (StatusCode, Json<Value>) {
-    let mut next = mgr.inner.config.read().await.clone();
+    let mut current = mgr.inner.config.write().await;
+    if req.import_android_legacy && mgr.inner.config_path.exists() {
+        let view=config_to_view(&current,mgr.inner.local_host.is_some());
+        return (StatusCode::OK,Json(json!({"success":true,"config":view})));
+    }
+    let mut next = current.clone();
+    next.bind_legacy_credentials();
     if let Some(enabled) = req.enabled {
         next.enabled = enabled;
     }
@@ -583,21 +625,26 @@ async fn update_config(
     }
     if let Some(data_directory) = req.data_directory {
         next.data_directory = data_directory.trim().to_owned();
+        next.data_directory_endpoint=Some(next.endpoint.clone());
     }
     if req.clear_password == Some(true) {
         next.password = None;
+        next.password_endpoint=None;
     } else if let Some(password) = req.password {
         let trimmed = password.trim();
         if !trimmed.is_empty() {
             next.password = Some(trimmed.to_owned());
+            next.password_endpoint=Some(next.endpoint.clone());
         }
     }
     if req.clear_local_credential == Some(true) {
         next.local_credential = None;
+        next.local_credential_endpoint=None;
     } else if let Some(cred) = req.local_credential {
         let trimmed = cred.trim();
         if !trimmed.is_empty() {
             next.local_credential = Some(trimmed.to_owned());
+            next.local_credential_endpoint=Some(next.endpoint.clone());
         }
     }
 
@@ -615,7 +662,7 @@ async fn update_config(
         );
     }
 
-    *mgr.inner.config.write().await = next.clone();
+    *current = next.clone();
     mgr.trigger_evict();
 
     {
@@ -639,12 +686,14 @@ async fn get_status(State(mgr): State<PaseoConnectionManager>) -> (StatusCode, J
     (StatusCode::OK, Json(json!({ "success": true, "status": status })))
 }
 
+fn stale_paseo_result()->(StatusCode,Json<Value>){(StatusCode::CONFLICT,Json(json!({"success":false,"error":"Paseo connection changed during the request","code":"CONNECTION_CHANGED","outcome":"unknown"})))}
+
 async fn connect(
     State(mgr): State<PaseoConnectionManager>,
     body: Option<Json<ConnectRequest>>,
 ) -> (StatusCode, Json<Value>) {
     let req = body.map(|Json(v)| v).unwrap_or_default();
-    let cfg = mgr.inner.config.read().await.clone();
+    let generation=mgr.operation_generation().await;
     match mgr.open_control_connection(req.runtime_id.as_deref()).await {
         Ok(conn) => {
             let info = conn.server_info.clone();
@@ -654,6 +703,7 @@ async fn connect(
                 None
             };
             let tools_injected = fetch_tools_injected(&conn).await.ok();
+            let Ok(cfg)=mgr.generation_guard(generation).await else{return stale_paseo_result()};
             let status_snapshot = if req.probe_only {
                 let mut temp = PaseoStatusSnapshot::default();
                 update_status_from_info(
@@ -689,6 +739,7 @@ async fn connect(
             )
         }
         Err(err) => {
+            let Ok(cfg)=mgr.generation_guard(generation).await else{return stale_paseo_result()};
             if !req.probe_only {
                 let mut guard = mgr.inner.status.write().await;
                 guard.mode = cfg.mode;
@@ -708,8 +759,9 @@ async fn connect(
 }
 
 async fn disconnect(State(mgr): State<PaseoConnectionManager>) -> (StatusCode, Json<Value>) {
+    let _config=mgr.inner.config.write().await;
     mgr.trigger_evict();
-    let cfg = mgr.inner.config.read().await.clone();
+    let cfg=_config.clone();
     let mut status = mgr.inner.status.write().await;
     *status = PaseoStatusSnapshot {
         mode: cfg.mode,
@@ -728,6 +780,7 @@ async fn get_providers(
     State(mgr): State<PaseoConnectionManager>,
     Query(query): Query<ProvidersQuery>,
 ) -> (StatusCode, Json<Value>) {
+    let generation=mgr.operation_generation().await;
     let conn = match mgr.open_control_connection(query.runtime_id.as_deref()).await {
         Ok(conn) => conn,
         Err(err) => {
@@ -739,7 +792,7 @@ async fn get_providers(
     };
     match fetch_providers(&conn, query.cwd.as_deref(), query.refresh).await {
         Ok(providers) => {
-            let cfg = mgr.inner.config.read().await.clone();
+            let Ok(cfg)=mgr.generation_guard(generation).await else{return stale_paseo_result()};
             let mut status = mgr.inner.status.write().await;
             update_status_from_info(
                 &mut status,
@@ -772,6 +825,7 @@ async fn prepare_team(
             Json(json!({ "success": false, "error": "providerId is required" })),
         );
     }
+    let generation=mgr.operation_generation().await;
     let conn = match mgr.open_control_connection(req.runtime_id.as_deref()).await {
         Ok(conn) => conn,
         Err(err) => {
@@ -810,7 +864,7 @@ async fn prepare_team(
             );
         }
     };
-    let cfg = mgr.inner.config.read().await.clone();
+    let Ok(cfg)=mgr.generation_guard(generation).await else{return stale_paseo_result()};
     {
         let mut status = mgr.inner.status.write().await;
         update_status_from_info(
@@ -840,6 +894,7 @@ async fn set_orchestration(
     State(mgr): State<PaseoConnectionManager>,
     Json(req): Json<OrchestrationRequest>,
 ) -> (StatusCode, Json<Value>) {
+    let generation=mgr.operation_generation().await;
     let conn = match mgr.open_control_connection(req.runtime_id.as_deref()).await {
         Ok(conn) => conn,
         Err(err) => {
@@ -857,6 +912,7 @@ async fn set_orchestration(
         .await
     {
         Ok(_) => {
+            let Ok(_guard)=mgr.generation_guard(generation).await else{return stale_paseo_result()};
             let mut status = mgr.inner.status.write().await;
             status.tools_injected = Some(req.enabled);
             (
@@ -874,6 +930,27 @@ async fn set_orchestration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn committed_config_rejects_old_handshake_and_repeated_android_import() {
+        let home=tempfile::tempdir().unwrap();let mgr=PaseoConnectionManager::new(home.path().into(),None);
+        let import=|enabled:bool|Json(serde_json::from_value::<UpdateConfigRequest>(json!({"importAndroidLegacy":true,"enabled":enabled})).unwrap());
+        let old=mgr.operation_generation().await;
+        let (status,Json(first))=update_config(State(mgr.clone()),import(false)).await;
+        assert_eq!(status,StatusCode::OK);assert_eq!(first["config"]["enabled"],false);
+        assert!(mgr.generation_guard(old).await.is_err());
+        let saved=mgr.operation_generation().await;
+        let (_,Json(second))=update_config(State(mgr.clone()),import(true)).await;
+        assert_eq!(second["config"]["enabled"],false);assert_eq!(mgr.operation_generation().await,saved);
+        assert!(!load_config(&home.path().join(CONFIG_FILENAME)).unwrap().enabled);
+        let _=disconnect(State(mgr.clone())).await;assert!(mgr.generation_guard(saved).await.is_err());
+    }
+
+    #[test]
+    fn saved_paseo_secret_not_forwarded_to_another_endpoint() {
+        let mut cfg=PaseoConnectionConfig { mode:PaseoConnectionMode::Manual, endpoint:"ws://127.0.0.1:6767/ws".into(), auth_mode:PaseoAuthMode::Password,password:Some("old-secret".into()), ..Default::default() };
+        cfg.bind_legacy_credentials();assert!(validate_config(&cfg).is_ok());cfg.endpoint="ws://127.0.0.1:9898/ws".into();assert!(cfg.active_password().is_none());assert!(validate_config(&cfg).is_err());assert_eq!(cfg.password.as_deref(),Some("old-secret"));cfg.endpoint="ws://127.0.0.1:6767/ws".into();assert_eq!(cfg.active_password(),Some("old-secret"));
+    }
 
     #[test]
     fn rejects_non_loopback_none_auth() {

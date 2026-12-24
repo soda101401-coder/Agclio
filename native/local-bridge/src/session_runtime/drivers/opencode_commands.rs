@@ -236,10 +236,35 @@ impl ProviderDriver for OpenCodeDriver {
         ProviderId::Opencode
     }
 
+    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+       if ctx.profile!=key.profile || key.provider!=ProviderId::Opencode{return Err(DriverError::conflict("OpenCode Team session scope changed"));}
+       let runtime=self.store.inspect_snapshot(key,|s|s.native_ext["openCodeRuntimeId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("OpenCode Team owner unavailable"))?;
+       if ctx.runtime_selection()!=Some(runtime.as_str())||ctx.opencode_generation.is_none(){return Err(DriverError::conflict("OpenCode Team runtime or generation changed"));}
+       let mut pinned=self.resolved_context(ctx,Some(key))?;pinned.runtime_id=Some(runtime);pinned.host_requests=None;pinned.team_dispatch=true;self.upstream(&pinned,Some(key))?;Ok(pinned)
+    })}
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::opencode() }
+    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
+      let continued=matches!(action,"oauth_status"|"oauth_complete"|"oauth_cancel"); let selected=if continued{self.resolved_context(ctx,None)?}else{self.resolved_context_with_host(ctx,None).await?};
+      let(base,password,client)=self.upstream(&selected,None)?;
+      let integration=||require_str(&params,&["integrationId"]).map(encode_seg);let attempt=||require_str(&params,&["attemptId"]).map(encode_seg);
+      let connect_body=||->Result<Value,DriverError>{let mut body=json!({"methodID":require_str(&params,&["methodId"])? ,"label":"Added from Agclio"});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}Ok(body)};
+      let (method,path,body)=match action{
+       "oauth_start"=>(Method::POST,format!("integration/{}/connect/oauth",integration()?),Some(connect_body()?)),
+       "oauth_status"=>(Method::GET,format!("integration/{}/connect/oauth/{}",integration()?,attempt()?),None),
+       "oauth_complete"=>(Method::POST,format!("integration/{}/connect/oauth/{}/complete",integration()?,attempt()?),Some(json!({"code":require_str(&params,&["code"])?}))),
+       "oauth_cancel"=>(Method::DELETE,format!("integration/{}/connect/oauth/{}",integration()?,attempt()?),None),
+       "connect_external"=>(Method::POST,format!("integration/{}/connect/external",integration()?),Some(connect_body()?)),
+       "connect_key"=>{let mut body=json!({"key":require_str(&params,&["key"])? ,"label":"Added from Agclio"});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}(Method::POST,format!("integration/{}/connect/key",integration()?),Some(body))},
+       "activate_credential"=>(Method::POST,format!("credential/{}/activate",encode_seg(require_str(&params,&["credentialId"])?)),None),
+       "remove_credential"=>(Method::DELETE,format!("credential/{}",encode_seg(require_str(&params,&["credentialId"])?)),None),
+       _=>return Err(DriverError::not_implemented("Unsupported OpenCode authentication operation"))};
+      let response=dispatch_simple(&client,method,format!("{base}/{path}"),&password,body.as_ref(),"authentication").await.map_err(|mut err|{err.message="OpenCode native authentication did not confirm the request".into();err})?;
+      let data=response.get("data").unwrap_or(&response);
+      match action{"oauth_start"=>{let id=data["attemptID"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::internal("OpenCode returned no OAuth attempt"))?;Ok(json!({"attemptID":id,"url":data["url"],"instructions":data["instructions"],"mode":data["mode"],"paste":data["paste"],"time":{"expires":data["time"]["expires"]}}))},"oauth_status"=>{let status=data["status"].as_str().filter(|s|matches!(*s,"pending"|"complete"|"failed"|"expired")).ok_or_else(||DriverError::internal("OpenCode returned unknown OAuth status"))?;Ok(json!({"status":status}))},_=>Ok(json!({"confirmed":true}))}
+    })}
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
-        let(base,password,client)=self.upstream(ctx,None)?;
+        let prepared=self.resolved_context_with_host(ctx,None).await?;let(base,password,client)=self.upstream(&prepared,None)?;
         let raw=dispatch_simple(&client,Method::GET,format!("{base}/integration"),&password,None,"integration status").await?;
         let rows=raw["data"].as_array().ok_or_else(||DriverError::internal("OpenCode integration directory missing"))?;
         let mut connected=Vec::new();let mut accounts=Vec::new();for r in rows {let Some(id)=r["id"].as_str()else{continue};let conns:Vec<_>=r["connections"].as_array().into_iter().flatten().map(|c|json!({"id":c["id"],"label":c["label"].as_str().or_else(||c["name"].as_str()),"method":c["method"].as_str().or_else(||c["type"].as_str()),"status":c["status"].get("status").and_then(Value::as_str).or_else(||c["status"].as_str())})).collect();if r["connections"].as_array().into_iter().flatten().any(|c| c["status"].get("status").and_then(Value::as_str).or_else(||c["status"].as_str()).is_none_or(|s|s=="connected")){connected.push(r["name"].as_str().unwrap_or(id).to_owned())} accounts.push(json!({"id":id,"name":r["name"].as_str().unwrap_or(id),"connections":conns}));}
@@ -247,7 +272,7 @@ impl ProviderDriver for OpenCodeDriver {
     })}
     fn control_catalog<'a>(&'a self, ctx:&'a DriverContext,key:Option<&'a SessionKey>, cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move { use crate::session_runtime::types::ProviderControlCatalog;
-let (base,password,client)=self.upstream(ctx,key)?; let snap=key.and_then(|k|self.store.snapshot(k)); let dir=snap.as_ref().and_then(session_directory).or(cwd);
+let prepared=self.resolved_context_with_host(ctx,key).await?;let (base,password,client)=self.upstream(&prepared,key)?; let snap=key.and_then(|k|self.store.snapshot(k)); let dir=snap.as_ref().and_then(session_directory).or(cwd);
 let get=|path:&str|{let url=append_directory_query(&format!("{base}/{path}"),dir);dispatch_simple(&client,Method::GET,url,&password,None,"controls")};
 let (models,default,agents,providers,integrations)=tokio::join!(get("model"),get("model/default"),get("agent"),get("provider"),get("integration")); let models=models?; let default=default.unwrap_or(Value::Null); let agents=agents.unwrap_or(Value::Null); let providers=providers.unwrap_or(Value::Null); let integrations=integrations.unwrap_or(Value::Null);
 let cfg=key.and_then(|k|self.stored_config(k)).unwrap_or_default(); let saved=|id:&str|snap.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).and_then(|o|o.value.as_str()).map(str::to_owned);
@@ -329,7 +354,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let resolved = self.resolved_context(ctx, None)?;
+            let resolved = self.resolved_context_with_host(ctx, None).await?;
             let ctx = &resolved;
             let (base, password, client) = self.upstream(ctx, None)?;
             if !params.is_object() {
@@ -382,7 +407,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let resolved = self.resolved_context(ctx, Some(key))?;
+            let resolved = self.resolved_context_with_host(ctx, Some(key)).await?;
             let ctx = &resolved;
             let mut snap = self.store.snapshot_or_empty(key);
             let prior_pending = snap
@@ -418,7 +443,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let resolved = self.resolved_context(ctx, Some(key))?;
+            let resolved = self.resolved_context_with_host(ctx, Some(key)).await?;
             let ctx = &resolved;
             if attachments.is_empty() && input.as_str().is_some_and(|text| text.trim() == "/compact") {
                 return self.compact_session(ctx, key, params).await;
@@ -732,7 +757,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -756,7 +782,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         title: String,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -789,7 +816,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         archived: bool,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let url = format!("{base}/session/{}", encode_seg(&key.conversation_id));
             let (status, body) = Self::request_json(
                 &client,
@@ -822,7 +850,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let resolved = self.resolved_context(ctx, Some(key))?;
+            let resolved = self.resolved_context_with_host(ctx, Some(key)).await?;
             let ctx = &resolved;
             let (base, password, client) = self.upstream(ctx, Some(key))?;
             let payload = if params.is_object() {
@@ -867,7 +895,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let prefer_summarize = params.get("providerID").is_some()
                 || params.get("modelID").is_some()
@@ -929,7 +958,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let action = params["action"].as_str().unwrap_or("");
             let cancel = params["unrevert"].as_bool() == Some(true)
@@ -1014,7 +1044,9 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let (base, password, client) = self.upstream(ctx, Some(key))?;
+            if matches!(action,"team_scope_probe"|"team_scope_attach"|"team_scope_release"){return self.native_team_scope(ctx,key,action,&params)}
+            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
+            let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let sid = encode_seg(&key.conversation_id);
             let dir = params["directory"]
                 .as_str()

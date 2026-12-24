@@ -309,4 +309,5 @@
     <string name="team_dot_schedule_saved">Created %1$s. Next run: %2$s. Manage it under Scheduled Tasks.</string>
     <string name="team_dot_schedule_queued">The first run is queued.</string>
     <string name="team_dot_schedule_save_failed">The task could not be saved. Check the local runtime, agent account and working directory, then ask again.</string>
+    <string name="team_dot_approval_native_required">Open the native conversation to respond to its approval request.</string>
 </resources>

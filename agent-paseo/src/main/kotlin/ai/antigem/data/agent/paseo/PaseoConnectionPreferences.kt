@@ -59,6 +59,18 @@ class PaseoConnectionPreferences(context: Context) {
         )
     }
 
+    fun pendingLegacyConfig(): PaseoConnectionConfig? = if(!prefs.getBoolean("rust_import_acknowledged",false) && listOf(KEY_ENABLED,KEY_MODE,KEY_ENDPOINT,KEY_AUTH,KEY_DATA_DIRECTORY,KEY_PASSWORD).any(prefs::contains)) load() else null
+
+    /** A native receipt acknowledges migration, but the original legacy secret remains stored for recovery. */
+    fun markLegacyConfigAcknowledged() { prefs.edit().putBoolean("rust_import_acknowledged",true).commit() }
+
+    fun saveSelection(selection: PaseoSelectionState) {
+        val editor = prefs.edit()
+        val encoded = PaseoSelectionPersistence.encode(selection)
+        PaseoSelectionPersistence.keys().forEach { key -> val value=encoded[key]; if(value==null)editor.remove(key) else editor.putString(key,value) }
+        editor.apply()
+    }
+
     fun save(config: PaseoConnectionConfig) {
         require(config.endpoint.startsWith("ws://") || config.endpoint.startsWith("wss://")) { "Paseo 地址必须使用 ws:// 或 wss://" }
         require(config.authMode != PaseoAuthMode.NONE || config.allowsExplicitNoAuth()) {

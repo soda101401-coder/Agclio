@@ -1244,3 +1244,25 @@ async fn shell_independent_wire_contract_all_seven_providers() {
     }
     let _=ws.close(None).await;server.abort();
 }
+
+#[tokio::test]
+async fn resource_index_http_uses_native_receipts_and_scopes(){
+    let home=tempfile::tempdir().unwrap();let builder=SessionRuntime::builder_with_home(home.path().to_owned());let store=builder.store();
+    let runtime=builder.register_driver(Arc::new(MockDriver{provider:ProviderId::Codex,store:store.clone()})).register_driver(Arc::new(MockDriver{provider:ProviderId::Claude,store})).build();
+    let token_file=tempfile::NamedTempFile::new().unwrap();std::fs::write(token_file.path(),"123456789abc").unwrap();let auth=crate::auth::Auth::from_file(token_file.path()).unwrap();
+    let app:axum::Router=runtime.routes();let app=app.layer(axum::middleware::from_fn_with_state(auth,crate::auth::require_auth));
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let url=format!("http://{}",listener.local_addr().unwrap());let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+    let http=reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(5)).build().unwrap();let token="x-ag123456789abc_9qx";
+    assert_eq!(http.get(format!("{url}/api/v2/resources?provider=codex&conversationId=same")).send().await.unwrap().status().as_u16(),401);
+    for (profile,provider,path) in [("work","codex","/tmp/a"),("work","claude","/tmp/b"),("personal","codex","/tmp/c")]{
+        let endpoint=format!("{url}/api/v2/sessions/command?profile={profile}");
+        http.post(&endpoint).header(token,"1").json(&json!({"command":"create","provider":provider,"params":{"id":"same"}})).send().await.unwrap().error_for_status().unwrap();
+        let body=json!({"command":"send","provider":provider,"conversationId":"same","input":"hello","attachments":[{"id":"file-1","path":path,"reference":true}],"clientTxnId":"txn"});
+        let sent:Value=http.post(&endpoint).header(token,"1").json(&body).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(sent["resourcesPending"],false);
+        let again:Value=http.post(&endpoint).header(token,"1").json(&body).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(again["deduplicated"],true);
+        let result:Value=http.get(format!("{url}/api/v2/resources?profile={profile}&provider={provider}&conversationId=same")).header(token,"1").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(result["references"],json!([format!("external:{path}"),"native-id:file-1"]));
+    }
+    http.post(format!("{url}/api/v2/sessions/command?profile=work")).header(token,"1").json(&json!({"command":"delete","provider":"codex","conversationId":"same"})).send().await.unwrap().error_for_status().unwrap();
+    for (profile,provider,expected) in [("work","codex",json!([])),("work","claude",json!(["external:/tmp/b","native-id:file-1"])),("personal","codex",json!(["external:/tmp/c","native-id:file-1"]))]{let result:Value=http.get(format!("{url}/api/v2/resources?profile={profile}&provider={provider}&conversationId=same")).header(token,"1").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(result["references"],expected);}
+    server.abort();
+}

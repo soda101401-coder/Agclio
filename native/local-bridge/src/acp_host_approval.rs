@@ -113,6 +113,19 @@ impl Host {
         let owns_turn = |snapshot: Option<&SessionSnapshot>| {
             snapshot.is_some_and(|snap| snap.run_state.active_turn_id.as_deref() == Some(turn_id))
         };
+        if let Some(stop_reason)=stop_reason {
+            if let (Some(execution),Some(status))=(execution_id,match stop_reason{"end_turn"=>Some("COMPLETED"),"cancelled"=>Some("CANCELLED"),"max_tokens"|"max_turn_requests"|"refusal"=>Some("FAILED"),_=>None}) {
+                if let Some((runtime,summary))=store.inspect_snapshot(key,|snap|{
+                    if snap.native_ext["executionId"].as_str()!=Some(execution)||!owns_turn(Some(snap)){return None}
+                    let runtime=snap.native_ext["runtimeId"].as_str()?.to_owned();
+                    let summary=snap.messages.iter().rev().find(|m|m.role=="assistant"&&!m.streaming&&m.turn_id.as_deref()==Some(turn_id)).map(|m|m.text.chars().take(4000).collect::<String>());
+                    Some((runtime,summary))
+                }).flatten(){
+                    let receipt=json!({"turnId":turn_id,"status":status,"summary":summary,"runtimeId":runtime,"executionId":execution});
+                    store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|snap|owns_turn(snap)&&snap.is_some_and(|s|s.native_ext["runtimeId"]==runtime&&s.native_ext["executionId"]==execution));
+                }
+            }
+        }
         if let Some(stop_reason) = stop_reason {
             store.apply_delta_if(
                 key,

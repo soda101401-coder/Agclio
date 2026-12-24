@@ -2,7 +2,7 @@
 //! The receipt reports delivery, not a synthetic change to the Team node phase.
 
 use super::*;
-use crate::session_runtime::{err_response, extract_context, types::{ProviderId, SessionAttachment, SessionKey}};
+use crate::session_runtime::{err_response, transport_context, types::{ProviderId, SessionAttachment, SessionKey}};
 use axum::http::HeaderMap;
 
 #[derive(Debug, Deserialize)]
@@ -10,6 +10,8 @@ pub(super) struct DispatchRequest {
     session_id: String,
     provider: ProviderId,
     profile: String,
+    #[serde(default, alias="runtimeId")]
+    runtime_id: Option<String>,
     #[serde(flatten)]
     action: DispatchAction,
 }
@@ -38,10 +40,15 @@ pub(super) async fn handle_dispatch(
         return err_json(StatusCode::SERVICE_UNAVAILABLE, "SessionRuntime is not attached to TeamControlPlane");
     };
     // A Team node's profile_id identifies a role, not a storage profile.
-    let ctx = match extract_context(&headers, Some(req.profile)) {
+    let mut ctx = match transport_context(&headers, Some(req.profile),req.runtime_id) {
         Ok(ctx) => ctx,
         Err(err) => return err_response(err),
     };
+    // Only this trusted Team endpoint accepts a previously admitted generation, never ordinary UI transport.
+    if let Some(raw)=headers.get("x-agclio-team-generation") {
+        let Some(generation)=raw.to_str().ok().and_then(|s|s.parse::<u64>().ok()).filter(|g|*g>0) else {return err_json(StatusCode::BAD_REQUEST,"Invalid Team generation");};
+        ctx.team_generation=Some(generation);
+    }
     let key = match SessionKey::validated(&ctx.profile, req.provider, &req.session_id) {
         Ok(key) => key,
         Err(err) => return err_json(StatusCode::BAD_REQUEST, err),
@@ -50,9 +57,11 @@ pub(super) async fn handle_dispatch(
         Ok(driver) => driver,
         Err(err) => return err_response(err),
     };
-    if let Err(err) = driver.verify_dispatch_owner(&ctx, &key) {
-        return err_response(err);
-    }
+    // Serialize sends with ordinary native commands. Cancel must not wait for an active send.
+    let _guard=if matches!(&req.action,DispatchAction::Send{..}){Some(runtime.lock_session(&key).await)}else{None};
+    let mut ctx=match driver.pin_dispatch_owner(&ctx,&key).await {Ok(pinned)=>pinned,Err(err)=>return err_response(err)};
+    ctx.team_dispatch=true;
+    ctx.host_requests=None;
     let result = match req.action {
         DispatchAction::Send { input, params, attachments, timeout_ms } => {
             // ACP's ordinary session API accepts executionId as an override.
@@ -148,4 +157,26 @@ mod tests {
         assert_eq!(request(&plane, "team-a", Some("worker-exec"), send).await.status(), StatusCode::CONFLICT);
         assert!(other.try_recv().is_err());
     }
+
+    #[tokio::test]
+    async fn team_cancel_bypasses_active_send_lock_and_preserves_native_owner() {
+        use std::time::Duration;
+        let dir=tempfile::tempdir().unwrap();
+        let plane=TeamControlPlane::new(dir.path().to_path_buf(),WsHub::new());plane.load_and_recover().unwrap();
+        let builder=SessionRuntime::builder();let store=builder.store();let (_shutdown,shutdown)=tokio::sync::watch::channel(false);
+        let host=crate::acp_host::Host::new("runtime-core".into(),shutdown);host.attach_session_store(store.clone());
+        let mut stdin=host.attach_test_channel("worker-exec","team-a",Some("worker-1"));
+        let mut other=host.attach_test_channel("other-exec","team-b",Some("worker-1"));
+        plane.attach_session_runtime(builder.register_driver(Arc::new(AcpDriver::with_host(host.clone(),store))).build());
+        let mut conflicted=HeaderMap::new();conflicted.insert("x-agclio-instance-id","worker-exec".parse().unwrap());conflicted.insert(crate::services::storage::ENV_HEADER,"team-b".parse().unwrap());
+        let body=json!({"session_id":"worker-1","provider":"acp","profile":"team-a","action":"send","input":"wrong-profile"});
+        assert_eq!(handle_dispatch(State(plane.clone()),conflicted,Json(serde_json::from_value(body).unwrap())).await.status(),StatusCode::CONFLICT);
+        let p=plane.clone();let sending=tokio::spawn(async move{request(&p,"team-a",Some("worker-exec"),json!({"action":"send","input":"long task"})).await});
+        let prompt:Value=serde_json::from_str(&tokio::time::timeout(Duration::from_secs(2),stdin.recv()).await.unwrap().unwrap()).unwrap();assert_eq!(prompt["method"],"session/prompt");
+        let cancelled=tokio::time::timeout(Duration::from_secs(2),request(&plane,"team-a",Some("worker-exec"),json!({"action":"cancel"}))).await.unwrap();assert_eq!(cancelled.status(),StatusCode::OK);
+        let notify:Value=serde_json::from_str(&tokio::time::timeout(Duration::from_secs(2),stdin.recv()).await.unwrap().unwrap()).unwrap();assert_eq!(notify["method"],"session/cancel");assert_eq!(notify["params"]["sessionId"],"worker-1");
+        assert!(host.inject_stdout_for_test("worker-exec","team-a",&json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"cancelled"}}).to_string()));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2),sending).await.unwrap().unwrap().status(),StatusCode::OK);assert!(other.try_recv().is_err());
+    }
+
 }

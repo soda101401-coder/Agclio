@@ -110,7 +110,7 @@ class DotGroupRuntime internal constructor(
     private suspend fun closeSession(slot: MemberSlot, automatic: Boolean = false): Boolean {
         val session = slot.session ?: return true
         val child = session.child
-        if (automatic && session.nativeRoot && !team.retireIdleDotRoot(child.id)) return false
+        if (automatic && session.nativeRoot && (child.nativeOwner?.let { team.retireIdleDotRoot(it) } != true)) return false
         slot.session = null
         withContext(NonCancellable) {
             runCatching { withTimeoutOrNull(4_000L) { child.cancel() } }
@@ -167,6 +167,7 @@ class DotGroupRuntime internal constructor(
         soloWork: Boolean = false,
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
+        onTeamRoot:suspend(String)->Unit={},
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
             return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
@@ -234,6 +235,7 @@ class DotGroupRuntime internal constructor(
                     DotIsolatedSessionRegistry.get(app).register(session.child.id)
                     promptSize = roomPrompt.length
                     onSession(session.child.id)
+                    if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
                     outcome = if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream) else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
@@ -265,6 +267,7 @@ class DotGroupRuntime internal constructor(
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
+                    if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     outcome = if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream) else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
                 }
                 val result = if (outcome == null) {

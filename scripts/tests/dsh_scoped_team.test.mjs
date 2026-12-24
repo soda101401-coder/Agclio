@@ -1,0 +1,11 @@
+import {test} from 'node:test'; import assert from 'node:assert/strict';
+import {scopedOps} from '../../core-platform/src/main/assets/linux/agclio-dsh-team.mjs';
+const auth='a'.repeat(64);const body=(sessionId,actor,action='attach')=>({sessionId,actor,actorToken:actor+'-private',url:'http://127.0.0.1:1234/api/mcp/team',action});
+test('native fibers are scoped by exact Agent, not globally',async()=>{const a={id:'a',tools:new Map()},b={id:'b',tools:new Map()};const registry=new Map([['a',a],['b',b]]);let count=0;
+const ops=scopedOps(registry,async(agent,cfg)=>{count++;agent.tools.set(cfg.serverName,cfg.headers);return{dispose:async()=>{agent.tools.delete(cfg.serverName)}}},auth);
+assert.equal((await ops.call('bad',body('a','A'))).code,403);assert.equal(count,0);
+assert.equal((await ops.call(auth,body('a','A'))).code,200);assert.equal((await ops.call(auth,body('b','B'))).code,200);assert.equal(count,2);
+assert.equal((await ops.call(auth,body('a','A'))).code,200);assert.equal(count,2);assert.equal((await ops.call(auth,{...body('a','A'),actorToken:'rotated'})).code,409);
+assert.equal(a.tools.get('agclio-team')['X-Agclio-Team-Token'],'A-private');assert.equal(b.tools.get('agclio-team')['X-Agclio-Team-Token'],'B-private');
+assert.equal((await ops.call(auth,body('a','B','detach'))).code,409);assert.equal((await ops.call(auth,body('a','A','detach'))).code,200);assert.equal(a.tools.size,0);assert.equal(b.tools.size,1);await ops.dispose();assert.equal(b.tools.size,0)});
+test('disconnected or replaced owner never receives a mounted capability',async()=>{const old={id:'a',tools:new Map()},other={id:'a',tools:new Map()};const registry=new Map([['a',old]]);let release;const gate=new Promise(r=>release=r);const ops=scopedOps(registry,async(agent,cfg)=>{agent.tools.set(cfg.serverName,cfg);await gate;return{dispose:async()=>agent.tools.clear()}},auth);const pending=ops.call(auth,body('a','A'));await Promise.resolve();registry.set('a',other);release();assert.equal((await pending).code,409);assert.equal(old.tools.size,0);assert.equal(other.tools.size,0);await ops.dispose()});

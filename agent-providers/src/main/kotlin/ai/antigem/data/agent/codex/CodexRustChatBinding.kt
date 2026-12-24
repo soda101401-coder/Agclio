@@ -4,6 +4,7 @@ import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.agent.team.NativeTeamRuntime
+import ai.antigem.data.agent.team.TeamNativeOwner
 import ai.antigem.data.agent.team.TeamDeliveryMode
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.teamWorkspace
@@ -46,10 +47,12 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     val projectedRuntime = thread?.takeUnless(::isCodexDraftId)?.let(rustBackend::sessionRuntimeId)
 
     // Resume for display, cancel and approval use an existing owner. Send can bind a new owner.
-    val binding = if (command == "cancel" || command == "approve" || command == "resume") {
-        val runtime = projectedRuntime ?: thread?.let(this::nativeRuntimeId)
-            ?: throw IOException("无法确认 Codex 会话的原运行环境。")
+    val binding = if (command == "cancel" || command == "approve") {
+        val runtime = projectedRuntime ?: throw IOException("无法确认 Codex 会话的原运行环境。")
         RustCodexRuntime.existingBinding(application, runtime)
+    } else if (command == "resume") {
+        if (projectedRuntime != null) RustCodexRuntime.bindForRuntime(application,projectedRuntime)
+        else client.captureLocalBinding(thread)
     } else if (projectedRuntime != null) RustCodexRuntime.bindForRuntime(application, projectedRuntime) else client.captureLocalBinding(thread)
     if (binding == null || binding.profile != profile ||
         AgclioSessionClient.CAPABILITY !in binding.session.capabilities) {
@@ -109,8 +112,7 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
         binding.generation, JsonObject(mapped), ::current,
         finishTeamEnrollment = completeTeam,
         onCreated = { threadId ->
-            // Only persist the existing host association after Rust confirms a native thread ID.
-            client.rememberThreadBinding(threadId, binding)
+            // Native owner is already persisted in the Rust creation receipt.
             if (thread != null && isCodexDraftId(thread)) {
                 // Confirmed native thread/start consumes the explicit draft speed only.
                 creationTier?.let { chosen -> if (mapped["serviceTier"] == JsonPrimitive(chosen.tierId)) _nativeServiceTierChoice.compareAndSet(chosen,null) }
@@ -119,7 +121,6 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
                     sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
                 }
                 client.forgetDraftRuntime(thread)
-                ai.antigem.data.files.AttachedFiles.moveCopies(application, thread, threadId)
             }
         },
     )
@@ -168,7 +169,7 @@ private suspend fun CodexSessionFacade.prepareTeamRoot(
         })
         val starting = runCatching {
             runtime.registerRoot(thread, AgentKind.CODEX, conversation.modelId, conversation.title, owned,
-                TeamRuntimeBinding(binding.runtime, workspace, cwd, profile, ::live), canDispatch = { true }) { text, mode ->
+                TeamRuntimeBinding(binding.runtime, workspace, cwd, profile, ::live), canDispatch = { true }, nativeOwner=TeamNativeOwner(profile,ProviderId.CODEX.wire,thread,binding.runtime.id,binding.generation.toString())) { text, mode ->
                 if (mode != TeamDeliveryMode.QUEUE || !live()) false
                 else {
                     val receipt = commands.nativeAction(key, "team_deliver", buildJsonObject {
@@ -177,7 +178,7 @@ private suspend fun CodexSessionFacade.prepareTeamRoot(
                         put("receiptId", "agclio-team-${UUID.nameUUIDFromBytes((thread + ':' + text).toByteArray())}")
                     }, headers, mayDispatch = ::live).getOrNull() as? JsonObject
                     val wake = (receipt?.get("wakeConfirmed") as? JsonPrimitive)?.booleanOrNull
-                    if (wake != null && live()) runtime.setWakeUnconfirmed(thread, !wake)
+                    if (wake != null && live()) runtime.setWakeUnconfirmed(thread,!wake,"codex")
                     (receipt?.get("accepted") as? JsonPrimitive)?.booleanOrNull == true
                 }
             }

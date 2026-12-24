@@ -119,6 +119,14 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 RunState::default()
             };
             apply(&key, SessionDelta::RunStateChanged { run_state });
+            let native_turn=params["turn"]["id"].as_str().or_else(||params["turnId"].as_str()).filter(|id|!id.is_empty());
+            let terminal=params["turn"]["status"].as_str().or_else(||params["status"].as_str()).and_then(|status|match status{"completed"=>Some("COMPLETED"),"failed"=>Some("FAILED"),"interrupted"|"cancelled"=>Some("CANCELLED"),_=>None});
+            if let (Some(turn),Some(status),Some((runtime,generation)))=(native_turn,terminal,owner){
+                let owns=|s:&SessionSnapshot|s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation);
+                let summary=store.inspect_snapshot(&key,|s|if owns(s){s.messages.iter().rev().find(|m|m.role=="assistant"&&!m.streaming&&m.turn_id.as_deref()==Some(turn)).map(|m|m.text.chars().take(4000).collect::<String>())}else{None}).flatten();
+                let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":status,"summary":summary,"runtimeId":runtime,"generation":generation_text});
+                let _=store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
+            }
             if store.inspect_snapshot(&key, |s| s.native_ext["compacting"] == true) == Some(true) {
                 apply(&key, SessionDelta::NativeExtPatched { patch: json!({"compacting": false}) });
             }

@@ -380,7 +380,7 @@ internal fun ChatViewModel.sendNow(
                     onAccepted = { acceptedId ->
                         if (store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
                         armMemory(acceptedId)
-                        rememberCopies(acceptedId, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
+                        uploadFolders.keys.removeAll(origin.attachmentIds)
                         finishDirectSubmission(origin.attachmentIds)
                         onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
                     },
@@ -409,7 +409,7 @@ internal fun ChatViewModel.sendNow(
                 paseoTurnBehavior = paseoTurnBehavior,
                 deliveryMode = deliveryMode,
                 onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
-                onAccepted = { acceptedId -> armMemory(acceptedId) },
+                onAccepted = { acceptedId -> uploadFolders.keys.removeAll(origin.attachmentIds); armMemory(acceptedId) },
             )
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
@@ -492,7 +492,7 @@ internal fun ChatViewModel.sendNow(
         markExplicitNativeUse(origin, memoryAgent)
         val receipt: (String) -> Unit = { acceptedId ->
             // A native first send without an App ID gets its owner only from the dispatch receipt.
-            if (chatId.isNullOrBlank()) rememberCopies(acceptedId, refs, origin, batchAttachments)
+            uploadFolders.keys.removeAll(origin.attachmentIds)
             accepted(acceptedId)
         }
         return if (this is ai.antigem.data.session.RustAgentChatBackend) {
@@ -562,8 +562,7 @@ internal fun ChatViewModel.sendNow(
                         ai.antigem.data.memory.AgentMemory.markRecall(acceptedId, scopedRecallStorage, memText)
                     }
                 }.getOrDefault(false)
-                if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
-                else recoverUnsent(chatId.orEmpty())
+                if (!ok) recoverUnsent(chatId.orEmpty())
             }
         }
         return SendMessageResult.SUBMITTED
@@ -620,8 +619,7 @@ internal fun ChatViewModel.sendNow(
                         }
                     }
                 }.getOrDefault(false)
-                if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
-                else recoverUnsent(chatId.orEmpty())
+                if (!ok) recoverUnsent(chatId.orEmpty())
             }
         }
         return SendMessageResult.SUBMITTED
@@ -638,7 +636,6 @@ internal fun ChatViewModel.sendNow(
         }
     }.getOrDefault(false)
     if (!dispatched) return SendMessageResult.REJECTED
-    rememberCopies(chatId, refs, origin, batchAttachments)
     return SendMessageResult.SUBMITTED
 }
 
@@ -647,27 +644,6 @@ internal fun ChatViewModel.sendNow(
 internal fun ChatViewModel.finishDirectSubmission(sentIds: Set<String>): SendMessageResult {
     _attachments.update { list -> list.filterNot { it.id in sentIds } }
     return SendMessageResult.SUBMITTED
-}
-
-/** The copies a sent message uses are kept under its chat (a new chat once it has its id), so deleting the chat deletes them. */
-
-private fun ChatViewModel.rememberCopies(
-    chatId: String?,
-    refs: List<ai.antigem.data.files.AttachedFiles.Ref>,
-    origin: SendOrigin,
-    attachments: List<ChatAttachment>
-) {
-    if (chatId.isNullOrBlank()) return
-    // sent: these copies now belong to the chat, not to chips that could still be removed
-    uploadFolders.keys.removeAll(origin.attachmentIds)
-    if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) } &&
-        attachments.none { !it.localUri.isNullOrBlank() }) return
-    val app = getApplication<Application>()
-    val refsSnapshot = refs.toList()
-    val attachmentsSnapshot = attachments.toList()
-    viewModelScope.launch(Dispatchers.IO) {
-        ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refsSnapshot, attachmentsSnapshot)
-    }
 }
 
 private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {

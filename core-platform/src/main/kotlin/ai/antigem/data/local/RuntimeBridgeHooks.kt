@@ -7,6 +7,10 @@ import android.content.Context
  * decoupling :core-platform from :app's RemoteServerManager and AgyBridgeService.
  */
 object RuntimeBridgeHooks {
+    data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
+    @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
+        throw java.io.IOException("Platform host capability is not registered")
+    }
     // Read-only native RPC probe. No OAuth tokens or credential files.
     data class AgyAuthObservation(val loggedIn: Boolean?, val accountIdentity: String?)
 

@@ -37,7 +37,7 @@ pub fn enqueue_message(
             m.recipient_session_id == recipient_session_id
                 && matches!(
                     m.status,
-                    MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching
+                    MailboxStatus::Queued | MailboxStatus::Held | MailboxStatus::Dispatching | MailboxStatus::Uncertain
                 )
         })
         .count();
@@ -112,12 +112,19 @@ pub fn resume_held_for_recipient(
     resumed
 }
 
+/// Record a native delivery already accepted by the existing caller. Never queue it again.
+pub fn record_delivered(mailbox: &mut Vec<MailboxMessage>, recipient_session_id: String, sender_session_id: String, mode: DeliveryMode, body: String, source_turn: Option<u32>, now_ms: u64) -> EnqueueResult {
+    let msg=MailboxMessage {message_id:next_message_id(now_ms),recipient_session_id,sender_session_id,requested_mode:mode,effective_mode:mode,body,status:MailboxStatus::Delivered,from_subscription:false,source_turn,created_at_ms:now_ms,updated_at_ms:now_ms};
+    mailbox.push(msg.clone()); prune_delivered(mailbox); EnqueueResult{message:msg,degraded_to_queue:false}
+}
+
 /// Two-phase claim: marks the oldest QUEUED message for `recipient_session_id` as DISPATCHING.
 pub fn claim_next_queued(
     mailbox: &mut [MailboxMessage],
     recipient_session_id: &str,
     now_ms: u64,
 ) -> Option<MailboxMessage> {
+    if mailbox.iter().any(|m|m.recipient_session_id==recipient_session_id && m.status==MailboxStatus::Dispatching){return None;}
     let msg = mailbox.iter_mut().find(|m| {
         m.recipient_session_id == recipient_session_id && m.status == MailboxStatus::Queued
     })?;
@@ -126,7 +133,7 @@ pub fn claim_next_queued(
     Some(msg.clone())
 }
 
-/// Acknowledge a DISPATCHING message as DELIVERED, or requeue it on transient transport failure.
+/// Acknowledge actual native acceptance, or preserve an unknown receipt without replay.
 pub fn resolve_dispatching(
     mailbox: &mut Vec<MailboxMessage>,
     message_id: &str,
@@ -140,7 +147,7 @@ pub fn resolve_dispatching(
     msg.status = if delivered {
         MailboxStatus::Delivered
     } else {
-        MailboxStatus::Queued
+        MailboxStatus::Uncertain
     };
     msg.updated_at_ms = now_ms;
     let out = msg.clone();

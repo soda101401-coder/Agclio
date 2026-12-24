@@ -45,6 +45,15 @@ pub fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &
 pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &SessionKey, ev: &Value, owner: Option<(&str, u64)>) {
     let scoped = ClaudeEventStore { store, owner };
     let store = &scoped;
+    if let Some((runtime,generation))=owner{
+        let native=&ev["_agclioTeamReceipt"];
+        if let Some(turn)=native["turnId"].as_str().filter(|id|!id.is_empty()) {
+            if matches!(native["status"].as_str(),Some("COMPLETED"|"FAILED"|"CANCELLED")){
+                let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":native["status"],"summary":native["summary"],"runtimeId":runtime,"generation":generation_text});
+                let _=store.store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|store.accepts(s)&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
+            }
+        }
+    }
     match ev["type"].as_str() {
         Some("stream_event") => project_stream_event(store, key, ev),
         Some("assistant") => project_assistant_message(store, key, ev),

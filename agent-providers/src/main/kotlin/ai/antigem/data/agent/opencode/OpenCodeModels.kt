@@ -86,9 +86,3 @@ object OpenCodeIds {
 }
 
 internal class OpenCodePromptHttpError(val status: Int, message: String) : IllegalStateException(message)
-
-internal data class OpenCodeTeamEvent(
-    val sessionId: String,
-    val type: String,
-    val data: JsonObject = JsonObject(emptyMap()),
-)

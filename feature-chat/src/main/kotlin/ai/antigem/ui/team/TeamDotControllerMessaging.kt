@@ -316,13 +316,6 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         if (members.size < 2) return
         val roomId = convStore.activeThreadId.value
         clearPendingAttachments(discardBlobs = false)
-        if (snapshotPayloads.isNotEmpty()) {
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    AttachedFiles.rememberCopies(appContext, roomId, AttachedFiles.refsOf(snapshotPayloads), snapshotPayloads)
-                }
-            }
-        }
         val user = TeamDotThreadItem.UserBubble(
             id = "user-${UUID.randomUUID()}",
             text = text,
@@ -354,13 +347,6 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         return
     }
     clearPendingAttachments(discardBlobs = false)
-    if (snapshotPayloads.isNotEmpty()) {
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                AttachedFiles.rememberCopies(appContext, threadId, AttachedFiles.refsOf(snapshotPayloads), snapshotPayloads)
-            }
-        }
-    }
     sendIsolatedSoloTurn(
         threadId = threadId,
         activeCoordinator = activeCoordinator,
@@ -518,6 +504,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
                         convStore.bindBackendConversation(threadId, sessionId)
                     },
+                    onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
                     onText = { raw ->
                         val cleaned = if (scheduling != null && isDotScheduleReply(raw, streaming = true)) {
                             ""

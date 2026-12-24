@@ -25,7 +25,8 @@ object RustClaudeRuntime {
     private val controlGate = Mutex()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
     private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
-    private var nativeLogin: Triple<String, String, String>? = null
+    private data class LoginOwner(val id: String, val hostGeneration: String, val runtimeId: String, val profile: String)
+    private var nativeLogin: LoginOwner? = null
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
@@ -80,9 +81,11 @@ object RustClaudeRuntime {
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, runtime.homePath)
         else File(runtime.homePath).canonicalFile
 
-    private fun claudeConfigDir(context: Context, runtime: RuntimeEnvironment): File {
-        AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.CLAUDE)
-        return AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE).canonicalFile
+    private fun claudeConfigDir(context: Context, runtime: RuntimeEnvironment,
+        profile: String = AgentPersistentStorage.configuredProfile(context)): File {
+        check(AgentPersistentStorage.configuredProfile(context) == profile) { "Claude storage profile changed; refresh." }
+        AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.CLAUDE, profile)
+        return AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE, profile).canonicalFile
     }
 
     private fun guestClaudeConfigDir(context: Context, runtime: RuntimeEnvironment): String =
@@ -188,7 +191,7 @@ object RustClaudeRuntime {
      * of its previous manager. Reconnect never invokes this operation.
      * Returns true only when a new native generation was bound.
      */
-    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean, expectedProfile: String? = null, expectedRuntimeId: String? = null): Boolean {
+    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean, expectedProfile: String? = null, expectedRuntimeId: String? = null, trustedTeamMcpConfig: JSONObject? = null): Boolean {
         if (AuthPreferences.isRemoteEndpoint()) return false
         val context = checkNotNull(app) { "Claude local runtime is not initialized" }
         fun checkProfile() {
@@ -251,7 +254,7 @@ object RustClaudeRuntime {
                 check(marker(context, id, runtime)?.isDirectory == true) { "Rust 所有权标记未确认。" }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context, runtime.id) != null)
                 checkProfile()
-                bindClaimedLocked(context, runtime, host, id, options)
+                bindClaimedLocked(context, runtime, host, id, options, trustedTeamMcpConfig)
                 true
             }
         }
@@ -280,7 +283,7 @@ object RustClaudeRuntime {
             .also { check(it.isCurrent()) { "Rust Claude binding changed; explicit recovery required." } }
     }
 
-    private fun bindClaimedLocked(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session, id: String, options: JSONObject): RustClaudeSessionBinding {
+    private fun bindClaimedLocked(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session, id: String, options: JSONObject, trustedTeamMcpConfig: JSONObject?): RustClaudeSessionBinding {
         check(marker(context, id, runtime)?.isDirectory == true)
         check(LocalServerManager.isCurrentRustHost(host))
         val linux = runtime as? RuntimeEnvironment.IndependentLinux
@@ -336,6 +339,7 @@ object RustClaudeRuntime {
             options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
                 ?.let { plan.put(key, it) }
         }
+        trustedTeamMcpConfig?.let { plan.put("mcp_config", it) }
         options.optJSONArray("disallowed_tools")?.takeIf { it.length() > 0 }?.let { plan.put("disallowed_tools", it) }
         if (options.optBoolean("disable_slash_commands", false)) {
             plan.put("disable_slash_commands", true)
@@ -367,10 +371,10 @@ object RustClaudeRuntime {
                     .map { it.key to it.value }
                 val host = LocalServerManager.localHostForCleanup()
                 if (host != null) {
-                    nativeLogin?.takeIf { it.second == host.generation &&
-                        (runtimeId == null || it.third == runtimeId) }?.let { login ->
+                    nativeLogin?.takeIf { it.hostGeneration == host.generation &&
+                        (runtimeId == null || it.runtimeId == runtimeId) }?.let { login ->
                         runCatching {
-                            val path = "/api/local/claude/control/login/" + login.first
+                            val path = "/api/local/claude/control/login/" + login.id
                             if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
                                 host.call(path + "/cancel", JSONObject())
                         }
@@ -490,24 +494,30 @@ object RustClaudeRuntime {
      * Existing management pages use the existing Rust control/storage routes.
      * Null means the local Rust runtime is not selected, never a failed write.
      */
-    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject(), targetRuntimeId: String? = null): String? =
-        manageResult(operation, cwd, args, targetRuntimeId, JSONObject::toString)
+    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject(), targetRuntimeId: String? = null, expectedProfile: String? = null): String? =
+        manageResult(operation, cwd, args, targetRuntimeId, expectedProfile, JSONObject::toString)
 
     private suspend fun <T> manageResult(
         operation: String,
         cwd: String? = null,
         args: JSONObject = JSONObject(),
         targetRuntimeId: String? = null,
+        expectedProfile: String? = null,
         resultOf: (JSONObject) -> T,
     ): T? =
         withContext(Dispatchers.IO) {
             val context = app ?: return@withContext null
             if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+            val profile = AgentPersistentStorage.configuredProfile(context)
+            check(expectedProfile == null || expectedProfile == profile) { "Claude storage profile changed; refresh." }
+            fun checkProfile() = check(AgentPersistentStorage.configuredProfile(context) == profile) { "Claude storage profile changed; refresh." }
             val sessionOperation = operation in setOf("offline-history", "rename", "delete", "fork", "rewind", "archive")
             val origin = if (sessionOperation) sessionRuntime(context, args.getString("id"))
                 ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
                 else selected(context, targetRuntimeId) ?: error("Claude 运行环境不可用。")
+            check(targetRuntimeId == null || targetRuntimeId == origin.id) { "Claude session runtime changed; refresh." }
             gate.withLock {
+                checkProfile()
                 val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
                 check(selected(context, runtime.id)?.identity == runtime.identity) { "Claude 运行环境不可用。" }
                 val linux = runtime as? RuntimeEnvironment.IndependentLinux
@@ -516,7 +526,8 @@ object RustClaudeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 check(LocalServerManager.isCurrentRustHost(host))
                 val home = hostHome(context, runtime)
-                val config = claudeConfigDir(context, runtime)
+                checkProfile()
+                val config = claudeConfigDir(context, runtime, profile)
                 check(config.isDirectory || config.mkdirs())
                 check(config.canonicalFile == config.absoluteFile)
                 val configBody = JSONObject().put("config_dir", config.absolutePath)
@@ -528,19 +539,22 @@ object RustClaudeRuntime {
                 fun plan(): JSONObject {
                     val dir = if (cwd.isNullOrBlank()) home else workspace()
                     if (linux != null) return RustClaudeLinux.launch(context, linux,
-                        guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath))
+                        guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath), profile)
                     return RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
-                        listOf(termuxClaudeExecutable(context)), dir.absolutePath)))
+                        listOf(termuxClaudeExecutable(context)), dir.absolutePath,
+                        AgentPersistentStorage.guestAgentEnvironment(context, runtime, profile), storageProfile = profile)))
                 }
                 fun control(path: String, timeout: Long, wrap: (JSONObject) -> JSONObject = { it }): JSONObject {
+                    checkProfile()
                     val launch = plan()
+                    checkProfile()
                     return RustClaudeLinux.management(context, runtime, host, launch) { native ->
                         host.call(path, wrap(native), timeout)
                     }
                 }
                 fun remember(key: String, value: JSONObject): JSONObject =
-                    value.also { revisions[runtime.identity.id + ":" + key] = host.generation to it }
-                fun prior(key: String): JSONObject = revisions[runtime.identity.id + ":" + key]?.takeIf { it.first == host.generation }?.second
+                    value.also { revisions[profile + ":" + runtime.identity.id + ":" + key] = host.generation to it }
+                fun prior(key: String): JSONObject = revisions[profile + ":" + runtime.identity.id + ":" + key]?.takeIf { it.first == host.generation }?.second
                     ?: error("配置版本已变化，请重新加载后保存。")
                 fun patch(old: JSONObject, next: JSONObject): JSONObject {
                     val out = JSONObject()
@@ -572,13 +586,13 @@ object RustClaudeRuntime {
                         control("/api/local/claude/control/login", 110) { JSONObject().put("method", method).put("plan", it) }
                             .also { result ->
                                 val id = result.getJSONObject("login").getString("login_id")
-                                nativeLogin = Triple(id, host.generation, runtime.identity.id)
+                                nativeLogin = LoginOwner(id, host.generation, runtime.identity.id, profile)
                             }
                     }
                     "login-state", "login-code", "login-cancel" -> {
                         val id = args.getString("id")
                         require(id.toLongOrNull()?.let { it > 0 } == true)
-                        check(nativeLogin == Triple(id, host.generation, runtime.identity.id)) { "Claude 登录会话已失效，请重新登录。" }
+                        check(nativeLogin == LoginOwner(id, host.generation, runtime.identity.id, profile)) { "Claude 登录会话已失效，请重新登录。" }
                         val path = "/api/local/claude/control/login/" + id
                         when (operation) {
                             "login-state" -> host.call(path)
@@ -586,7 +600,16 @@ object RustClaudeRuntime {
                             else -> host.call(path + "/cancel", JSONObject()).also { nativeLogin = null }
                         }
                     }
-                    "logout" -> control("/api/local/claude/control/logout", 40)
+                    "logout" -> {
+                        nativeLogin?.takeIf { it.hostGeneration == host.generation &&
+                            (it.runtimeId != runtime.id || it.profile != profile) }?.let { other ->
+                            val state = host.call("/api/local/claude/control/login/" + other.id)
+                                .getJSONObject("login").getString("state")
+                            check(state != "pending") { "Another Claude profile has a pending login." }
+                            nativeLogin = null
+                        }
+                        control("/api/local/claude/control/logout", 40)
+                    }
                     "sandbox" -> JSONObject().put("success", true)
                         .put("enabled", false).put("available", false).put("verified", false)
                         .put("reason", "Android 本地运行使用应用权限边界，不启动 CLI 嵌套沙箱。")
@@ -761,6 +784,7 @@ object RustClaudeRuntime {
                     else -> error("Unknown Claude management operation")
                 }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context, runtime.id)?.identity == runtime.identity)
+                checkProfile()
                 resultOf(result)
                 } finally { use?.close() }
             }
@@ -772,10 +796,12 @@ object RustClaudeRuntime {
      * retried on Go. All calls use the authenticated current host.
      */
     suspend fun read(operation: String, cwd: String? = null, sessionId: String? = null,
-        targetRuntimeId: String? = null): String? = withContext(Dispatchers.IO) {
+        targetRuntimeId: String? = null, expectedProfile: String? = null): String? = withContext(Dispatchers.IO) {
         require(operation in setOf("status", "info", "usage", "mcp", "settings"))
         val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        val profile = AgentPersistentStorage.configuredProfile(context)
+        check(expectedProfile == null || expectedProfile == profile) { "Claude storage profile changed; refresh." }
         val origin = if (sessionId != null) sessionRuntime(context, sessionId)
             ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
             else selected(context, targetRuntimeId) ?: return@withContext null
@@ -785,19 +811,32 @@ object RustClaudeRuntime {
         controlGate.withLock {
             val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
             fun stillRuntime(): Boolean =
-                selected(context, if (sessionId != null || targetRuntimeId != null) origin.id else null)?.identity == runtime.identity
+                AgentPersistentStorage.configuredProfile(context) == profile && selected(context, if (sessionId != null || targetRuntimeId != null) origin.id else null)?.identity == runtime.identity
+            check(stillRuntime())
+            suspend fun scopedArgv(argv: List<String>, timeoutSeconds: Long,
+                workingDir: String = runtime.homePath, environment: Map<String, String> = emptyMap()): LocalCommandResult {
+                check(stillRuntime())
+                val started = System.nanoTime()
+                val execution = runtime.start(RuntimeLaunchRequest(argv, workingDir, environment,
+                    redirectErrorStream = true, storageProfile = profile))
+                return collectRuntimeCommand(execution, started, timeoutSeconds, trimOutput = true) {}
+            }
             if (runtime is RuntimeEnvironment.IndependentLinux) {
                 if (operation != "status") {
                     val use = LinuxEnvironmentLease.use(context, runtime.distro)
                     try {
                         val host = LocalServerManager.ensureRustHost(context)
-                        val config = claudeConfigDir(context, runtime)
+                        val config = claudeConfigDir(context, runtime, profile)
                         check(config.isDirectory || config.mkdirs())
                         check(config.canonicalFile == config.absoluteFile)
-                        if (operation == "settings") return@withLock host.call("/api/local/claude/control/settings/read",
-                            JSONObject().put("config_dir", config.absolutePath)).toString()
+                        if (operation == "settings") {
+                            val result = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))
+                            check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
+                            return@withLock result.toString()
+                        }
                         val guestCwd = guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath)
-                        val plan = RustClaudeLinux.launch(context, runtime, guestCwd)
+                        val plan = RustClaudeLinux.launch(context, runtime, guestCwd, profile)
+                        check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
                         val result = RustClaudeLinux.management(context, runtime, host, plan) {
                             host.call("/api/local/claude/control/query/$operation", it, 110)
                         }
@@ -811,11 +850,12 @@ object RustClaudeRuntime {
                     } finally { use.close() }
                 }
                 val executable = try { RustClaudeLinux.executable(runtime) } catch (_: java.io.IOException) {
+                    check(stillRuntime())
                     return@withLock JSONObject().put("success", true).put("installed", false).toString()
                 }
                 val (version, auth) = coroutineScope {
-                    val versionDeferred = async { runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 15) }
-                    val authDeferred = async { runtime.executeArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20) }
+                    val versionDeferred = async { scopedArgv(listOf(executable, "--version"), timeoutSeconds = 15) }
+                    val authDeferred = async { scopedArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20) }
                     versionDeferred.await() to authDeferred.await()
                 }
                 check(version.exitCode == 0) { "Claude version probe failed." }
@@ -831,7 +871,7 @@ object RustClaudeRuntime {
                     LocalServerManager.isCurrentRustHost(host)) { "Claude runtime or host changed; refresh." }
             }
             stillSelected()
-            val config = claudeConfigDir(context, runtime)
+            val config = claudeConfigDir(context, runtime, profile)
             fun settings(): JSONObject {
                 if (!config.exists()) return JSONObject().put("success", true)
                     .put("settings", JSONObject()).put("path", File(config, "settings.json").absolutePath)
@@ -854,7 +894,8 @@ object RustClaudeRuntime {
                 path.canonicalFile
             }
             val configured = termuxClaudeExecutable(context)
-            val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+            val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults() +
+                AgentPersistentStorage.guestAgentEnvironment(context, runtime, profile)
             val executable = try {
                 TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
             } catch (e: java.io.IOException) {
@@ -866,11 +907,11 @@ object RustClaudeRuntime {
             val result = if (operation == "status") {
                 val (version, auth) = coroutineScope {
                     val versionDeferred = async {
-                        runtime.executeArgv(listOf(executable.absolutePath, "--version"),
+                        scopedArgv(listOf(executable.absolutePath, "--version"),
                             timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
                     }
                     val authDeferred = async {
-                        runtime.executeArgv(listOf(executable.absolutePath, "auth", "status"),
+                        scopedArgv(listOf(executable.absolutePath, "auth", "status"),
                             timeoutSeconds = 20, workingDir = directory.absolutePath, environment = environment)
                     }
                     versionDeferred.await() to authDeferred.await()
@@ -882,7 +923,8 @@ object RustClaudeRuntime {
                     .put("bin_path", executable.absolutePath)
             } else {
                 val plan = RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
-                    listOf(executable.absolutePath), directory.absolutePath, environment)))
+                    listOf(executable.absolutePath), directory.absolutePath, environment, storageProfile = profile)))
+                stillSelected()
                 RustClaudeLinux.management(context, runtime, host, plan) {
                     host.call("/api/local/claude/control/query/$operation", it, 110)
                 }.apply {
