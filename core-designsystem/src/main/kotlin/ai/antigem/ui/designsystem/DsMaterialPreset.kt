@@ -30,7 +30,7 @@ object DsMaterialPreset {
     const val minSurfaceAlpha: Float = 0.40f
 
     /** FROSTED user cardTransparency clamp bounds. */
-    val frostedTintMin = DsMaterialAlphaTier(dark = 0.40f, light = 0.64f)
+    val frostedTintMin = DsMaterialAlphaTier(dark = 0.56f, light = 0.72f)
     val frostedTintMax = DsMaterialAlphaTier(dark = 0.94f, light = 0.96f)
 
     /** LIQUID_GLASS fixed optical tint alphas (independent of hidden FROSTED sliders). */

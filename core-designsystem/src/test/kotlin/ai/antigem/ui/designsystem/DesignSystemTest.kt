@@ -304,9 +304,11 @@ class DesignSystemTest {
         val liquidDark = dsLiquidOpticalRimSpec(isDark = true)
         val liquidLight = dsLiquidOpticalRimSpec(isDark = false)
 
-        // Frosted backdrop saturation boost and OLED dark graphite lift
-        assertTrue(frostedDark.backdropSaturation > 1.25f)
-        assertTrue(frostedLight.backdropSaturation > 1.15f)
+        // Calibrated milky frosted backdrop: restrained ambient saturation, high veil opacity, OLED graphite lift
+        assertTrue(frostedDark.backdropSaturation in 1.04f..1.16f)
+        assertTrue(frostedLight.backdropSaturation in 1.04f..1.14f)
+        assertTrue(frostedDark.veilAlphaScale >= 0.88f)
+        assertTrue(frostedLight.veilAlphaScale >= 0.92f)
         assertTrue(frostedDark.graphiteLiftAlpha > 0f)
         assertEquals(0f, frostedLight.graphiteLiftAlpha, 0.0001f)
 

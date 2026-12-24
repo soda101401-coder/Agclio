@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.internal.InverseLayerScope
 
@@ -79,9 +81,33 @@ class LayerBackdrop internal constructor(
         ) {
             val source = layerCoordinates?.takeIf { it.isAttached } ?: return
             val target = coordinates?.takeIf { it.isAttached } ?: return
-            val offset = source.screenToLocal(target.localToScreen(Offset.Zero))
+            val originOnScreen = target.localToScreen(Offset.Zero)
+            val offset = source.screenToLocal(originOnScreen)
             if (!offset.x.isFinite() || !offset.y.isFinite()) return
-            withTransform({ translate(-offset.x, -offset.y) }) { drawLayer(graphicsLayer) }
+
+            var invScaleX = 1f
+            var invScaleY = 1f
+            val targetW = target.size.width.toFloat()
+            val targetH = target.size.height.toFloat()
+            if (targetW > 1f && targetH > 1f) {
+                val endXOnScreen = target.localToScreen(Offset(targetW, 0f))
+                val endYOnScreen = target.localToScreen(Offset(0f, targetH))
+                val sx = (endXOnScreen.x - originOnScreen.x) / targetW
+                val sy = (endYOnScreen.y - originOnScreen.y) / targetH
+                if (sx.isFinite() && sx > 0.05f && abs(sx - 1f) > 0.002f) invScaleX = 1f / sx
+                if (sy.isFinite() && sy > 0.05f && abs(sy - 1f) > 0.002f) invScaleY = 1f / sy
+            }
+
+            val snappedX = offset.x.roundToInt().toFloat()
+            val snappedY = offset.y.roundToInt().toFloat()
+            withTransform({
+                if (invScaleX != 1f || invScaleY != 1f) {
+                    scale(invScaleX, invScaleY, pivot = Offset.Zero)
+                }
+                translate(-snappedX, -snappedY)
+            }) {
+                drawLayer(graphicsLayer)
+            }
         }
     }
 
