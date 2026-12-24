@@ -125,7 +125,7 @@ fun ChatHistoryDrawer(
     onDismissExit: () -> Unit = {},
     onInlineApprove: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
-    onStopConversation: ((String) -> Unit)? = null,
+    prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null,
     onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
 ) {
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
@@ -309,7 +309,7 @@ fun ChatHistoryDrawer(
             isNeedsYou = isNeedsYou,
             onInlineApprove = onInlineApprove,
             onInlineDeny = onInlineDeny,
-            onStopConversation = onStopConversation,
+            prepareStopConversation = prepareStopConversation,
         )
     }
     val reducedMotionForTransition = AgclioDesign.reducedMotion

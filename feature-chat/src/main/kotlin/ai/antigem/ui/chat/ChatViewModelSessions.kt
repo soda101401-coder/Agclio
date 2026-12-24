@@ -17,6 +17,21 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import ai.antigem.ui.chat.ChatViewModel.*
 
+/** Capture the selected row's actual provider and route before its menu closes. */
+internal fun ChatViewModel.prepareHistoryStop(conversation: Conversation): (() -> Unit)? {
+    if (dotIsolatedRegistry.isIsolated(conversation)) return null
+    val backend = backendRegistry.rustBackendFor(conversation) ?: return null
+    return backend.prepareHistoryStop(conversation) {
+        if (dotIsolatedRegistry.isIsolated(conversation)) false
+        else {
+            if (conversation.acpProvider != null && !conversation.paseo) {
+                cancelPendingAcpFirstSend(conversationId = conversation.id)
+            }
+            true
+        }
+    }
+}
+
 internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversation?): Boolean =
     conversation?.acpProvider != null ||
         (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())

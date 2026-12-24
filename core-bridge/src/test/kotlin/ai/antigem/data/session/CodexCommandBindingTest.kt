@@ -50,6 +50,20 @@ class CodexCommandBindingTest {
         assertEquals(0, sends)
     }
 
+    @Test fun historyCancelChecksItsProfileAfterAuthorization() = runBlocking {
+        var profile = "A"
+        var sends = 0
+        val client = AgclioSessionClient(
+            baseUrlProvider = { "https://bridge.invalid" },
+            requestAuthorizer = { request -> profile = "B"; request },
+            httpClient = fixture { sends++ },
+        )
+        val key = SessionKey("A", ProviderId.AGY, "same-id")
+        val error = client.cancelTurn(key, mayDispatch = { profile == key.profile }).exceptionOrNull() as SessionCommandFailure
+        assertEquals("notDispatched", error.outcome)
+        assertEquals(0, sends)
+    }
+
     private fun fixture(observe: (okhttp3.Request) -> Unit) = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val request = chain.request()

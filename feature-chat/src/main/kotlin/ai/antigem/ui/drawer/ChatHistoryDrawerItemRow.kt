@@ -115,7 +115,7 @@ internal fun ChatHistoryItemRow(
     isNeedsYou: Boolean = conv.awaitingApproval || conv.waitingStepCount > 0,
     onInlineApprove: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
-    onStopConversation: ((String) -> Unit)? = null
+    prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null
 ) {
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var menuMounted by remember(conv.id) { mutableStateOf(false) }
@@ -394,7 +394,7 @@ internal fun ChatHistoryItemRow(
                         onHandoffConversation(conv)
                     }
                 )
-                if ((isActivelyRunning || conv.isRunning) && onStopConversation != null) {
+                if ((isActivelyRunning || conv.isRunning) && prepareStopConversation != null) {
                     DsActionItem(
                         destructive = true,
                         text = { Text(stringResource(R.string.local_automations_stop)) },
@@ -405,7 +405,10 @@ internal fun ChatHistoryItemRow(
                                 modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
-                        onClick = dismissThen { onStopConversation(conv.id) }
+                        onClick = {
+                            val action = prepareStopConversation(conv)
+                            dismissThen { action?.invoke() }()
+                        }
                     )
                 }
                 val supportsMarkUnread = conv.agent == ai.antigem.domain.model.AgentKind.DSH ||

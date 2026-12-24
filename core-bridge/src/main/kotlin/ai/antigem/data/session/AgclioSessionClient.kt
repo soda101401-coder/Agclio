@@ -247,14 +247,16 @@ class AgclioSessionClient(
     suspend fun cancelTurn(
         key: SessionKey,
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
+            if (!mayDispatch()) throw SessionCommandFailure("The session runtime changed before dispatch", "notDispatched")
             val body = buildJsonObject {
                 put("command", "cancel")
                 put("provider", key.provider.wire)
                 put("conversationId", key.conversationId)
             }
-            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
         }
     }
 

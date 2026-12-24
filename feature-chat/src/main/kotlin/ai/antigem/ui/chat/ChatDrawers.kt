@@ -301,7 +301,7 @@ internal fun ChatHistoryDrawerHost(
                         }
                     }
                 },
-                onStopConversation = viewModel::stopConversationFromNotification,
+                prepareStopConversation = viewModel::prepareHistoryStop,
                 onTogglePinConversation = { id, pinned ->
                     ai.antigem.data.preferences.PinnedChats.setPinned(id, pinned)
                     val target = conversations.firstOrNull { it.id == id }

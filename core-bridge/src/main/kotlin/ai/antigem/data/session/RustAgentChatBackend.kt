@@ -672,6 +672,27 @@ class RustAgentChatBackend(
         }
     }
 
+    /** Bind a history-row command to its catalog or focused route, not the later focus. */
+    fun prepareHistoryStop(conversation: Conversation, beforeDispatch: () -> Boolean): (() -> Unit)? {
+        if (conversation.toProviderId() != provider || conversation.id.isBlank()) return null
+        val route = catalogRoute?.takeIf {
+            isCurrentRoute(it) && conversations.value.any { row -> row === conversation }
+        } ?: focus?.takeIf {
+            isCurrentFocus(it) && it.key.conversationId == conversation.id &&
+                currentConversation.value === conversation
+        }?.route ?: return null
+        val key = SessionKey(route.profile, provider, conversation.id)
+        return {
+            if (isCurrentRoute(route)) {
+                scope.launch {
+                    if (isCurrentRoute(route) && beforeDispatch()) {
+                        client.cancelTurn(key, extraHeadersProvider(), mayDispatch = { isCurrentRoute(route) })
+                    }
+                }
+            }
+        }
+    }
+
     fun cancelToolCall(toolCallId: String) {
         if (provider != ProviderId.ACP || toolCallId.isBlank()) return
         val key = activeKey ?: return
