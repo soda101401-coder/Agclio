@@ -87,24 +87,11 @@ private fun boundTokenObservations(
         AgentBackendRegistry.Owner.ACP -> {
             val rustAcpUsage = registry.rustHub?.backend(ProviderId.ACP)?.sessionUsage
                 ?: kotlinx.coroutines.flow.flowOf(ai.antigem.domain.model.SessionUsageSummary.EMPTY)
-            combine(rustAcpUsage, registry.acp.sessions) { rustUsage, sessions ->
-                val session = sessions[conversation.id]
-                val providerId = conversation.acpProvider?.takeIf { it.isNotBlank() }
-                    ?: session?.transcript?.provider?.id
-                    ?: "acp"
-                if (rustUsage.hasAnyData && rustUsage.conversationId == conversation.id) {
-                    val runtimeId = session?.transcript?.runtimeId?.takeIf { it.isNotBlank() }
-                        ?: RuntimeEnvironments.current(context).id
-                    sample("acp:$providerId", runtimeId, session?.transcript?.accountIdentity, rustUsage)
-                } else if (session != null) {
-                    val transcript = session.transcript
-                    if (transcript.conversation.id != conversation.id ||
-                        transcript.conversation.sessionId != conversation.sessionId ||
-                        transcript.provider.id != conversation.acpProvider
-                    ) null
-                    else sample("acp:${transcript.provider.id}", transcript.runtimeId, transcript.accountIdentity, session.sessionUsageSnapshot())
-                } else null
-            }.filterNotNull()
+            rustAcpUsage.mapNotNull { rustUsage ->
+                if (!rustUsage.hasAnyData || rustUsage.conversationId != conversation.id) return@mapNotNull null
+                val providerId = conversation.acpProvider?.takeIf { it.isNotBlank() } ?: "acp"
+                sample("acp:$providerId", RuntimeEnvironments.current(context).id, null, rustUsage)
+            }
         }
         AgentBackendRegistry.Owner.NATIVE -> {
             val backend = registry.backendOf(conversation.agent)

@@ -100,14 +100,7 @@ internal fun AcpProviderDetailPage(
         add(installLabel)
     }.joinToString(" · ")
 
-    val sessions by backend.sessions.collectAsStateWithLifecycle()
-    val init = remember(sessions, provider.id) {
-        sessions.values
-            .filter { it.transcript.provider.id == provider.id }
-            .sortedByDescending { it.connected }
-            .firstNotNullOfOrNull { it.transcript.initialization }
-    }
-    val capabilitySummary = formatAcpCapabilitiesSummary(init)
+    val capabilitySummary = formatAcpCapabilitiesSummary(null)
     val nativeInteractiveCmd = remember(provider.id, provider.registryId, provider.command) {
         acpNativeInteractiveCommand(provider)
     }

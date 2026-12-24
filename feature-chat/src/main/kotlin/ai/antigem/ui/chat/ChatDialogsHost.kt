@@ -667,21 +667,15 @@ internal fun ChatWorkspacePicker(
     }
     val anyCloudSelected = chatCloudId != null || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
-    val activeAcpSession by viewModel.activeAcp.collectAsStateWithLifecycle()
-    val acpSession = currentConv?.id?.let { id ->
-        activeAcpSession?.takeIf { it.transcript.conversation.id == id }
-    }
     val editable = viewModel.canChangeChatWorkspace(currentConv)
-    val allowNoWorkspace = !isAcp || acpSession?.transcript?.provider?.directory.isNullOrBlank()
+    val allowNoWorkspace = true
     val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
     // Keep editor state inside the picker so opening it never dismisses its owner.
-    val directoryConversation = acpSession?.transcript?.conversation ?: currentConv
+    val directoryConversation = currentConv
     val workingDirectoryContent: (@Composable () -> Unit)? =
-        if (directoryConversation != null && viewModel.canChangeWorkingDirectory(directoryConversation) &&
-            (!isAcp || acpSession != null)
-        ) {
+        if (directoryConversation != null && viewModel.canChangeWorkingDirectory(directoryConversation) && !isAcp) {
             {
                 WorkingDirectoryEditor(
                     conversation = directoryConversation,

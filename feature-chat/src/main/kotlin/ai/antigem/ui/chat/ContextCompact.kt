@@ -96,7 +96,7 @@ internal fun ChatViewModel.currentCompact(): ContextCompact? {
         busy = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value ||
             activeContextState.value.isCompacting || attachments.value.isNotEmpty() || isUploadingAttachment.value,
         controls = if (conv.acpProvider != null) acpBackend.controls(conv.id) else null,
-        acp = acpBackend.sessions.value[conv.id], hubScope = hubScope)
+        hubScope = hubScope)
 }
 
 internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null): Boolean {
@@ -115,7 +115,7 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubm
     // Dedicated action: do not consume a draft, expand a shortcut, or attach staged files/history.
     val accepted = runCatching {
         if (target.provider != null) {
-            acpBackend.requestContextCompaction(target.id, target.session) { declined() }
+            declined()
         } else if (target.hubScope != null) {
             agyBackend.requestContextCompaction(target.hubScope) { declined() }
         } else {

@@ -301,7 +301,6 @@ internal fun rememberChatAgentStatuses(
     val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
     val observedAgyAcpAccount by viewModel.observedAgyAcpAccount.collectAsStateWithLifecycle()
-    val focusedAgyAcpAccount by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
     val agyAcpLoginUrl by viewModel.observedAgyAcpLoginUrl.collectAsStateWithLifecycle()
     var agyAcpSigningIn by remember { mutableStateOf(false) }
     val agyAcpLoginScope = rememberCoroutineScope()
@@ -326,13 +325,9 @@ internal fun rememberChatAgentStatuses(
         }
     }
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
-    val agyAcpSessionAccount = focusedAgyAcpAccount?.takeIf { isAgyAcpChat && it.first == currentConv?.id }
-    val agyAcpSessionRuntimeId = agyAcpSessionAccount?.second
-    val agyAcpAccount = if (isAgyAcpChat) {
-        agyAcpSessionAccount?.third
-            ?: observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpSessionRuntimeId }
-    } else observedAgyAcpAccount?.takeIf { it.runtimeId == runtimeSelection.id }
-    LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
+    val agyAcpAccount = if (isAgyAcpChat) null
+        else observedAgyAcpAccount?.takeIf { it.runtimeId == runtimeSelection.id }
+    LaunchedEffect(currentConv?.id, agyAcpAccount?.email) {
         onResetNativeChildren()
     }
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
@@ -363,8 +358,7 @@ internal fun rememberChatAgentStatuses(
         if (isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))) {
             val missing = rememberMissingAgyCli(
                 runtimeSelection,
-                enabled = isVisible && agyAcpMode && (isAgyAcpChat || mode.isAgy) &&
-                    (!isAgyAcpChat || agyAcpSessionRuntimeId == runtimeSelection.id) &&
+                enabled = isVisible && agyAcpMode && mode.isAgy && !isAgyAcpChat &&
                     agyAcpAccount?.verifiedSession != true && !agyAcpSigningIn,
             )
             if (missing) AgentStatusEntry(
@@ -471,7 +465,7 @@ internal fun rememberChatAgentStatuses(
     val isLocalRuntimeMissing = !AuthPreferences.isRemoteEndpoint() &&
         currentConv?.isCloud != true &&
         !mode.isPaseo &&
-        !(isAgyAcpChat && agyAcpSessionRuntimeId == null) &&
+        !isAgyAcpChat &&
         !runtimeSelection.isInstalled
     val openDshAccountSettings = {
         onOpenSettings(ChatSettingsRequest(
@@ -545,7 +539,6 @@ internal fun rememberChatAgentStatuses(
         mode.isCodex && codexOwner != null && !codexInSelectedRuntime -> codexSessionEntry
         mode.isOpenCode && currentConv?.id?.let(viewModel::openCodeNativeRuntimeId)?.let { it != runtimeSelection.id } == true -> openCodeEntry
         claudeForeignRuntime -> claudeSessionEntry
-        isAgyAcpChat && agyAcpSessionRuntimeId != null && agyAcpSessionRuntimeId != runtimeSelection.id -> agyEntry
         else -> null
     }
     val ownerSetup = foreignEntry?.takeIf { it.requiresSetup || isLocalRuntimeMissing }?.copy(
@@ -576,7 +569,7 @@ internal fun rememberChatAgentStatuses(
         agyNotInstalled = agyNotInstalled,
         agyAuthInfo = agyAuthInfo,
         observedAgyAcpAccount = observedAgyAcpAccount,
-        agyAcpSessionRuntimeId = agyAcpSessionRuntimeId,
+        agyAcpSessionRuntimeId = null,
         agyAcpAccount = agyAcpAccount,
         agyHubEntry = agyHubEntry,
         agyEntry = agyEntry,

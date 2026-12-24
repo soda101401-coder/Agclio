@@ -29,9 +29,8 @@ import ai.antigem.ui.chat.ChatViewModel.*
 internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
     combine(
         backendRegistry.nativeRunStates(),
-        acpRunSnapshots,
         dshBackend.pendingInteractions,
-    ) { native, acp, dshPending ->
+    ) { native, dshPending ->
         buildMap {
             native.forEach { snapshot ->
                 if (snapshot.conversationId.isNotBlank() ||
@@ -39,7 +38,6 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
                 ) put(snapshot.conversationId, snapshot)
             }
             dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
-            acp.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -71,10 +69,7 @@ internal fun ChatViewModel.focusedAcpHistoryMessages(
 ): List<ChatMessage>? {
     if (conversation?.acpProvider == null) return null
     if (routedMessages.firstOrNull()?.conversationId == conversation.id) return routedMessages
-    val rustMessages = rustAcpBackend.messages.value.takeIf { it.firstOrNull()?.conversationId == conversation.id }
-    if (rustMessages != null) return rustMessages
-    val transcript = acpBackend.sessions.value[conversation.id]?.transcript?.takeIf { it.hasHistory } ?: return null
-    return transcript.messages
+    return rustAcpBackend.messages.value.takeIf { it.firstOrNull()?.conversationId == conversation.id }
 }
 
 internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = combine(

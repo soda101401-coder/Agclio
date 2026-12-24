@@ -162,8 +162,7 @@ internal fun ChatComposerModelControls(
             }
         }
     }
-    val chatControlQuota = if (hasBackendControls && state.showModelQuota)
-        viewModel.activeChatQuota.collectAsStateWithLifecycle().value else null
+    val chatControlQuota: AgentQuotaStatus? = null
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent

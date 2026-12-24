@@ -221,17 +221,6 @@ internal fun ChatComposerArea(
             if (picked.id != activeQuickModelId) viewModel.selectModelForConversation(currentConv?.id, picked.id)
         }
     }
-    val acpComposer = if (currentConv?.acpProvider != null) key(currentConv.id) {
-        val id = currentConv.id
-        val focused = remember(viewModel, id) {
-            viewModel.activeAcp.map { session ->
-                session?.takeIf { it.transcript.conversation.id == id }?.let {
-                    Triple(it.elicitations.firstOrNull(), it.transcript.conversation.sessionId, it.transcript.runtimeId to it.error)
-                }
-            }.distinctUntilChanged()
-        }
-        focused.collectAsStateWithLifecycle(initialValue = null).value
-    } else null
     val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
     val messages = state.messages
     val attachments = state.attachments
@@ -259,8 +248,8 @@ internal fun ChatComposerArea(
         viewModel = viewModel,
         state = state,
         activeControls = activeControls,
-        acpQuestion = acpComposer?.first,
-        acpSessionId = acpComposer?.second,
+        acpQuestion = null,
+        acpSessionId = null,
         onDockedQuestionChanged = onDockedQuestionChanged,
     )
 
@@ -272,7 +261,7 @@ internal fun ChatComposerArea(
         currentConv = currentConv,
         activeControls = activeControls,
         hasBackendControls = hasBackendControls,
-        acpError = acpComposer?.third?.second,
+        acpError = null,
     )
 
     // Workspace placement is a display preference; the picker and current conversation stay shared.
@@ -285,7 +274,7 @@ internal fun ChatComposerArea(
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
     LaunchedEffect(
         showLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
-        acpComposer?.third?.first, state.codexState, state.openCodeState, state.claudeState,
+        null, state.codexState, state.openCodeState, state.claudeState,
         state.dshRuntimeStatus, systemConnectionState, workspaceExpanded
     ) {
         if (!showLocalRuntime) {
@@ -348,7 +337,7 @@ internal fun ChatComposerArea(
     val availability = resolveComposerAvailability(state, activeControls, hasBackendControls)
     val allowAcpConnectionWait = currentConv?.acpProvider != null && !isActivelyRunning && !state.serverRestarting &&
         activeControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING &&
-        activeControls.approval == null && acpComposer?.first == null
+        activeControls.approval == null
 
     val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
     val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage

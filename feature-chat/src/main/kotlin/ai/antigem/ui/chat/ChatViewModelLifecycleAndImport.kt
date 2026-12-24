@@ -26,16 +26,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import android.util.Log
 import ai.antigem.ui.chat.ChatViewModel.*
 
-internal fun ChatViewModel.initAcpAndControlObservers() {
-    viewModelScope.launch {
-        activeAcp.map { it?.transcript?.conversation }.distinctUntilChanged().collect { conversation ->
-            if (conversation != null && store.currentConversation.value?.id == conversation.id) {
-                store.currentConversation.value = conversation
-            }
-        }
-    }
-}
-
 /**
  * Applies an agent selection: saves it, starts / stops Claude Code in the app, leaves a chat of a disabled
  * agent, and restarts the bridge when its flags change (a disabled agent never runs there).
@@ -220,9 +210,7 @@ internal fun ChatViewModel.workspaceRuntimeIdImpl(conversation: Conversation): S
         AuthPreferences.isRemoteEndpoint()) return null
     val app = getApplication<Application>()
     return when {
-        conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.let {
-            it.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID
-        }
+        conversation.acpProvider != null -> null
         conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)
         conversation.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(conversation.id)
         conversation.agent == AgentKind.CLAUDE -> claudeBackend.nativeRuntimeId(conversation.id)

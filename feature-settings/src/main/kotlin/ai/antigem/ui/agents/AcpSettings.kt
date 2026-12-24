@@ -186,7 +186,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val allProviders by preferences.providers.collectAsStateWithLifecycle()
-    val sessions by backend.sessions.collectAsStateWithLifecycle()
     val installStates by AcpAgentInstaller.states.collectAsStateWithLifecycle()
     val sharedToolStates by SharedTools.states.collectAsStateWithLifecycle()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
@@ -435,7 +434,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         AcpInstalledProvidersSection(
             providers = providers,
             catalogById = catalogById,
-            sessions = sessions,
+            sessions = emptyMap(),
             installStates = installStates,
             currentRuntime = currentRuntime,
             preferences = preferences,
@@ -511,9 +510,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
     if (detailProvider != null) {
         val detailCatalog = detailProvider.registryId?.let { catalogById[it] }
-        val detailRunning = sessions.values.count {
-            it.transcript.provider.id == detailProvider.id && (it.busy || it.connected)
-        }
+        val detailRunning = 0
         val detailInstallState = installStates[detailProvider.registryId ?: detailProvider.id]
         AcpProviderDetailPage(
             provider = detailProvider,

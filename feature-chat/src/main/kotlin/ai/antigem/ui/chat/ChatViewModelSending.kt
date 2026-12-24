@@ -44,9 +44,7 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
     val localRuntimeId = if (!paseo && !AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
         val bound = conv?.let {
             when {
-                it.acpProvider != null -> acpBackend.sessions.value[it.id]?.let { session ->
-                    session.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID
-                }
+                it.acpProvider != null -> null
                 it.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(it.id)
                 it.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(it.id)
                 it.agent == AgentKind.CLAUDE -> runCatching {
@@ -391,35 +389,8 @@ internal fun ChatViewModel.sendNow(
             if (!ok) return SendMessageResult.REJECTED
             return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
         }
-        val record = acpBackend.sessions.value[id]
-        if (record?.transcript?.provider?.id != origin.acpProvider ||
-            store.currentConversation.value?.acpProvider != origin.acpProvider) {
-            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
-            return SendMessageResult.REJECTED
-        }
-        // The advertised native command owns its arguments; only APP
-        // custom commands outside that namespace may be expanded.
-        val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
-            acpBackend.controls(id)?.commands.orEmpty().map { it.id })
-        val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
-        val ok = runCatching {
-            acpBackend.sendPromptWithReceipt(
-                id, prompt, batchAttachments,
-                onNotSent = {
-                    if (firstAcpPrompt == null) recoverDraft(id, true)
-                    onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
-                },
-                onDispatched = {
-                    if (store.currentConversation.value?.id == id) consumeStagedThreadContexts()
-                    armMemory(id)
-                    rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
-                    finishDirectSubmission(origin.attachmentIds)
-                    onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
-                },
-            )
-        }.getOrDefault(false)
-        if (!ok) return SendMessageResult.REJECTED
-        return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
+        return SendMessageResult.REJECTED
     }
     if (origin.paseo) {
         val conv = store.currentConversation.value

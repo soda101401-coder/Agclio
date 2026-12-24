@@ -203,8 +203,7 @@ class AgentBackendRegistry(
             return
         }
         when (ownerOf(conversation)) {
-            Owner.ACP -> acp.rename(id, title)
-            Owner.PASEO -> Unit
+            Owner.ACP, Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation.agent).renameConversation(id, title)
         }
     }
@@ -216,8 +215,7 @@ class AgentBackendRegistry(
             return true
         }
         when (ownerOf(conversation)) {
-            Owner.ACP -> acp.archive(id, archived)
-            Owner.PASEO -> return false
+            Owner.ACP, Owner.PASEO -> return false
             Owner.NATIVE -> backendOf(conversation.agent).setArchived(id, archived)
         }
         return true

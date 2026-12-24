@@ -177,10 +177,6 @@ internal fun ChatViewModel.startNewChatInternal(
         if (rustAcp != null) {
             backendRegistry.detachAllExceptProvider(ProviderId.ACP)
             rustAcp.startNewDraft(workspace = workspace, acpProvider = provider.id)
-        } else {
-            backendRegistry.detachAllExcept()
-            paseoBackend.detach()
-            store.currentConversation.value = acpBackend.create(agent, provider, workspace)
         }
         return
     }
@@ -440,25 +436,14 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
     if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.ownerOf(target)
     val rustTarget = backendRegistry.rustBackendFor(target)
-    val useRustAcp = owner == AgentBackendRegistry.Owner.ACP && rustTarget != null && (rustTarget.conversations.value.any { it.id == id } || id !in acpBackend.sessions.value)
     val useRustPaseo = owner == AgentBackendRegistry.Owner.PASEO && rustTarget != null &&
         (id.startsWith("paseo-new-") || rustTarget.conversations.value.any { it.id == id })
-    val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP && !useRustAcp) {
-        acpBackend.sessions.value[id]?.transcript?.conversation ?: return
-    } else null
     val switching = store.currentConversation.value?.id != id
     if (switching) saveCurrentAttachments()
     when (owner) {
         AgentBackendRegistry.Owner.ACP -> {
-            if (useRustAcp) {
-                backendRegistry.detachAllExceptProvider(ProviderId.ACP)
-                rustTarget?.selectConversation(id)
-            } else {
-                backendRegistry.detachAllExcept()
-                paseoBackend.detach()
-                store.currentConversation.value = acpConversation
-                if (!switching) acpBackend.ensureConnected(id)
-            }
+            backendRegistry.detachAllExceptProvider(ProviderId.ACP)
+            rustTarget?.selectConversation(id)
         }
         AgentBackendRegistry.Owner.PASEO -> {
             if (useRustPaseo) {
@@ -496,15 +481,8 @@ internal fun ChatViewModel.deleteConversationImpl(id: String) {
         return
     }
     if (owner == AgentBackendRegistry.Owner.ACP) {
-        val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
-        if (rustAcp != null) {
-            rustAcp.deleteConversation(id)
-            if (discardConversationDraft(id) && isAcpActive) startNewChat()
-        } else {
-            acpBackend.delete(id) {
-                if (discardConversationDraft(id) && isAcpActive) startNewChat()
-            }
-        }
+        backendRegistry.rustBackend(ProviderId.ACP)?.deleteConversation(id)
+        if (discardConversationDraft(id) && isAcpActive) startNewChat()
         return
     }
     backendRegistry.backendOf(target.agent).deleteConversation(id)
@@ -693,15 +671,10 @@ internal fun ChatViewModel.cancelUserChoicesImpl(toolCall: ai.antigem.domain.mod
 /** Other chats (any agent) still running in the project at [path]. */
 internal fun ChatViewModel.runningChatsInProjectImpl(path: String): Int {
     val open = store.currentConversation.value?.id
-    val acpSessions = acpBackend.sessions.value
     fun Conversation.isOtherChatInProject(): Boolean =
         id != open && ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(workspaceUri) == path
 
-    // History excludes ACP drafts, even while their first send is already in progress.
     return allConversations.value.count {
-        it.id !in acpSessions && (it.isRunning || it.notFullyIdle) && it.isOtherChatInProject()
-    } + acpSessions.values.count { session ->
-        val conversation = session.transcript.conversation
-        (session.busy || conversation.notFullyIdle) && conversation.isOtherChatInProject()
+        (it.isRunning || it.notFullyIdle) && it.isOtherChatInProject()
     }
 }

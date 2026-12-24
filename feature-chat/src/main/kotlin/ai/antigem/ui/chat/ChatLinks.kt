@@ -124,23 +124,9 @@ internal fun rememberChatLinkHandlers(
             val home = runtime?.homePath
             val directory = if (dshClick && origin != null) chatBaseDirectory(origin.directory)
                 else chatBaseDirectory(linkWorkspace) ?: home
-            // ACP binds /workspace only for an untranslated host directory. Match its saved
-            // session identity and runtime, not a generic project or a newly selected IDE tab.
-            val binding by lazy {
-                val session = currentConv?.id?.let(viewModel::acpSessionTranscript)
-                directory?.takeIf { dir ->
-                    currentConv?.acpProvider != null && session != null && session.runtimeId == linkRuntimeId &&
-                        session.nativeSessionDirectory == dir && dir.startsWith("/") &&
-                        runtime != null && ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime) != null &&
-                        ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, runtime, dir) == dir &&
-                        File(dir).let { it.isDirectory && it.canExecute() && it.canonicalPath == dir }
-                }
-            }
             fun route(path: String): String {
                 if (!localFileLinks) return path
-                return ai.antigem.data.local.RustPublicServices.chatFilePath(
-                    context, if (path == "/workspace" || path.startsWith("/workspace/")) mapChatWorkspace(path, binding) else path, fileRuntimeId
-                )
+                return ai.antigem.data.local.RustPublicServices.chatFilePath(context, path, fileRuntimeId)
             }
             val raw = reference.path
             if (raw.isBlank()) throw java.io.IOException(context.getString(R.string.chat_reference_blank))

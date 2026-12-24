@@ -217,12 +217,8 @@ fun ChatScreen(
             else currentConv?.id?.let(viewModel::codexNativeRuntimeId) ?: statuses.runtimeSelection.id
         } else null,
     )
-    val agyAcpQuota = observeAgyAcpQuotaPresentation(
-        viewModel, currentConv, backendControls, mode.isAcp && isVisible && showModelQuota,
-    )
     val currentQuota = when {
-        mode.isAcp -> agyAcpQuota?.ring
-        mode.isPaseo -> null
+        mode.isAcp || mode.isPaseo -> null
         else -> quotas.find { it.modelId == selectedModelId }
     }
 
@@ -751,7 +747,7 @@ fun ChatScreen(
                 enabledModels = enabledModels,
                 quotas = quotas,
                 quotaSummary = quotaSummary,
-                agyAcpQuotaGroupPicker = agyAcpQuota?.groupPicker,
+                agyAcpQuotaGroupPicker = null,
                 isRefreshingModels = isRefreshingModels,
                 isVisible = isVisible,
                 isReadOnlyChat = isReadOnlyChat,

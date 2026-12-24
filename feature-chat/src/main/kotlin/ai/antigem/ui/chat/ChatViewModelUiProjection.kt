@@ -206,21 +206,9 @@ internal data class ChatBackendConnectivityState(
 )
 
 internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBackendConnectivityState> {
-    val acpIdsFlow = combine(
-        rustAcpBackend.conversations,
-        acpBackend.sessions,
-    ) { rustConversations, sessions ->
-        val connected = HashSet<String>()
-        val allIds = HashSet<String>()
-        for (conv in rustConversations) {
-            allIds.add(conv.id)
-            connected.add(conv.id)
-        }
-        for ((id, session) in sessions) {
-            allIds.add(id)
-            if (session.connected && !session.connecting) connected.add(id)
-        }
-        connected to allIds
+    val acpIdsFlow = rustAcpBackend.conversations.map { rustConversations ->
+        val ids = rustConversations.mapTo(HashSet()) { it.id }
+        ids to ids
     }.distinctUntilChanged()
 
     return combine(

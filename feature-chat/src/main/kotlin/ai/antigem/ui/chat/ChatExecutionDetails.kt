@@ -43,17 +43,6 @@ internal fun executionRecordRenderer(
     val isReadOnlyChat = state.isReadOnlyChat
     val showToolResults = state.showToolResults
     val fileLinkHandler = LocalFileLinkHandler.current
-    val nativeChildren = if (currentConv?.acpProvider != null) {
-        val id = currentConv.id
-        val nativeChildrenFlow = remember(viewModel, id) {
-            viewModel.activeAcp.map { session ->
-                session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
-            }.distinctUntilChanged()
-        }
-        key(id) {
-            nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
-        }
-    } else emptyList()
     return remember(
         viewModel,
         callbacks,
@@ -63,8 +52,7 @@ internal fun executionRecordRenderer(
         isCodexChat,
         isReadOnlyChat,
         showToolResults,
-        fileLinkHandler,
-        nativeChildren
+        fileLinkHandler
     ) {
         @Composable { record ->
         val messageId = when (record) {
@@ -103,24 +91,14 @@ internal fun executionRecordRenderer(
                         ai.antigem.ui.components.PlanProgressCard(sb, animateProgress = false)
                     is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
                         val acp = currentConv?.acpProvider != null
-                        val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
-                        val live = child?.toActivity()
                         val openCodeChild = if (isOpenCodeChat && !acp)
                             conversations.firstOrNull {
                                 it.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
                                     it.id == sb.childConversationId && it.parentConversationId == currentConv?.id
                             } else null
-                        val display = when {
-                            openCodeChild?.isRunning == true -> sb.copy(
-                                status = ai.antigem.domain.model.ExecutionState.RUNNING)
-                            acp && !sb.status.isTerminal && live != null -> sb.copy(
-                                status = live.status,
-                                role = live.role.ifBlank { sb.role },
-                                agentType = live.agentType.ifBlank { sb.agentType },
-                                resultSummary = if (showToolResults)
-                                    live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
-                            else -> sb
-                        }
+                        val display = if (openCodeChild?.isRunning == true) {
+                            sb.copy(status = ai.antigem.domain.model.ExecutionState.RUNNING)
+                        } else sb
                         ai.antigem.ui.components.SubagentActivityCard(
                             block = display,
                             onOpenChild = when {
@@ -128,7 +106,6 @@ internal fun executionRecordRenderer(
                                     { childId -> viewModel.openOpenCodeChild(currentConv.id, childId) }
                                 isCodexChat && !acp -> { childId -> callbacks.onOpenCodexNativeChild(childId) }
                                 !acp -> { childId -> viewModel.selectConversation(childId) }
-                                child != null && !isReadOnlyChat -> { childId -> callbacks.onOpenAgyNativeChild(childId) }
                                 else -> null
                             }
                         )

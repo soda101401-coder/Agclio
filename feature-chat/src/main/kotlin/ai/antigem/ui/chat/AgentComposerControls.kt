@@ -616,15 +616,7 @@ internal fun AgentComposerRequests(
                 submitting = false,
             )
         }
-        acpQuestion?.let { question ->
-            val id = currentConv?.id
-            val attributedSession = question.nativeSessionId?.takeIf {
-                it != acpSessionId
-            }
-            if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
-                viewModel.answerAcpElicitation(id, question.id, action, content)
-            }
-        }
+
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL

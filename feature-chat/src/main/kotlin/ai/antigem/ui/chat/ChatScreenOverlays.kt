@@ -130,19 +130,8 @@ internal fun ChatSettingsOverlay(
             },
             onDismiss = onDismiss,
             teamModelCatalog = { kind, acpProviderId ->
-                fun acpModelsFor(providerId: String): List<AiModel> =
-                    viewModel.acpModelsForProvider(providerId)
-
-                if (!acpProviderId.isNullOrBlank()) {
-                    acpModelsFor(acpProviderId)
-                } else {
-                    val acpPreferred = if (AcpPreferences.get(overlayContext).selection(kind) == "acp") {
-                        AcpPreferences.builtIn(kind)?.id?.let(::acpModelsFor).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    acpPreferred.ifEmpty { viewModel.availableModelsFor(kind) }
-                }
+                if (!acpProviderId.isNullOrBlank()) emptyList()
+                else viewModel.availableModelsFor(kind)
             },
             onPredictiveDismiss = {
                 skipSettingsExit = true
@@ -454,13 +443,7 @@ internal fun ChatNativeOverlaysHost(
         }
     }
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
-        if (mode.isAcp) {
-            AgyNativeChildHistorySheet(
-                viewModel, conversationId,
-                initialLiveChildId = nativeLiveChildId,
-                onDismiss = onDismissNativeChildren
-            )
-        } else if (mode.isCodex) {
+        if (mode.isCodex) {
             CodexNativeChildrenSheet(
                 parentId = conversationId,
                 revisionFlow = viewModel.codexNativeChildrenRevision,

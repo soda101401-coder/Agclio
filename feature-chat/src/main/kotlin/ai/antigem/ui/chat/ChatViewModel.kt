@@ -215,29 +215,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), routeForDisplay(store.currentConversation.value))
 
     internal val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
-    val activeAcp = combine(
-        displayRoute.map { (owner, _, id) -> id.takeIf { owner == AgentBackendRegistry.Owner.ACP } }.distinctUntilChanged(),
-        acpBackend.sessions,
-    ) { id, sessions ->
-        id?.let(sessions::get)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    // Account display follows the selected session rather than the entire ACP catalog.
-    val focusedAgyAcpAccount = activeAcp.map { session ->
-        session?.takeIf { it.transcript.provider.id == "agy" }?.let {
-            Triple(
-                it.transcript.conversation.id,
-                it.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID,
-                acpBackend.sessionAgyAccount(it)
-            )
-        }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    // Subscribe when the ACP session actually exists, not just when its conversation id changes.
-    val activeChatQuota = activeAcp.map { it?.transcript?.conversation?.id }.distinctUntilChanged().flatMapLatest { id ->
-        if (id == null) flowOf(null) else acpBackend.quotas(id)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refreshChatControlQuota() {
         store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it.id) }
@@ -249,8 +226,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) { (owner, _, id), controls ->
         controls?.takeIf { owner == AgentBackendRegistry.Owner.ACP && it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    init { initAcpAndControlObservers() }
 
     internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
 
@@ -283,7 +258,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseoFallback: T = acpFallback,
         acpControls: ((AgentChatControls) -> T)? = null,
         acpRust: ((String?, ai.antigem.data.session.RustAgentChatBackend) -> Flow<T>)? = null,
-        acp: ((ai.antigem.data.agent.acp.AcpSessionState) -> T)? = null,
         started: SharingStarted = SharingStarted.Eagerly,
     ): StateFlow<T> {
         return displayRoute.flatMapLatest { (owner, agent, id) ->
@@ -294,10 +268,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     }
                 } else if (acpRust != null) {
                     acpRust(id, rustAcpBackend)
-                } else if (acp != null) {
-                    activeAcp.map { session ->
-                        if (session != null && session.transcript.conversation.id == id) acp(session) else acpFallback
-                    }
                 } else flowOf(acpFallback)
                 owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
                 else -> native(backendRegistry.backendOf(agent))
@@ -336,11 +306,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentChatBackend::isStreaming,
         rustPaseoBackend.isStreaming,
         acpFallback = false,
-        acpRust = { id, rust ->
-            combine(rust.isStreaming, activeAcp) { streaming, legacy ->
-                streaming || (legacy != null && legacy.transcript.conversation.id == id && legacy.generating)
-            }
-        },
+        acpRust = { _, rust -> rust.isStreaming },
     )
     internal fun chatSessionKeyFor(conversation: Conversation?): SessionKey? =
         conversation?.let { SessionKey(chatStorageProfile(), it.toProviderId(), it.id) }
@@ -352,11 +318,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
 
     internal val rustPaseoBackend get() = rustSessionHub.backend(ProviderId.PASEO)
-
-    // Some imported ACP sessions still open through the legacy transcript, not through Rust.
-    private val focusedLegacyAcp = combine(activeAcp, rustAcpBackend.conversations) { legacy, native ->
-        legacy?.takeUnless { session -> native.any { it.id == session.transcript.conversation.id } }
-    }.distinctUntilChanged()
 
     val activeReportedUsage = focusedRustSnapshots.map { snapshot ->
         snapshot?.takeIf { it.key.provider == ProviderId.PASEO }?.usage?.let { usage ->
@@ -371,11 +332,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val activeContextState = combine(
         focusedRustSnapshots,
         store.currentConversation,
-        focusedLegacyAcp,
-    ) { snapshot, conversation, legacy ->
+    ) { snapshot, conversation ->
         snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.toContextWindowState()
-            ?: legacy?.takeIf { conversation?.acpProvider != null && it.transcript.conversation.id == conversation.id }
-                ?.contextSnapshot()
             ?: ContextWindowState.EMPTY
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ContextWindowState.EMPTY)
 
@@ -386,23 +344,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val activeSessionUsage: StateFlow<SessionUsageSummary> = combine(
         focusedRustSnapshots,
         store.currentConversation,
-        focusedLegacyAcp,
         sessionQuotaDeltas,
-    ) { snapshot, conversation, legacy, deltas ->
+    ) { snapshot, conversation, deltas ->
         val summary = snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.let {
             val fallbackModel = backendRegistry.rustBackend(it.key.provider)?.selectedModelId?.value.orEmpty()
                 .ifBlank { conversation?.modelId.orEmpty() }
             it.toSessionUsageSummary(fallbackModel)
-        } ?: legacy?.takeIf { conversation?.acpProvider != null && it.transcript.conversation.id == conversation.id }
-            ?.sessionUsageSnapshot() ?: SessionUsageSummary.EMPTY
+        } ?: SessionUsageSummary.EMPTY
         val delta = conversation?.id?.let(deltas::get)
         if (delta.isNullOrBlank() || summary.quotaDeltaLabel == delta) summary
         else summary.copy(quotaDeltaLabel = delta)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), SessionUsageSummary.EMPTY)
-
-    internal val acpRunSnapshots = acpBackend.sessions.map { sessions ->
-        sessions.mapValues { (_, session) -> session.runSnapshot() }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> = buildActiveRunStatesFlow()
     val activeRunState = combine(
@@ -459,7 +411,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.DSH -> dshBackend.isRefreshingModels
         else -> it.isRefreshingModels
     } },
-        acpFallback = true, paseoFallback = false, acp = { it.connecting }, started = SharingStarted.WhileSubscribed(5_000))
+        acpFallback = false, paseoFallback = false, acpRust = { _, rust -> rust.isRefreshingModels }, started = SharingStarted.WhileSubscribed(5_000))
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
     override val currentModelDisplayName: StateFlow<String> = buildCurrentModelDisplayNameFlow()
     val preferredModelName = agyBackend.preferredModelName
@@ -503,11 +455,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentChatBackend::isLoadingConversation,
         acpFallback = false,
         paseoFallback = false,
-        acpRust = { id, rust ->
-            combine(rust.isLoadingConversation, activeAcp) { loading, legacy ->
-                loading || (legacy != null && legacy.transcript.conversation.id == id && legacy.busy && legacy.transcript.messages.isEmpty())
-            }
-        },
+        acpRust = { _, rust -> rust.isLoadingConversation },
         started = SharingStarted.WhileSubscribed(5_000),
     )
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
@@ -570,11 +518,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         },
         rustPaseoBackend.isStreaming,
         acpFallback = false,
-        acpRust = { id, rust ->
-            combine(rust.isStreaming, activeAcp) { streaming, legacy ->
-                streaming || (legacy != null && legacy.transcript.conversation.id == id && legacy.busy && !legacy.connecting)
-            }
-        },
+        acpRust = { _, rust -> rust.isStreaming },
     )
     override val isCurrentChatStreaming: StateFlow<Boolean> get() = isCurrentChatActivelyRunning
     val isCurrentChatBackgroundActive = combine(focusedRustSnapshots, store.currentConversation) { snapshot, conversation ->
@@ -837,7 +781,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     /** Messages of the chat on screen, from the agent that owns it. */
-    internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
+    internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acpRust = { _, rust -> rust.messages })
     override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
     val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
     internal val canonicalChatProjection = buildCanonicalChatProjection()
@@ -871,12 +815,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         pending: ai.antigem.data.agent.paseo.PaseoPermission,
         answers: Map<String, List<String>>?,
     ) = paseoBackend.answerQuestion(pending, answers)
-    internal fun answerAcpElicitation(
-        conversationId: String,
-        requestId: String,
-        action: String,
-        content: kotlinx.serialization.json.JsonObject?,
-    ): Boolean = acpBackend.answerElicitation(conversationId, requestId, action, content)
     internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
     internal fun refreshPaseoTeams() = paseoBackend.refresh()
     internal suspend fun signInAgyAcp(conversationId: String?) {
@@ -887,21 +825,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
     internal val acpDraftModels get() = acpBackend.draftModels
     internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
-    internal fun acpQuotas(conversationId: String) = acpBackend.quotas(conversationId)
-    internal fun refreshAcpQuotas(conversationId: String) = acpBackend.refreshQuotas(conversationId)
-    internal val acpSessions get() = acpBackend.sessions
-    internal suspend fun inspectAgyNativeTasks(conversationId: String) =
-        acpBackend.inspectAgyNativeTasks(conversationId)
-    internal suspend fun inspectAgyNativeChildren(conversationId: String, childSessionId: String? = null) =
-        acpBackend.inspectAgyNativeChildren(conversationId, childSessionId)
-    internal suspend fun cancelAcpNativeChild(conversationId: String, childSessionId: String) =
-        acpBackend.cancelNativeChild(conversationId, childSessionId)
-    internal fun acpSessionTranscript(conversationId: String) = acpBackend.sessions.value[conversationId]?.transcript
-    internal fun acpModelsForProvider(providerId: String): List<AiModel> = acpBackend.sessions.value.values
-        .filter { it.transcript.provider.id == providerId }
-        .flatMap { state -> acpBackend.controls(state.transcript.conversation.id)?.models.orEmpty() }
-        .distinctBy { it.id }
-        .map { AiModel(id = it.id, displayName = it.displayName) }
     internal suspend fun loadConversationMessages(id: String) = when {
         rustAcpBackend.conversations.value.any { it.id == id } -> loadAcpMessages(id)
         rustPaseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
@@ -960,7 +883,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.CODEX -> codexBackend.availableModels.value
         AgentKind.CLAUDE -> claudeBackend.availableModels.value
         AgentKind.OPENCODE -> openCodeBackend.availableModels.value
-        AgentKind.AGY -> agyEnabledModels.value.ifEmpty { agyAvailableModels.value }.ifEmpty { acpModelsForProvider("agy") }
+        AgentKind.AGY -> agyEnabledModels.value.ifEmpty { agyAvailableModels.value }
         AgentKind.DSH -> dshBackend.availableModels.value
     }
     internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
@@ -1273,11 +1196,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentChatBackend::conversationError,
         combine(rustPaseoBackend.conversationError, paseoBackend.error) { rust, legacy -> rust ?: legacy },
         acpFallback = null,
-        acpRust = { id, rust ->
-            combine(rust.conversationError, activeAcp) { rustErr, legacy ->
-                rustErr ?: legacy?.takeIf { it.transcript.conversation.id == id }?.error
-            }
-        },
+        acpRust = { _, rust -> rust.conversationError },
         started = SharingStarted.WhileSubscribed(5_000),
     )
 

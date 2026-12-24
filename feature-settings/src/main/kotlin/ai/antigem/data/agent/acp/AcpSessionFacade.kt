@@ -79,9 +79,6 @@ class AcpSessionFacade private constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _sessions = MutableStateFlow<Map<String, AcpSessionState>>(emptyMap())
-    val sessions: StateFlow<Map<String, AcpSessionState>> = _sessions.asStateFlow()
-
     private val _agyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount: StateFlow<AgyAcpAccount?> = _agyAcpAccount.asStateFlow()
 
@@ -214,51 +211,6 @@ class AcpSessionFacade private constructor(
 
     // ---- Session lifecycle & messaging ----
 
-    fun sendPromptWithReceipt(
-        conversationId: String,
-        content: String,
-        attachments: List<ChatAttachment>,
-        onNotSent: (String) -> Unit,
-        onDispatched: () -> Unit,
-    ): Boolean = rust()?.sendMessageWithAttachments(
-        content = content,
-        attachments = attachments,
-        conversationId = conversationId,
-        onNotSent = onNotSent,
-        onAccepted = { onDispatched() },
-    ) ?: false
-
-    fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
-        val conv = Conversation(
-            id = "acp-${UUID.randomUUID()}",
-            title = provider.name,
-            agent = agent,
-            workspaceUri = workspace,
-            acpProvider = provider.id,
-        )
-        _sessions.update { it + (conv.id to AcpSessionState(AcpTranscript(conv, provider))) }
-        return conv
-    }
-
-    fun rename(id: String, title: String) {
-        _sessions.update { map ->
-            val state = map[id] ?: return@update map
-            map + (id to state.copy(transcript = state.transcript.copy(conversation = state.transcript.conversation.copy(title = title))))
-        }
-    }
-
-    fun archive(id: String, archived: Boolean) {
-        _sessions.update { map ->
-            val state = map[id] ?: return@update map
-            map + (id to state.copy(transcript = state.transcript.copy(conversation = state.transcript.conversation.copy(archived = archived))))
-        }
-    }
-
-    fun delete(id: String, onDone: () -> Unit = {}) {
-        _sessions.update { it - id }
-        onDone()
-    }
-
     fun cancel(@Suppress("UNUSED_PARAMETER") conversationId: String) { rust()?.stopStreaming() }
     fun ensureConnected(conversationId: String) {
         val backend = rust() ?: return
@@ -278,35 +230,6 @@ class AcpSessionFacade private constructor(
     }
 
 
-
-    fun requestContextCompaction(
-        @Suppress("UNUSED_PARAMETER") id: String,
-        @Suppress("UNUSED_PARAMETER") nativeId: String,
-        onNotSent: (String) -> Unit,
-    ): Boolean {
-        onNotSent("当前会话暂不支持原生上下文压缩")
-        return false
-    }
-
-    fun answerElicitation(
-        @Suppress("UNUSED_PARAMETER") conversationId: String,
-        @Suppress("UNUSED_PARAMETER") elicitationId: String,
-        @Suppress("UNUSED_PARAMETER") action: String,
-        @Suppress("UNUSED_PARAMETER") content: JsonObject?,
-    ): Boolean = false
-
-    fun sessionAgyAccount(@Suppress("UNUSED_PARAMETER") session: AcpSessionState): AgyAcpAccount? = _agyAcpAccount.value
-
-
-    suspend fun inspectAgyNativeChildren(
-        @Suppress("UNUSED_PARAMETER") id: String,
-        @Suppress("UNUSED_PARAMETER") childId: String? = null,
-    ): AgyNativeChildSnapshot = AgyNativeChildSnapshot(children = emptyList(), unverifiedCount = 0)
-
-    suspend fun inspectAgyNativeTasks(@Suppress("UNUSED_PARAMETER") id: String): AgyNativeTaskSnapshot =
-        AgyNativeTaskSnapshot(tasks = emptyList(), truncated = false, observedAtMs = System.currentTimeMillis())
-
-    suspend fun cancelNativeChild(@Suppress("UNUSED_PARAMETER") id: String, @Suppress("UNUSED_PARAMETER") childId: String) = Unit
 
     // Generic registered providers use their actual configured CLI command for manual terminal login.
     fun buildTerminalLoginCommand(provider: AcpProvider): String = provider.command.joinToString(" ")
