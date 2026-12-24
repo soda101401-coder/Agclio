@@ -99,7 +99,7 @@ class AgySessionFacade(
     val enabledModels: StateFlow<List<AiModel>> = combine(availableModels, authPrefs.enabledModelIds) { models, enabled ->
         if (enabled.isNullOrEmpty()) models
         else models.filter { it.id in enabled || it.key in enabled }.ifEmpty { models }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val messages: StateFlow<List<ChatMessage>> = rustBackend.messages
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
 
@@ -125,15 +125,18 @@ class AgySessionFacade(
 
     val isServerOnline: StateFlow<Boolean?> = hubStatus
         .map { when (it.status) { "online" -> true; "stopped", "error" -> false; else -> null } }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     val isBridgeOnline: StateFlow<Boolean?> = systemConnectionState
         .map { it.isBridgeOnline }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     val isReconnecting: StateFlow<Boolean> = systemConnectionState
         .map { !it.isBridgeOnline }
-        .stateIn(scope, SharingStarted.Eagerly, false)
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
     val preferredModelName: StateFlow<String> = authPrefs.preferredModelName
         .map { it.orEmpty() }
@@ -170,7 +173,7 @@ class AgySessionFacade(
             )
         }
         matched
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
     val quotaSummary: StateFlow<QuotaSummaryResponse?> = _quotaSummary.asStateFlow()
@@ -180,7 +183,7 @@ class AgySessionFacade(
     ) { models, summary, overrides, window ->
         val groups = AgyQuotaGroups.groups(summary)
         models.mapNotNull { AgyQuotaGroups.groupOf(it, groups, overrides)?.toModelQuota(it.id, window) }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _bridgeStatusMessage = MutableStateFlow<String?>(null)
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
@@ -218,7 +221,7 @@ class AgySessionFacade(
                         QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN,
             )
         }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _activeSideQuestion = MutableStateFlow<SideQuestionState?>(null)
     val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()

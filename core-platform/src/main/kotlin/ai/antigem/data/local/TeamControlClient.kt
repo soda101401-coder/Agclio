@@ -865,6 +865,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                     syncMutex.withLock { resetStateLocked() }
                     return@collectLatest
                 }
+                var reconnectAttempt = 0
                 while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
                     val buffered = ArrayDeque<TeamControlEvent>()
                     var snapshotReady = false
@@ -877,10 +878,11 @@ class TeamControlChannel private constructor(appContext: Context) {
                                 syncMutex.withLock {
                                     val snap = client.snapshot(expectedHost = host)
                                     if (snap != null) {
-                                        _snapshot.value = snap
+                                        if (_snapshot.value != snap) _snapshot.value = snap
                                         lastEventEpoch = snap.epoch
                                         lastEventSeq = snap.seq
                                         snapshotReady = true
+                                        reconnectAttempt = 0
                                         _connected.value = true
                                         resyncedSnap = snap
                                         while (buffered.isNotEmpty()) {
@@ -893,7 +895,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                                         _connected.value = false
                                     }
                                     client.health(expectedHost = host, previous = _health.value)?.let {
-                                        _health.value = it
+                                        if (_health.value != it) _health.value = it
                                     }
                                 }
                                 resyncedSnap?.let { _resyncEvents.tryEmit(it) }
@@ -934,7 +936,9 @@ class TeamControlChannel private constructor(appContext: Context) {
                     } finally {
                         _connected.value = false
                     }
-                    delay(1_000L)
+                    val ceilingMs = (500L shl reconnectAttempt.coerceAtMost(5)).coerceAtMost(15_000L)
+                    reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(10)
+                    delay(kotlin.random.Random.nextLong(100L, ceilingMs + 1L))
                 }
                 syncMutex.withLock { resetStateLocked() }
             }

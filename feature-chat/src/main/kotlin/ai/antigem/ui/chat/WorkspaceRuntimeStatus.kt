@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -55,8 +56,8 @@ internal fun WorkspaceRuntimeDot(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val rust by LocalServerManager.rustHostStatus.collectAsState()
-    val terminalConnected by RuntimeHostClient.connected.collectAsState()
+    val rust by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val terminalConnected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
     val color = dsStatusContentColor(workspaceRuntimeTone(runtimeId, rust, terminalConnected))
     val pulsing = rust is LocalServerStatus.Starting || rust is LocalServerStatus.Stopping
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = pulsing)
@@ -111,10 +112,10 @@ private fun serviceEnvironment(id: String?): String? = when {
 internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rust by LocalServerManager.rustHostStatus.collectAsState()
-    val connected by RuntimeHostClient.connected.collectAsState()
-    val snapshot by RuntimeHostClient.snapshot.collectAsState()
-    val sessions by LocalTerminalManager.sessions.collectAsState()
+    val rust by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val connected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
+    val snapshot by RuntimeHostClient.snapshot.collectAsStateWithLifecycle()
+    val sessions by LocalTerminalManager.sessions.collectAsStateWithLifecycle()
     var connecting by remember { mutableStateOf(false) }
     var connectError by remember { mutableStateOf<String?>(null) }
     val unavailableLabel = stringResource(R.string.runtime_native_host_unavailable)
@@ -230,10 +231,10 @@ private fun WorkspaceTerminalTab(
     reconnect: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val title by session.title.collectAsState()
-    val exited by session.isExited.collectAsState()
-    val exitCode by session.exitCode.collectAsState()
-    val detail by session.hostStatus.collectAsState()
+    val title by session.title.collectAsStateWithLifecycle()
+    val exited by session.isExited.collectAsStateWithLifecycle()
+    val exitCode by session.exitCode.collectAsStateWithLifecycle()
+    val detail by session.hostStatus.collectAsStateWithLifecycle()
     val label = when {
         exited && exitCode != null -> stringResource(R.string.workspace_runtime_exit_code, exitCode!!)
         exited -> stringResource(R.string.runtime_local_execution_exited)

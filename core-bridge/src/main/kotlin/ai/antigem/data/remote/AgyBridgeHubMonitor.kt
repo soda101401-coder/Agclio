@@ -188,8 +188,10 @@ private fun AgyBridgeService.monitorManagedRemoteHub(): Flow<AgyHubStatus> = flo
     }
 
     var watchSupported: Boolean? = null
+    var failureAttempt = 0
     try {
         while (selected()) {
+            var iterationHealthy = false
             val state = if (watchSupported != false) {
                 try { remoteHubCall("status") }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -212,6 +214,8 @@ private fun AgyBridgeService.monitorManagedRemoteHub(): Flow<AgyHubStatus> = flo
                     check(snapshot.getLong("generation") == generation) {
                         "远程 Hub 连接已变化"
                     }
+                    iterationHealthy = true
+                    failureAttempt = 0
                     val port = snapshot.getInt("port").toString()
                     val csrf = snapshot.optString("csrfCandidate").takeIf {
                         snapshot.optBoolean("rpcReady") && !snapshot.isNull("csrfCandidate") && it.isNotBlank()
@@ -240,15 +244,30 @@ private fun AgyBridgeService.monitorManagedRemoteHub(): Flow<AgyHubStatus> = flo
                     // A proxy may allow HTTP management without a WebSocket upgrade.
                     val status = fetchServerStatus()
                     if (!selected()) break
+                    if (status != null) {
+                        iterationHealthy = true
+                        failureAttempt = 0
+                    }
                     publish(status ?: AgyHubStatus(status = "stopped"), connected = status != null)
                 }
             } else {
                 val status = fetchServerStatus()
                 val connected = status != null || checkServerHealth()
                 if (!selected()) break
+                if (connected) {
+                    iterationHealthy = true
+                    failureAttempt = 0
+                }
                 publish(status ?: AgyHubStatus(status = if (connected) "starting" else "stopped"), connected)
             }
-            kotlinx.coroutines.delay(2_000)
+            val delayMs = if (iterationHealthy) {
+                2_000L
+            } else {
+                val ceilingMs = (2_000L shl failureAttempt.coerceAtMost(4)).coerceAtMost(20_000L)
+                failureAttempt = (failureAttempt + 1).coerceAtMost(8)
+                kotlin.random.Random.nextLong(500L, ceilingMs + 1L)
+            }
+            kotlinx.coroutines.delay(delayMs)
         }
     } finally {
         val observed = remoteBinding
@@ -262,52 +281,84 @@ private fun AgyBridgeService.monitorManagedRemoteHub(): Flow<AgyHubStatus> = flo
 }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
 internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -> Boolean): Flow<JSONObject> = callbackFlow {
+    val activeSocket = java.util.concurrent.atomic.AtomicReference<WebSocket?>(null)
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun isActive(ws: WebSocket): Boolean = activeSocket.compareAndSet(null, ws) || activeSocket.get() === ws
+    fun finishOnce(cause: Throwable? = null) {
+        if (finished.compareAndSet(false, true)) {
+            if (cause != null) close(cause) else close()
+        }
+    }
     val socket = boundWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (!isActive(webSocket)) return
             try {
                 val result = trySend(JSONObject(text))
                 if (result.isFailure && !isClosedForSend) {
                     Log.w(AgyBridgeService.TAG, "hubSocketMessages buffer full; snapshot dropped")
                 }
             } catch (failure: org.json.JSONException) {
-                close(failure)
+                finishOnce(failure)
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            close(response?.let { HubUpgradeRejected(it.code) } ?: t)
+            if (!isActive(webSocket)) return
+            finishOnce(response?.let { HubUpgradeRejected(it.code) } ?: t)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            close()
+            if (!isActive(webSocket)) return
+            finishOnce()
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
             webSocket.close(1000, null)
-            close()
+            finishOnce()
         }
     })
+    activeSocket.compareAndSet(null, socket)
     // The configured endpoint can change while a healthy socket is idle.
     val selection = launch {
         while (selected()) kotlinx.coroutines.delay(1_000)
-        close()
+        finishOnce()
     }
     awaitClose {
+        finished.set(true)
         selection.cancel()
-        socket.cancel()
+        if (!socket.close(1000, null)) socket.cancel()
     }
 }.buffer(256, BufferOverflow.DROP_OLDEST)
 
 private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
     val request = Request.Builder().url(wsUrl).build()
+    val activeSocket = java.util.concurrent.atomic.AtomicReference<WebSocket?>(null)
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun isActive(ws: WebSocket): Boolean = activeSocket.compareAndSet(null, ws) || activeSocket.get() === ws
+    fun finishOffline(cause: Throwable? = null, logLabel: String) {
+        if (!finished.compareAndSet(false, true)) return
+        isBridgeConnected = false
+        _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
+        if (!LocalServerManager.ownsAgyHub()) {
+            val stopped = AgyHubStatus(status = "stopped")
+            updateHubStatus(stopped)
+            if (trySend(stopped).isFailure && !isClosedForSend) {
+                Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; $logLabel stop event dropped")
+            }
+        }
+        if (cause != null) close(cause) else close()
+    }
     val wsListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            if (!isActive(webSocket)) return
             isBridgeConnected = true
             _connectionState.value = BridgeConnectionState.CONNECTED_READY
             recomputeSystemConnectionState()
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (!isActive(webSocket)) return
             isBridgeConnected = true
             try {
                 val root = JSONObject(text)
@@ -346,36 +397,28 @@ private fun AgyBridgeService.legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> 
             } catch (_: Exception) {}
         }
 
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
+            webSocket.close(1000, null)
+            finishOffline(cause = null, logLabel = "closing")
+        }
+
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            isBridgeConnected = false
-            _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-            if (!LocalServerManager.ownsAgyHub()) {
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                if (trySend(stopped).isFailure && !isClosedForSend) {
-                    Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; failure stop event dropped")
-                }
-            }
-            close(t)
+            if (!isActive(webSocket)) return
+            finishOffline(cause = t, logLabel = "failure")
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            isBridgeConnected = false
-            _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-            if (!LocalServerManager.ownsAgyHub()) {
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                if (trySend(stopped).isFailure && !isClosedForSend) {
-                    Log.w(AgyBridgeService.TAG, "legacyHubSocket buffer full; close stop event dropped")
-                }
-            }
-            close()
+            if (!isActive(webSocket)) return
+            finishOffline(cause = null, logLabel = "close")
         }
     }
 
     val ws = wsClient.newWebSocket(request, wsListener)
+    activeSocket.compareAndSet(null, ws)
     awaitClose {
-        ws.cancel()
+        finished.set(true)
+        if (!ws.close(1000, null)) ws.cancel()
         isBridgeConnected = false
         _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
         if (!LocalServerManager.ownsAgyHub()) updateHubStatus(AgyHubStatus(status = "stopped"))

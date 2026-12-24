@@ -261,11 +261,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     if (root.enrollment.host !== host) retireRoot(id, root)
                 }
                 if (host == null) return@collectLatest
+                var reconnectAttempt = 0
                 while (host.isAlive && !AuthPreferences.isRemoteEndpoint()) {
                     try {
                         RustPublicServices.localTeamEvents(host).collect { event ->
                             when (event.optString("type")) {
                                 "connected" -> {
+                                    reconnectAttempt = 0
                                     ready.value = host
                                     launch { drainPendingRequests(host) }
                                 }
@@ -275,7 +277,9 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { /* reconnect; never repeat old events */ }
                     finally { ready.compareAndSet(host, null) }
-                    delay(500)
+                    val ceilingMs = (500L shl reconnectAttempt.coerceAtMost(5)).coerceAtMost(15_000L)
+                    reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(10)
+                    delay(kotlin.random.Random.nextLong(100L, ceilingMs + 1L))
                 }
             }
         }

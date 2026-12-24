@@ -128,8 +128,15 @@ object RustBridgeControlStore {
         refreshMutex.withLock {
             if (!canQueryBridgeNow()) return
             val lockedNow = System.currentTimeMillis()
-            if (!force && scopeKey == lastRefreshScope && lockedNow - _lastUpdatedAtMs.value < MIN_REFRESH_INTERVAL_MS) {
+            val scopeChanged = lastRefreshScope.isNotEmpty() && scopeKey != lastRefreshScope
+            if (!force && !scopeChanged && scopeKey == lastRefreshScope && lockedNow - _lastUpdatedAtMs.value < MIN_REFRESH_INTERVAL_MS) {
                 return
+            }
+            if (scopeChanged) {
+                _preflight.value = null
+                _runtimeSlots.value = emptyMap()
+                _authStatuses.value = emptyMap()
+                _dshPricing.value = null
             }
             _refreshing.value = true
             try {
@@ -144,8 +151,8 @@ object RustBridgeControlStore {
 
                         var anySuccess = false
                         preflightDef.await().onSuccess { resp ->
-                            _preflight.value = resp
-                            _lifecyclePolicy.value = resp.lifecycle
+                            if (_preflight.value != resp) _preflight.value = resp
+                            if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
                             anySuccess = true
                         }
                         authDef.await().onSuccess { resp ->
@@ -153,12 +160,12 @@ object RustBridgeControlStore {
                             anySuccess = true
                         }
                         lifecycleDef.await().onSuccess { resp ->
-                            _lifecyclePolicy.value = resp.lifecycle
-                            _runtimeSlots.value = resp.runtimes
+                            if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
+                            if (_runtimeSlots.value != resp.runtimes) _runtimeSlots.value = resp.runtimes
                             anySuccess = true
                         }
                         dshPricingDef.await().onSuccess { resp ->
-                            _dshPricing.value = resp
+                            if (_dshPricing.value != resp) _dshPricing.value = resp
                             anySuccess = true
                         }
                         slashSyncDef.await()

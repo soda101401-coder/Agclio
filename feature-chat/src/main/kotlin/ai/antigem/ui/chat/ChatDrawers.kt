@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.collectAsState
 import ai.antigem.theme.*
 import ai.antigem.ui.drawer.ChatHistoryDrawer
 import kotlinx.coroutines.flow.firstOrNull
@@ -111,7 +110,7 @@ internal fun ChatHistoryDrawerHost(
         onClearConversationBackStack()
     }
 
-    val runStates by viewModel.activeRunStates.collectAsState()
+    val runStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
     val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
     val paseoConfig = paseoUi.config
     val paseoAgents = paseoUi.conversations
@@ -189,7 +188,7 @@ internal fun ChatHistoryDrawerHost(
     }
             val providerCapabilities by remember(viewModel) {
                 viewModel.backendRegistry.capabilitiesByProvider()
-            }.collectAsState(initial = emptyMap())
+            }.collectAsStateWithLifecycle(initialValue = emptyMap())
             ChatHistoryDrawer(
                 modifier = navigationBarReporter,
                 drawerState = drawerState,

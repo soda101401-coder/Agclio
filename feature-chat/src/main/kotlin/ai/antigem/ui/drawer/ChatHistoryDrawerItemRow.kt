@@ -44,7 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -580,7 +580,7 @@ internal fun HistoryConversationLogo(conv: Conversation) {
             val acpContext = LocalContext.current
             val acpProviders by remember(acpContext) {
                 ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
-            }.collectAsState()
+            }.collectAsStateWithLifecycle()
             conv.acpBrand(acpProviders)?.let { brand ->
                 AcpAgentIcon(
                     registryId = brand.registryId,

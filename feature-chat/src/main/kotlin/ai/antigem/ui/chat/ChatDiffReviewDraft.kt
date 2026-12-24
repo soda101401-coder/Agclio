@@ -4,7 +4,7 @@ import ai.antigem.data.daemon.DiffReviewDrafts
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 
@@ -16,7 +16,7 @@ internal fun ReceiveDiffReviewDraft(
     state: ChatDraftState
 ) {
     val context = LocalContext.current
-    val revision = DiffReviewDrafts.changes.collectAsState().value
+    val revision = DiffReviewDrafts.changes.collectAsStateWithLifecycle().value
     LaunchedEffect(conversationId, readOnly, revision, state.activeConversationKey, state.inputState) {
         if (conversationId != null && state.activeConversationKey == conversationId && !readOnly) {
             DiffReviewDrafts.consume(context, conversationId) { text ->

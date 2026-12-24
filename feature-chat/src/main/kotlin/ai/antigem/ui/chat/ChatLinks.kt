@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.DrawerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.launch
@@ -45,8 +46,8 @@ internal fun rememberChatLinkHandlers(
     val scope = rememberCoroutineScope()
     val currentUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
-    val activeIdeProject by IdeDaemonManager.activeProject.collectAsState()
-    val cloudProjectsForLinks by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsState()
+    val activeIdeProject by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+    val cloudProjectsForLinks by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
     val linkRuntimeId = currentConv?.let { conversation ->
         if (conversation.paseo) null
         else viewModel.workspaceRuntimeId(conversation)

@@ -12,6 +12,8 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** The App authenticates to /ws and the controller routes; model transports never receive that credential. */
 val RustPublicServices.localTeamHosts get() = LocalServerManager.teamHost.asStateFlow()
@@ -26,17 +28,41 @@ fun RustPublicServices.localTeamEvents(host: RustLocalBridge.Session) = callback
     check(LocalServerManager.ownsRustHostProcess(host) && "mcp-team" in host.capabilities)
     val request = Request.Builder().url(host.baseUrl.trimEnd('/') + "/ws")
         .header(host.authHeaderName, "1").build()
+    val activeSocket = AtomicReference<WebSocket?>(null)
+    val finished = AtomicBoolean(false)
+    fun isActive(ws: WebSocket): Boolean = activeSocket.compareAndSet(null, ws) || activeSocket.get() === ws
+    fun finishOnce(cause: Throwable? = null) {
+        if (finished.compareAndSet(false, true)) {
+            if (cause != null) close(cause) else close()
+        }
+    }
     val socket = RustLocalBridge.localWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (!isActive(webSocket)) return
             val event = runCatching { JSONObject(text) }.getOrNull() ?: return
             if (event.optString("type") in setOf("connected", "team_mcp_request") && !trySend(event).isSuccess) {
-                close(IllegalStateException("Team event consumer unavailable"))
+                finishOnce(IllegalStateException("Team event consumer unavailable"))
             }
         }
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
+            webSocket.close(1000, null)
+            finishOnce()
+        }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
+            finishOnce()
+        }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            if (!isActive(webSocket)) return
+            finishOnce(t)
+        }
     })
-    awaitClose { socket.cancel() }
+    activeSocket.compareAndSet(null, socket)
+    awaitClose {
+        finished.set(true)
+        if (!socket.close(1000, null)) socket.cancel()
+    }
 }
 
 internal suspend fun RustPublicServices.localTeamMcpEndpointImpl(
@@ -181,17 +207,41 @@ fun RustPublicServices.localTeamControlEvents(host: RustLocalBridge.Session) = c
     check(LocalServerManager.ownsRustHostProcess(host) && "team-control-v1" in host.capabilities)
     val request = Request.Builder().url(host.baseUrl.trimEnd('/') + "/ws")
         .header(host.authHeaderName, "1").build()
+    val activeSocket = AtomicReference<WebSocket?>(null)
+    val finished = AtomicBoolean(false)
+    fun isActive(ws: WebSocket): Boolean = activeSocket.compareAndSet(null, ws) || activeSocket.get() === ws
+    fun finishOnce(cause: Throwable? = null) {
+        if (finished.compareAndSet(false, true)) {
+            if (cause != null) close(cause) else close()
+        }
+    }
     val socket = RustLocalBridge.localWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (!isActive(webSocket)) return
             val event = runCatching { JSONObject(text) }.getOrNull() ?: return
             if (event.optString("type") in setOf("connected", "team_control_event") && !trySend(event).isSuccess) {
-                close(IllegalStateException("Team control event consumer unavailable"))
+                finishOnce(IllegalStateException("Team control event consumer unavailable"))
             }
         }
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
+            webSocket.close(1000, null)
+            finishOnce()
+        }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            if (!isActive(webSocket)) return
+            finishOnce()
+        }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            if (!isActive(webSocket)) return
+            finishOnce(t)
+        }
     })
-    awaitClose { socket.cancel() }
+    activeSocket.compareAndSet(null, socket)
+    awaitClose {
+        finished.set(true)
+        if (!socket.close(1000, null)) socket.cancel()
+    }
 }
 
 private fun encodeQueryParam(value: String): String =
