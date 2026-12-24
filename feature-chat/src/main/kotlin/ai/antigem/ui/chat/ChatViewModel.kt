@@ -11,6 +11,7 @@ import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.agyHasBackgroundActivity
 import ai.antigem.data.session.toContextWindowState
 import ai.antigem.data.session.toProviderId
 import ai.antigem.data.session.toSessionUsageSummary
@@ -591,7 +592,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         },
     )
     override val isCurrentChatStreaming: StateFlow<Boolean> get() = isCurrentChatActivelyRunning
-    val isCurrentChatBackgroundActive = routed({ if (it.kind == AgentKind.AGY) agyBackend.isCurrentChatBackgroundActive else flowOf(false) }, acpFallback = false, started = SharingStarted.WhileSubscribed(5_000))
+    val isCurrentChatBackgroundActive = combine(focusedRustSnapshots, store.currentConversation) { snapshot, conversation ->
+        snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.agyHasBackgroundActivity() == true
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun terminateInstance(conversationId: String) = terminateInstanceImpl(conversationId)
     fun retryConnections() = retryConnectionsImpl()
     @Volatile internal var isAppInBackground: Boolean = false

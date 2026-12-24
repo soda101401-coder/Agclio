@@ -207,9 +207,6 @@ class AgySessionFacade(
     private val _activeInstances = MutableStateFlow<List<AgyActiveInstance>>(emptyList())
     val activeInstances: StateFlow<List<AgyActiveInstance>> = _activeInstances.asStateFlow()
 
-    private val _isCurrentChatBackgroundActive = MutableStateFlow(false)
-    val isCurrentChatBackgroundActive: StateFlow<Boolean> = _isCurrentChatBackgroundActive.asStateFlow()
-
     val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
         val native = ext as? JsonObject ?: return@map emptyList()
         val attempts = native["agyQueueAttempts"] as? JsonObject

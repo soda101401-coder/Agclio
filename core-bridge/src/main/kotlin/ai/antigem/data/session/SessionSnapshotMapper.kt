@@ -296,7 +296,13 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
 fun SessionSummary.toConversation(): Conversation {
     val ext = nativeExt.objOrNull()
     val runPhase = phase.toAgentRunPhase()
-    val pendingApprovals = maxOf(pendingApprovalCount, ext?.int("pendingApprovalCount") ?: 0, 0)
+    val isAgy = key.provider == ProviderId.AGY
+    val pendingApprovals = maxOf(
+        pendingApprovalCount,
+        ext?.int("pendingApprovalCount") ?: 0,
+        if (isAgy) ext?.int("waitingStepCount") ?: 0 else 0,
+        0,
+    )
     val awaitingApproval = runPhase == AgentRunPhase.WAITING_APPROVAL || pendingApprovals > 0
     val waitingStepCount = when {
         pendingApprovals > 0 -> pendingApprovals
@@ -312,13 +318,20 @@ fun SessionSummary.toConversation(): Conversation {
         workingDirectory = cwd,
         updatedAt = updatedAtMs,
         isRunning = runPhase.isActive,
+        notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,
+        runStatus = if (isAgy) ext?.str("runStatus") ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
+        stepCount = if (isAgy) (ext?.int("stepCount") ?: 0).coerceAtLeast(0) else 0,
+        pinned = isAgy && ext?.bool("pinned") == true,
+        hasUnread = isAgy && ext?.bool("markedAsUnread") == true,
         awaitingApproval = awaitingApproval,
         waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
         archived = ext?.bool("archived") == true,
-        parentConversationId = if (key.provider == ProviderId.OPENCODE) {
-            ext?.str("parentID")?.takeUnless { it == key.conversationId }
-        } else null,
+        parentConversationId = when (key.provider) {
+            ProviderId.OPENCODE -> ext?.str("parentID")
+            ProviderId.AGY -> ext?.str("parentConversationId")
+            else -> null
+        }?.takeUnless { it == key.conversationId },
         paseo = isPaseo,
         paseoParentAgentId = if (isPaseo) ext?.str("paseoParentAgentId") else null,
         paseoWorkspaceId = if (isPaseo) ext?.str("paseoWorkspaceId") ?: ext?.str("workspaceId") else null,
@@ -544,6 +557,11 @@ fun SessionSnapshot.acpPromptSuggestions(): List<String> {
         }
     }.distinct().take(4)
 }
+
+/** AGY distinguishes a finished foreground turn from an entirely idle session. */
+fun SessionSnapshot.agyHasBackgroundActivity(): Boolean =
+    key.provider == ProviderId.AGY && runState.phase == RunPhase.IDLE &&
+        nativeExt.objOrNull()?.bool("fullyIdle") == false
 
 fun SessionSnapshot.isCompacting(): Boolean {
     if (canonicalMeta.compacting) return true
