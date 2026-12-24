@@ -1,6 +1,8 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -122,6 +124,63 @@ internal fun ChatViewModel.refreshClaudeChatAccountForTarget(target: Triple<Stri
     }
 }
 
+
+internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
+    provider: ProviderId,
+    modelIdFlow: Flow<String>,
+): Flow<List<ModelQuota>> = combine(
+    modelIdFlow,
+    RustBridgeControlStore.authStatuses,
+    ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+    runtimeSelection,
+) { modelId, statuses, _, _ ->
+    val windows = statuses[provider]?.takeIf {
+        it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
+    }?.quotas.orEmpty()
+    if (windows.isEmpty()) return@combine emptyList()
+    // Account windows are not interchangeable with model buckets or another execution's quotas.
+    val (primary, secondary) = when (provider) {
+        ProviderId.AGY, ProviderId.ACP -> return@combine emptyList()
+        ProviderId.CLAUDE -> {
+            if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine emptyList()
+            windows.singleOrNull { it.id == "five_hour" } to windows.singleOrNull { it.id == "seven_day" }
+        }
+        ProviderId.CODEX -> {
+            val scopes = windows.groupBy { it.id.substringBeforeLast(':') }
+            val scope = scopes["default"] ?: scopes.values.singleOrNull() ?: return@combine emptyList()
+            scope.singleOrNull { it.id.endsWith(":primary") } to scope.singleOrNull { it.id.endsWith(":secondary") }
+        }
+        else -> windows.singleOrNull { it.windowDurationMins == 300L } to
+            windows.singleOrNull { it.windowDurationMins == 10080L }
+    }
+    val confirmedPrimary = primary ?: return@combine emptyList()
+    fun remainingFraction(remPct: Double?, usedPct: Double?): Float? = when {
+        remPct != null -> (remPct / 100.0).toFloat().coerceIn(0f, 1f)
+        usedPct != null -> (1.0 - usedPct / 100.0).toFloat().coerceIn(0f, 1f)
+        else -> null
+    }
+    fun countdownMs(resetsAtMs: Long?): String? = resetsAtMs?.takeIf { it > 0L }?.let { ms ->
+        val left = ms - System.currentTimeMillis()
+        when {
+            left <= 0L -> "now"
+            left >= 48 * 3_600_000L -> "${left / 86_400_000L}d"
+            left >= 3_600_000L -> "${left / 3_600_000L}h ${(left % 3_600_000L) / 60_000L}m"
+            else -> "${(left / 60_000L).coerceAtLeast(1L)}m"
+        }
+    }
+    val primaryRem = remainingFraction(confirmedPrimary.remainingPercent, confirmedPrimary.usedPercent) ?: return@combine emptyList()
+    val primaryUsedPct = confirmedPrimary.usedPercent ?: ((1.0 - primaryRem) * 100.0)
+    listOf(
+        ModelQuota(
+            modelId = modelId,
+            remainingFraction = primaryRem,
+            usedPercentage = "${primaryUsedPct.toInt()}%",
+            resetCountdown = countdownMs(confirmedPrimary.resetsAtMs),
+            weeklyRemainingFraction = secondary?.let { remainingFraction(it.remainingPercent, it.usedPercent) },
+            weeklyResetCountdown = secondary?.let { countdownMs(it.resetsAtMs) },
+        )
+    )
+}.distinctUntilChanged().flowOn(Dispatchers.Default)
 
 internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
     combine(

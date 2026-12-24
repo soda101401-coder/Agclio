@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.data.session.AgyConfigUpdateV2Request
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
+import ai.antigem.data.session.PaseoV2ConfigUpdateRequest
 import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.data.session.ProviderCapabilities
 import ai.antigem.data.session.ProviderControlCatalogResponse
@@ -230,6 +231,42 @@ fun UnifiedProviderSettingsScreen(
                         if (hasKnownField) {
                             scope.launch {
                                 RustBridgeControlStore.updateAgyConfig(req)
+                                    .onSuccess {
+                                        draft = currentDraft.discard()
+                                        saveNotice = "Saved ${descriptor.displayName} config changes."
+                                        refreshTick++
+                                    }
+                                    .onFailure { err ->
+                                        saveNotice = "Failed to save ${descriptor.displayName} config: ${err.message ?: "unknown error"}"
+                                    }
+                            }
+                        } else {
+                            saveNotice = "Prepared ${currentDraft.overrides.size} unified config change(s) for ${descriptor.displayName} (${patch.keys.joinToString(", ")})."
+                        }
+                    } else if (selectedProvider == ProviderId.PASEO) {
+                        val req = PaseoV2ConfigUpdateRequest(
+                            enabled = (patch["enabled"] as? JsonPrimitive)?.booleanOrNull,
+                            mode = (patch["mode"] as? JsonPrimitive)?.contentOrNull,
+                            endpoint = (patch["endpoint"] as? JsonPrimitive)?.contentOrNull,
+                            authMode = (patch["authMode"] as? JsonPrimitive)?.contentOrNull,
+                            dataDirectory = (patch["dataDirectory"] as? JsonPrimitive)?.contentOrNull,
+                            password = (patch["password"] as? JsonPrimitive)?.contentOrNull,
+                            clearPassword = (patch["clearPassword"] as? JsonPrimitive)?.booleanOrNull,
+                            localCredential = (patch["localCredential"] as? JsonPrimitive)?.contentOrNull,
+                            clearLocalCredential = (patch["clearLocalCredential"] as? JsonPrimitive)?.booleanOrNull,
+                        )
+                        val hasKnownField = req.enabled != null ||
+                            req.mode != null ||
+                            req.endpoint != null ||
+                            req.authMode != null ||
+                            req.dataDirectory != null ||
+                            req.password != null ||
+                            req.clearPassword != null ||
+                            req.localCredential != null ||
+                            req.clearLocalCredential != null
+                        if (hasKnownField) {
+                            scope.launch {
+                                RustBridgeControlStore.updatePaseoConfig(req)
                                     .onSuccess {
                                         draft = currentDraft.discard()
                                         saveNotice = "Saved ${descriptor.displayName} config changes."

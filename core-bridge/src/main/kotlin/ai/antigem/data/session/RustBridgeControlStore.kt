@@ -280,6 +280,13 @@ object RustBridgeControlStore {
         }
     }
 
+    suspend fun updatePaseoConfig(request: PaseoV2ConfigUpdateRequest): Result<PaseoV2Config> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return client.paseoUpdateConfig(request).onSuccess {
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+        }
+    }
+
     // ---- AGY Cloud Projects (/api/v2/agy/cloud/projects) ----
 
     fun setAgyCloudEnabled(enabled: Boolean) {
