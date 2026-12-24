@@ -208,24 +208,3 @@ data class AgyAcpAccount(
     val verificationError: String? = null,
     val offersEnterpriseLogin: Boolean = false,
 )
-
-data class AcpAuthMethod(
-    val id: String,
-    val name: String,
-    val description: String = "",
-    val type: String = "agent",
-    val args: List<String> = emptyList(),
-    val env: Map<String, String> = emptyMap(),
-    val command: List<String> = emptyList(),
-)
-
-data class AcpProbe(
-    val protocol: String,
-    val version: String?,
-    val authState: String?,
-    val offersLogin: Boolean,
-    val authMethods: List<AcpAuthMethod> = emptyList(),
-    val canLogout: Boolean = false,
-    val accountLabel: String? = null,
-    val supportsProtocolAuthStatus: Boolean = false,
-)

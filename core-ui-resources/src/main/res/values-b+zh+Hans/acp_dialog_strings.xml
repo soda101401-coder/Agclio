@@ -18,19 +18,11 @@
     <string name="agclio_acp_dialog_terminal_start">正在打开终端…</string>
     <string name="agclio_acp_dialog_terminal_title">登录 %1$s</string>
     <string name="agclio_acp_dialog_account_title">%1$s 账号</string>
-    <string name="agclio_acp_dialog_browser_open">打开登录页面</string>
-    <string name="agclio_acp_dialog_copy_link">复制登录链接</string>
-    <string name="agclio_acp_dialog_browser_method">浏览器：%1$s</string>
-    <string name="agclio_acp_dialog_browser_progress">请在浏览器中完成 %1$s 登录。</string>
-    <string name="agclio_acp_dialog_terminal_method">终端：%1$s</string>
-    <string name="agclio_acp_dialog_reopen_browser">重新打开登录页面</string>
     <string name="agclio_acp_dialog_terminal_manual">在终端中登录</string>
     <string name="agclio_acp_dialog_api_environment">API Key / 环境变量</string>
     <string name="agclio_acp_dialog_refresh">重新检测登录状态</string>
     <string name="agclio_acp_dialog_sign_out">退出登录</string>
-    <string name="agclio_acp_dialog_sign_out_title">退出当前账号？</string>
-    <string name="agclio_acp_dialog_sign_out_detail">下次使用此账号时需要重新授权。</string>
-    <string name="agclio_acp_dialog_signing_out">正在退出登录…</string>
+    <string name="agclio_acp_dialog_return">返回</string>
     <string name="agclio_acp_dialog_verify_return">返回并验证登录</string>
     <string name="agclio_acp_dialog_env_format">每行填写一个 NAME=value。</string>
     <string name="agclio_acp_uninstall_incomplete">卸载未完成，智能体设置已保留。请检查运行环境后重试。</string>

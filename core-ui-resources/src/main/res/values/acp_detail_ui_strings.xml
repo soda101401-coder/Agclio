@@ -3,8 +3,6 @@
     <string name="agclio_acp_detail_runtime_auth">%1$s · %2$s</string>
     <string name="agclio_acp_detail_capabilities">Capabilities: %1$s</string>
     <string name="agclio_acp_detail_connection">Connection and account</string>
-    <string name="agclio_acp_detail_probing">Testing connection…</string>
-    <string name="agclio_acp_detail_probe_failed">ACP connection test failed.</string>
     <string name="agclio_acp_detail_config">Configuration and install</string>
     <string name="agclio_acp_detail_manage">Manage</string>
     <string name="agclio_acp_detail_resume">Resume chats</string>
@@ -19,5 +17,4 @@
     <string name="agclio_acp_detail_skip_confirm">Skip AGY ACP tool approvals?</string>
     <string name="agclio_acp_detail_skip_risk">All local AGY ACP chats reconnect and auto-approve tool requests. This does not isolate tools. Enable only for trusted code and tools.</string>
     <string name="agclio_acp_detail_enable">Enable</string>
-    <string name="agclio_acp_error_protocol_unsupported">Incompatible ACP protocol version (-32022). Update this agent CLI or Agclio and check again.</string>
 </resources>

@@ -5,7 +5,6 @@
     <string name="agclio_acp_providers_checking">检测中…</string>
     <string name="agclio_acp_providers_not_detected">未检测到</string>
     <string name="agclio_acp_providers_added_count">可用 ACP 适配器（%1$d）</string>
-    <string name="agclio_acp_providers_signed_in_as">已登录：%1$s</string>
     <string name="agclio_acp_providers_signed_in">已登录</string>
     <string name="agclio_acp_providers_signed_out">未登录</string>
     <string name="agclio_acp_providers_managed">托管安装</string>
@@ -13,7 +12,6 @@
     <string name="agclio_acp_providers_actions">%1$s 更多操作</string>
     <string name="agclio_acp_providers_account">账号与登录</string>
     <string name="agclio_acp_providers_check">验证连接</string>
-    <string name="agclio_acp_providers_login_unknown">支持登录，当前账号未知</string>
     <string name="agclio_acp_providers_login_unreported">未报告登录状态</string>
     <string name="agclio_acp_providers_update_version">更新至 v%1$s</string>
     <string name="agclio_acp_providers_reinstall">重新安装</string>

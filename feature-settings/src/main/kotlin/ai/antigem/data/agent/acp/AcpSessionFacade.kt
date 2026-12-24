@@ -10,7 +10,6 @@ import ai.antigem.data.agent.AgentQuotaStatus
 import ai.antigem.data.agent.LiveBackgroundTurn
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentIdentity
 import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RuntimeEnvironments
@@ -82,9 +81,6 @@ class AcpSessionFacade private constructor(
 
     private val _sessions = MutableStateFlow<Map<String, AcpSessionState>>(emptyMap())
     val sessions: StateFlow<Map<String, AcpSessionState>> = _sessions.asStateFlow()
-
-    private val _providerProbes = MutableStateFlow<Map<String, AcpProbe>>(emptyMap())
-    val providerProbes: StateFlow<Map<String, AcpProbe>> = _providerProbes.asStateFlow()
 
     private val _agyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount: StateFlow<AgyAcpAccount?> = _agyAcpAccount.asStateFlow()
@@ -312,26 +308,8 @@ class AcpSessionFacade private constructor(
 
     suspend fun cancelNativeChild(@Suppress("UNUSED_PARAMETER") id: String, @Suppress("UNUSED_PARAMETER") childId: String) = Unit
 
-    // ---- Probe / Auth compatibility surface for Settings ----
-
-    fun cachedProbe(runtimeId: String, providerId: String): AcpProbe? =
-        _providerProbes.value["$runtimeId:$providerId"]
-
-    suspend fun probe(provider: AcpProvider): AcpProbe = AcpProbe(
-        protocol = "acp",
-        version = provider.version,
-        authState = "unknown",
-        offersLogin = false,
-    )
-
-    suspend fun refreshProviderAuth(provider: AcpProvider): AcpProbe = probe(provider)
-    suspend fun signInProvider(provider: AcpProvider, @Suppress("UNUSED_PARAMETER") methodId: String, @Suppress("UNUSED_PARAMETER") onAuthUrl: (String) -> Unit = {}): AcpProbe = probe(provider)
-    suspend fun signOutProvider(provider: AcpProvider): AcpProbe = probe(provider)
-    suspend fun buildTerminalLoginCommand(
-        @Suppress("UNUSED_PARAMETER") runtime: RuntimeEnvironment,
-        provider: AcpProvider,
-        method: AcpAuthMethod? = null,
-    ): String = (method?.command?.takeIf { it.isNotEmpty() } ?: provider.command).joinToString(" ")
+    // Generic registered providers use their actual configured CLI command for manual terminal login.
+    fun buildTerminalLoginCommand(provider: AcpProvider): String = provider.command.joinToString(" ")
 
 
     suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {

@@ -18,19 +18,11 @@
     <string name="agclio_acp_dialog_terminal_start">Opening terminal…</string>
     <string name="agclio_acp_dialog_terminal_title">Sign in to %1$s</string>
     <string name="agclio_acp_dialog_account_title">%1$s account</string>
-    <string name="agclio_acp_dialog_browser_open">Open sign-in page</string>
-    <string name="agclio_acp_dialog_copy_link">Copy sign-in link</string>
-    <string name="agclio_acp_dialog_browser_method">Browser: %1$s</string>
-    <string name="agclio_acp_dialog_browser_progress">Finish %1$s sign-in in your browser.</string>
-    <string name="agclio_acp_dialog_terminal_method">Terminal: %1$s</string>
-    <string name="agclio_acp_dialog_reopen_browser">Reopen sign-in page</string>
     <string name="agclio_acp_dialog_terminal_manual">Sign in via terminal</string>
     <string name="agclio_acp_dialog_api_environment">API key / environment</string>
     <string name="agclio_acp_dialog_refresh">Check sign-in again</string>
     <string name="agclio_acp_dialog_sign_out">Sign out</string>
-    <string name="agclio_acp_dialog_sign_out_title">Sign out of this account?</string>
-    <string name="agclio_acp_dialog_sign_out_detail">You will need to authorize this account again.</string>
-    <string name="agclio_acp_dialog_signing_out">Signing out…</string>
+    <string name="agclio_acp_dialog_return">Back</string>
     <string name="agclio_acp_dialog_verify_return">Back and verify sign-in</string>
     <string name="agclio_acp_dialog_env_format">One NAME=value entry per line.</string>
     <string name="agclio_acp_uninstall_incomplete">Uninstall incomplete. The agent settings were kept. Check the runtime and try again.</string>

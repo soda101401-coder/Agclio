@@ -3,7 +3,6 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpProbe
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpSessionState
 import ai.antigem.data.agent.acp.AcpInstallState
@@ -205,7 +204,6 @@ internal fun AcpInstalledProvidersSection(
     catalogById: Map<String, AcpCatalogEntry>,
     sessions: Map<String, AcpSessionState>,
     installStates: Map<String, AcpInstallState>,
-    providerProbes: Map<String, AcpProbe>,
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
@@ -334,14 +332,6 @@ internal fun AcpInstalledProvidersSection(
                     if (busy) {
                         AcpInstallProgressBar(installState)
                     } else {
-                        val cachedProbe = providerProbes["${currentRuntime.id}:${provider.id}"]
-                        val auth = when {
-                            cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
-                                cachedProbe?.accountLabel?.let { stringResource(R.string.agclio_acp_providers_signed_in_as, it) }
-                                    ?: stringResource(R.string.agclio_acp_providers_signed_in)
-                            cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> stringResource(R.string.agclio_acp_providers_signed_out)
-                            else -> null
-                        }
                         val install = when {
                             running > 0 -> pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, running, running)
                             provider.managedInstallDir != null -> stringResource(R.string.agclio_acp_providers_managed)
@@ -352,7 +342,7 @@ internal fun AcpInstalledProvidersSection(
                             !provider.version.isNullOrBlank() -> "v${provider.version}"
                             else -> null
                         }
-                        val subtitle = listOfNotNull(auth, version, install).filter { it.isNotBlank() }.joinToString(" · ")
+                        val subtitle = listOfNotNull(version, install).filter { it.isNotBlank() }.joinToString(" · ")
                         if (subtitle.isNotBlank()) Text(
                             text = subtitle,
                             style = AgclioDesign.typography.rowSubtitle,

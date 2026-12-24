@@ -3,7 +3,6 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpProbe
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
@@ -41,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +50,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -73,7 +69,6 @@ internal fun AcpProviderDetailPage(
     catalogEntry: AcpCatalogEntry?,
     runningSessions: Int,
     installState: AcpInstallState?,
-    cachedProbe: AcpProbe?,
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
@@ -85,25 +80,14 @@ internal fun AcpProviderDetailPage(
     val context = LocalContext.current
     val navigator = LocalAppNavigator.current
     val uriHandler = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
     val busy = installState?.running == true
     val hasUpdate = catalogEntry != null &&
         catalogEntry.version.isNotBlank() &&
         !provider.version.isNullOrBlank() &&
         catalogEntry.version != provider.version
-    var probing by remember(provider.id) { mutableStateOf(false) }
-    var probeMessage by remember(provider.id) { mutableStateOf<String?>(null) }
-    var probeError by remember(provider.id) { mutableStateOf<String?>(null) }
     var showDiagnostics by remember(provider.id) { mutableStateOf(false) }
 
-    val authSummary = when {
-        cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
-            cachedProbe?.accountLabel?.let { stringResource(R.string.agclio_acp_providers_signed_in_as, it) }
-                ?: stringResource(R.string.agclio_acp_providers_signed_in)
-        cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> stringResource(R.string.agclio_acp_providers_signed_out)
-        cachedProbe?.offersLogin == true -> stringResource(R.string.agclio_acp_providers_login_unknown)
-        else -> stringResource(R.string.agclio_acp_providers_login_unreported)
-    }
+    val authSummary = stringResource(R.string.agclio_acp_providers_login_unreported)
     val installLabel = stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_managed else R.string.agclio_acp_catalog_local_cli)
     val activeSessions = runningSessions.takeIf { it > 0 }?.let {
         pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, it, it)
@@ -182,13 +166,6 @@ internal fun AcpProviderDetailPage(
         installState?.error?.let { err ->
             DsHintBanner(text = err, tone = DsStatusTone.DANGER)
         }
-        probeMessage?.let { msg ->
-            DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
-        }
-        probeError?.let { err ->
-            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
-        }
-
         DsSectionHeader(stringResource(R.string.agclio_acp_detail_connection))
         val connectionRows = buildList {
             add(
@@ -198,50 +175,6 @@ internal fun AcpProviderDetailPage(
                     icon = DsRoundedIcons.External,
                     enabled = !busy,
                     onClick = { onOpenAccount(provider) },
-                )
-            )
-            add(
-                AcpDetailRowItem(
-                    title = stringResource(if (probing) R.string.agclio_acp_detail_probing else R.string.agclio_acp_providers_check),
-                    icon = DsRoundedIcons.Refresh,
-                    enabled = !probing && !busy,
-                    onClick = {
-                        probing = true
-                        probeMessage = null
-                        probeError = null
-                        scope.launch {
-                            try {
-                                val result = backend.probe(provider)
-                                val auth = when {
-                                    result.authState.equals("authenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_in)
-                                    result.authState.equals("unauthenticated", ignoreCase = true) -> context.getString(R.string.agclio_acp_providers_signed_out)
-                                    result.authState != null -> result.authState
-                                    result.offersLogin -> context.getString(R.string.agclio_acp_providers_login_unknown)
-                                    else -> context.getString(R.string.agclio_acp_providers_login_unreported)
-                                }
-                                probeMessage = listOfNotNull(
-                                    provider.name,
-                                    result.version,
-                                    "ACP v${result.protocol}",
-                                    auth,
-                                ).joinToString(" · ")
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                val rawError = failure.message.orEmpty()
-                                probeError = if (
-                                    rawError.contains("-32022") ||
-                                    rawError.contains("unsupported protocol version", ignoreCase = true)
-                                ) {
-                                    context.getString(R.string.agclio_acp_error_protocol_unsupported)
-                                } else {
-                                    rawError.ifBlank { context.getString(R.string.agclio_acp_detail_probe_failed) }
-                                }
-                            } finally {
-                                probing = false
-                            }
-                        }
-                    },
                 )
             )
             if (runningSessions > 0) {

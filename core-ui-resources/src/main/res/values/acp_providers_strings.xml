@@ -5,7 +5,6 @@
     <string name="agclio_acp_providers_checking">Checking…</string>
     <string name="agclio_acp_providers_not_detected">Not detected</string>
     <string name="agclio_acp_providers_added_count">Available adapters (%1$d)</string>
-    <string name="agclio_acp_providers_signed_in_as">Signed in as %1$s</string>
     <string name="agclio_acp_providers_signed_in">Signed in</string>
     <string name="agclio_acp_providers_signed_out">Signed out</string>
     <string name="agclio_acp_providers_managed">Managed</string>
@@ -13,7 +12,6 @@
     <string name="agclio_acp_providers_actions">More actions for %1$s</string>
     <string name="agclio_acp_providers_account">Account &amp; sign-in</string>
     <string name="agclio_acp_providers_check">Test connection</string>
-    <string name="agclio_acp_providers_login_unknown">Sign-in available; account unknown</string>
     <string name="agclio_acp_providers_login_unreported">Sign-in status unknown</string>
     <string name="agclio_acp_providers_update_version">Update to v%1$s</string>
     <string name="agclio_acp_providers_reinstall">Reinstall</string>

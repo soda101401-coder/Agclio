@@ -1,10 +1,8 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.acp.AcpAuthMethod
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpProvider
-import ai.antigem.data.local.LinuxBrowserBridge
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironmentType
@@ -13,16 +11,12 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.DarkWorkspaceTheme
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -33,7 +27,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
-import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.background
@@ -53,13 +46,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -80,7 +70,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
@@ -203,107 +192,46 @@ internal fun AcpAccountDialog(
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    var probe by remember(provider.id, runtime.id) { mutableStateOf(backend.cachedProbe(runtime.id, provider.id)) }
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
-    var busy by remember(provider.id) { mutableStateOf(probe == null) }
-    var signingIn by remember(provider.id) { mutableStateOf(false) }
-    var pendingResumeRefresh by remember(provider.id, runtime.id) { mutableStateOf(false) }
-    var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
-    var busyLabel by remember(provider.id) { mutableStateOf(R.string.agclio_acp_dialog_checking) }
-    var busyMethod by remember(provider.id) { mutableStateOf<String?>(null) }
+    var busy by remember(provider.id) { mutableStateOf(false) }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
-    var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
-    var bridgeOpenedUrl by remember(provider.id) { mutableStateOf<String?>(null) }
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
 
     val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
         !AuthPreferences.currentRemoteMode &&
         runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
 
-    LaunchedEffect(provider.id, signingIn) {
-        if (!signingIn) return@LaunchedEffect
-        LinuxBrowserBridge.openEvents.collect { event ->
-            loginUrl = event.url
-            if (event.openedByBridge) {
-                bridgeOpenedUrl = event.url
-            }
-        }
-    }
-
-    AutoOpenAgentSignIn(
-        attempt = loginAttempt,
-        url = loginUrl,
-        enabled = signingIn && (bridgeOpenedUrl == null || bridgeOpenedUrl != loginUrl),
-    )
-
-    fun launchAction(
-        label: Int,
-        methodName: String? = null,
-        isSignIn: Boolean = false,
-        block: suspend () -> Unit,
-    ) {
+    fun openTerminalLogin() {
         operation?.cancel()
         busy = true
-        signingIn = isSignIn
-        loginAttempt = if (isSignIn) UUID.randomUUID().toString() else null
-        busyLabel = label
-        busyMethod = methodName
         error = null
-        if (isSignIn) {
-            loginUrl = null
-            bridgeOpenedUrl = null
-        }
         operation = scope.launch {
             try {
-                block()
+                val selected = RuntimeEnvironments.current(context)
+                val cmd = backend.buildTerminalLoginCommand(provider)
+                val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
+                val workdir = provider.directory.takeIf { it.startsWith("/") }
+                    ?: selected.projectsPath.takeIf { it.startsWith("/") }
+                    ?: selected.homePath
+                terminal = LocalTerminalManager.openDedicatedSession(
+                    context = context.applicationContext,
+                    id = sessionId,
+                    title = context.getString(R.string.agclio_acp_dialog_terminal_title, provider.name),
+                    tmuxSessionName = sessionId,
+                    workingDirectory = workdir,
+                    command = cmd,
+                    localRuntime = selected,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 error = failure.message ?: context.getString(R.string.agclio_acp_dialog_connect_failed, provider.name)
             } finally {
                 busy = false
-                signingIn = false
-                loginAttempt = null
             }
         }
     }
 
-    fun refreshProbe(forceHandshake: Boolean = true) {
-        launchAction(R.string.agclio_acp_dialog_checking) {
-            probe = if (forceHandshake) backend.probe(provider) else backend.refreshProviderAuth(provider)
-        }
-    }
-
-    fun openTerminalLogin(method: AcpAuthMethod?) = launchAction(R.string.agclio_acp_dialog_terminal_start) {
-        val selected = RuntimeEnvironments.current(context)
-        val cmd = backend.buildTerminalLoginCommand(selected, provider, method)
-        val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
-        val workdir = provider.directory.takeIf { it.startsWith("/") }
-            ?: selected.projectsPath.takeIf { it.startsWith("/") }
-            ?: selected.homePath
-        terminal = LocalTerminalManager.openDedicatedSession(
-            context = context.applicationContext,
-            id = sessionId,
-            title = context.getString(R.string.agclio_acp_dialog_terminal_title, provider.name),
-            tmuxSessionName = sessionId,
-            workingDirectory = workdir,
-            command = cmd,
-            localRuntime = selected,
-        )
-    }
-
-    LaunchedEffect(provider.id, runtime.id) {
-        refreshProbe(forceHandshake = probe == null)
-    }
-    OnAppResume {
-        if (terminal == null) pendingResumeRefresh = true
-    }
-    LaunchedEffect(pendingResumeRefresh, busy, terminal) {
-        if (pendingResumeRefresh && !busy && terminal == null) {
-            pendingResumeRefresh = false
-            refreshProbe(forceHandshake = false)
-        }
-    }
     DisposableEffect(Unit) {
         onDispose {
             operation?.cancel()
@@ -311,11 +239,7 @@ internal fun AcpAccountDialog(
         }
     }
 
-    val verLine = probe?.let { p ->
-        listOfNotNull(p.version?.let { "v$it" }, "ACP v${p.protocol}").joinToString(" · ")
-    } ?: "ACP"
-
-    val busyText = busyMethod?.let { stringResource(busyLabel, it) } ?: stringResource(busyLabel)
+    val verLine = listOfNotNull(provider.version?.takeIf { it.isNotBlank() }?.let { "v$it" }, "ACP").joinToString(" · ")
 
     SettingsSheet(
         title = stringResource(R.string.agclio_acp_dialog_account_title, provider.name),
@@ -333,185 +257,40 @@ internal fun AcpAccountDialog(
             onDismiss()
         },
     ) {
-        val info = probe
-        val isAuthed = info?.authState.equals("authenticated", ignoreCase = true)
-        val isUnauthed = info?.authState.equals("unauthenticated", ignoreCase = true)
-        val accountPhase = when {
-            busy && signingIn -> 0
-            busy && info == null -> 1
-            info != null -> 2
-            else -> 3
-        }
-
-        // Slot 1: Live auth status
-        DsMorphingContent(
-            targetState = accountPhase,
+        DsSpacedColumn(
             modifier = Modifier.fillMaxWidth(),
-            label = "acp_account_dialog_state"
-        ) { phase ->
-            DsSpacedColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalSpacing = AgclioDesign.spacing.md
-            ) {
-        when (phase) {
-            0 -> {
-                DsLoadingRow(busyText)
-                DsExpandableContent(expanded = loginUrl != null) {
-                    DsSettingsGroup(2) { idx ->
-                        when (idx) {
-                            0 -> DsSettingsRow(
-                                title = stringResource(R.string.agclio_acp_dialog_browser_open),
-                                icon = DsRoundedIcons.External,
-                                showChevron = true,
-                                onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
-                            )
-                            else -> DsSettingsRow(
-                                title = stringResource(R.string.agclio_acp_dialog_copy_link),
-                                icon = DsRoundedIcons.Copy,
-                                showChevron = true,
-                                onClick = {
-                                    loginUrl?.let { url ->
-                                        context.getSystemService(android.content.ClipboardManager::class.java)
-                                            ?.setPrimaryClip(android.content.ClipData.newPlainText("ACP login URL", url))
-                                    }
-                                },
-                            )
-                        }
-                    }
+            verticalSpacing = AgclioDesign.spacing.md
+        ) {
+            DsExpandableContent(expanded = busy) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                    DsLoadingRow(stringResource(R.string.agclio_acp_dialog_terminal_start))
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        kind = DsButtonKind.SECONDARY,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { operation?.cancel() }
+                    )
                 }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    kind = DsButtonKind.SECONDARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { operation?.cancel() }
-                )
-            }
-            1 -> {
-                DsLoadingRow(busyText)
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    kind = DsButtonKind.SECONDARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { operation?.cancel() }
-                )
-            }
-            2 -> if (info != null) {
-                DsExpandableContent(expanded = busy) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsLoadingRow(busyText)
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            kind = DsButtonKind.SECONDARY,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { operation?.cancel() }
-                        )
-                    }
-                }
-            val stateText = when {
-                isAuthed -> listOfNotNull(stringResource(R.string.agclio_acp_providers_signed_in), info.accountLabel).joinToString(" · ")
-                isUnauthed -> stringResource(R.string.agclio_acp_providers_signed_out)
-                info.offersLogin -> stringResource(R.string.agclio_acp_providers_login_unknown)
-                else -> stringResource(R.string.agclio_acp_providers_login_unreported)
             }
             SettingsContentCard {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    if (isAuthed || isUnauthed) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.error)
-                        )
-                    }
                     Text(
-                        text = stateText,
+                        text = stringResource(R.string.agclio_acp_providers_login_unreported),
                         style = AgclioDesign.typography.rowSubtitle,
-                        color = when {
-                            isAuthed -> QuotaGreen
-                            isUnauthed -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-
-            val browserMethods = info.authMethods.filter { it.type == "agent" }
-            val terminalMethods = if (canTerminal) info.authMethods.filter { it.type == "terminal" } else emptyList()
-            val primaryBrowser = browserMethods.firstOrNull()?.takeIf { !isAuthed }
-
-            // Single primary CTA allowed in unauthenticated state (Slot 1)
-            if (primaryBrowser != null) {
-                DsButton(
-                    text = stringResource(R.string.agclio_acp_dialog_browser_method, primaryBrowser.name),
-                    kind = DsButtonKind.PRIMARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        launchAction(
-                            label = R.string.agclio_acp_dialog_browser_progress,
-                            methodName = primaryBrowser.name,
-                            isSignIn = true,
-                        ) {
-                            probe = backend.signInProvider(provider, primaryBrowser.id) { url ->
-                                scope.launch { loginUrl = url }
-                            }
-                            pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
-                        }
-                    }
-                )
-            }
-
-            // Slot 2: All secondary auth, browser, terminal, env, and re-probe actions as unified rows
-            val extraBrowserMethods = if (primaryBrowser != null) browserMethods.drop(1) else browserMethods
             val rows = buildList {
-                extraBrowserMethods.forEach { method ->
-                    add(
-                        AcpRowAction(
-                            title = context.getString(R.string.agclio_acp_dialog_browser_method, method.name),
-                            subtitle = method.description.takeIf { it.isNotBlank() },
-                            icon = DsRoundedIcons.External,
-                            onClick = {
-                                launchAction(
-                                    label = R.string.agclio_acp_dialog_browser_progress,
-                                    methodName = method.name,
-                                    isSignIn = true,
-                                ) {
-                                    probe = backend.signInProvider(provider, method.id) { url ->
-                                        scope.launch { loginUrl = url }
-                                    }
-                                    pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
-                                }
-                            },
-                        )
-                    )
-                }
-                terminalMethods.forEach { method ->
-                    add(
-                        AcpRowAction(
-                            title = context.getString(R.string.agclio_acp_dialog_terminal_method, method.name),
-                            subtitle = method.description.takeIf { it.isNotBlank() },
-                            icon = DsRoundedIcons.Terminal,
-                            onClick = { openTerminalLogin(method) },
-                        )
-                    )
-                }
-                if (!busy && loginUrl != null) {
-                    add(
-                        AcpRowAction(
-                            title = context.getString(R.string.agclio_acp_dialog_reopen_browser),
-                            icon = DsRoundedIcons.External,
-                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } },
-                        )
-                    )
-                }
                 if (!busy && canTerminal) {
                     add(
                         AcpRowAction(
                             title = context.getString(R.string.agclio_acp_dialog_terminal_manual),
                             icon = DsRoundedIcons.Terminal,
-                            onClick = { openTerminalLogin(null) },
+                            onClick = ::openTerminalLogin,
                         )
                     )
                 }
@@ -523,62 +302,20 @@ internal fun AcpAccountDialog(
                     )
                 )
             }
-            if (rows.isNotEmpty()) {
-                DsSettingsGroup(rows.size) { i ->
-                    val item = rows[i]
-                    DsSettingsRow(
-                        title = item.title,
-                        subtitle = item.subtitle,
-                        icon = item.icon,
-                        showChevron = true,
-                        enabled = item.enabled,
-                        onClick = item.onClick,
-                    )
-                }
-            }
-            }
-            else -> {
-                DsSettingsGroup(1) {
-                    DsSettingsRow(
-                        title = context.getString(R.string.agclio_acp_dialog_api_environment),
-                        icon = DsRoundedIcons.Key,
-                        showChevron = true,
-                        onClick = onConfigureEnv,
-                    )
-                }
+            DsSettingsGroup(rows.size) { i ->
+                val item = rows[i]
+                DsSettingsRow(
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    icon = item.icon,
+                    showChevron = true,
+                    enabled = item.enabled,
+                    onClick = item.onClick,
+                )
             }
         }
-            }
-        }
-
         error?.let { err ->
             DsHintBanner(text = err, tone = DsStatusTone.DANGER)
-        }
-
-        // Slot 5: Danger Zone anchored at bottom
-        var confirmSignOut by remember { mutableStateOf(false) }
-        if (!signingIn && info?.canLogout == true && isAuthed) {
-            DsDangerRow(
-                label = stringResource(R.string.agclio_acp_dialog_sign_out),
-                icon = DsRoundedIcons.Logout,
-                onClick = { confirmSignOut = true },
-            )
-        }
-        if (confirmSignOut) {
-            DsConfirmDialog(
-                title = stringResource(R.string.agclio_acp_dialog_sign_out_title),
-                message = stringResource(R.string.agclio_acp_dialog_sign_out_detail),
-                confirmLabel = stringResource(R.string.agclio_acp_dialog_sign_out),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                destructive = true,
-                onDismiss = { confirmSignOut = false },
-                onConfirm = {
-                    confirmSignOut = false
-                    launchAction(R.string.agclio_acp_dialog_signing_out) {
-                        probe = backend.signOutProvider(provider)
-                    }
-                }
-            )
         }
     }
 
@@ -586,7 +323,6 @@ internal fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
-            refreshProbe(forceHandshake = false)
         }
         DarkWorkspaceTheme {
             DsFullScreenDialog(
@@ -611,7 +347,7 @@ internal fun AcpAccountDialog(
                         )
                     }
                     DsButton(
-                        text = stringResource(R.string.agclio_acp_dialog_verify_return),
+                        text = stringResource(R.string.agclio_acp_dialog_return),
                         onClick = ::closeTerminal,
                         modifier = Modifier
                             .fillMaxWidth()

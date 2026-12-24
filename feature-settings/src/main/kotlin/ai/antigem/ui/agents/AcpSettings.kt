@@ -192,7 +192,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
     val providers = allProviders.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == currentRuntime.id }
-    val providerProbes by backend.providerProbes.collectAsState()
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]
     val envCheckRevision = (nodeToolState?.inventoryRevision ?: 0) + (uvToolState?.inventoryRevision ?: 0)
@@ -438,7 +437,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             catalogById = catalogById,
             sessions = sessions,
             installStates = installStates,
-            providerProbes = providerProbes,
             currentRuntime = currentRuntime,
             preferences = preferences,
             backend = backend,
@@ -522,7 +520,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             catalogEntry = detailCatalog,
             runningSessions = detailRunning,
             installState = detailInstallState,
-            cachedProbe = providerProbes["${currentRuntime.id}:${detailProvider.id}"],
             currentRuntime = currentRuntime,
             preferences = preferences,
             backend = backend,

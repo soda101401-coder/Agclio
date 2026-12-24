@@ -64,6 +64,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 `native/local-bridge/smoke.py` 是桥接烟测的统一入口，Codex、OpenCode 与远端协议场景按职责放在同目录的 `tests/`。
 
 ### 运行与数据
+- 通用 ACP 设置页面没有按已注册 Provider 所属执行实例绑定的独立账号探测契约时，账号状态保持未确认，仅提供实际可用的手动终端登录与环境设置。profile 级 ACP AuthCatalog 不能作为某个 Provider 的账号状态。
 - 自定义斜杠命令的新增、改名、删除与恢复默认由 Rust prompt catalog 单独持久化，Android 仅使用已确认回执更新设置页和命令建议。旧设备本地数据仅在首次加载本机默认 profile 时导入；不上传给远端，也不覆盖已有 Rust 记录的文本或恢复已删除命令。原生插件/Skill 绑定随目录保留，执行仍由对应 Provider 解释。
 
 - 声明 `session-runtime-v2` 的 Rust Bridge 提供统一会话与外围业务契约：会话运行时（`GET /api/v2/sessions`、`GET /api/v2/sessions/snapshot`、`POST /api/v2/sessions/command`、`POST /api/v2/sessions/ingest`、`GET /api/v2/sessions/ws`）、统一账号与配额（`GET/POST /api/v2/auth/status`、`POST /api/v2/auth/login|logout`）、只读 ACP 本地发现与持久化注册表（`GET /api/v2/acp/discover`、`GET/POST /api/v2/acp/registry`）以及斜杠命令/全局上下文/提示词展开管道（`GET/POST /api/v2/prompts/slash|context`、`POST /api/v2/prompts/expand`）。所有状态与 WS 投递严格按 `(profile, provider, conversationId)` 隔离，单调递增 `revision` 支持断线重连精确补帧与迟到帧丢弃。全部 7 个 Provider（Codex、Claude、OpenCode、ACP、AGY、DSH、Paseo）均已以极简原生 Driver 直连接入 `SessionRuntime` 且全部挂接 Rust 后台实时事件泵（stdio / stdout / SSE / NDJSON），保留原生能力扩展（如 DSH 推荐操作与计划模式、ACP 配置选项），无额外中间代理层。Android 侧在 `core-bridge` 提供单一薄壳网关 `AgclioSessionClient` 与统一 `RustAgentChatBackend` 实现 `AgentChatBackend` 接口，直接将 `SessionSnapshot` 映射为 `ChatSessionStore` 展示态。聊天区的实时提示、上下文和 Token 用量订阅当前 `(profile, provider, conversationId)` 的同一快照；切换连接或焦点时不沿用其他会话的提示。仅仍由旧 ACP 入口打开的导入会话读取其历史转录。
