@@ -99,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val MAX_RENDERER_RECOVERIES = 3
 
@@ -112,8 +113,8 @@ internal fun WebPreviewPanel(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(context) { WebPreviewPrefs.ensureInit(context) }
-    val state by WebPreviewBridge.state.collectAsState()
-    val settings by WebPreviewPrefs.settings.collectAsState()
+    val state by WebPreviewBridge.state.collectAsStateWithLifecycle()
+    val settings by WebPreviewPrefs.settings.collectAsStateWithLifecycle()
 
     var addressInput by remember { mutableStateOf(state.url) }
     var activeWebView by remember { mutableStateOf<PreviewWebView?>(null) }

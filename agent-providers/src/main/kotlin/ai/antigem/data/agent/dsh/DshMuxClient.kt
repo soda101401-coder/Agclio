@@ -233,12 +233,14 @@ class DshMuxClient internal constructor(
                     }
 
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        webSocket.close(code, reason)
+                        // Never echo 1005/1006/1015 or >123-byte reason strings which OkHttp rejects.
+                        webSocket.close(1000, null)
                     }
 
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         if (!isCurrentSocket(webSocket)) return
-                        handleLinkLost(IOException("DSH mux closed ($code): $reason"), unauthorized = false, expectedSocket = webSocket)
+                        val unauthorized = code == 1008 || code == 4401 || code == 4403
+                        handleLinkLost(IOException("DSH mux closed ($code): $reason"), unauthorized = unauthorized, expectedSocket = webSocket)
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -342,7 +344,8 @@ class DshMuxClient internal constructor(
     private fun scheduleReconnect() {
         if (closed) return
         val attempt = retryAttempt.getAndIncrement()
-        val delayMs = RETRY_DELAYS_MS[attempt.coerceAtMost(RETRY_DELAYS_MS.lastIndex)]
+        val ceilingMs = RETRY_DELAYS_MS[attempt.coerceAtMost(RETRY_DELAYS_MS.lastIndex)]
+        val delayMs = kotlin.random.Random.nextLong(100L, ceilingMs + 1L)
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(delayMs)

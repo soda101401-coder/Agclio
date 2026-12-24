@@ -459,6 +459,13 @@ class CodexBridgeClient(
 
     internal fun eventsOnBinding(since: Long, binding: RustCodexRuntime.Binding?): Flow<CodexSocketEvent> = callbackFlow {
         val wsUrl = url("/ws?since=$since").replaceFirst("http", "ws")
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finishOnce(event: CodexSocketEvent.Closed? = null) {
+            if (finished.compareAndSet(false, true)) {
+                event?.let { trySend(it) }
+                close()
+            }
+        }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 trySend(CodexSocketEvent.Opened)
@@ -467,38 +474,36 @@ class CodexBridgeClient(
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val frame = runCatching { CodexJson.parseToJsonElement(text).obj() }.getOrNull()
                 if (frame == null) {
-                    trySend(CodexSocketEvent.Closed("Codex 事件协议解析失败，正在重新连接"))
-                    close()
+                    finishOnce(CodexSocketEvent.Closed("Codex 事件协议解析失败，正在重新连接"))
                     webSocket.cancel()
                     return
                 }
                 if (trySend(CodexSocketEvent.Frame(frame)).isFailure) {
                     // Reconnect from the last applied sequence instead of silently
                     // dropping a completion or retaining an unbounded backlog.
-                    close()
+                    finishOnce()
                     webSocket.cancel()
                 }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(code, null)
+                // Never echo 1005/1006/1015 which OkHttp rejects with IllegalArgumentException.
+                webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                trySend(CodexSocketEvent.Closed(null))
-                close()
+                finishOnce(CodexSocketEvent.Closed(null))
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val body = runCatching { response?.peekBody(4096)?.string() }.getOrNull().orEmpty()
-                trySend(
+                finishOnce(
                     CodexSocketEvent.Closed(
                         t.message ?: "connection failed",
                         disabled = response?.code == 503 && body.contains("\"disabled\":true"),
                         outdated = response?.code == 404
                     )
                 )
-                close()
             }
         }
         val request = Request.Builder().url(wsUrl).build()
@@ -507,13 +512,15 @@ class CodexBridgeClient(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            trySend(CodexSocketEvent.Closed(failure.message))
-            close()
+            finishOnce(CodexSocketEvent.Closed(failure.message))
             return@callbackFlow
         }
         val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
         else directWsClient.newWebSocket(directRequest(request, local), listener)
-        awaitClose { ws.cancel() }
+        awaitClose {
+            finished.set(true)
+            if (!ws.close(1000, null)) ws.cancel()
+        }
         // The server's sequence/replay contract repairs overflow on reconnect.
     }.buffer(512)
 

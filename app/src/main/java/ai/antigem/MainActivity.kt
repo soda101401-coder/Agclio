@@ -61,6 +61,7 @@ import ai.antigem.theme.rememberReducedMotion
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import ai.antigem.ui.ide.IdeScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
 
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val initialThemeMode = remember { appAuthPrefs.getThemeModeSync() }
-            val persistedThemeMode by appAuthPrefs.themeMode.collectAsState(initial = initialThemeMode)
+            val persistedThemeMode by appAuthPrefs.themeMode.collectAsStateWithLifecycle(initialValue = initialThemeMode)
             val optimisticThemeMode = ThemeManager.optimisticThemeMode
             LaunchedEffect(persistedThemeMode) {
                 if (ThemeManager.optimisticThemeMode == persistedThemeMode) {
@@ -309,9 +310,9 @@ class MainActivity : ComponentActivity() {
             }
 
             val isInstalledState by chatViewModel.isLocalToolsInstalled
-                .collectAsState(initial = remember(context) { RuntimeEnvironments.current(context).isInstalled })
+                .collectAsStateWithLifecycle(initialValue = remember(context) { RuntimeEnvironments.current(context).isInstalled })
             val remoteMode by remember { appAuthPrefs.observeRemoteMode() }
-                .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+                .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
 
             var resumeInstaller by rememberSaveable { mutableStateOf(false) }
             val runtimeInstallerState = rememberSaveableStateHolder()
@@ -833,7 +834,7 @@ private fun RequestedViewModeEffect(
     chatViewModel: ChatViewModel,
     onNavigate: (AppRoute) -> Unit,
 ) {
-    val requestedMode by chatViewModel.requestedViewMode.collectAsState()
+    val requestedMode by chatViewModel.requestedViewMode.collectAsStateWithLifecycle()
     LaunchedEffect(requestedMode) {
         requestedMode?.let { mode ->
             AppViewMode.entries.firstOrNull { it.name == mode }?.let { onNavigate(it.toAppRoute()) }
@@ -929,7 +930,7 @@ private fun RetainedTerminalRouteHost(
     val hasHiddenSessions = if (hasEverOpenedTerminal && !keepForNavigation) {
         val sessions = ai.antigem.data.local.LocalTerminalManager.sessions
         remember(sessions) { sessions.map { it.isNotEmpty() }.distinctUntilChanged() }
-            .collectAsState(initial = sessions.value.isNotEmpty()).value
+            .collectAsStateWithLifecycle(initialValue = sessions.value.isNotEmpty()).value
     } else false
     if (keepForNavigation || hasHiddenSessions) {
         CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || isPreview)) {
@@ -949,7 +950,7 @@ private fun IncomingShareHost(
     onOpenInEditor: (ai.antigem.data.files.IncomingItem) -> Unit,
     onNavigateToRoute: (AppRoute) -> Unit,
 ) {
-    val incomingFiles by ai.antigem.data.files.IncomingShare.pending.collectAsState()
+    val incomingFiles by ai.antigem.data.files.IncomingShare.pending.collectAsStateWithLifecycle()
     val shareScope = rememberCoroutineScope()
     incomingFiles?.let { items ->
         ai.antigem.ui.files.IncomingShareDialog(

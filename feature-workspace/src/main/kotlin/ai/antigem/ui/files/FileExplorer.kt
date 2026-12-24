@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
 object ExplorerClipboard {
@@ -196,7 +197,7 @@ private fun FileExplorerBody(
     }
 
     // "Show in Files" and similar requests from elsewhere in the app
-    val navRequest by ExplorerNav.request.collectAsState()
+    val navRequest by ExplorerNav.request.collectAsStateWithLifecycle()
     LaunchedEffect(navRequest) {
         val (key, target) = navRequest ?: return@LaunchedEffect
         if (key != stateKey) return@LaunchedEffect

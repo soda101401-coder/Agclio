@@ -67,7 +67,8 @@ internal class OpenCodePtyAttachment(
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 disconnected.set(true)
                 ready.set(false)
-                webSocket.close(code, null)
+                // Never echo 1005/1006/1015 which OkHttp rejects with IllegalArgumentException.
+                webSocket.close(1000, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 disconnected.set(true)

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal data class EditorBookmark private constructor(val relative: String, val line: Int, val column: Int) {
     companion object {
@@ -55,8 +56,8 @@ internal fun EditorWorkspaceResume(
     val prefs = remember(app) { app.getSharedPreferences("ide_workspace_position", 0) }
     val auth = remember(app) { AuthPreferences.getInstance(app) }
     val environment by remember(app) { RuntimeEnvironments.observeCurrent(app) }
-        .collectAsState(initial = null)
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(AuthPreferences.currentRemoteMode)
+        .collectAsStateWithLifecycle(initialValue = null)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     var binding by remember { mutableStateOf<Pair<String, LocalEditorWorkspace>?>(null) }
     var lastProject by remember { mutableStateOf<String?>(null) }
     var saveJob by remember { mutableStateOf<Pair<String, Job>?>(null) }

@@ -609,12 +609,18 @@ class ClaudeBridgeClient(
             return@callbackFlow
         }
         val terminal = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finishOnce(error: String?, isTerminal: Boolean) {
+            if (finished.compareAndSet(false, true)) {
+                trySend(ClaudeSocketEvent.Closed(error, terminal = isTerminal))
+                close()
+            }
+        }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (!current()) {
                     webSocket.cancel()
-                    trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
-                    close()
+                    finishOnce("Claude Rust binding changed", isTerminal = true)
                     return
                 }
                 trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket, current)))
@@ -622,8 +628,7 @@ class ClaudeBridgeClient(
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (!current()) {
                     webSocket.cancel()
-                    trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
-                    close()
+                    finishOnce("Claude Rust binding changed", isTerminal = true)
                     return
                 }
                 val frame = try {
@@ -631,36 +636,40 @@ class ClaudeBridgeClient(
                 } catch (_: Exception) {
                     terminal.set(true)
                     webSocket.cancel()
-                    trySend(ClaudeSocketEvent.Closed("Invalid Claude Rust stream frame", terminal = true))
-                    close()
+                    finishOnce("Invalid Claude Rust stream frame", isTerminal = true)
                     return
                 }
                 if (frame.type == "bridge_error" || frame.type == "bridge_state" && frame.event == "exited") terminal.set(true)
                 if (trySend(ClaudeSocketEvent.Frame(frame)).isFailure) {
+                    finished.set(true)
                     webSocket.cancel()
                     close(IllegalStateException("Claude Rust receive queue closed"))
                 }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(code, null)
+                // Never echo 1005/1006/1015 which OkHttp rejects with IllegalArgumentException.
+                webSocket.close(1000, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                trySend(ClaudeSocketEvent.Closed(null, terminal.get()))
-                close()
+                finishOnce(null, isTerminal = terminal.get() || code in setOf(1008, 4401, 4403))
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                trySend(ClaudeSocketEvent.Closed(t.message.takeUnless { terminal.get() }, terminal.get() || !current() || response?.code in setOf(401, 403, 404, 409)))
-                close()
+                finishOnce(
+                    t.message.takeUnless { terminal.get() },
+                    isTerminal = terminal.get() || !current() || response?.code in setOf(401, 403, 404, 409)
+                )
             }
         }
         val ws = try {
             connectSocket(listener)
         } catch (failure: Exception) {
-            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = !current() || failure is TerminalSessionException))
-            close()
+            finishOnce(failure.message, isTerminal = !current() || failure is TerminalSessionException)
             return@callbackFlow
         }
-        awaitClose { ws.close(1000, null) }
+        awaitClose {
+            finished.set(true)
+            if (!ws.close(1000, null)) ws.cancel()
+        }
     }.buffer(Channel.UNLIMITED)
 
     private fun connectLegacy(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> = callbackFlow {
@@ -678,6 +687,13 @@ class ClaudeBridgeClient(
             }
             .build()
         val request = Request.Builder().url(httpUrl.toString().replaceFirst("http", "ws")).build()
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finishOnce(error: String?) {
+            if (finished.compareAndSet(false, true)) {
+                trySend(ClaudeSocketEvent.Closed(error))
+                close()
+            }
+        }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket)))
@@ -688,18 +704,23 @@ class ClaudeBridgeClient(
                     .onSuccess { trySend(ClaudeSocketEvent.Frame(it)) }
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                trySend(ClaudeSocketEvent.Closed(null))
-                close()
+                finishOnce(null)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                trySend(ClaudeSocketEvent.Closed(t.message ?: "connection failed"))
-                close()
+                finishOnce(t.message ?: "connection failed")
             }
         }
         val ws = bridge.wsClient.newWebSocket(request, listener)
-        awaitClose { ws.close(1000, null) }
+        awaitClose {
+            finished.set(true)
+            if (!ws.close(1000, null)) ws.cancel()
+        }
         // never drop a frame: a lost `result` would leave the turn running forever
     }.buffer(Channel.UNLIMITED)
 }

@@ -48,6 +48,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 data class IdeExecutionRequest(
     val id: String = UUID.randomUUID().toString(),
@@ -127,7 +128,7 @@ fun IdeExecutionRunnerSheet(
         }
     }
     val ptySession = sessionState.value
-    val isExited = ptySession?.isExited?.collectAsState()?.value ?: false
+    val isExited = ptySession?.isExited?.collectAsStateWithLifecycle()?.value ?: false
 
     // The session is its own TerminalSessionClient, so the view only repaints when told to
     DisposableEffect(ptySession, currentTerminalView) {

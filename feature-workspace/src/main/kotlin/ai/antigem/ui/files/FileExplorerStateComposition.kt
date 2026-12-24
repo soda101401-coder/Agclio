@@ -6,6 +6,7 @@ import ai.antigem.data.files.*
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun rememberFileExplorerState(
@@ -31,8 +32,8 @@ internal fun rememberFileExplorerState(
     remember { ExplorerPrefs.init(context); PhoneSource.init(context) }
     val scope = rememberCoroutineScope()
     val snackbar = ai.antigem.ui.components.LocalSnackbarHostState.current ?: remember { SnackbarHostState() }
-    val settingsState = ExplorerPrefs.settings.collectAsState()
-    val projectsState = IdeDaemonManager.projects.collectAsState()
+    val settingsState = ExplorerPrefs.settings.collectAsStateWithLifecycle()
+    val projectsState = IdeDaemonManager.projects.collectAsStateWithLifecycle()
 
     val state = remember {
         FileExplorerState(
