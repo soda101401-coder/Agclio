@@ -8,33 +8,7 @@ enum class AppRuntimeStrategy(
 ) {
     MEMORY(15_000L, 0L, 0),
     BALANCED(180_000L, 60_000L, 1),
-    FAST(null, 900_000L, null);
-
-    /**
-     * Input order is the provider's safe startup order. Never substitute a random recent entry.
-     * On [initialWarmup], all enabled non-stopped engines are admitted regardless of [this] mode so
-     * users can immediately switch models or open Dot without cold-start stalls; idle engines are
-     * later reclaimed according to [foregroundGraceMs] / [backgroundGraceMs].
-     */
-    fun <K : Any> admission(
-        current: K?,
-        eligible: Collection<K>,
-        recent: List<K>,
-        stopped: Set<K>,
-        allowExtras: Boolean,
-        initialWarmup: Boolean = false,
-    ): List<K> {
-        val available = eligible.distinct().filterNot { it in stopped }
-        val primary = listOfNotNull(current?.takeIf { it in available })
-        if (!allowExtras || current == null) return primary
-        val others = available.filterNot { it == current }
-        if (initialWarmup) return primary + others
-        return primary + when (this) {
-            MEMORY -> emptyList()
-            BALANCED -> listOfNotNull(recent.firstOrNull { it in others })
-            FAST -> others
-        }
-    }
+    FAST(null, 900_000L, null),
 }
 
 /**

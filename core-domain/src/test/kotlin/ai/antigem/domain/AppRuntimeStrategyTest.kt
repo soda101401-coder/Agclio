@@ -25,59 +25,6 @@ class AppRuntimeStrategyTest {
 
     private fun plan(vararg due: String, next: Long? = null) = AgentResidency.Plan(due.toList(), next)
 
-    @Test fun coldStartLoadsOnlyCurrentUntilExtrasAreAllowed() {
-        AppRuntimeStrategy.entries.forEach { mode ->
-            assertEquals(listOf("current"), mode.admission(
-                "current", listOf("available", "current"), listOf("available"), emptySet(), false,
-            ))
-        }
-    }
-
-    @Test fun balancedPreloadsOnlyMostRecentlyUsedEligibleSpare() {
-        val available = listOf("current", "never-used", "older", "newer")
-        assertEquals(listOf("current", "newer"), BALANCED.admission(
-            "current", available, listOf("not-available", "current", "newer", "older"), emptySet(), true,
-        ))
-        assertEquals(listOf("current"), BALANCED.admission("current", available, emptyList(), emptySet(), true))
-    }
-
-    @Test fun memoryNeverPreloadsExtraWhileFastPreservesSafeAdmissionOrder() {
-        val eligible = listOf("codex", "claude", "codex", "open-code")
-        assertEquals(listOf("open-code"), MEMORY.admission("open-code", eligible, eligible, emptySet(), true))
-        assertEquals(listOf("open-code", "codex", "claude"), FAST.admission("open-code", eligible, emptyList(), emptySet(), true))
-        assertEquals(emptyList<String>(), FAST.admission(null, eligible, emptyList(), emptySet(), true))
-    }
-
-    @Test fun explicitStopIsNeverAdmittedEvenForCurrentAndMostRecent() {
-        val available = listOf("current", "recent", "other")
-        val stopped = setOf("current", "recent")
-        assertEquals(emptyList<String>(), MEMORY.admission("current", available, available, stopped, true))
-        assertEquals(listOf("other"), BALANCED.admission("current", available, available, stopped, true))
-        assertEquals(listOf("other"), FAST.admission("current", available, available, stopped, true))
-    }
-
-    @Test fun initialWarmupPreloadsAllEligibleAcrossAllStrategies() {
-        val available = listOf("current", "dsh", "codex", "agy")
-        val recent = listOf("codex", "dsh")
-        val stopped = setOf("agy")
-        assertEquals(
-            listOf("current", "dsh", "codex"),
-            MEMORY.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
-        )
-        assertEquals(
-            listOf("current", "dsh", "codex"),
-            BALANCED.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
-        )
-        assertEquals(
-            listOf("current", "dsh", "codex"),
-            FAST.admission("current", available, recent, stopped, allowExtras = true, initialWarmup = true),
-        )
-        assertEquals(
-            listOf("current"),
-            MEMORY.admission("current", available, recent, stopped, allowExtras = false, initialWarmup = true),
-        )
-    }
-
     @Test fun memoryForegroundAllowsFifteenSecondGraceThenReleasesSpare() {
         val clock = VirtualRuntime(MEMORY)
         val spare = runtime("spare")
