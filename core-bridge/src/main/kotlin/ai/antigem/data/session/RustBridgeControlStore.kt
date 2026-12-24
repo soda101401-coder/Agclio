@@ -251,9 +251,10 @@ object RustBridgeControlStore {
     suspend fun updateLifecyclePolicy(
         mode: RuntimeLifecycleMode? = null,
         idleReapSecs: Long? = null,
+        strategy:String?=null,
     ): Result<RuntimeLifecyclePolicy> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        val result = client.setRuntimeLifecycle(RuntimeLifecycleUpdateRequest(mode = mode, idleReapSecs = idleReapSecs))
+        val result = client.setRuntimeLifecycle(RuntimeLifecycleUpdateRequest(mode = mode, idleReapSecs = idleReapSecs,strategy=strategy))
         result.onSuccess { updated ->
             _lifecyclePolicy.value = updated
             client.getRuntimeLifecycleWithStatus().onSuccess { resp ->

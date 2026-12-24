@@ -1,0 +1,8 @@
+<resources>
+    <string name="settings_android_host_mode">后台运行</string>
+    <string name="settings_android_host_mode_continuous">持续运行</string>
+    <string name="settings_android_host_mode_on_demand">按需自启动</string>
+    <string name="settings_android_host_mode_on_demand_summary">系统允许时自动唤醒定时任务；工作结束后前台服务休眠。请在系统设置中允许后台自启动，提高唤醒可靠性。</string>
+    <string name="settings_android_host_mode_continuous_summary">保持宿主在后台运行，CLI 会话的内存策略独立管理。</string>
+    <string name="settings_android_host_autostart">系统后台自启动设置</string>
+</resources>

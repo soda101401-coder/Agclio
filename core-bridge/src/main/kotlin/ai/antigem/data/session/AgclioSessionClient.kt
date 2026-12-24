@@ -123,6 +123,7 @@ class AgclioSessionClient(
         runtimeId: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         cwd: String? = null,
+        allowWake:Boolean=true,
     ): Result<ProviderControlCatalogResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val url = (baseUrl() + "/api/v2/providers/controls").toHttpUrl().newBuilder()
@@ -132,6 +133,7 @@ class AgclioSessionClient(
                     conversationId?.let { addQueryParameter("conversationId", it) }
                     runtimeId?.let { addQueryParameter("runtimeId", it) }
                     cwd?.let { addQueryParameter("cwd", it) }
+                    if (!allowWake) addQueryParameter("wake", "false")
                 }.build()
             val req = Request.Builder().url(url).get().applyHeaders(profile, extraHeaders).build()
             val response = SessionRuntimeJson.decodeFromJsonElement<ProviderControlCatalogResponse>(executeJson(req))
@@ -207,6 +209,7 @@ class AgclioSessionClient(
         provider: ProviderId,
         params: JsonElement = JsonObject(emptyMap()),
         extraHeaders: Map<String, String> = emptyMap(),
+        runtimeId: String? = null,
     ): Result<SessionSnapshot> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -214,7 +217,7 @@ class AgclioSessionClient(
                 put("provider", provider.wire)
                 put("params", params)
             }
-            val obj = postCommand(profile, body, extraHeaders)
+            val obj = postCommand(profile, body, extraHeaders, runtimeId = runtimeId)
             SessionRuntimeJson.decodeFromJsonElement<SessionSnapshot>(
                 obj["snapshot"] ?: error("Missing snapshot payload")
             )

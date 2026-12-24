@@ -32,14 +32,6 @@ object AppRuntimeStrategyPreferences {
     }
 
     @Synchronized
-    fun setStrategy(context: Context, value: AppRuntimeStrategy) {
-        val store = initialized(context)
-        if (selected.value == value) return
-        store.edit().putString(STRATEGY, value.name).apply()
-        selected.value = value
-    }
-
-    @Synchronized
     fun recent(context: Context): List<String> {
         cachedRecent?.let { return it }
         return initialized(context).getString(RECENT, null).orEmpty().lineSequence()

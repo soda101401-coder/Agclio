@@ -2,6 +2,7 @@
 //! and provider command execution across all clients.
 
 pub mod auth_catalog;
+pub(crate) mod residency;
 pub mod driver;
 pub mod drivers;
 pub mod host_requests;
@@ -66,6 +67,7 @@ impl Default for RuntimeLifecycleMode {
 pub struct RuntimeLifecyclePolicy {
     pub mode: RuntimeLifecycleMode,
     pub idle_reap_secs: u64,
+    #[serde(default)] pub strategy:Option<residency::Strategy>,
 }
 
 impl RuntimeLifecyclePolicy {
@@ -87,13 +89,13 @@ impl RuntimeLifecyclePolicy {
             RuntimeLifecycleMode::OnDemand => env_reap.unwrap_or(DEFAULT_IDLE_REAP_SECS),
             RuntimeLifecycleMode::KeepWarm => env_reap.unwrap_or(0),
         };
-        Self { mode, idle_reap_secs }
+        Self { mode, idle_reap_secs,strategy:None }
     }
 }
 
 impl Default for RuntimeLifecyclePolicy {
     fn default() -> Self {
-        Self { mode: RuntimeLifecycleMode::OnDemand, idle_reap_secs: DEFAULT_IDLE_REAP_SECS }
+        Self { mode: RuntimeLifecycleMode::OnDemand, idle_reap_secs: DEFAULT_IDLE_REAP_SECS,strategy:None }
     }
 }
 
@@ -137,16 +139,21 @@ pub struct SessionRuntime {
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
+    lifecycle_path:Option<std::path::PathBuf>,
+    host_work:Option<Arc<dyn Fn()->bool+Send+Sync>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
     host_requests: Option<host_requests::HostRequests>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
+    active_commands:Arc<std::sync::atomic::AtomicUsize>,
     voice: crate::voice_service::VoiceService,
     workspace_root:Option<std::path::PathBuf>,
     workspace_gate:Arc<tokio::sync::RwLock<()>>,
     team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
 }
 
+struct CommandLease(Arc<std::sync::atomic::AtomicUsize>);
+impl Drop for CommandLease{fn drop(&mut self){self.0.fetch_sub(1,std::sync::atomic::Ordering::AcqRel);}}
 impl Default for SessionRuntime {
     fn default() -> Self {
         Self::builder().build()
@@ -160,24 +167,33 @@ impl SessionRuntime {
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
-            lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),
+            lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),lifecycle_path:None,
             runtime_status: None,
-            host_requests: None,workspace_root:None,team_workspace_leases:None,
+            host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
         }
     }
 
     pub fn builder_with_home(home_dir: std::path::PathBuf) -> SessionRuntimeBuilder {
         SessionRuntimeBuilder {
-            store: SessionStore::with_home_dir(home_dir),
+            store: SessionStore::with_home_dir(home_dir.clone()),
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
             shutdown: None,
-            lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::from_env())),
+            lifecycle: Arc::new(std::sync::RwLock::new(load_runtime_policy(&home_dir))),lifecycle_path:Some(home_dir.join("runtime-lifecycle-policy.json")),
             runtime_status: None,
-            host_requests: None,workspace_root:None,team_workspace_leases:None,
+            host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
         }
     }
 
+    fn command_lease(&self)->CommandLease{self.active_commands.fetch_add(1,std::sync::atomic::Ordering::AcqRel);CommandLease(self.active_commands.clone())}
+    pub(crate) fn independent_host_work(&self)->bool{self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0||self.auth.has_signing_in()||self.host_requests.as_ref().is_some_and(|b|b.has_pending_work())||self.host_work.as_ref().is_some_and(|f|f())}
+    fn host_idle_receipt(&self)->serde_json::Value{
+        let activity=self.host_requests.as_ref().and_then(|b|b.observed_activity());let pending=self.host_requests.as_ref().is_some_and(|b|b.has_pending_work());
+        let active_sessions=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh,ProviderId::Paseo].into_iter().any(|p|self.store.provider_has_active_work(p));
+        let active_commands=self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0;let team=self.host_work.as_ref().is_some_and(|f|f());let auth=self.auth.has_signing_in();
+        let external=activity.as_ref().is_none_or(|a|a.external_work);
+        json!({"canRelease":!self.is_shutting_down()&&!pending&&!active_sessions&&!active_commands&&!team&&!auth&&!external,"profile":activity.as_ref().map(|a|a.profile.as_str()),"freshHostObservation":activity.is_some(),"pendingHostRequests":pending,"nativeWork":active_sessions||active_commands||auth,"teamWork":team,"externalWork":external})
+    }
     pub(crate) fn host_requests_handle(&self)->Option<host_requests::HostRequests>{self.host_requests.clone()}
     pub(crate) async fn workspace_read_guard(&self)->tokio::sync::OwnedRwLockReadGuard<()>{self.workspace_gate.clone().read_owned().await}
     pub(crate) async fn workspace_write_guard(&self)->tokio::sync::OwnedRwLockWriteGuard<()>{self.workspace_gate.clone().write_owned().await}
@@ -318,11 +334,14 @@ pub struct SessionRuntimeBuilder {
     auth: auth_catalog::AuthCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
+    lifecycle_path:Option<std::path::PathBuf>,
+    host_work:Option<Arc<dyn Fn()->bool+Send+Sync>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
     host_requests: Option<host_requests::HostRequests>,
 }
 
 impl SessionRuntimeBuilder {
+    pub(crate) fn with_host_work(mut self,check:Arc<dyn Fn()->bool+Send+Sync>)->Self{self.host_work=Some(check);self}
     pub fn with_workspace_root(mut self,root:std::path::PathBuf)->Self{self.workspace_root=Some(root);self}
     pub(crate) fn with_team_workspace_leases(mut self,leases:Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>)->Self{self.team_workspace_leases=Some(leases);self}
     pub fn store(&self) -> SessionStore {
@@ -359,11 +378,12 @@ impl SessionRuntimeBuilder {
             drivers: Arc::new(self.drivers),
             auth: self.auth,
             shutdown: self.shutdown,
-            lifecycle: self.lifecycle,
+            lifecycle: self.lifecycle,lifecycle_path:self.lifecycle_path,host_work:self.host_work,
             runtime_status: self.runtime_status,
             host_requests: self.host_requests,workspace_root:self.workspace_root,workspace_gate:Arc::new(tokio::sync::RwLock::new(())),team_workspace_leases:self.team_workspace_leases,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
+            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             voice: crate::voice_service::VoiceService::default(),
         }
     }
@@ -453,6 +473,7 @@ pub(crate) fn err_response(err: DriverError) -> Response {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListQuery {
+    wake:Option<bool>,
     profile: Option<String>,
     runtime_id: Option<String>,
     provider: Option<String>,
@@ -503,7 +524,7 @@ async fn get_provider_controls(
     let mut ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(ctx) => ctx, Err(err) => return err_response(err),
     };
-    ctx.host_requests=runtime.host_requests.clone();
+    if query.wake.unwrap_or(true){ctx.host_requests=runtime.host_requests.clone();}
     let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
         return err_response(DriverError::bad_request("provider is required"));
     };
@@ -629,6 +650,7 @@ async fn list_sessions(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
+    let _active=runtime.command_lease();
     let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
@@ -679,6 +701,8 @@ async fn list_sessions(
 struct LifecycleUpdate {
     mode: Option<RuntimeLifecycleMode>,
     idle_reap_secs: Option<u64>,
+    strategy:Option<residency::Strategy>,
+    import_legacy_strategy:Option<residency::Strategy>,
 }
 
 async fn get_runtime_lifecycle(State(runtime): State<SessionRuntime>) -> Response {
@@ -692,6 +716,7 @@ async fn get_runtime_lifecycle(State(runtime): State<SessionRuntime>) -> Respons
         "success": true,
         "lifecycle": policy,
         "runtimes": runtimes,
+        "hostIdle": runtime.host_idle_receipt(),
     }))
     .into_response()
 }
@@ -700,20 +725,14 @@ async fn set_runtime_lifecycle(
     State(runtime): State<SessionRuntime>,
     Json(req): Json<LifecycleUpdate>,
 ) -> Response {
-    let mut policy = runtime.lifecycle.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(mode) = req.mode {
-        policy.mode = mode;
-        if mode == RuntimeLifecycleMode::OnDemand && policy.idle_reap_secs < 30 {
-            policy.idle_reap_secs = DEFAULT_IDLE_REAP_SECS;
-        }
-    }
-    if let Some(secs) = req.idle_reap_secs {
-        if secs != 0 && secs < 30 {
-            return err_response(DriverError::bad_request("idleReapSecs must be 0 or >= 30"));
-        }
-        policy.idle_reap_secs = secs;
-    }
-    let updated = *policy;
+    let mut policy = runtime.lifecycle.write().unwrap_or_else(|e| e.into_inner());let mut updated=*policy;
+    if req.idle_reap_secs.is_some_and(|secs|secs!=0&&secs<30){return err_response(DriverError::bad_request("idleReapSecs must be 0 or >= 30"));}
+    let strategy=req.strategy.or_else(||if updated.strategy.is_none(){req.import_legacy_strategy}else{None});
+    if let Some(mode)=req.mode {updated.mode=mode;if updated.strategy.is_some(){updated.strategy=Some(if mode==RuntimeLifecycleMode::KeepWarm{residency::Strategy::Fast}else{residency::Strategy::Balanced});}if mode==RuntimeLifecycleMode::OnDemand&&updated.idle_reap_secs<30{updated.idle_reap_secs=DEFAULT_IDLE_REAP_SECS;}}
+    if let Some(strategy)=strategy {updated.strategy=Some(strategy);updated.mode=if strategy==residency::Strategy::Fast{RuntimeLifecycleMode::KeepWarm}else{RuntimeLifecycleMode::OnDemand};}
+    if let Some(secs)=req.idle_reap_secs{updated.idle_reap_secs=secs;}
+    if let Some(path)=runtime.lifecycle_path.as_ref(){if let Err(e)=save_runtime_policy(path,&updated){return err_response(DriverError::internal(e.to_string()))}}
+    *policy=updated;
     Json(json!({
         "success": true,
         "lifecycle": updated,
@@ -721,6 +740,8 @@ async fn set_runtime_lifecycle(
     .into_response()
 }
 
+fn load_runtime_policy(home:&std::path::Path)->RuntimeLifecyclePolicy{std::fs::read(home.join("runtime-lifecycle-policy.json")).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_else(RuntimeLifecyclePolicy::from_env)}
+fn save_runtime_policy(path:&std::path::Path,value:&RuntimeLifecyclePolicy)->std::io::Result<()>{if let Some(parent)=path.parent(){std::fs::create_dir_all(parent)?;}let temp=path.with_extension("tmp");let data=serde_json::to_vec(value).map_err(std::io::Error::other)?;std::fs::write(&temp,data)?;std::fs::rename(temp,path)}
 fn find_executable_in_path(name: &str) -> Option<String> {
     let path_var = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path_var) {
@@ -907,6 +928,7 @@ async fn dispatch_command(
     Query(query): Query<CommandQuery>,
     Json(command): Json<SessionCommand>,
 ) -> Response {
+    let _active=runtime.command_lease();
     if runtime.is_shutting_down() && !matches!(command, SessionCommand::Cancel { .. }) {
         return err_response(DriverError::unavailable("Bridge is shutting down"));
     }

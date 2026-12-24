@@ -241,6 +241,11 @@ impl AuthCatalog {
         items
     }
 
+    pub(crate) fn has_signing_in(&self)->bool{
+        let entries=self.entries.read().unwrap_or_else(|e|e.into_inner()).iter().filter(|(_,s)|s.phase==AuthPhase::SigningIn).map(|(k,s)|(k.clone(),s.clone())).collect::<Vec<_>>();
+        let timers=self.signing_in_started.read().unwrap_or_else(|e|e.into_inner());
+        entries.into_iter().any(|(key,status)|normalize_signing_in_timeout(status,timers.get(&key).copied()).phase==AuthPhase::SigningIn)
+    }
     pub fn upsert(&self, mut status: ProviderAuthStatus) -> ProviderAuthStatus {
         if status.updated_at_ms <= 0 {
             status.updated_at_ms = now_ms();

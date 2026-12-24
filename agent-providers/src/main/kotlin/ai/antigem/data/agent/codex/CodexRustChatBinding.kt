@@ -46,14 +46,26 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)
     val projectedRuntime = thread?.takeUnless(::isCodexDraftId)?.let(rustBackend::sessionRuntimeId)
 
-    // Resume for display, cancel and approval use an existing owner. Send can bind a new owner.
+    // Rust owns all readiness decisions; this callback only consumes an attested host binding
+    // to map platform paths, validate scoped user intent and enroll the native Team tool.
     val binding = if (command == "cancel" || command == "approve") {
         val runtime = projectedRuntime ?: throw IOException("无法确认 Codex 会话的原运行环境。")
         RustCodexRuntime.existingBinding(application, runtime)
-    } else if (command == "resume") {
-        if (projectedRuntime != null) RustCodexRuntime.bindForRuntime(application,projectedRuntime)
-        else client.captureLocalBinding(thread)
-    } else if (projectedRuntime != null) RustCodexRuntime.bindForRuntime(application, projectedRuntime) else client.captureLocalBinding(thread)
+    } else {
+        val draft = thread?.takeIf(::isCodexDraftId)
+        draft?.let(client::pinDraftRuntime)
+        val existing = thread?.takeUnless(::isCodexDraftId)
+        val runtime = if(existing!=null) projectedRuntime ?: client.runtimeIdForThread(existing)
+            else draft?.let(client::runtimeIdForThread) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val receipt=rustBackend.providerAction("runtime/prepare",buildJsonObject{existing?.let{put("conversationId",it)}},runtimeId=runtime).getOrThrow() as? JsonObject
+            ?: throw IOException("Codex runtime receipt missing")
+        val ready=(receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("Codex runtime missing")
+        val generation=(receipt["generation"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: throw IOException("Codex generation missing")
+        check(runtime==null||runtime==ready){"Codex 原运行环境已切换"}
+        RustCodexRuntime.withExistingBinding(application,ready){native->
+            check(native.generation==generation && native.profile==profile){"Codex native generation changed"}; native
+        }
+    }
     if (binding == null || binding.profile != profile ||
         AgclioSessionClient.CAPABILITY !in binding.session.capabilities) {
         throw IOException("Codex 原运行环境不可用，请重新打开会话。")

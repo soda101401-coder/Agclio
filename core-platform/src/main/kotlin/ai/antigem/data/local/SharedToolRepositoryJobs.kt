@@ -15,6 +15,7 @@ import kotlin.coroutines.coroutineContext
 internal fun SharedTools.installFromRepository(
     app: Context, tool: SharedTool, licenseAccepted: Boolean, requestedVersion: String?,
 ) {
+    val origin=RuntimeEnvironments.current(app).identity
     val failure = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
     startJob(tool, failure) {
         val host = LocalServerManager.ensureRustHost(app)
@@ -36,7 +37,8 @@ internal fun SharedTools.installFromRepository(
         if (result.optInt("exitCode", -1) != 0) return@startJob final
         update(tool, final.copy(running = true, extracting = true, message = "正在导入到当前 Linux 环境…"))
         val importNote = try {
-            autoImportToCurrentEnvironment(app, tool)
+            autoImportToEnvironment(app, tool, origin, result.optString("version").takeIf { it.isNotBlank() }
+                ?: error("Repository job did not return its selected release version"))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

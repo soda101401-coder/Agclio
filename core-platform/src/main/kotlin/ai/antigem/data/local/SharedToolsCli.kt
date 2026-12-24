@@ -13,39 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private fun SharedTools.abiCompatible(elfAbi: String, requiredAbi: String?): Boolean =
-    if (requiredAbi != null) elfAbi == requiredAbi
-    else (Build.SUPPORTED_ABIS?.contains(elfAbi) ?: (elfAbi == "arm64-v8a"))
-
-private fun SharedTools.libcCompatible(elf: RuntimeElf, libc: RuntimeLibc, allowGlibcLoader: Boolean): Boolean =
-    elf.interpreter == null || elf.libc == libc || (allowGlibcLoader && elf.libc == RuntimeLibc.GLIBC)
-
-/** Match the native component worker's standalone Codex package contract.
- * An ELF executable alone cannot establish that its companion resources exist. */
-private fun SharedTools.completeCodexPackage(release: File, elf: RuntimeElf, expectedVersion: String? = null): Boolean = runCatching {
-    val metadata = File(release, "codex-package.json")
-    if (!Files.isRegularFile(metadata.toPath(), NOFOLLOW_LINKS) ||
-        metadata.canonicalFile != metadata.absoluteFile || metadata.length() !in 1L..(64L * 1024)) return@runCatching false
-    val manifest = JSONObject(metadata.readText())
-    fun value(key: String) = manifest.optString(key).ifBlank {
-        manifest.optString(key.replaceFirstChar { it.uppercaseChar() })
-    }
-    val version = value("version")
-    val expectedTarget = when (elf.abi) {
-        "arm64-v8a" -> "aarch64-unknown-linux-musl"
-        "x86_64" -> "x86_64-unknown-linux-musl"
-        else -> return@runCatching false
-    }
-    segment.matches(version) &&
-        (expectedVersion == null || version == expectedVersion.removePrefix("rust-v")) &&
-        value("target") == expectedTarget && value("entrypoint") == "bin/codex" &&
-        listOf("bin/codex", "codex-path/rg", "codex-resources/bwrap").all {
-            val file = File(release, it)
-            Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) &&
-                file.canonicalFile == file.absoluteFile && file.canExecute() && file.length() > 0L
-        }
-}.getOrDefault(false)
-
 internal fun SharedTools.installedEnvironmentImpl(context: Context, runtimeId: String): EnvironmentTarget? {
     val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a"
     val distro = LinuxTerminalRuntime.entries.firstOrNull { runtimeId == "app:linux:${it.container}" } ?: return null
@@ -98,6 +65,7 @@ internal fun SharedTools.termuxManagedPayloadImpl(context: Context, executable: 
 }.getOrNull()
 
 internal fun SharedTools.versionForResolvedCliImpl(runtime: RuntimeEnvironment, toolId: String, executable: String): String? = runCatching {
+    if(runtime is RuntimeEnvironment.IndependentLinux)return@runCatching exactEnvironmentCliVersion(runtime,toolId,executable)
     val home = when (runtime) {
         is RuntimeEnvironment.Termux -> File(runtime.homePath).canonicalFile
         is RuntimeEnvironment.IndependentLinux -> File(
@@ -116,92 +84,23 @@ internal fun SharedTools.versionForHomeCliImpl(home: File, toolId: String, relat
     managedEntry(home, toolId, resolved)?.version
 }.getOrNull()
 
-private fun SharedTools.legacyInstalledCliVersion(home: File, toolId: String): String? = runCatching {
-    // Compatibility for installations predating immutable generation directories.
-    val marker = File(home, ".local/share/agclio/installed/$toolId.version")
-    if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) && marker.length() in 1L..129L) {
-        marker.readText().trim().takeIf { it.isNotEmpty() }
-    } else null
-}.getOrNull()
-
 private val cliHomeBins = listOf(".local/bin", ".codex/packages/standalone/current/bin",
     ".opencode/bin", ".gemini/bin", ".bun/bin", ".npm-global/bin")
 
 internal fun SharedTools.cliHomePathImpl(home: String): String = cliHomeBins.joinToString(":") { "$home/$it" }
 
-private fun SharedTools.envCliCandidates(toolId: String): List<String> = cliHomeBins.map { "$it/$toolId" }
+private data class LocatedCli(val file: File, val path: String, val version: String?)
 
-private data class LocatedCli(val file: File, val path: String, val version: String?, val managed: Boolean,
-    val standalone: Boolean)
-
-/** Find the actual environment entry once; installation policy belongs to the native worker. */
-private fun SharedTools.locateEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): LocatedCli? {
-    val home = hostHomeDir(context, env) ?: return null
-    val isGuest = env.distro != null
-    val guestRoot = env.distro?.let { LinuxEnvironmentManager.rootfs(context, it) }
-    for (rel in envCliCandidates(toolId)) {
-        val resolved = SharedCliReuse.resolveInHome(home, rel, guest = isGuest)
-            ?: guestRoot?.let { LinuxRootfsIdentity.resolve(it, "/root/$rel") }
-            ?: continue
-        if (!resolved.isFile || !resolved.canExecute()) continue
-        val entry = managedEntry(home, toolId, resolved)
-        val binary = entry?.payload ?: resolved
-        val version = entry?.version ?: if (rel == ".local/bin/$toolId") legacyInstalledCliVersion(home, toolId) else null
-        val managed = version != null && rel == ".local/bin/$toolId"
-        val path = if (entry != null || (managed && toolId == "codex")) {
-            if (isGuest) "/root/" + home.canonicalFile.toPath().relativize(binary.toPath()).toString()
-            else binary.absolutePath
-        } else if (isGuest) "/root/$rel" else File(home, rel).absolutePath
-        val standalone = toolId == "codex" && binary.parentFile?.name == "bin" &&
-            (entry != null || binary.path.contains("/.codex/packages/standalone/") ||
-                binary.path.contains("/.local/share/agclio/cli/codex/"))
-        return LocatedCli(binary, path, version, managed, standalone)
-    }
-    val systemBins = buildList<Pair<File, String>> {
-        if (isGuest) {
-            val root = guestRoot!!
-            listOf("/usr/local/bin/$toolId", "/usr/bin/$toolId").forEach { path ->
-                LinuxRootfsIdentity.resolve(root, path)?.let { add(it to path) }
-            }
-            localPortableRelease(root, SharedTool.NODE)?.let { release ->
-                val guestPath = "/opt/agclio/kernel-tools/node/${release.name}/bin/$toolId"
-                LinuxRootfsIdentity.resolve(root, guestPath)?.let { add(it to guestPath) }
-            }
-            if (env.libc == RuntimeLibc.GLIBC) {
-                activeRelease(root(context), SharedTool.NODE)?.let { release ->
-                    val hostBin = File(release, "bin/$toolId").canonicalFile
-                    add(hostBin to "/opt/agclio/tools/node/bin/$toolId")
-                }
-            }
-        } else {
-            val candidate = File(LocalEnvironmentManager.getBinDir(context), toolId)
-            add(candidate to candidate.absolutePath)
-            if (env.supportsGlibcLoader) {
-                activeRelease(root(context), SharedTool.NODE)?.let { release ->
-                    val hostBin = File(release, "bin/$toolId").canonicalFile
-                    add(hostBin to hostBin.absolutePath)
-                }
-            }
-        }
-    }
-    for ((file, path) in systemBins) {
-        if (file.isFile && file.canExecute()) return LocatedCli(file, path, null, false, false)
-    }
-    return null
+private fun SharedTools.locateEnvironmentCli(context:Context,env:EnvironmentTarget,toolId:String):LocatedCli? {
+    val native=inspectEnvironmentCliImpl(context,env,toolId)
+    val path=native.path ?: return null
+    val file=native.hostPath?.let(::File) ?: return null
+    return LocatedCli(file,path,native.version)
 }
 
-internal fun SharedTools.inspectEnvironmentCliImpl(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus {
-    val entry = locateEnvironmentCli(context, env, toolId)
-        ?: return EnvToolStatus(env.id, toolId, false, null, null, false, false)
-    if (toolId == "dsh" && isRetiredDshPackage(entry.file)) {
-        return EnvToolStatus(env.id, toolId, true, entry.path, entry.version, false, entry.managed)
-    }
-    val elf = runCatching { RuntimeElf.read(entry.file) }.getOrNull()
-    val packageComplete = !entry.standalone || (elf != null && completeCodexPackage(checkNotNull(entry.file.parentFile?.parentFile), elf))
-    val compatible = packageComplete && (elf == null ||
-        (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader)))
-    return EnvToolStatus(env.id, toolId, true, entry.path, entry.version, compatible, entry.managed)
-}
+internal fun SharedTools.inspectEnvironmentCliImpl(context:Context,env:EnvironmentTarget,toolId:String):EnvToolStatus =
+    readEnvironmentBlocking(context,env).tools.firstOrNull{it.toolId==toolId}
+        ?: EnvToolStatus(env.id,toolId,false,null,null,false,false)
 
 private data class ExternalCliStamp(val path: String, val key: String?, val size: Long,
     val modified: java.nio.file.attribute.FileTime, val created: java.nio.file.attribute.FileTime)
@@ -249,52 +148,9 @@ internal fun SharedTools.parseCliVersionOutputImpl(output: String): String? {
     return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
 }
 
-internal fun SharedTools.inspectEnvironmentDevToolImpl(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus {
-    if (tool.sdkData) return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
-    env.distro?.let { distro ->
-        val root = LinuxEnvironmentManager.rootfs(context, distro)
-        NativeToolPackages.verifiedGuestTool(root, distro, tool)?.let {
-            return EnvToolStatus(env.id, tool.id, true, it.path, it.version, true, true)
-        }
-        localPortableRelease(root, tool)?.let { release ->
-            return EnvToolStatus(env.id, tool.id, true,
-                "/opt/agclio/kernel-tools/${tool.id}/${release.name}/${tool.entryPath}",
-                release.name, true, true)
-        }
-    }
-    val names = buildList {
-        add(tool.executable)
-        if (tool == SharedTool.PYTHON) {
-            add("python3")
-            add("python")
-        }
-    }.distinct()
-    val home = hostHomeDir(context, env)
-    val isGuest = env.distro != null
-    val candidates = buildList<Pair<File, String>> {
-        for (exe in names) {
-            if (home != null) {
-                val localBin = File(home, ".local/bin/$exe")
-                add(localBin to if (isGuest) "/root/.local/bin/$exe" else localBin.absolutePath)
-            }
-            if (isGuest) {
-                val root = LinuxEnvironmentManager.rootfs(context, env.distro!!)
-                add(File(root, "usr/local/bin/$exe") to "/usr/local/bin/$exe")
-                add(File(root, "usr/bin/$exe") to "/usr/bin/$exe")
-            } else {
-                val bin = File(LocalEnvironmentManager.getBinDir(context), exe)
-                add(bin to bin.absolutePath)
-            }
-        }
-    }
-    for ((file, displayPath) in candidates) {
-        if (!file.isFile || !file.canExecute()) continue
-        val elf = runCatching { RuntimeElf.read(file) }.getOrNull()
-        val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
-        return EnvToolStatus(env.id, tool.id, true, displayPath, null, compatible, false)
-    }
-    return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
-}
+internal fun SharedTools.inspectEnvironmentDevToolImpl(context:Context,env:EnvironmentTarget,tool:SharedTool):EnvToolStatus =
+    readEnvironmentBlocking(context,env).tools.firstOrNull{it.toolId==tool.id}
+        ?: EnvToolStatus(env.id,tool.id,false,null,null,false,false)
 
 private fun SharedTools.cliReleaseQuery(env: EnvironmentTarget, requestedVersion: String?): JSONObject =
     JSONObject().put("abi", env.abi).put("libc", env.libc.name.lowercase())
@@ -354,7 +210,9 @@ internal suspend fun SharedTools.deployCliImpl(
         return ImportOutcome(toolId, env.id, env.title, true, version = version, message = message,
             executablePath = File(launchHome, payload).absolutePath, activated = imported.getBoolean("activated"))
     }
+    val jobId=executionId?:RustTerminalRuntime.newId()
     val request = JSONObject().put("home", home.absolutePath)
+        .put("job",JSONObject().put("runtimeId",env.id).put("operationId",jobId).put("verifyExecution",verifyExecution))
         .put("query", cliReleaseQuery(target, requestedVersion))
         .put("action", action)
         .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
@@ -362,7 +220,7 @@ internal suspend fun SharedTools.deployCliImpl(
         .put("existing", existing)
     var deployment: JSONObject? = null
     val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600L,
-        outputTailChars = 2048, targetRuntime = targetRuntime, executionId = executionId,
+        outputTailChars = 2048, targetRuntime = targetRuntime, executionId = jobId,
         replyToLine = { line ->
             when {
                 line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> {
@@ -397,8 +255,12 @@ internal suspend fun SharedTools.deployCliImpl(
         timeoutSeconds = 30,
         environment = openCodeStandaloneEnvironment(toolId, targetRuntime.identity.type),
     )
-    if (execution.exitCode != 0) throw ComponentTasks.CommandFailed(execution.exitCode,
-        execution.output.takeLast(2048).ifBlank { "CLI 执行失败 (exit ${execution.exitCode})" })
+    val attestation=JSONObject().put("runtimeId",env.id).put("tool",toolId).put("operationId",jobId)
+        .put("exitCode",execution.exitCode).put("output",execution.output.takeLast(4096))
+    val receipt=ComponentTasks.execute(app,listOf("--deployment-attest-json=$attestation"),15,trimOutput=true)
+    check(receipt.exitCode==0){receipt.output.takeLast(1024).ifBlank{"Native execution receipt unavailable"}}
+    if (!JSONObject(receipt.output).optBoolean("executionVerified")) throw ComponentTasks.CommandFailed(execution.exitCode.takeIf{it!=0}?:1,
+        execution.output.takeLast(2048).ifBlank { "CLI 执行未验证" })
     return outcome.copy(executionVerified = true)
 }
 

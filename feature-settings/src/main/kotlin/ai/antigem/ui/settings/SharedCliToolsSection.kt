@@ -86,9 +86,8 @@ internal fun CliRepositoryImportSection(
     }
     val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions, dshCompletion) {
         val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            environments.associate { env -> env.id to SharedTools.cliTools.map { tool ->
-                SharedTools.inspectEnvironmentCli(context, env, tool.id)
-            } }
+            val ids=SharedTools.cliTools.map{it.id}.toSet()
+            environments.associate { env -> env.id to SharedTools.inspectEnvironment(context,env).filter{it.toolId in ids} }
         }
         value = inspected
         // Only the selected environment needs live PATH/version fallback; known releases are immediate.
@@ -102,7 +101,8 @@ internal fun CliRepositoryImportSection(
                 current = current.map { status ->
                     val foundPath = liveFound[status.toolId]
                     if (!status.installed && !foundPath.isNullOrBlank()) {
-                        status.copy(installed = true, path = foundPath, compatible = true)
+                        val probe=runCatching{runtime.executeArgv(listOf(foundPath,"--version"),timeoutSeconds=5)}.getOrNull()
+                        status.copy(installed=true,path=foundPath,compatible=probe?.exitCode==0)
                     } else status
                 }
                 value = inspected + (runtime.id to current)

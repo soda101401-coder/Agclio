@@ -196,11 +196,12 @@ internal fun SharedTools.startJob(
 
 internal fun SharedTools.selectImpl(context: Context, tool: SharedTool, version: String?) {
     val app = context.applicationContext
+    val origin=RuntimeEnvironments.current(app).identity
     startJob(tool) {
         componentCommand(app, tool.id, version?.let { "--select=$it" } ?: "--deactivate")
         if (version == null) return@startJob SharedToolState()
         try {
-            SharedToolState(message = autoImportToCurrentEnvironment(app, tool).orEmpty())
+            SharedToolState(message = autoImportToEnvironment(app, tool,origin,version).orEmpty())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -246,7 +247,7 @@ internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, c
             update(tool, SharedToolState(running = true, message = line.takeLast(512)))
         }
         if (runtime is RuntimeEnvironment.IndependentLinux) {
-            runCatching { removeLocalPortableTool(app, runtime.distro, tool) }
+            SharedTools.activateEnvironmentTool(app,runtime.distro,tool,"@native")
         }
         // The shared repository is not owned by this environment. Keep its downloads.
         SharedToolState(message = result)

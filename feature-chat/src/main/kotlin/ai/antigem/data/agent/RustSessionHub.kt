@@ -3,9 +3,7 @@ package ai.antigem.data.agent
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
@@ -22,7 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.util.EnumMap
-import org.json.JSONObject
 
 /**
  * Single entry point in `feature-chat` owning one authenticated [AgclioSessionClient],
@@ -50,32 +47,20 @@ class RustSessionHub(
             return dshRemoteRoute.ensure()
         }
         val selected = selectedDshRuntimeId() ?: return null
-        return ai.antigem.data.local.DshLocalRuntime.ensureStarted(
-            application, autoInstallIfMissing = false, userInitiated = userInitiated,
-            runtimeId = runtimeId ?: selected,
-            stillRequested = { selected == selectedDshRuntimeId() },
-        ).runtimeId
+        LocalServerManager.prepareLocalChatHost(application)
+        check(selected == selectedDshRuntimeId()) { "DSH 运行环境已切换" }
+        return runtimeId ?: selected
     }
 
     private val prepareChatHost: suspend () -> Unit = { LocalServerManager.prepareLocalChatHost(application) }
-    private val prepareAgySession: suspend (String?) -> String? = { owner ->
-        val runtimeId = owner ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
-        val ready = LocalServerManager.prepareAgyChat(application, runtimeId)
-        check(owner != null || ready == null || ai.antigem.data.local.RuntimeEnvironments.current(application).id == runtimeId) { "AGY Hub 运行环境已切换。" }
-        ready
+    private val prepareDirectDsh: suspend (String?) -> String? = { owner ->
+        check(dshRemoteRoute.configured()) { "DSH 远程连接已切换" }
+        prepareDshChat(owner,true)
     }
-    private val preparePaseoSession: suspend (String?) -> String? = { owner -> paseoBackend.prepareLocalSession(owner) }
-    private val prepareDshSession: suspend (String?) -> String? = { prepareDshChat(it, true) }
     private val dshRuntimeId: () -> String? = ::selectedDshRuntimeId
     private val dshRemoteIdentity: () -> Pair<String, String?>? = dshRemoteRoute::identity
     private val dshDraftOptions: (String?) -> kotlinx.serialization.json.JsonObject = { id -> dshNativeChat.draftParams(id) }
-    private val prepareOpenCodeSession: suspend (String?, String?, Boolean) -> Map<String, String> = { id, owner, start ->
-        openCodeBackend.prepareNativeSessionHeaders(id, owner, start)
-    }
     private val openCodeDraftOptions: () -> kotlinx.serialization.json.JsonObject = { openCodeBackend.draftOptions() }
-    private val acpLaunch: suspend (String,String,String?,String?) -> RustAcpRuntime.Bound? = { profile, provider, cwd, owner ->
-        ai.antigem.data.agent.acp.AcpSessionFacade.get(application).prepareNativeLaunch(profile, provider, cwd, owner)
-    }
     private val profileProvider: () -> String = ::chatStorageProfile
     private val prepareCodexCommand: suspend (String,String,String?,kotlinx.serialization.json.JsonObject) -> AgclioSessionClient.CodexCommandBinding? = { profile,command,id,params ->
         codexBackend.prepareRustCommand(profile,command,id,params)
@@ -162,30 +147,19 @@ class RustSessionHub(
                 provider = provider,
                 attachmentContext = application,
                 prepareChatHost = prepareChatHost,
-                prepareAgySession = prepareAgySession.takeIf { provider == ProviderId.AGY },
-                preparePaseoSession = preparePaseoSession.takeIf { provider == ProviderId.PASEO },
-                prepareDshSession = prepareDshSession.takeIf { provider == ProviderId.DSH },
+                prepareDirectDsh = prepareDirectDsh.takeIf { provider == ProviderId.DSH },
                 dshDraftOptions = dshDraftOptions.takeIf { provider == ProviderId.DSH },
-                prepareOpenCodeSession = prepareOpenCodeSession.takeIf { provider == ProviderId.OPENCODE },
                 openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
-                prepareClaudeSession = if (provider == ProviderId.CLAUDE) { key, params, existing, runtimeId ->
-                    if (!AuthPreferences.isRemoteEndpoint()) {
-                        val launch = JSONObject(params.toString())
-                        RustClaudeRuntime.prepareSend(key.conversationId, launch, existing, expectedProfile = key.profile, expectedRuntimeId = runtimeId)
-                    }
-                } else null,
-                acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },
+                selectedRuntimeIntent = {
+                    if (AuthPreferences.isRemoteEndpoint() || (provider == ProviderId.DSH && dshRemoteRoute.configured())) null
+                    else if (provider==ProviderId.CODEX) store.currentConversation.value?.id?.let(codexBackend::nativeRuntimeId) ?: RuntimeEnvironments.current(application).id
+                    else RuntimeEnvironments.current(application).id
+                },
                 client = if (provider == ProviderId.DSH) dshClient else client,
                 store = store,
                 profileProvider = profileProvider,
                 extraHeadersProvider = {
-                    // Discovery and create need the foreground Hub. Bound native
-                    // sessions always obtain their owner from Rust, not this hint.
-                    if (provider == ProviderId.AGY) {
-                        LocalServerManager.currentAgyHubRpcBinding()?.let {
-                            mapOf("X-Agclio-Instance-Id" to it.runtimeId)
-                        }.orEmpty()
-                    } else if (provider == ProviderId.DSH) {
+                    if (provider == ProviderId.DSH && dshRemoteRoute.configured()) {
                         dshRuntimeId()?.let { mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to it) }.orEmpty()
                     } else emptyMap()
                 },

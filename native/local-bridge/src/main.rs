@@ -504,6 +504,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut team_control_plane = None;
     let mut session_store_cleanup = None;
     let mut runtime_lifecycle = None;
+    let mut residency_host=None;
+    let mut residency_runtime=None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -532,6 +534,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             .route("/api/status", any(status))
             .merge(auth_callback::routes());
         let services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
+        let mut native_mcp_work=None;
         let native_team = if host_core.is_some() && address.ip().is_loopback() && !server_managed {
             let (model_routes, app_routes, state) = services.team_routes();
             app = app.merge(model_routes);
@@ -546,6 +549,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("team-control-v1");
             team_control_cleanup = Some(tc_handle);
             team_control_plane = Some(tc_plane);
+            native_mcp_work=Some(state.clone());
             Some((state, address))
         } else { None };
         if let (Some(host),Some((state,addr)))=(&local_opencode_cleanup,&native_team){host.attach_team_state(state.clone(),*addr);}
@@ -729,14 +733,18 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }));
         }
         if let Some(plane)=team_control_plane.as_ref(){session_builder=session_builder.with_team_workspace_leases(plane.workspace_lease_reader());}
+        let team_work=team_control_plane.as_ref().map(|p|p.host_work_reader());
+        session_builder=session_builder.with_host_work(Arc::new(move||team_work.as_ref().is_some_and(|f|f())||native_mcp_work.as_ref().is_some_and(|m|m.has_pending_tool_calls())));
         let session_rt = session_builder.build();
         session_store_cleanup = Some(session_rt.store().clone());
         runtime_lifecycle = Some(session_rt.lifecycle_handle());
+        residency_host=session_rt.host_requests_handle();
+        residency_runtime=Some(session_rt.clone());
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
-        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1"]);
+        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "runtime-residency-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1"]);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }
@@ -769,8 +777,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         let opencode_reaper = local_opencode_cleanup.clone();
         let dsh_reaper = dsh_cleanup.clone();
         let reaper_shutdown = shutdown.clone();
+        let store=session_store_cleanup.clone();
         tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(15));
+            use session_runtime::{residency::{Key,Candidate,Residency,Strategy},types::ProviderId};
+            let mut residency=Residency::default();let origin=std::time::Instant::now();
+            let mut ticker = tokio::time::interval(Duration::from_secs(if residency_host.is_some(){5}else{15}));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ticker.tick().await;
             loop {
@@ -778,6 +789,26 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     _ = wait_for_shutdown(reaper_shutdown.clone()) => break,
                     _ = ticker.tick() => {
                         let policy = *lifecycle.read().unwrap_or_else(|e| e.into_inner());
+                        if let Some(broker)=residency_host.as_ref(){
+                            let Some(activity)=broker.observed_activity() else {continue};let now=origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                            let mut keys:Vec<Key>=Vec::new();if let Some(h)=codex_reaper.as_ref(){keys.extend(h.residency_keys(&activity.profile))}if let Some(h)=opencode_reaper.as_ref(){keys.extend(h.residency_keys())}
+                            let candidates=keys.into_iter().map(|key|Candidate{focused:activity.focused(key.provider,&key.runtime),protected:activity.external_work||residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())||store.as_ref().is_some_and(|s|s.runtime_has_active_work(key.provider,&key.runtime)),key}).collect();
+                            let strategy=policy.strategy.unwrap_or(if policy.mode==session_runtime::RuntimeLifecycleMode::KeepWarm{Strategy::Fast}else{Strategy::Balanced});
+                            let bg=if activity.foreground{None}else{Some(now.saturating_sub(activity.background_age_ms.unwrap_or(0)))};
+                            let startup=activity.startup_remaining_ms.map(|ms|now.saturating_add(ms));
+                            for key in residency.recheck(now,strategy,bg,activity.pressure,candidates,startup){
+                                let still=broker.observed_activity().is_some_and(|a|a.profile==activity.profile&&!a.external_work&&!a.focused(key.provider,&key.runtime));
+                                if !still||residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())||*lifecycle.read().unwrap_or_else(|e|e.into_inner())!=policy||store.as_ref().is_some_and(|s|s.runtime_has_active_work(key.provider,&key.runtime)){residency.deferred(&key,now);continue}
+                                let released=match key.provider{ProviderId::Codex=>if let Some(h)=codex_reaper.as_ref(){h.reap_resident(&key.runtime,&key.generation).await}else{false},ProviderId::Opencode=>if let Some(h)=opencode_reaper.as_ref(){h.reap_resident(&key.runtime,&key.generation).await}else{false},_=>false};if !released{residency.deferred(&key,now)}
+                            }
+                            // Existing native Claude/DSH idle policy is still under this same Rust policy.
+                            // While Android reports active work or a foreground provider, preserve that provider.
+                            if !activity.external_work&&!residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())&&policy.mode==session_runtime::RuntimeLifecycleMode::OnDemand&&policy.idle_reap_secs>=30{
+                                let idle=Duration::from_secs(policy.idle_reap_secs);
+                                for provider in [ProviderId::Claude,ProviderId::Dsh]{if activity.foreground&&activity.focus.as_ref().is_some_and(|f|f.provider==Some(provider))||store.as_ref().is_some_and(|s|s.provider_has_active_work(provider)){continue}match provider{ProviderId::Claude=>if let Some(h)=claude_reaper.as_ref(){let _=h.reap_idle(idle).await;},ProviderId::Dsh=>if let Some(h)=dsh_reaper.as_ref(){let _=h.reap_idle(idle).await;},_=>{}}}
+                            }
+                            continue
+                        }
                         if policy.mode != session_runtime::RuntimeLifecycleMode::OnDemand || policy.idle_reap_secs < 30 {
                             continue;
                         }

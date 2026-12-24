@@ -34,6 +34,19 @@ import ai.antigem.data.agent.BackgroundChatTurn
 import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeBindingInventory
+import ai.antigem.data.local.LocalAgentLifecycleSignal
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.canReleaseForegroundLease
+import ai.antigem.data.preferences.AndroidHostMode
+import ai.antigem.data.preferences.AndroidHostModePreferences
+import ai.antigem.data.remote.ExternalMcpGateway
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +81,73 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val hostMode by lazy { AndroidHostModePreferences.mode(applicationContext) }
+    private var sleepReview: Job? = null
+    private var latestStartId = 0
+    // An idle retirement owns no chat lease and must never revoke a newer one.
+    private var stoppingForIdle = false
+
+    private fun retainedForeground(): Boolean {
+        val gateway = ExternalMcpGateway.state.value
+        return manualWakeLockRequested || activeAgentWork || retainChatTurn ||
+            BackgroundChatTurn.receipt.value?.phase == BackgroundTurnPhase.RETAINING ||
+            currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null
+    }
+
+    private fun mayReviewSleep(): Boolean = hostMode.value.canSleep(
+        activityVisible = LocalAgentLifecycleSignal.window.value.foreground,
+        confirmedIdle = true, retained = retainedForeground())
+
+    /** Only the existing native owner can prove idle. Never turn a sleep into user Stop. */
+    private fun reviewSleep(newStart: Boolean = false) {
+        if (!mayReviewSleep() || newStart) {
+            sleepReview?.cancel()
+            sleepReview = null
+        }
+        if (!mayReviewSleep() || sleepReview?.isActive == true) return
+        sleepReview = serviceScope.launch {
+            // Coalesce lifecycle transitions and give an incoming command its admission window.
+            delay(5_000)
+            while (isActive && mayReviewSleep()) {
+                val capturedStartId = latestStartId
+                val confirmed = try {
+                    LocalServerManager.canReleaseForegroundLease(applicationContext)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { false }
+                if (isActive && capturedStartId != 0 && latestStartId == capturedStartId &&
+                    hostMode.value.canSleep(LocalAgentLifecycleSignal.window.value.foreground,
+                        confirmed, retainedForeground()) && stopSelfResult(capturedStartId)) {
+                    stoppingForIdle = true
+                    _isRunning = false
+                    return@launch
+                }
+                // Only while the foreground service still has uncertain/live native work.
+                // No polling job survives idle sleep; new work cancels this idle review.
+                delay(30_000)
+            }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observeSleepMode() {
+        serviceScope.launch {
+            var previous = hostMode.value
+            hostMode.collect { mode ->
+                if (previous != mode && mode == AndroidHostMode.CONTINUOUS &&
+                    LocalAgentLifecycleSignal.window.value.foreground) {
+                    // Refresh START_STICKY through the existing legitimate Activity-visible start.
+                    runCatching { start(this@AgclioService) }
+                }
+                previous = mode
+            }
+        }
+        serviceScope.launch {
+            listOf<Flow<*>>(hostMode, LocalAgentLifecycleSignal.window,
+                LocalAgentLifecycleSignal.revision, RuntimeBindingInventory.pendingApprovalsActive,
+                ExternalMcpGateway.state, LocalServerManager.rustHostStatus)
+                .map { it.map { Unit } }.merge().collect { reviewSleep() }
+        }
+    }
 
     companion object {
         private const val TAG = "AgclioService"
@@ -124,6 +204,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         runStartForeground()
         observeTerminalSessions()
+        observeSleepMode()
         serviceScope.launch {
             BackgroundChatTurn.receipt.collect { receipt ->
                 val requested = receipt?.phase == BackgroundTurnPhase.RETAINING
@@ -131,6 +212,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     retainChatTurn = requested
                     syncWakeLockState(userInitiated = false)
                     updateNotification()
+                    reviewSleep()
                 }
             }
         }
@@ -141,6 +223,15 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        latestStartId = startId
+        stoppingForIdle = false
+        sleepReview?.cancel()
+        sleepReview = null
+        // Android may deliver a new start to this instance after an idle stopSelf request.
+        // Mark the new start live before the foreground Activity or caller checks it again.
+        if (action != ACTION_STOP_SERVICE && action?.endsWith(".service_stop") != true) {
+            _isRunning = true
+        }
         when {
             action == ACTION_STOP_SERVICE || action?.endsWith(".service_stop") == true -> {
                 Log.d(TAG, "ACTION_STOP_SERVICE intent received")
@@ -163,14 +254,17 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         }
 
-        return START_STICKY
+        reviewSleep(newStart = true)
+        return if (hostMode.value == AndroidHostMode.CONTINUOUS) START_STICKY else START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         _isRunning = false
-        BackgroundChatTurn.revoke(this)
+        // A subsequent start may have claimed a new RETAINING turn while the old idle
+        // instance was being destroyed. Revocation is only for non-idle teardown.
+        if (!stoppingForIdle) BackgroundChatTurn.revoke(this)
         serviceScope.cancel()
         backgroundScope.cancel()
         manualWakeLockRequested = false
@@ -211,6 +305,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     syncWakeLockState(userInitiated = false)
                 }
                 updateNotification()
+                reviewSleep()
             }
         }
     }

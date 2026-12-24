@@ -129,6 +129,7 @@ impl TeamControlPlane {
         }
     }
 
+    pub(crate) fn host_work_reader(&self)->Arc<dyn Fn()->bool+Send+Sync>{let inner=self.inner.clone();Arc::new(move||{let Ok(inner)=inner.try_lock() else{return true};let state=&inner.state;state.nodes.values().any(|n|!n.status.is_terminal()&&n.status!=TeamNodeStatus::Idle)||state.mailbox.iter().any(|m|matches!(m.status,MailboxStatus::Queued|MailboxStatus::Held))||state.attempts.values().any(|a|matches!(a.state.as_str(),"reserved"|"uncertain"))||!graph::ready_tasks(&state.tasks,None).is_empty()})}
     pub(crate) fn workspace_lease_reader(&self)->Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>{let inner=self.inner.clone();Arc::new(move|runtime_id,path|{let inner=inner.lock().unwrap_or_else(|e|e.into_inner());let state=&inner.state;let matches_runtime=|owner:Option<&str>|!owner.zip(runtime_id).is_some_and(|(a,b)|a!=b);let inside=|cwd:&str|std::path::Path::new(cwd).starts_with(std::path::Path::new(path));state.nodes.values().any(|n|!n.status.is_terminal()&&matches_runtime(n.native_owner.as_ref().and_then(|o|o.runtime_id.as_deref()))&&n.worktree_path.as_deref().is_some_and(inside))||state.attempts.values().any(|a|matches!(a.state.as_str(),"reserved"|"uncertain")&&matches_runtime(state.roots.get(&a.root).map(|r|r.runtime_id.as_str()))&&a.workspace_path.as_deref().is_none_or(inside))})}
     pub(crate) fn attach_session_runtime(&self, runtime: crate::session_runtime::SessionRuntime) {
         *self.session_runtime.write().unwrap_or_else(|e| e.into_inner()) = Some(runtime);

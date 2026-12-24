@@ -699,12 +699,14 @@ enum class RuntimeLifecycleMode {
 data class RuntimeLifecyclePolicy(
     val mode: RuntimeLifecycleMode = RuntimeLifecycleMode.ON_DEMAND,
     val idleReapSecs: Long = 300L,
+    val strategy: String? = null,
 )
 
 @Serializable
 data class RuntimeLifecycleUpdateRequest(
     val mode: RuntimeLifecycleMode? = null,
     val idleReapSecs: Long? = null,
+    val strategy: String? = null,
 )
 
 @Serializable

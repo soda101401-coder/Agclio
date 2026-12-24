@@ -2,6 +2,7 @@ pub mod extract;
 mod http;
 mod import;
 mod jobs;
+mod environment;
 pub mod sources;
 pub mod store;
 pub mod workspace;
@@ -276,6 +277,7 @@ struct DeployCli {
     termux: Option<import::TermuxLauncher>,
     existing: Option<import::ExistingCli>,
     action: DeployAction,
+    #[serde(default)] job:Option<jobs::DeploymentScope>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -588,6 +590,11 @@ pub async fn tool_main(args: &[String]) -> i32 {
     let make_store = |root: &str| {
         if server_managed { Store::for_server(root) } else { Store::new(root) }
     };
+    // Local supervised Android worker only. Filesystem paths are never accepted on public HTTP.
+    if !server_managed && args.len()==2 && Path::new(&args[0]).is_absolute(){
+        let result=if args[1]=="--deployment-jobs"{Some(Ok(jobs::deployment_list(&make_store(&args[0]))))}else if let Some(body)=args[1].strip_prefix("--deployment-attest-json="){Some(serde_json::from_str::<serde_json::Value>(body).map_err(io::Error::other).and_then(|v|jobs::deployment_attest(&make_store(&args[0]),&v)))}else if let Some(body)=args[1].strip_prefix("--environment-json="){Some(serde_json::from_str::<environment::Request>(body).map_err(io::Error::other).and_then(environment::inspect))}else if let Some(body)=args[1].strip_prefix("--acp-route-json="){Some(serde_json::from_str::<serde_json::Value>(body).map_err(io::Error::other).and_then(|v|environment::acp_route(&v)))}else{None};
+        if let Some(result)=result{return match result{Ok(v)=>{println!("{v}");0},Err(e)=>{eprintln!("{e}");1}};}
+    }
     if args.len() == 2 && Path::new(&args[0]).is_absolute() {
         let store = make_store(&args[0]);
         let inventory = match args[1].as_str() {
@@ -641,16 +648,10 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return if error.kind() == io::ErrorKind::WouldBlock { 75 } else { 1 };
             }
         };
-        return match deploy_cli(&store, tool, request, |line| {
-            println!("{line}");
-            let _ = io::stdout().flush();
-        }).await {
-            Ok(imported) => {
-                println!("AGCLIO_CLI_DEPLOYMENT {}", serde_json::json!(imported));
-                0
-            }
-            Err(error) => { eprintln!("{error}"); 1 }
-        };
+        let mut receipt=match request.job.as_ref(){Some(scope)=>match jobs::DeploymentReceipt::start(&store,tool,scope,request.home.clone(),match request.action{DeployAction::Install=>"install",DeployAction::Update=>"update",DeployAction::Select=>"select",DeployAction::Import=>"import"},request.query.version.clone()){Ok(r)=>Some(r),Err(e)=>{eprintln!("{e}");return 1;}},None=>None};
+        let result=deploy_cli(&store,tool,request,|line|{if let Some(r)=receipt.as_mut(){r.output(line);}println!("{line}");let _=io::stdout().flush();}).await.map(|imported|serde_json::json!(imported));
+        if let Some(r)=receipt.as_mut(){if let Err(e)=r.finish(&store,result.as_ref().map(Clone::clone).map_err(String::as_str)){eprintln!("Native deployment receipt error: {e}");return 1;}}
+        return match result{Ok(imported)=>{println!("AGCLIO_CLI_DEPLOYMENT {imported}");0},Err(error)=>{eprintln!("{error}");1}};
     }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--capture-json=")) {
         if server_managed || !is_cli_tool(tool) {
@@ -846,7 +847,7 @@ mod cli_worker_tests {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let request = |existing| DeployCli {
             home: home.clone(), preparation_lock: None, termux: None, existing,
-            action: DeployAction::Import,
+            action: DeployAction::Import, job:None,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
             },
@@ -879,7 +880,7 @@ mod cli_worker_tests {
         let request = |version: &str| DeployCli {
             home: home.clone(),
             preparation_lock: Some(temp.path().join("preparation.lock")), termux: None, existing: None,
-            action: DeployAction::Select,
+            action: DeployAction::Select, job:None,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
                 version: Some(version.into()),

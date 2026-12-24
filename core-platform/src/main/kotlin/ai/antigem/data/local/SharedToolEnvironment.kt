@@ -1,0 +1,52 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.json.JSONArray
+
+internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<SharedTools.EnvToolStatus>,val binding:SharedTools.Binding)
+
+internal fun SharedTools.environmentRequest(context:Context, env:SharedTools.EnvironmentTarget):JSONObject {
+    val distro=checkNotNull(env.distro){"Shared tool inventory requires an independent Linux runtime"}
+    val root=LinuxEnvironmentManager.rootfs(context,distro).canonicalFile
+    return JSONObject().put("runtimeId",env.id).put("root",root.absolutePath).put("abi",env.abi)
+        .put("libc",env.libc.name.lowercase()).put("crestBacking",LinuxSystemBindings.executorOwner(root)==LinuxExecutor.CREST)
+}
+
+internal suspend fun SharedTools.environmentCommand(context:Context,env:SharedTools.EnvironmentTarget,request:JSONObject=environmentRequest(context,env)):JSONObject {
+    val runtime=checkNotNull(RuntimeEnvironments.byId(context,env.id)){"Target environment disappeared"}
+    check(runtime.isInstalled&&runtime.id==env.id){"Target environment disappeared"}
+    val result=ComponentTasks.execute(context,listOf("--environment-json=$request"),15,trimOutput=true,targetRuntime=runtime)
+    check(result.exitCode==0){result.output.takeLast(2048).ifBlank{"Native environment inspection failed"}}
+    return JSONObject(result.output).also{check(it.getString("runtimeId")==env.id){"Native environment receipt changed"}}
+}
+
+/** UI management uses one native batch per environment; launch captures a single immutable view on its already-pinned runtime. */
+internal suspend fun SharedTools.readEnvironment(context:Context,env:SharedTools.EnvironmentTarget):SharedEnvironmentView {
+    val data=environmentCommand(context,env)
+    fun text(obj:JSONObject,key:String)=obj.optString(key).takeUnless{obj.isNull(key)||it.isBlank()}
+    fun paths(key:String):Map<SharedTool,String>{val obj=data.getJSONObject(key);return SharedTool.entries.mapNotNull{tool->text(obj,tool.id)?.let{tool to it}}.toMap()}
+    val items=data.getJSONArray("tools")
+    val tools=(0 until items.length()).map{i->val item=items.getJSONObject(i);SharedTools.EnvToolStatus(env.id,item.getString("toolId"),item.getBoolean("installed"),text(item,"path"),text(item,"version"),item.getBoolean("compatible"),item.getBoolean("managedImport"),text(item,"hostPath"))}
+    val sdk=data.optJSONObject("sdk")?.let{obj->SharedAndroidSdk.Layout(File(obj.getString("hostRoot")),obj.getString("guestRoot"),emptyList(),text(obj,"guestNdkCompiler"),text(obj,"guestNdkBuild"))}
+    val binding=SharedTools.Binding(emptyList(),sdk,paths("portablePaths"),paths("nativePaths"),data.getString("path"))
+    return SharedEnvironmentView(env.id,tools,binding)
+}
+
+internal fun SharedTools.readEnvironmentBlocking(context:Context,env:SharedTools.EnvironmentTarget):SharedEnvironmentView=runBlocking(Dispatchers.IO){readEnvironment(context,env)}
+
+internal fun SharedTools.environmentView(context:Context,distro:LinuxTerminalRuntime):SharedEnvironmentView = readEnvironmentBlocking(context,checkNotNull(installedEnvironment(context,"app:linux:${distro.container}")))
+
+internal suspend fun SharedTools.activateEnvironmentTool(context:Context,distro:LinuxTerminalRuntime,tool:SharedTool,version:String){
+    val env=checkNotNull(installedEnvironment(context,"app:linux:${distro.container}"))
+    environmentCommand(context,env,environmentRequest(context,env).put("activation",JSONObject().put("tool",tool.id).put("version",version)))
+}
+
+internal fun SharedTools.exactEnvironmentCliVersion(runtime:RuntimeEnvironment.IndependentLinux,tool:String,executable:String):String?=runBlocking(Dispatchers.IO){
+    val env=checkNotNull(installedEnvironment(runtime.context,runtime.id))
+    val data=environmentCommand(runtime.context,env,environmentRequest(runtime.context,env).put("exact",JSONObject().put("tool",tool).put("path",executable)))
+    data.optString("version").takeUnless{data.isNull("version")||it.isBlank()}
+}

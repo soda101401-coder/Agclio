@@ -294,9 +294,10 @@ sealed class RuntimeEnvironment {
         internal fun executorSelection(): LinuxExecutorSelection = choice
         private val actualPolicy: LinuxExecPolicy get() =
             LinuxExecutorSelector.policy(checkNotNull(choice.executor) { choice.reason })
+        internal val sharedToolView:SharedEnvironmentView by lazy { SharedTools.environmentView(context,distro) }
         private val tools: SharedTools.Binding by lazy {
             val chosen = actualPolicy
-            (tools ?: SharedTools.binding(context, distro, chosen, requirements.sharedTools)).also {
+            (tools ?: sharedToolView.binding).also {
                 it.requireComponents(requirements)
             }
         }
@@ -758,8 +759,9 @@ object RuntimeEnvironments {
             else -> return null
         }
         val target = SharedTools.installedEnvironment(context, runtime.id) ?: return null
-        return SharedTools.inspectEnvironmentCli(context, target, id)
-            .takeIf { it.installed && it.compatible }?.path?.takeIf { it.isNotBlank() }
+        val view=if(runtime is RuntimeEnvironment.IndependentLinux)runtime.sharedToolView.tools.firstOrNull{it.toolId==id}
+            else SharedTools.inspectEnvironmentCli(context,target,id)
+        return view?.takeIf { it.installed && it.compatible }?.path?.takeIf { it.isNotBlank() }
     }
 
     /** Shell launch for an already resolved native CLI in a PTY.

@@ -1,6 +1,5 @@
 package ai.antigem.data.local
 
-import ai.antigem.data.local.SharedTools.Binding
 import ai.antigem.data.local.SharedTools.Mount
 import android.content.Context
 import java.io.File
@@ -8,14 +7,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-internal fun SharedTools.bindingImpl(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-    nativeTools: Map<SharedTool, String>, guestRoot: File?): Binding {
-    if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList(), nativeTools = nativeTools)
-    val localTools = guestRoot?.let { localPortableTools(it) }.orEmpty()
-    val sdk = guestRoot?.let(SharedAndroidSdk::localLayout)
-    return Binding(emptyList(), sdk = sdk, privateTools = localTools, nativeTools = nativeTools)
-}
 
 private fun SharedTools.compatibleTool(release: File, tool: SharedTool, libc: RuntimeLibc): Boolean = runCatching {
     val elf = RuntimeElf.read(File(release, tool.entryPath))
@@ -33,15 +24,10 @@ internal fun SharedTools.componentMappingFailureImpl(libc: RuntimeLibc, policy: 
 
 internal fun SharedTools.missingRequirementsImpl(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
     requirements: LinuxExecutorRequirements): String? {
-    val nativeTools = NativeToolPackages.verifiedGuestTools(LinuxEnvironmentManager.rootfs(context, distro), distro)
-    val installed = nativeTools.keys + localPortableTools(LinuxEnvironmentManager.rootfs(context, distro)).keys
-    val missing = requirements.sharedTools - installed
-    if (missing.isNotEmpty()) return "Install tools into the target environment first: " + missing.joinToString { it.id }
-    if (!requirements.sharedSdk) return null
-    componentMappingFailure(distro.libc, policy, requirements.copy(sharedTools = emptySet()))?.let { return it }
-    if (SharedAndroidSdk.localLayout(LinuxEnvironmentManager.rootfs(context, distro)) == null)
-        return "Install Android SDK into the target environment first"
-    return null
+    if(requirements.sharedTools.isEmpty()&&!requirements.sharedSdk)return null
+    if(requirements.sharedSdk)componentMappingFailure(distro.libc,policy, requirements.copy(sharedTools=emptySet()))?.let{return it}
+    val binding=environmentView(context,distro).binding
+    return runCatching{binding.requireComponents(requirements);null}.getOrElse{it.message?:"Required native environment components unavailable"}
 }
 
 internal fun SharedTools.canImportAndroidSdkImpl(context: Context, runtimeId: String): Boolean {
@@ -76,34 +62,32 @@ private suspend fun SharedTools.importPortableReleaseIntoGuest(
     app: Context,
     distro: LinuxTerminalRuntime,
     tool: SharedTool,
+    requestedVersion: String? = null,
 ): String = withContext(Dispatchers.IO) {
     LinuxEnvironmentLease.use(app, distro).use {
-        LinuxPreparationGate.withLock(app, distro) {
-            val release = activeRelease(root(app), tool) ?: error("软件仓库没有可导入的发行包")
+        val importedVersion = LinuxPreparationGate.withLock(app, distro) {
+            val release = (if (requestedVersion == null) activeRelease(root(app), tool)
+                else verifiedRelease(File(root(app), "${tool.id}/$TARGET"), tool, requestedVersion))
+                ?: error("软件仓库没有可导入的指定发行包")
             check(compatibleTool(release, tool, distro.libc)) { "发行包与目标环境不兼容" }
             val guest = ManagedCliProjection.prepareRelease(app, distro,
                 Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
             val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
             val dir = File(guestRoot, guest.removePrefix("/")).parentFile!!
             check(dir.canonicalFile == dir.absoluteFile && dir.toPath().startsWith(guestRoot.toPath()))
-            val marker = Files.createTempFile(dir.toPath(), ".selected-", ".tmp")
-            try {
-                Files.write(marker, release.name.toByteArray(Charsets.UTF_8))
-                Files.move(marker, File(dir, "selected").toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                Files.deleteIfExists(marker)
-            }
             release.name
         }
+        activateEnvironmentTool(app,distro,tool,importedVersion)
+        importedVersion
     }
 }
 
-internal suspend fun SharedTools.autoImportToCurrentEnvironment(app: Context, tool: SharedTool): String? {
-    val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return null
+internal suspend fun SharedTools.autoImportToEnvironment(app: Context, tool: SharedTool,origin:RuntimeEnvironmentIdentity,requestedVersion:String?=null): String? {
+    val runtime = RuntimeEnvironments.byId(app,origin.id) as? RuntimeEnvironment.IndependentLinux ?: return null
+    check(runtime.identity==origin){"Target environment changed"}
     if (!runtime.isInstalled || runtime.distro.libc != RuntimeLibc.GLIBC) return null
     if (!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS && tool != SharedTool.GIT) {
-        val version = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+        val version = importPortableReleaseIntoGuest(app, runtime.distro, tool, requestedVersion)
         return "${runtime.distro.title}: 已自动导入 $version"
     }
     if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) {
@@ -179,12 +163,6 @@ internal fun SharedTools.localPortableReleaseImpl(root: File, tool: SharedTool):
     val release = File(dir, version)
     release.takeIf { it.canonicalFile == it.absoluteFile && File(it, tool.entryPath).canExecute() }
 }.getOrNull()
-
-internal fun SharedTools.localPortableToolsImpl(root: File): Map<SharedTool, String> =
-    SharedTool.entries.mapNotNull { tool ->
-        val release = localPortableRelease(root, tool) ?: return@mapNotNull null
-        tool to "/opt/agclio/kernel-tools/${tool.id}/${release.name}"
-    }.toMap()
 
 private fun SharedTools.copyDirectoryClean(sourceDir: File, destDir: File) {
     val srcPath = sourceDir.canonicalFile.toPath()
@@ -285,13 +263,4 @@ internal fun SharedTools.capturePortableReleaseImpl(store: File, tool: SharedToo
         // Publishing a captured version does not switch the store or any guest.
         return version
     } finally { stage.deleteRecursively() }
-}
-
-internal fun SharedTools.bindingImpl(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-    requiredTools: Set<SharedTool>): Binding {
-    val guestRoot = LinuxEnvironmentManager.rootfs(context, distro)
-    val native = requiredTools.mapNotNull { tool ->
-        NativeToolPackages.verifiedGuestTool(guestRoot, distro, tool)?.let { tool to it.path }
-    }.toMap()
-    return binding(root(context), distro, policy, native, guestRoot)
 }

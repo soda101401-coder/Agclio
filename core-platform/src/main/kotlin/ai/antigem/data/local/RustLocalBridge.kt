@@ -212,6 +212,8 @@ object RustLocalBridge {
                 check(isAlive)
             }
 
+        internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
+
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")
 
         internal fun completeSessionHostRequest(id: Long, success: Boolean, result: JSONObject?, error: String?): Boolean =

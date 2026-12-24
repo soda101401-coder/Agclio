@@ -136,7 +136,11 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         }
         ai.antigem.data.automation.LocalAutomationHooks.wake = LocalAutomationWorker.Companion::enqueue
         ai.antigem.data.agent.BackgroundChatTurn.ensureForeground = { context ->
-            if (ai.antigem.data.service.AgclioService.isRunning) true
+            val mode = ai.antigem.data.preferences.AndroidHostModePreferences.mode(context).value
+            // A new retained chat is a real request; in on-demand mode do not let a stale
+            // isRunning observation race the previous idle service stop.
+            if (mode == ai.antigem.data.preferences.AndroidHostMode.CONTINUOUS &&
+                ai.antigem.data.service.AgclioService.isRunning) true
             else runCatching { ai.antigem.data.service.AgclioService.start(context); true }.getOrDefault(false)
         }
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
@@ -181,7 +185,14 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             }
             runStartupStep("NativeTeamEvents") { ai.antigem.data.agent.team.NativeTeamRuntime.get(this@AgclioApplication) }
             runStartupStep("LocalServerManagerPrewarm") {
-                ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
+                // An Alarm/Worker may cold-start the Application without any visible Activity.
+                // In on-demand mode that wake must not prewarm every CLI; MainActivity and native
+                // task admission already start their own actual owner through the same route.
+                val mode = ai.antigem.data.preferences.AndroidHostModePreferences.mode(applicationContext).value
+                if (mode == ai.antigem.data.preferences.AndroidHostMode.CONTINUOUS ||
+                    ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground) {
+                    ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
+                }
             }
             runStartupStep("ExternalMcpGateway") {
                 ai.antigem.data.remote.ExternalMcpGateway.configure(

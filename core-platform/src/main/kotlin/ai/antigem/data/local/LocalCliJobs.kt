@@ -49,7 +49,22 @@ object LocalCliJobs {
     data class AgyStatus(val installed: Boolean, val path: String, val version: String,
         val executionVerified: Boolean)
 
-    fun initialize(context: Context) { app = context.applicationContext }
+    fun initialize(context: Context) {
+        val application=context.applicationContext;app=application
+        if(!available(application))return
+        ComponentTasks.start("restore-cli-deployment-receipts",onStart={},onComplete={}){
+            val result=ComponentTasks.execute(application,listOf("--deployment-jobs"),15,trimOutput=true)
+            check(result.exitCode==0){result.output}
+            val rows=org.json.JSONObject(result.output).getJSONArray("jobs")
+            synchronized(lock){for(i in 0 until rows.length()){
+                val r=rows.getJSONObject(i);val runtime=r.getString("runtimeId");val tool=r.getString("tool");val key=runtime to tool
+                if(jobs[key]?.running==true||tool !in SharedTools.cliToolIds)continue
+                fun text(k:String)=r.optString(k).takeUnless{r.isNull(k)||it.isBlank()}
+                val imported=r.optJSONObject("imported")
+                _states.value=jobs+(key to JobState(kind=r.getString("action"),running=r.optBoolean("running"),exitCode=r.takeUnless{it.isNull("exitCode")}?.getInt("exitCode"),log=r.optString("log"),downloadedBytes=r.takeUnless{it.isNull("downloadedBytes")}?.getLong("downloadedBytes"),totalBytes=r.takeUnless{it.isNull("totalBytes")}?.getLong("totalBytes"),extracting=r.optBoolean("extracting"),activationPending=r.optBoolean("activationPending"),repositoryVersion=text("version"),importedVersion=imported?.optString("version")?.takeIf{it.isNotBlank()},executionVerified=r.optBoolean("executionVerified"),runtimeId=runtime,inventoryRevision=(jobs[key]?.inventoryRevision?:0)+1,id=r.getString("id")))
+            }}
+        }
+    }
 
     fun available(context: Context): Boolean =
         !AuthPreferences.isRemoteEndpoint() && SharedTools.supported(context)
@@ -179,10 +194,13 @@ object LocalCliJobs {
             inventoryRevision = job.inventoryRevision + 1))
     }
 
-    fun markAgyActivationApplied(runtimeId: String) = synchronized(lock) {
-        val key = runtimeId to "agy"
-        jobs[key]?.takeIf { !it.running && it.activationPending }?.let {
-            _states.value = jobs + (key to it.copy(activationPending = false))
+    fun markAgyActivationApplied(runtimeId:String){
+        val key=runtimeId to "agy";val state=synchronized(lock){jobs[key]?.takeIf{!it.running&&it.activationPending}}?:return
+        val context=app?:return;val request=org.json.JSONObject().put("runtimeId",runtimeId).put("tool","agy").put("operationId",state.id).put("activationApplied",true)
+        ComponentTasks.start("agy-activation-receipt:${state.id}",onStart={},onComplete={}){
+            val result=ComponentTasks.execute(context,listOf("--deployment-attest-json=$request"),15,trimOutput=true)
+            check(result.exitCode==0){result.output}
+            synchronized(lock){jobs[key]?.takeIf{it.id==state.id}?.let{_states.value=jobs+(key to it.copy(activationPending=false))}}
         }
     }
 

@@ -1,0 +1,8 @@
+<resources>
+    <string name="settings_android_host_mode">Background operation</string>
+    <string name="settings_android_host_mode_continuous">Keep running</string>
+    <string name="settings_android_host_mode_on_demand">Start on demand</string>
+    <string name="settings_android_host_mode_on_demand_summary">Scheduled tasks wake the host when Android permits. When no work is running, the foreground service sleeps. Allow background autostart in system settings for reliable wake-ups.</string>
+    <string name="settings_android_host_mode_continuous_summary">Keep the host running in the background. Active CLI sessions are managed independently.</string>
+    <string name="settings_android_host_autostart">System background autostart settings</string>
+</resources>

@@ -1,6 +1,5 @@
 package ai.antigem.data.session
 
-import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import kotlinx.serialization.json.JsonObject
@@ -16,20 +15,15 @@ internal fun draftCreateParams(
     openCodeDraft: JsonObject?,
     resolvedCwd: String?,
     providerId: String?,
-    bound: RustAcpRuntime.Bound?,
     focused: Conversation?,
     text: String,
     attachments: List<SessionAttachment>,
 ): JsonObject = buildJsonObject {
     if (selectedModel.isNotBlank()) put("model", selectedModel)
     openCodeDraft?.forEach { (id, value) -> put(id, value) }
-    (bound?.cwd ?: resolvedCwd)?.let { put("cwd", it) }
+    resolvedCwd?.let { put("cwd", it) }
     if (provider == ProviderId.ACP) {
         providerId?.let { put("providerId", it) }
-        bound?.let {
-            put("runtimeId", it.runtimeId)
-            put("executionId", it.executionId)
-        }
     }
     if (provider == ProviderId.PASEO) {
         focused?.paseoProvider?.takeIf(String::isNotBlank)?.let { put("provider", it) }

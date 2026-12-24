@@ -448,6 +448,12 @@ impl SessionStore {
         Ok(())
     }
 
+    pub(crate) fn runtime_has_active_work(&self,provider:super::types::ProviderId,runtime_id:&str)->bool{
+        self.inner.read().unwrap_or_else(|e|e.into_inner()).values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&s.canonical_meta.runtime_id.as_deref().is_none_or(|id|id==runtime_id)&&(!s.pending_approvals.is_empty()||s.canonical_meta.queued_count>0||s.canonical_meta.compacting||matches!(s.run_state.phase,super::types::RunPhase::Starting|super::types::RunPhase::Running|super::types::RunPhase::WaitingApproval|super::types::RunPhase::Cancelling))})
+    }
+    pub(crate) fn provider_has_active_work(&self,provider:super::types::ProviderId)->bool{
+        self.inner.read().unwrap_or_else(|e|e.into_inner()).values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&(!s.pending_approvals.is_empty()||s.canonical_meta.queued_count>0||s.canonical_meta.compacting||matches!(s.run_state.phase,super::types::RunPhase::Starting|super::types::RunPhase::Running|super::types::RunPhase::WaitingApproval|super::types::RunPhase::Cancelling))})
+    }
     pub(crate) fn workspace_claims(&self,runtime_id:Option<&str>)->std::io::Result<Vec<Option<String>>>{
         use std::collections::HashMap;
         let mut snapshots:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).iter().map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();

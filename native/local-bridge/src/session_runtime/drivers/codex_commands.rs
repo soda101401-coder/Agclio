@@ -913,6 +913,15 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
+                "runtime/prepare"=>{
+                    if key.profile!=ctx.profile || key.conversation_id!="provider-defaults" {return Err(DriverError::bad_request("Use Codex provider scope for native readiness"));}
+                    let CodexSource::Hosted(host)=&self.source else{return Err(DriverError::unavailable("Managed Codex host is unavailable"))};
+                    let target=params["conversationId"].as_str().filter(|id|!id.is_empty()).map(|id|SessionKey::validated(&ctx.profile,ProviderId::Codex,id).map_err(DriverError::bad_request)).transpose()?;
+                    let scoped=if let Some(target)=target.as_ref(){self.ready_session_context(ctx,target).await?}else{self.ready_provider_context(ctx,true).await?};
+                    let native=self.resolve_codex(&scoped)?;
+                    let runtime=host.runtime_for_generation(native.generation()).ok_or_else(||DriverError::conflict("Codex runtime changed"))?;
+                    return Ok(json!({"runtimeId":runtime,"generation":native.generation()}));
+                },
                 "chat/defaults/read"|"chat/defaults/update"|"chat/defaults/importAndroidLegacy"=>{
                     if key.profile!=ctx.profile || key.conversation_id!="provider-defaults" {return Err(DriverError::bad_request("Use provider scope for Codex chat defaults"));}
                     return self.chat_defaults_action(ctx,action,&params);

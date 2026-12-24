@@ -4,6 +4,13 @@ import ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase
 import ai.antigem.data.local.LocalServerManager.RetiredLocalServices
 import ai.antigem.data.local.LocalServerManager.RustHostConnection
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.AppRuntimeStrategyPreferences
+import ai.antigem.data.agent.BackgroundChatTurn
+import ai.antigem.data.agent.BackgroundTurnPhase
+import ai.antigem.data.automation.LocalAutomationScheduler
+import kotlinx.coroutines.flow.*
+import org.json.JSONObject
+import android.os.SystemClock
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -240,6 +247,16 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
         if ("session-host-requests-v1" in session.capabilities) managerScope.launch(Dispatchers.IO) {
+            if ("runtime-residency-v1" in session.capabilities) {
+                // One-time legacy import. The Rust policy receipt is the sole authority afterwards.
+                runCatching {
+                    val policy=session.call("/api/v2/runtime/lifecycle").getJSONObject("lifecycle")
+                    if (!policy.has("strategy") || policy.isNull("strategy")) {
+                        val legacy=AppRuntimeStrategyPreferences.strategy(context).value.name.lowercase(java.util.Locale.ROOT)
+                        session.call("/api/v2/runtime/lifecycle",JSONObject().put("importLegacyStrategy",legacy))
+                    }
+                }
+            }
             serveSessionHostRequests(context.applicationContext, session)
         }
         managerScope.launch {
@@ -665,7 +682,31 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
 
 
 /** The existing platform host executes only claimed Rust capability requests. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
+    if ("runtime-residency-v1" in session.capabilities) launch {
+        val signal=LocalAgentLifecycleSignal
+        val terminalChanges=LocalTerminalManager.sessions.flatMapLatest{list->
+            if(list.isEmpty()) flowOf(false) else combine(list.map{it.isExited}){it.any{exited->!exited}}
+        }
+        val heartbeat=flow{while(session.isAlive&&rustHost===session){emit(Unit);delay(15_000)}}
+        val events=listOf<Flow<*>>(signal.window,signal.focus,signal.startupWindowUntilMs,signal.uiOperations,
+            RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,
+            LinuxEnvironmentManager.states,terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt)
+        (events.map{f->f.map{Unit}}+heartbeat).merge().conflate().collect {
+            if(!session.isAlive||rustHost!==session||!isCurrentRustHost(session))return@collect
+            val profile=AgentPersistentStorage.configuredProfile(context)
+            val window=signal.window.value;val now=SystemClock.elapsedRealtime()
+            val focus=signal.focus.value?.takeIf{it.profile==profile&&!it.remote}?.let{f->JSONObject().put("provider",f.agent?.name?.lowercase(java.util.Locale.ROOT)?:JSONObject.NULL).put("runtimeId",f.runtimeId).put("profile",f.profile)}
+            val external=platformHostHasActiveWork()
+            val body=JSONObject().put("profile",profile).put("foreground",window.foreground).put("pressure",window.pressure)
+                .put("backgroundAgeMs",window.backgroundSince?.let{(now-it).coerceAtLeast(0L)}?:JSONObject.NULL)
+                .put("startupRemainingMs",signal.startupWindowUntilMs.value?.let{(it-now).coerceAtLeast(0L)}?:JSONObject.NULL)
+                .put("focus",focus?:JSONObject.NULL).put("externalWork",external)
+            try{if(isCurrentRustHost(session)&&AgentPersistentStorage.configuredProfile(context)==profile)session.publishHostActivity(body)}
+            catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){/* Missing observation never authorizes eviction. */}
+        }
+    }
     val permits = kotlinx.coroutines.sync.Semaphore(4)
     while (session.isAlive && rustHost === session) {
         if (!isCurrentRustHost(session)) { delay(250); continue }

@@ -12,7 +12,6 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentMessageDeliveryBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.updateFocusedConversation
-import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -68,15 +67,11 @@ class RustAgentChatBackend(
     internal val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
-    private val preparePaseoSession: (suspend (String?) -> String?)? = null,
-    private val prepareClaudeSession: (suspend (SessionKey, JsonObject, Boolean, String?) -> Unit)? = null,
-    private val prepareDshSession: (suspend (String?) -> String?)? = null,
+    private val prepareDirectDsh: (suspend (String?) -> String?)? = null,
+    private val selectedRuntimeIntent: () -> String? = { null },
     private val dshDraftOptions: ((String?) -> JsonObject)? = null,
-    private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
-    private val prepareOpenCodeSession: (suspend (String?, String?, Boolean) -> Map<String, String>)? = null,
     private val openCodeDraftOptions: (() -> JsonObject)? = null,
     private val prepareChatHost: (suspend () -> Unit)? = null,
-    private val prepareAgySession: (suspend (String?) -> String?)? = null,
     private val attachmentContext: android.content.Context? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
@@ -158,7 +153,7 @@ class RustAgentChatBackend(
         catalogRefreshJob=scope.launch {
             for(attempt in 0..2){
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
-                val reply=readProviderControls(snap.key.conversationId)
+                val reply=readProviderControls(snap.key.conversationId,allowWake=false)
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
                 if(reply.getOrNull()?.source=="native")return@launch
                 if(attempt<2)delay(1_000L*(attempt+1))
@@ -174,6 +169,7 @@ class RustAgentChatBackend(
         runtimeId: String? = null,
         headers: Map<String, String> = emptyMap(),
         cwd: String? = null,
+        allowWake:Boolean=true,
     ): Result<ProviderControlCatalogResponse> = runCatching {
         val route = currentRoute()
         val id = conversationId?.takeUnless(::isDraft)
@@ -184,8 +180,8 @@ class RustAgentChatBackend(
         val attempt = Any()
         val publish = key != null && activeKey == key
         if (publish) controlCatalogAttempt = attempt
-        val selectedRuntime = key?.conversationId?.let(::sessionRuntimeId) ?: runtimeId
-        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd).getOrThrow()
+        val selectedRuntime = if(key==null)runtimeId ?: selectedRuntimeIntent() else key.conversationId.let(::sessionRuntimeId) ?: runtimeId
+        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd,allowWake).getOrThrow()
         check(isCurrentRoute(route) && (!publish || focusBefore === focus && activeKey == key && controlCatalogAttempt === attempt)) { "Provider control scope changed" }
         if(publish){
             val authorityNow=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
@@ -263,59 +259,24 @@ class RustAgentChatBackend(
     }
 
     internal fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
-    private val acpRestore = acpLaunch?.let { RustAcpSessionRestore(client, it) }
-
     private suspend fun resumeAcp(owner: Focus, headers: Map<String, String>): Result<SessionSnapshot> =
-        acpRestore?.resume(owner.key, headers, { owner.route.generation }) { isCurrentFocus(owner) }
-            ?: client.resumeSession(owner.key, extraHeaders = headers)
+        client.resumeSession(owner.key, buildJsonObject { put("ensureConnected", true) }, headers)
 
-    // Runtime hints come from the authoritative Rust projection, never another
-    // focused conversation or a locally-selected environment for an existing key.
+    // Runtime intent belongs to a new session only. Rust resolves existing native owners and
+    // performs process preparation. The separate DSH transport needs its authenticated route.
     internal suspend fun sessionCommandHeaders(conversationId: String? = null, start: Boolean = true): Map<String, String> {
         val route = currentRoute()
-        val headers = extraHeadersProvider()
-        if (provider == ProviderId.ACP) return headers
-        val id = conversationId?.takeUnless(::isDraft)
-        val directDsh = provider == ProviderId.DSH && route.scope.startsWith("dsh-direct:")
-        var owner = id?.let(::sessionRuntimeId)
-        if (id != null && owner == null && start && !directDsh && !AuthPreferences.isRemoteEndpoint() &&
-            (prepareOpenCodeSession != null || preparePaseoSession != null || prepareDshSession != null || prepareAgySession != null)) {
-            val key = SessionKey(route.profile, provider, id)
-            owner = client.snapshot(key, extraHeaders = headers).onFailure {
-                if (it is CancellationException) throw it
-            }.getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) }?.canonicalMeta?.runtimeId
-        }
-        check(isCurrentRoute(route)) { "运行环境或存储配置已切换" }
-        val scopedHeaders = if (id == null || directDsh) headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) }
-        val boundHeaders = if (owner == null) scopedHeaders else scopedHeaders + (AgclioSessionClient.INSTANCE_ID_HEADER to owner)
-        if (directDsh) {
-            // The separate remote transport requires its existing authenticated
-            // route. Its credentials never travel to a different selected bridge.
-            val ready = if (start) prepareDshSession?.invoke(owner) else null
+        if (provider == ProviderId.DSH && route.scope.startsWith("dsh-direct:")) {
+            val ready = if (start) prepareDirectDsh?.invoke(conversationId?.let(::sessionRuntimeId)) else null
             check(isCurrentRoute(route)) { "DSH 远程连接已切换" }
-            return if (ready == null) boundHeaders else boundHeaders + (AgclioSessionClient.INSTANCE_ID_HEADER to ready)
+            val headers = extraHeadersProvider()
+            return if (ready == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to ready)
         }
-        if (!start) {
-            // OpenCode catalog enumeration may inspect the selected running
-            // daemon; keyed commands use the Rust stored runtime instead.
-            if (id == null) return headers + (prepareOpenCodeSession?.invoke(null, null, false) ?: emptyMap())
-            return boundHeaders
-        }
-        // A history key without native ownership must be resolved by Rust; do
-        // not silently start the user's newly selected host for that old session.
-        if (id != null && owner == null) return boundHeaders
-        prepareOpenCodeSession?.let { prepare ->
-            val prepared = prepare(id, owner, true)
-            check(isCurrentRoute(route)) { "OpenCode 运行环境已切换" }
-            return boundHeaders + prepared
-        }
-        val ready = preparePaseoSession?.invoke(owner) ?: prepareDshSession?.invoke(owner) ?: prepareAgySession?.invoke(owner)
-        check(isCurrentRoute(route)) { "运行环境或存储配置已切换" }
-        check(owner == null || ready == null || owner == ready) { "会话所属运行环境已切换" }
-        val result = if (ready == null) boundHeaders else boundHeaders.filterKeys {
-            !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true)
-        } + (AgclioSessionClient.INSTANCE_ID_HEADER to ready)
-        return result
+        val headers = extraHeadersProvider()
+        val existing = conversationId?.takeUnless(::isDraft)
+        val selected = if (existing == null && provider != ProviderId.ACP) selectedRuntimeIntent() else null
+        val clean = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) }
+        return if (selected == null) clean else clean + (AgclioSessionClient.INSTANCE_ID_HEADER to selected)
     }
 
     internal fun selectFocus(key: SessionKey, route: Route): Focus {
@@ -418,15 +379,9 @@ class RustAgentChatBackend(
         if (catalogRoute?.let(::isCurrentRoute) != true) _conversations.value = emptyList()
         scope.launch {
             if (!isCurrentRoute(route)) return@launch
-            val headers = if (prepareOpenCodeSession != null) {
-                try {
-                    sessionCommandHeaders(start = false)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    return@launch
-                }
-            } else extraHeadersProvider()
+            val headers = try { sessionCommandHeaders(start = false) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return@launch }
             if (!isCurrentRoute(route)) return@launch
             client.listSessions(profile = route.profile, provider = provider, extraHeaders = headers)
                 .onSuccess { rows ->
@@ -629,36 +584,12 @@ class RustAgentChatBackend(
                 _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
         } else JsonObject(emptyMap())
         val pendingDraft = focused?.id?.takeIf { isDraft(it) && (conversationId.isNullOrBlank() || conversationId == it) }
+        val creationRuntime = if(pendingDraft!=null)selectedRuntimeIntent() else null
         if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
         val sending = scope.launch {
             fun sameFocus() = focus === originalFocus && currentConversation.value.let { current ->
                 current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
                     current?.workingDirectory == focused?.workingDirectory
-            }
-            suspend fun prepareClaude(key: SessionKey, existing: Boolean, requireFocus: Boolean): Boolean {
-                val prepare = prepareClaudeSession ?: return true
-                return try {
-                    val runtimeId = sessionRuntimeId(key.conversationId) ?: if (existing && !AuthPreferences.isRemoteEndpoint()) {
-                        client.snapshot(key).onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) }?.canonicalMeta?.runtimeId
-                    } else null
-                    if (!isCurrentRoute(route) || (requireFocus && !sameFocus())) {
-                        onNotSent("The active Claude conversation changed before sending")
-                        return false
-                    }
-                    prepare(key, claudeOptions, existing, runtimeId)
-                    if (isCurrentRoute(route) && (!requireFocus || sameFocus())) true else {
-                        onNotSent("The active Claude conversation changed before sending")
-                        false
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    val message = failure.message ?: "Claude local service could not start"
-                    if (isCurrentRoute(route) && sameFocus()) store.conversationError.value = message
-                    onNotSent(message)
-                    false
-                }
             }
             if (!isCurrentRoute(route)) {
                 onNotSent("The active storage profile changed")
@@ -728,27 +659,12 @@ class RustAgentChatBackend(
                 val resolvedCwd = (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
                     ?.takeIf { it.isNotBlank() }
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
-                val bound = if (provider == ProviderId.ACP && providerId != null) {
-                    try {
-                        acpLaunch?.invoke(profile, providerId, resolvedCwd, null)
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        if (isCurrentRoute(route)) onNotSent(error.message ?: "Could not start ACP")
-                        return@launch
-                    }
-                } else null
-                suspend fun releaseUnclaimedAcp() {
-                    if (bound != null) withContext(NonCancellable) { runCatching { bound.release() } }
-                }
-                if (bound != null && (!isCurrentRoute(route) || focus !== originalFocus ||
-                        currentConversation.value?.id != focused?.id || route.generation != bound.hostGeneration)
-                ) {
-                    releaseUnclaimedAcp()
-                    onNotSent("The active ACP launch route changed")
+                if (creationRuntime != selectedRuntimeIntent() || !isCurrentRoute(route) || !sameFocus()) {
+                    onNotSent("The active execution environment changed")
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, if (claudeDraft != null) claudeModel else _selectedModelId.value,
-                    openCodeDraft, resolvedCwd, providerId, bound, focused, expandedText, sessionAttachments)
+                    openCodeDraft, resolvedCwd, providerId, focused, expandedText, sessionAttachments)
                     .withDshDraft(dshDraftOptions?.invoke(focused?.id))
                 val createParams = if (claudeDraft == null) draftParams else JsonObject(
                     draftParams + ("conversationId" to JsonPrimitive(claudeDraft.id.removePrefix("claude-new-"))),
@@ -757,9 +673,9 @@ class RustAgentChatBackend(
                     profile = profile,
                     provider = provider,
                     params = if (initialTurnDispatched) createParams.withHostResources().let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
-                    extraHeaders = headers,
+                    extraHeaders = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) || route.scope.startsWith("dsh-direct:") },
+                    runtimeId = creationRuntime,
                 ).getOrElse { err ->
-                    releaseUnclaimedAcp()
                     if (err is CancellationException) throw err
                     if (isCurrentRoute(route)) onNotSent(err.message ?: "Failed to create session")
                     return@launch
@@ -777,7 +693,6 @@ class RustAgentChatBackend(
                         onNotSent("Claude returned a different native conversation")
                         return@launch
                     }
-                    if (!prepareClaude(created.key, existing = false, requireFocus = true)) return@launch
                     _claudeDraftOptions.value = emptyMap()
                 }
                 draftId = null
@@ -796,10 +711,6 @@ class RustAgentChatBackend(
                 return@launch
             }
 
-            if (provider == ProviderId.CLAUDE && existing != null &&
-                !prepareClaude(key, existing = true, requireFocus = explicitKey == null)
-            ) return@launch
-
             if(voiceTxnId!=null)onVoiceBound(key.conversationId)
             client.sendTurn(
                 key = key,
@@ -810,7 +721,7 @@ class RustAgentChatBackend(
                     .let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))},
                 clientTxnId = voiceTxnId ?: java.util.UUID.randomUUID().toString(),
                 deliveryMode = deliveryMode,
-                extraHeaders = headers,
+                extraHeaders = if(route.scope.startsWith("dsh-direct:"))headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) },
             ).onSuccess {
                 releasePhysicalHolds()
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
@@ -833,7 +744,7 @@ class RustAgentChatBackend(
                 it.key.provider == ProviderId.PASEO && it.key.conversationId == parentId && isCurrentFocus(it)
         } ?: return Result.failure(SessionCommandFailure("The active Paseo parent changed", "notDispatched"))
         val request = JsonObject(params + ("callerAgentId" to JsonPrimitive(owner.key.conversationId)))
-        return client.createSession(owner.key.profile, owner.key.provider, request, extraHeadersProvider())
+        return client.createSession(owner.key.profile, owner.key.provider, request, headersForSession(owner.key),runtimeId=sessionRuntimeId(parentId))
             .mapCatching { created ->
                 check(created.key.profile == owner.key.profile && created.key.provider == owner.key.provider) {
                     "Paseo returned a child outside its parent routing scope"

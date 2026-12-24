@@ -185,10 +185,11 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val allProviders by preferences.providers.collectAsStateWithLifecycle()
-    val installStates by AcpAgentInstaller.states.collectAsStateWithLifecycle()
     val sharedToolStates by SharedTools.states.collectAsStateWithLifecycle()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val installSelection=preferences.captureRegistrySelection()
+    val installStates by remember(context,installSelection){AcpAgentInstaller.observe(context,installSelection)}.collectAsStateWithLifecycle(initialValue=emptyMap())
     val providers = allProviders.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == currentRuntime.id }
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]

@@ -1268,3 +1268,18 @@ async fn resource_index_http_uses_native_receipts_and_scopes(){
     for (profile,provider,expected) in [("work","codex",json!([])),("work","claude",json!(["external:/tmp/b","native-id:file-1"])),("personal","codex",json!(["external:/tmp/c","native-id:file-1"]))]{let result:Value=http.get(format!("{url}/api/v2/resources?profile={profile}&provider={provider}&conversationId=same")).header(token,"1").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(result["references"],expected);}
     server.abort();
 }
+
+#[tokio::test]
+async fn lifecycle_host_idle_is_authenticated_fresh_and_native_work_protected(){
+ let home=tempfile::tempdir().unwrap();let builder=super::SessionRuntime::builder_with_home(home.path().to_path_buf());let broker=super::host_requests::HostRequests::new("a".repeat(64)).unwrap();let runtime=builder.with_host_requests(broker).build();
+ let app:axum::Router<()>=runtime.routes();let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let base=format!("http://{}",listener.local_addr().unwrap());let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});let http=reqwest::Client::builder().no_proxy().build().unwrap();
+ let activity=json!({"profile":"default","foreground":false,"pressure":false,"backgroundAgeMs":0,"externalWork":false});let read=||http.get(format!("{base}/api/v2/runtime/lifecycle"));
+ assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],false);
+ let path=format!("{base}/api/local/session-host/activity");assert_eq!(http.post(&path).json(&activity).send().await.unwrap().status().as_u16(),403);
+ assert!(http.post(&path).header("x-agclio-host-control","a".repeat(64)).json(&activity).send().await.unwrap().status().is_success());assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],true);
+ let lease=runtime.command_lease();assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],false);drop(lease);
+ let key=SessionKey::validated("default",ProviderId::Codex,"fixture-native-turn").unwrap();let mut snap=SessionSnapshot::empty(key.clone());snap.run_state.phase=RunPhase::Running;runtime.store().replace_snapshot(snap);assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],false);let mut snap=runtime.store().snapshot(&key).unwrap();snap.run_state.phase=RunPhase::Idle;runtime.store().replace_snapshot(snap);
+ let mut auth=super::auth_catalog::ProviderAuthStatus::unknown("default",ProviderId::Codex);auth.phase=super::auth_catalog::AuthPhase::SigningIn;runtime.auth.upsert(auth.clone());assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],false);auth.phase=super::auth_catalog::AuthPhase::SignedOut;runtime.auth.upsert(auth);
+ let policy=http.post(format!("{base}/api/v2/runtime/lifecycle")).json(&json!({"strategy":"memory"})).send().await.unwrap().json::<Value>().await.unwrap();assert_eq!(policy["lifecycle"]["strategy"],"memory");let ignored=http.post(format!("{base}/api/v2/runtime/lifecycle")).json(&json!({"importLegacyStrategy":"fast"})).send().await.unwrap().json::<Value>().await.unwrap();assert_eq!(ignored["lifecycle"]["strategy"],"memory");server.abort();let _=server.await;
+ let restarted=super::SessionRuntime::builder_with_home(home.path().to_path_buf()).build();assert_eq!(restarted.lifecycle_handle().read().unwrap().strategy,Some(super::residency::Strategy::Memory));
+}

@@ -361,6 +361,11 @@ impl Host {
             .count()
     }
 
+    pub(crate) fn residency_keys(&self)->Vec<crate::session_runtime::residency::Key>{
+        let slots=self.instances.lock().unwrap().iter().map(|(id,slot)|(id.clone(),slot.clone())).collect::<Vec<_>>();
+        slots.into_iter().filter_map(|(runtime,slot)|{let current=slot.try_lock().ok()?;let running=current.as_ref().filter(|r|r.live())?;if self.proxy.policy_protected(&running.generation){return None}Some(crate::session_runtime::residency::Key{provider:crate::session_runtime::types::ProviderId::Opencode,runtime,generation:running.generation.clone()})}).collect()
+    }
+    pub(crate) async fn reap_resident(&self,runtime:&str,generation:&str)->bool{self.stop_idle(ExactBinding{runtime_id:runtime.to_owned(),generation:generation.to_owned()}).await.is_ok_and(|r|r["stopped"]==true)}
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         let mut stopped = 0usize;

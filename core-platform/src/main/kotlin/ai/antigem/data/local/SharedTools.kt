@@ -129,7 +129,7 @@ object SharedTools {
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
         val privateTools: Map<SharedTool, String> = emptyMap(),
-        val nativeTools: Map<SharedTool, String> = emptyMap()) {
+        val nativeTools: Map<SharedTool, String> = emptyMap(),val plannedPath:String?=null) {
         fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
             when {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
@@ -144,17 +144,12 @@ object SharedTools {
             val missing = requirements.sharedTools.filter { it !in nativeTools && guestRoot(it).isBlank() }
             require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
         }
-        fun path(base: String): String = (privateTools.filterKeys { it !in nativeTools }.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun path(base: String): String = plannedPath ?: (privateTools.filterKeys { it !in nativeTools }.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun guestRoot(tool: SharedTool): String = if (tool in nativeTools) "" else privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
     }
-
-    /** Only guest-owned installations enter the ordinary launch snapshot. */
-    internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-        nativeTools: Map<SharedTool, String> = emptyMap(), guestRoot: File? = null): Binding =
-        bindingImpl(root, distro, policy, nativeTools, guestRoot)
 
     /** Match the actual binding implementation before looking at the inventory. */
     internal fun componentMappingFailure(libc: RuntimeLibc, policy: LinuxExecPolicy,
@@ -181,14 +176,8 @@ object SharedTools {
 
     internal fun localPortableRelease(root: File, tool: SharedTool): File? = localPortableReleaseImpl(root, tool)
 
-    internal fun localPortableTools(root: File): Map<SharedTool, String> = localPortableToolsImpl(root)
-
     internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String =
         capturePortableReleaseImpl(store, tool, source)
-
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-        requiredTools: Set<SharedTool> = emptySet()): Binding =
-        bindingImpl(context, distro, policy, requiredTools)
 
     // =========================================================================
     // Decoupled Software Repository: Environment Inspection & Offline Import
@@ -224,6 +213,7 @@ object SharedTools {
         val version: String?,
         val compatible: Boolean,
         val managedImport: Boolean,
+        val hostPath:String?=null,
     )
 
     data class ImportOutcome(
@@ -259,6 +249,18 @@ object SharedTools {
 
     fun inspectEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus =
         inspectEnvironmentCliImpl(context, env, toolId)
+
+    /** Batch readback of the one native tool authority. Errors remain errors, not a false missing inventory. */
+    suspend fun inspectEnvironment(context:Context,env:EnvironmentTarget):List<EnvToolStatus> = readEnvironment(context,env).tools
+
+    data class AcpDistributionChoice(val kind:String,val index:Int?,val bucket:String)
+    suspend fun selectAcpDistribution(context:Context,abi:String,libc:RuntimeLibc,binaries:org.json.JSONArray,npx:Boolean,uvx:Boolean):AcpDistributionChoice {
+        val request=org.json.JSONObject().put("abi",abi).put("libc",libc.name.lowercase()).put("binaries",binaries).put("npx",npx).put("uvx",uvx)
+        val result=ComponentTasks.execute(context,listOf("--acp-route-json=$request"),10,trimOutput=true)
+        check(result.exitCode==0){result.output.takeLast(1024).ifBlank{"ACP native distribution unavailable"}}
+        val reply=org.json.JSONObject(result.output)
+        return AcpDistributionChoice(reply.getString("kind"),reply.takeIf{it.has("index")}?.getInt("index"),reply.getString("bucket"))
+    }
 
     // Management-page fallback for CLI binaries installed outside the app's versioned repository.
     // Do not run a subprocess for known versions, or during Agent startup.

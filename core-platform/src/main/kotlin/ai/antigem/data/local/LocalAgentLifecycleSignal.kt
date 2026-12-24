@@ -25,6 +25,9 @@ object LocalAgentLifecycleSignal {
     val window = windowState.asStateFlow()
     private val focusState = MutableStateFlow<Focus?>(null)
     val focus = focusState.asStateFlow()
+    private val uiOperation=MutableStateFlow(false)
+    val uiOperations=uiOperation.asStateFlow()
+    fun publishUiOperation(active:Boolean){uiOperation.value=active}
     private val frameReady = MutableStateFlow(false)
     val firstFrame = frameReady.asStateFlow()
     fun rendered() { frameReady.value = true }
@@ -124,16 +127,6 @@ object LocalAgentLifecycleSignal {
 
     fun isStopped(context: Context, agent: AgentKind, runtimeId: String): Boolean =
         key(AgentPersistentStorage.activeProfile(context), runtimeId, agent) in Prefs.explicitlyStopped(context)
-
-    // Main-thread lifecycle mailbox only. Re-sample on real activity, not an alarm/timer. This also
-    // lets recent Android versions clear or report pressure while the activity remains visible.
-    private var lastSampleMs = -10_000L
-    fun sampleMemoryOnEvent(context: Context, now: Long) {
-        if (now - lastSampleMs < 10_000L) return
-        lastSampleMs = now
-        val low = lowMemory(context)
-        windowState.update { it.copy(pressure = low) }
-    }
 
     fun manualStop(context: Context, agent: AgentKind, runtimeId: String) {
         Prefs.setStopped(context, key(AgentPersistentStorage.activeProfile(context), runtimeId, agent), true)

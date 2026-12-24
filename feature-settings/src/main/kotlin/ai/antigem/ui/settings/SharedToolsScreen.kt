@@ -98,9 +98,8 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             val currentId = runtime.id
             val env = SharedTools.installedEnvironment(context, currentId)
                 ?: return@withContext emptyMap()
-            SharedTool.entries.filterNot { it.sdkData }.associateWith { tool ->
-                SharedTools.inspectEnvironmentDevTool(context, env, tool)
-            }
+            val statuses=SharedTools.inspectEnvironment(context,env).associateBy{it.toolId}
+            SharedTool.entries.filterNot{it.sdkData}.mapNotNull{tool->statuses[tool.id]?.let{tool to it}}.toMap()
         }
     }
     var menuTool by remember { mutableStateOf<SharedTool?>(null) }

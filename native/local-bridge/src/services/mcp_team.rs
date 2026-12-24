@@ -178,6 +178,7 @@ pub struct TeamMcpState {
 }
 
 impl TeamMcpState {
+    pub(crate) fn has_pending_tool_calls(&self)->bool{self.pending.try_lock().map_or(true,|p|!p.is_empty())}
     pub fn new(ws_hub: ws_hub::WsHub) -> Self {
         Self::with_timeout(ws_hub, Duration::from_secs(DEFAULT_TOOL_TIMEOUT_SECS))
     }

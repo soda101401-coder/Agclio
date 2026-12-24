@@ -7,6 +7,8 @@ import ai.antigem.data.local.GitHubNetworkHelper
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeLibc
+import ai.antigem.data.local.SharedTools
+import ai.antigem.data.local.ComponentTasks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Request
@@ -47,84 +50,45 @@ data class AcpInstallState(
  * and uv/uvx Python tools, mirroring the SharedTools UX model.
  */
 object AcpAgentInstaller {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableStates = MutableStateFlow<Map<String, AcpInstallState>>(emptyMap())
-    val states: StateFlow<Map<String, AcpInstallState>> = mutableStates.asStateFlow()
+    private fun prefix(selection:AcpPreferences.RegistrySelection)="${selection.scope.length}:${selection.scope}:${selection.runtimeId.length}:${selection.runtimeId}:"
+    private fun stateKey(selection:AcpPreferences.RegistrySelection,id:String)=prefix(selection)+id
+    fun observe(context:Context,selection:AcpPreferences.RegistrySelection):kotlinx.coroutines.flow.Flow<Map<String,AcpInstallState>> {
+        activeContext=context.applicationContext;val key=prefix(selection)
+        return mutableStates.map{all->all.filterKeys{it.startsWith(key)}.mapKeys{it.key.removePrefix(key)}}
+    }
 
-    private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
     fun install(context: Context, entry: AcpCatalogEntry) {
         val app = context.applicationContext
-        if (activeJobs[entry.id]?.isActive == true) return
+        activeContext=app
         val preferences = AcpPreferences.get(app)
         val selection = preferences.captureRegistrySelection()
-        val job = scope.launch {
-            updateState(entry.id) { prev ->
-                AcpInstallState(
-                    running = true,
-                    phase = app.getString(R.string.acp_install_preparing),
-                    revision = prev.revision,
-                )
-            }
-            try {
-                performInstall(app, entry, selection)
-                updateState(entry.id) { prev ->
-                    AcpInstallState(
-                        running = false,
-                        phase = app.getString(R.string.claude_settings_screen_installed),
-                        revision = prev.revision + 1,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                updateState(entry.id) { prev ->
-                    AcpInstallState(
-                        running = false,
-                        phase = "",
-                        retryInstall = true,
-                        revision = prev.revision + 1,
-                    )
-                }
-                throw cancelled
-            } catch (failure: Exception) {
-                updateState(entry.id) { prev ->
-                    AcpInstallState(
-                        running = false,
-                        phase = "",
-                        error = failure.message ?: "安装失败",
-                        retryInstall = true,
-                        revision = prev.revision + 1,
-                    )
-                }
-            } finally {
-                activeCalls.remove(entry.id)
-                activeJobs.remove(entry.id)
-            }
-        }
-        activeJobs[entry.id] = job
+        val key=stateKey(selection,entry.id)
+        val taskId="acp-install:$key"
+        ComponentTasks.start(taskId,exclusiveGroup="native-packages:${selection.runtimeId}",
+            onStart={updateState(key){prev->AcpInstallState(running=true,phase=app.getString(R.string.acp_install_preparing),revision=prev.revision)}},
+            onComplete={failure->activeCalls.remove(key);updateState(key){prev->when(failure){
+                null->AcpInstallState(phase=app.getString(R.string.claude_settings_screen_installed),revision=prev.revision+1)
+                is CancellationException->AcpInstallState(retryInstall=true,revision=prev.revision+1)
+                else->AcpInstallState(error=failure.message?:"安装失败",retryInstall=true,revision=prev.revision+1)
+            }}}){performInstall(app,entry,selection,key)}
     }
 
-    fun cancel(registryId: String) {
-        activeCalls.remove(registryId)?.cancel()
-        activeJobs.remove(registryId)?.cancel()
-    }
-
-    fun clearError(registryId: String) {
-        updateState(registryId) { prev ->
-            if (prev.running) prev else prev.copy(error = null, retryInstall = false)
-        }
-    }
+    @Volatile private var activeContext:Context?=null
+    fun cancel(registryId:String){val app=activeContext?:return;val selection=AcpPreferences.get(app).captureRegistrySelection();val key=stateKey(selection,registryId);activeCalls.remove(key)?.cancel();ComponentTasks.cancel("acp-install:$key")}
+    fun clearError(registryId:String){val app=activeContext?:return;val key=stateKey(AcpPreferences.get(app).captureRegistrySelection(),registryId);updateState(key){if(it.running)it else it.copy(error=null,retryInstall=false)}}
 
     fun uninstall(context: Context, provider: AcpProvider) {
         val app = context.applicationContext
-        val key = provider.registryId ?: provider.id
         val preferences = AcpPreferences.get(app)
         val selection = preferences.captureRegistrySelection()
-        val prior = activeJobs[key]
-        cancel(key)
-        scope.launch {
+        val key=stateKey(selection,provider.registryId?:provider.id)
+        activeContext=app
+        val taskId="acp-install:$key"
+        val started=ComponentTasks.start(taskId,exclusiveGroup="native-packages:${selection.runtimeId}",onStart={updateState(key){it.copy(running=true)}},onComplete={failure->if(failure!=null)updateState(key){it.copy(running=false,error=failure.message)}}) {
             try {
-                prior?.join()
                 val installDir = provider.managedInstallDir
                 preferences.requireRegistrySelection(selection, localOnly = !installDir.isNullOrBlank())
                 if (!installDir.isNullOrBlank()) {
@@ -151,9 +115,10 @@ object AcpAgentInstaller {
                 updateState(key) { prev -> AcpInstallState(error = failure.message ?: app.getString(R.string.agclio_acp_uninstall_incomplete), revision = prev.revision + 1) }
             }
         }
+        if(!started)updateState(key){it.copy(error="已有目标环境的软件安装操作正在进行")}
     }
 
-    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection) {
+    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection, stateKey:String) {
         val prefs = AcpPreferences.get(app)
         prefs.requireRegistrySelection(selection, localOnly = true)
         prefs.refreshRegistry(selection = selection)
@@ -164,32 +129,21 @@ object AcpAgentInstaller {
         }
 
         val libc = runtime.capabilities.libc
-        val chosenBinary = selectBinary(entry, libc)
-        val useBinaryFirst = when {
-            chosenBinary == null -> false
-            libc == RuntimeLibc.MUSL && chosenBinary.platform == "linux-aarch64" && (entry.npx != null || entry.uvx != null) -> false
-            else -> true
-        }
-
+        val binaries=org.json.JSONArray().apply{entry.binaries.forEach{dist->put(org.json.JSONObject().put("platform",dist.platform).put("archiveUrl",dist.archiveUrl))}}
+        val route=SharedTools.selectAcpDistribution(app,runtime.capabilities.abi.orEmpty(),libc,binaries,entry.npx!=null,entry.uvx!=null)
+        val chosenBinary=route.index?.let(entry.binaries::getOrNull)
         val safeVersion = entry.version.ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val targetBucket = resolveTargetBucket(entry, libc, chosenBinary, useBinaryFirst)
-            ?: throw IOException("${entry.name} 暂未提供 ARM64 Linux 或 npx/uvx 分发包。")
+        val targetBucket = route.bucket
         val guestRootDir = AgentPersistentStorage.guestAcpToolsRoot(app, runtime).trimEnd('/')
         val guestBaseDir = "$guestRootDir/${entry.id}"
         val guestTargetDir = "$guestBaseDir/$targetBucket"
-        val guestVersionDir = "$guestTargetDir/$safeVersion"
+        val guestVersionDir = "$guestTargetDir/$safeVersion-${java.util.UUID.randomUUID()}"
 
-        val installed: Pair<List<String>, Map<String, String>> = when {
-            useBinaryFirst && chosenBinary != null ->
-                installBinary(app, runtime, entry, chosenBinary, guestTargetDir, guestVersionDir)
-            entry.npx != null ->
-                installNpx(app, runtime, entry, entry.npx, guestTargetDir, guestVersionDir)
-            entry.uvx != null ->
-                installUvx(app, runtime, entry, entry.uvx, guestTargetDir, guestVersionDir)
-            chosenBinary != null ->
-                installBinary(app, runtime, entry, chosenBinary, guestTargetDir, guestVersionDir)
-            else ->
-                throw IOException("${entry.name} 暂未提供 ARM64 Linux 或 npx/uvx 分发包。")
+        val installed:Pair<List<String>,Map<String,String>> = when(route.kind){
+            "binary" -> installBinary(app,runtime,entry,stateKey,checkNotNull(chosenBinary),guestTargetDir,guestVersionDir)
+            "npx" -> installNpx(app,runtime,entry,stateKey,checkNotNull(entry.npx),guestTargetDir,guestVersionDir)
+            "uvx" -> installUvx(app,runtime,entry,stateKey,checkNotNull(entry.uvx),guestTargetDir,guestVersionDir)
+            else -> error("Unknown native registry distribution receipt")
         }
 
         prefs.requireRegistrySelection(selection, localOnly = true)
@@ -215,24 +169,11 @@ object AcpAgentInstaller {
         prefs.save(provider, selection)
     }
 
-    private fun selectBinary(entry: AcpCatalogEntry, libc: RuntimeLibc): AcpBinaryDist? {
-        val downloadable = entry.binaries.filter { !it.archiveUrl.isNullOrBlank() }
-        if (downloadable.isEmpty()) return null
-        val preferredOrder = if (libc == RuntimeLibc.MUSL) {
-            listOf("linux-aarch64-musl", "linux-aarch64")
-        } else {
-            listOf("linux-aarch64", "linux-aarch64-musl")
-        }
-        for (platform in preferredOrder) {
-            downloadable.firstOrNull { it.platform == platform }?.let { return it }
-        }
-        return downloadable.first()
-    }
-
     private suspend fun installBinary(
         app: Context,
         runtime: RuntimeEnvironment,
         entry: AcpCatalogEntry,
+        stateKey:String,
         dist: AcpBinaryDist,
         guestBaseDir: String,
         guestVersionDir: String,
@@ -240,7 +181,7 @@ object AcpAgentInstaller {
         val archiveUrl = requireNotNull(dist.archiveUrl) { "缺少二进制下载地址" }
         val hostVersionDir = RuntimeEnvironments.guestHostFile(app, runtime, guestVersionDir)
             ?: throw IOException("无法映射当前 Linux 环境的安装目录。")
-        if (hostVersionDir.exists()) hostVersionDir.deleteRecursively()
+        check(!hostVersionDir.exists()){ "Native ACP install generation already exists" }
         if (!hostVersionDir.mkdirs() && !hostVersionDir.isDirectory) {
             throw IOException("无法创建安装目录：$guestVersionDir")
         }
@@ -251,9 +192,9 @@ object AcpAgentInstaller {
         val guestArchive = "$guestVersionDir/$archiveName"
 
         try {
-            downloadWithProgress(app, entry.id, archiveUrl, hostArchive, dist.sha256)
+            downloadWithProgress(app, stateKey, archiveUrl, hostArchive, dist.sha256)
 
-            updateState(entry.id) { prev ->
+            updateState(stateKey) { prev ->
                 prev.copy(phase = app.getString(R.string.acp_install_extracting), extracting = true)
             }
 
@@ -290,7 +231,6 @@ object AcpAgentInstaller {
                 runtime.executeArgv(listOf("chmod", "+x", guestBinPath), timeoutSeconds = 20)
             }
 
-            cleanupOldVersions(app, runtime, guestBaseDir, hostVersionDir.name)
             return (listOf(guestBinPath) + dist.args) to dist.env
         } catch (e: Exception) {
             runCatching { hostArchive.delete() }
@@ -302,6 +242,7 @@ object AcpAgentInstaller {
         app: Context,
         runtime: RuntimeEnvironment,
         entry: AcpCatalogEntry,
+        stateKey:String,
         dist: AcpPackageDist,
         guestBaseDir: String,
         guestVersionDir: String,
@@ -316,7 +257,7 @@ object AcpAgentInstaller {
         hostVersionDir?.mkdirs()
         runtime.executeArgv(listOf("mkdir", "-p", guestVersionDir), timeoutSeconds = 20)
 
-        updateState(entry.id) { prev ->
+        updateState(stateKey) { prev ->
             prev.copy(phase = app.getString(R.string.acp_install_npm, dist.packageSpec), extracting = false)
         }
 
@@ -332,7 +273,7 @@ object AcpAgentInstaller {
         ) { line ->
             val trimmed = line.trim()
             if (trimmed.isNotEmpty()) {
-                updateState(entry.id) { prev ->
+                updateState(stateKey) { prev ->
                     if (prev.running) prev.copy(phase = trimmed.take(64)) else prev
                 }
             }
@@ -342,7 +283,6 @@ object AcpAgentInstaller {
             throw IOException("npm 安装失败（退出码 ${result.exitCode}）：${detail.ifBlank { dist.packageSpec }}")
         }
 
-        cleanupOldVersions(app, runtime, guestBaseDir, File(guestVersionDir).name)
 
         val resolvedBin = hostVersionDir?.let { findNpmBin(it, dist.packageSpec) }
         val command = if (resolvedBin != null) {
@@ -357,6 +297,7 @@ object AcpAgentInstaller {
         app: Context,
         runtime: RuntimeEnvironment,
         entry: AcpCatalogEntry,
+        stateKey:String,
         dist: AcpPackageDist,
         guestBaseDir: String,
         guestVersionDir: String,
@@ -373,7 +314,7 @@ object AcpAgentInstaller {
         runtime.executeArgv(listOf("mkdir", "-p", guestToolsDir, guestBinDir), timeoutSeconds = 20)
 
         if (uvBin != null) {
-            updateState(entry.id) { prev ->
+            updateState(stateKey) { prev ->
                 prev.copy(phase = app.getString(R.string.acp_install_uv, dist.packageSpec))
             }
             val uvEnv = dist.env + mapOf(
@@ -387,7 +328,7 @@ object AcpAgentInstaller {
             ) { line ->
                 val trimmed = line.trim()
                 if (trimmed.isNotEmpty()) {
-                    updateState(entry.id) { prev ->
+                    updateState(stateKey) { prev ->
                         if (prev.running) prev.copy(phase = trimmed.take(64)) else prev
                     }
                 }
@@ -396,7 +337,7 @@ object AcpAgentInstaller {
                 val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
                 throw IOException("uv 安装失败（退出码 ${result.exitCode}）：${detail.ifBlank { dist.packageSpec }}")
             }
-            cleanupOldVersions(app, runtime, guestBaseDir, File(guestVersionDir).name)
+
 
             val hostBinDir = hostVersionDir?.let { File(it, "bin") }
             val resolvedBin = hostBinDir?.let { findSingleOrMatchingBin(it, dist.packageSpec) }
@@ -527,15 +468,6 @@ object AcpAgentInstaller {
             ?: entries.first().name
     }
 
-    private fun cleanupOldVersions(app: Context, runtime: RuntimeEnvironment, guestBaseDir: String, keepName: String) {
-        val hostBase = RuntimeEnvironments.guestHostFile(app, runtime, guestBaseDir) ?: return
-        hostBase.listFiles()?.forEach { child ->
-            if (child.name != keepName) {
-                runCatching { child.deleteRecursively() }
-            }
-        }
-    }
-
     private fun archiveExtension(url: String): String {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
@@ -549,23 +481,6 @@ object AcpAgentInstaller {
             clean.endsWith(".bz2") -> ".bz2"
             else -> ".bin"
         }
-    }
-
-    internal fun resolveTargetBucket(
-        entry: AcpCatalogEntry,
-        libc: RuntimeLibc,
-        chosenBinary: AcpBinaryDist? = selectBinary(entry, libc),
-        useBinaryFirst: Boolean = when {
-            chosenBinary == null -> false
-            libc == RuntimeLibc.MUSL && chosenBinary.platform == "linux-aarch64" && (entry.npx != null || entry.uvx != null) -> false
-            else -> true
-        },
-    ): String? = when {
-        useBinaryFirst && chosenBinary != null -> chosenBinary.platform
-        entry.npx != null -> "npx"
-        entry.uvx != null -> "uvx-${libc.name.lowercase()}"
-        chosenBinary != null -> chosenBinary.platform
-        else -> null
     }
 
     internal fun isManagedInstallPath(path: String): Boolean {

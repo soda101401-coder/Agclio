@@ -92,7 +92,10 @@ impl PaseoDriver {
         if runtime_id.zip(ctx.runtime_selection()).is_some_and(|(owner, requested)| owner != requested) {
             return Err(DriverError::conflict("Paseo session belongs to another runtime"));
         }
-        let runtime_id = runtime_id.or(ctx.runtime_selection());
+        // A new Android conversation may carry its selected execution environment. Only
+        // AUTO mode uses that intent; a manual remote daemon owns its own identity.
+        let cfg = self.manager.config_view().await;
+        let runtime_id = runtime_id.or_else(|| (cfg.mode==crate::services::paseo_connection::PaseoConnectionMode::Auto).then(||ctx.runtime_selection()).flatten());
         let connection_generation=self.manager.operation_generation().await;
         let endpoint=match self.manager.resolve_endpoint(runtime_id).await {
             Ok(endpoint)=>endpoint,
@@ -352,7 +355,8 @@ Ok(ProviderControlCatalog{provider:ProviderId::Paseo,config_options:opts,native_
                     "Paseo requires initialPrompt or attachments",
                 ));
             }
-            let conn = self.connection(ctx, None).await?;
+            let parent=params["callerAgentId"].as_str().filter(|id|!id.is_empty()).map(|id|SessionKey::validated(&ctx.profile,ProviderId::Paseo,id).map_err(DriverError::bad_request)).transpose()?;
+            let conn = self.connection(ctx, parent.as_ref()).await?;
             if let Some(expected) = params["expectedServerId"].as_str() {
                 if conn.server_info.server_id.as_deref() != Some(expected) {
                     return Err(DriverError::conflict("Paseo daemon changed; refresh its workspace directory"));
