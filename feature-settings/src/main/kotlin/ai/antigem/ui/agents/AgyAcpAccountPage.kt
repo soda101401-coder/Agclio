@@ -75,7 +75,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var loginAttempt by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var alternateLogin by remember(runtime.id) { mutableStateOf(false) }
-    var historyResult by remember(runtime.id, account?.email) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var terminalOperation by remember { mutableStateOf<String?>(null) }
     val loginUrl by backend.agyLoginUrl.collectAsState()
@@ -250,29 +249,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     )
                 }
             }
-            if (cliAvailable == true && signedIn) {
-                add(
-                    AgyAccountRowItem(
-                        title = stringResource(R.string.agclio_agy_account_sync),
-                        icon = DsRoundedIcons.Refresh,
-                        enabled = !busy && !installing && terminal == null,
-                        showChevron = true,
-                        onClick = {
-                            run {
-                                historyResult = null
-                                try {
-                                    val result = backend.syncAgyNativeHistory()
-                                    historyResult = context.getString(R.string.agclio_agy_account_sync_result, result.imported, result.existing, result.skipped)
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    historyResult = failure.message ?: context.getString(R.string.agclio_agy_account_sync_failed)
-                                }
-                            }
-                        }
-                    )
-                )
-            }
         }
         DsSettingsGroup(accountRows.size) { index ->
             val row = accountRows[index]
@@ -323,7 +299,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             if (it == account?.verificationError) ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_unconfirmed), it)
             else DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
-        historyResult?.let { DsHintBanner(text = it) }
 
         // 2. Consolidated CLI & Version metadata section below Account
         val selectedVersion = if (managedInstall && !installing) {

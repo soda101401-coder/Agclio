@@ -209,8 +209,6 @@ data class AgyAcpAccount(
     val offersEnterpriseLogin: Boolean = false,
 )
 
-data class AcpHistorySync(val imported: Int, val existing: Int, val skipped: Int)
-
 data class AcpAuthMethod(
     val id: String,
     val name: String,

@@ -475,6 +475,4 @@ class AcpSessionFacade private constructor(
         return probeAgyAccount(runtimeId)
     }
 
-    suspend fun syncAgyNativeHistory(): AcpHistorySync = AcpHistorySync(0, 0, 0)
-
 }

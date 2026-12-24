@@ -55,9 +55,6 @@
     <string name="agclio_agy_hub_sign_in_unconfirmed">Hub 登录未获确认。</string>
     <string name="agclio_agy_account_switch_browser">改用浏览器</string>
     <string name="agclio_agy_account_switch_terminal">改用终端验证码</string>
-    <string name="agclio_agy_account_sync">同步 CLI 历史</string>
-    <string name="agclio_agy_account_sync_result">新增 %1$d 个，已有 %2$d 个，跳过 %3$d 个。可从历史对话打开。</string>
-    <string name="agclio_agy_account_sync_failed">无法同步 CLI 历史。</string>
     <string name="agclio_agy_account_footer">登录凭据由 AGY 管理。检查登录不会新建对话。</string>
     <string name="agclio_agy_account_title">AGY 账号</string>
     <string name="agclio_agy_account_switch_version">切换 AGY CLI 版本</string>

@@ -55,9 +55,6 @@
     <string name="agclio_agy_hub_sign_in_unconfirmed">Hub did not confirm sign-in.</string>
     <string name="agclio_agy_account_switch_browser">Use browser instead</string>
     <string name="agclio_agy_account_switch_terminal">Use a terminal code</string>
-    <string name="agclio_agy_account_sync">Sync CLI history</string>
-    <string name="agclio_agy_account_sync_result">Added: %1$d · Existing: %2$d · Skipped: %3$d. Open chats from History.</string>
-    <string name="agclio_agy_account_sync_failed">Could not sync CLI history.</string>
     <string name="agclio_agy_account_footer">AGY owns the credentials. Checking sign-in does not create a chat.</string>
     <string name="agclio_agy_account_title">AGY account</string>
     <string name="agclio_agy_account_switch_version">Switch AGY CLI version</string>
