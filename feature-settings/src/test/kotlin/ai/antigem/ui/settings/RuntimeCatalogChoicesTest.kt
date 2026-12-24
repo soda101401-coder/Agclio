@@ -5,16 +5,16 @@ import ai.antigem.data.local.LinuxTerminalRuntime.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class OnboardingLinuxChoicesTest {
+class RuntimeCatalogChoicesTest {
     @Test fun defaultChoicesIncludeEachIndependentDistroOnlyOnce() {
-        val choices = onboardingLinuxChoices(DEBIAN)
+        val choices = runtimeCatalogChoices(DEBIAN)
         assertEquals(listOf(DEBIAN, UBUNTU, ALPINE, FEDORA, ROCKY), choices)
-        assertEquals(choices, onboardingLinuxChoices(UBUNTU))
+        assertEquals(choices, runtimeCatalogChoices(UBUNTU))
     }
 
     @Test fun previouslyChosenExtraDistroRemainsVisibleWithoutHidingOthers() {
         for (preferred in listOf(ALPINE, FEDORA, ROCKY)) {
-            val choices = onboardingLinuxChoices(preferred)
+            val choices = runtimeCatalogChoices(preferred)
             assertEquals(preferred, choices.first())
             assertEquals(5, choices.size)
             assertEquals(LinuxTerminalRuntime.entries.toSet(), choices.toSet())

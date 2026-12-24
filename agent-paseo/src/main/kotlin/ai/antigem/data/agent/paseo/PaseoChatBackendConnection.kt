@@ -182,9 +182,22 @@ internal fun PaseoChatBackend.consoleWebUrlImpl(): String {
     return http.removeSuffix("/ws").trimEnd('/') + "/"
 }
 
+/** The existing native connection may be external, otherwise defer local activation until the host is ready. */
+private fun PaseoChatBackend.canEnablePaseoForCurrentRuntime(config: PaseoConnectionConfig): Boolean {
+    val host = ai.antigem.data.preferences.AuthPreferences.hostOf(config.endpoint)
+    val external = config.mode == PaseoConnectionMode.MANUAL && host.isNotBlank() &&
+        !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
+    val runtime = RuntimeEnvironments.current(app)
+    return ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || external ||
+        (runtime.isInstalled && runtime.supportsStdio)
+}
 internal fun PaseoChatBackend.setEnabledImpl(enabled: Boolean) {
     val current = _connectionConfig.value
     if (current.enabled == enabled) return
+    if (enabled && !canEnablePaseoForCurrentRuntime(current)) {
+        _error.value = "Install and select a local environment first"
+        return
+    }
     val updated = current.copy(enabled = enabled)
     connectionPreferences.save(updated)
     _connectionConfig.value = updated
@@ -225,7 +238,7 @@ internal fun PaseoChatBackend.setStartupPolicyImpl(policy: PaseoStartupPolicy) {
 }
 
 internal fun PaseoChatBackend.startOnAppLaunchImpl() {
-    if (_connectionConfig.value.enabled &&
+    if (_connectionConfig.value.enabled && canEnablePaseoForCurrentRuntime(_connectionConfig.value) &&
         _connectionConfig.value.startupPolicy == PaseoStartupPolicy.MANAGED &&
         _startupPhase.value != PaseoStartupPhase.READY) launchInitialSync()
 }

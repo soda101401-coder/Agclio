@@ -307,7 +307,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
     usedProjects: List<ProjectItem>,
     messageCheckpoints: Map<String, ai.antigem.data.checkpoint.CheckpointSummary>,
     composerWidthPx: Int,
-    agentStepPending: Boolean,
     onNavigateToIde: () -> Unit,
     onNavigateToTerminal: () -> Unit,
 ) {
@@ -393,9 +392,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
         showUsage = dialogs.showClaudeUsage,
         onDismissUsage = { dialogs.showClaudeUsage = false }
     )
-    if (agentStepPending) {
-        ai.antigem.ui.agents.AgentChoiceDialog(step = 1, total = 1) { viewModel.applyAgents(it) }
-    }
     if (statuses.isApplyingAgents) {
         ai.antigem.ui.agents.AgentsApplyingDialog()
     }

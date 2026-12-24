@@ -151,7 +151,6 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
         }
     }
 
-    DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
     Column(modifier = Modifier.fillMaxWidth()) {
         DsOptionRow(
             title = stringResource(R.string.agclio_acp_overview_transport),

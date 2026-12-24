@@ -1,0 +1,145 @@
+package ai.antigem.ui.settings
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Spacer
+import ai.antigem.ui.designsystem.DsHairlineDivider
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxImageSourcePreference
+import ai.antigem.data.local.LinuxInstallPhase
+import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun linuxImageSourceLabel(preference: LinuxImageSourcePreference): String = stringResource(
+    when (preference) {
+        LinuxImageSourcePreference.AUTO -> R.string.linux_image_source_auto
+        LinuxImageSourcePreference.ALIYUN -> R.string.linux_image_source_aliyun
+        LinuxImageSourcePreference.HUAWEI_CLOUD -> R.string.linux_image_source_huawei
+        LinuxImageSourcePreference.TSINGHUA -> R.string.linux_image_source_tsinghua
+        LinuxImageSourcePreference.BFSU -> R.string.linux_image_source_bfsu
+        LinuxImageSourcePreference.DOCKER_HUB -> R.string.linux_image_source_docker_hub
+        LinuxImageSourcePreference.GCR -> R.string.linux_image_source_gcr
+        LinuxImageSourcePreference.CANONICAL -> R.string.linux_image_source_canonical
+        LinuxImageSourcePreference.LINUX_CONTAINERS -> R.string.linux_image_source_lxc
+    }
+)
+
+@Composable
+internal fun LinuxImageSourceSelectorCard(
+    distro: LinuxTerminalRuntime,
+    selected: LinuxImageSourcePreference,
+    enabled: Boolean,
+    onSelect: (LinuxImageSourcePreference) -> Unit,
+    modifier: Modifier = Modifier,
+    onImportLocalArchive: ((LinuxTerminalRuntime, android.net.Uri) -> Unit)? = null,
+) {
+    var importDistro by rememberSaveable { mutableStateOf<LinuxTerminalRuntime?>(null) }
+    val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = importDistro
+        importDistro = null
+        if (target != null && uri != null) onImportLocalArchive?.invoke(target, uri)
+    }
+    val options = remember(distro) { LinuxEnvironmentManager.availableImageSources(distro) }
+    val effectiveSelected = if (selected in options) selected else LinuxImageSourcePreference.AUTO
+    var expanded by rememberSaveable(distro.name) { mutableStateOf(false) }
+
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        DsSettingsRow(
+            title = stringResource(R.string.linux_image_source_title),
+            subtitle = linuxImageSourceLabel(effectiveSelected),
+            icon = DsRoundedIcons.Download,
+            enabled = enabled,
+            expanded = expanded && enabled,
+            onClick = { if (enabled) expanded = !expanded },
+        )
+        DsExpandableContent(expanded = expanded && enabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+            ) {
+                options.forEach { option ->
+                    val isSelected = option == effectiveSelected
+                    DsHairlineDivider()
+                    DsSettingsRow(
+                        title = linuxImageSourceLabel(option),
+                        modifier = Modifier.semantics { this.selected = isSelected },
+                        subtitle = if (option == LinuxImageSourcePreference.AUTO) {
+                            stringResource(R.string.linux_image_source_auto_subtitle)
+                        } else null,
+                        trailing = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                Spacer(Modifier.size(24.dp))
+                            }
+                        },
+                        onClick = {
+                            onSelect(option)
+                            expanded = false
+                        },
+                    )
+                }
+                DsHairlineDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = AgclioDesign.spacing.lg,
+                            vertical = AgclioDesign.spacing.sm,
+                        ),
+                ) {
+                    Hint(stringResource(R.string.linux_image_source_verified_hint))
+                }
+            }
+        }
+        if (onImportLocalArchive != null) {
+            DsHairlineDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.linux_import_local_archive_title),
+                subtitle = stringResource(R.string.linux_import_local_archive_subtitle),
+                icon = DsRoundedIcons.Folder,
+                enabled = enabled,
+                onClick = {
+                    importDistro = distro
+                    archivePicker.launch(arrayOf("*/*"))
+                },
+            )
+        }
+    }
+}

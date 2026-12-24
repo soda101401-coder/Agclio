@@ -150,8 +150,7 @@ internal enum class RuntimePage(@StringRes val titleRes: Int, val icon: androidx
     PATHS(R.string.agclio_server_subpage_page_paths, DsRoundedIcons.Terminal),
     SSH(R.string.agclio_server_subpage_page_ssh, DsRoundedIcons.Lock),
     PROXY(R.string.agclio_server_subpage_page_proxy, DsRoundedIcons.Security),
-    FORWARDS(R.string.forward_title, DsRoundedIcons.Ethernet),
-    LINUX(R.string.linux_independent_title, DsRoundedIcons.Runtime)
+    FORWARDS(R.string.forward_title, DsRoundedIcons.Ethernet)
 }
 
 @Composable

@@ -568,6 +568,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         dotSystemContext: String? = null,
         dotDisableTools: Boolean = true,
     ): SendMessageResult {
+        val origin = currentSendOrigin()
+        if (!hasChosenAgents.value && !origin.paseo && origin.acpProvider == null) {
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.agent_management_choose_first))
+            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
         return sendMessageImpl(
         content = content,

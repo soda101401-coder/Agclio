@@ -44,6 +44,16 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     val before = enabledAgents.value
     val firstChoice = !hasChosenAgents.value
     val app = getApplication<Application>()
+    if (!AuthPreferences.isRemoteEndpoint()) {
+        val runtime = RuntimeEnvironments.current(app)
+        val additions = agents - if (firstChoice) emptySet() else before
+        if ((!runtime.isInstalled || !runtime.supportsStdio) && additions.any {
+                it != AgentKind.DSH || !ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)
+            }) {
+            agentUiHooks.onErrorMessage(app.getString(R.string.agent_management_install_first))
+            return
+        }
+    }
     val independentAgents = buildSet {
         if (ai.antigem.data.local.RustCodexRuntime.managesLocal(app)) add(AgentKind.CODEX)
         if (ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(app)) add(AgentKind.OPENCODE)
