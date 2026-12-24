@@ -15,6 +15,8 @@ import ai.antigem.ui.components.ChatWebViewCache
 import ai.antigem.ui.components.PreviewWebView
 import ai.antigem.ui.components.capturePreviewBitmap
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
@@ -107,7 +109,7 @@ private const val MAX_RENDERER_RECOVERIES = 3
 internal fun WebPreviewPanel(
     runs: List<RunEntry>,
     isVisible: Boolean,
-    onSendToChat: (String) -> Unit,
+    onSendToChat: suspend (String,String?) -> Boolean,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -128,6 +130,8 @@ internal fun WebPreviewPanel(
     var detectedUrls by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var showAnnotateSheet by remember { mutableStateOf(false) }
+    var attachRegion by remember { mutableStateOf(false) }
+    var sendingSelection by remember { mutableStateOf(false) }
     var showDiagnosticSheet by remember { mutableStateOf(false) }
     var showEnvSheet by remember { mutableStateOf(false) }
     var beforeBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -214,8 +218,9 @@ internal fun WebPreviewPanel(
                 val originStr = sourceOrigin.toString().trimEnd('/')
                 if (originStr !in rules) return@addWebMessageListener
                 val raw = message.data ?: return@addWebMessageListener
+                val epoch=WebPreviewBridge.currentDocumentEpoch()
                 scope.launch(Dispatchers.Default) {
-                    WebPreviewBridge.handleBridgeMessage(raw)
+                    WebPreviewBridge.handleBridgeMessage(raw,epoch)
                 }
             }
             bridgeOrigins = rules
@@ -263,6 +268,33 @@ internal fun WebPreviewPanel(
         activeWebView?.evaluateJavascript("window.__agclioPreview?.setPicker(false);window.__agclioPreview?.clearPins();", null)
     }
 
+    suspend fun sendPins(){
+        if(sendingSelection)return
+        val pins=WebPreviewBridge.state.value.pinnedElements
+        if(pins.isEmpty())return
+        sendingSelection=true
+        var path:String?=null
+        try{
+            val epoch=WebPreviewBridge.currentDocumentEpoch()
+            val wv=activeWebView
+            if(attachRegion&&pins.size==1&&wv!=null){
+                val before=WebPreviewBridge.selectionGeometry(pins.single().selector)
+                val bitmap=checkNotNull(capturePreviewBitmap(wv))
+                try{
+                    val after=WebPreviewBridge.selectionGeometry(pins.single().selector)
+                    check(before.toString()==after.toString()&&epoch==WebPreviewBridge.currentDocumentEpoch()&&wv===activeWebView)
+                    val vw=before.getDouble("vw");val vh=before.getDouble("vh")
+                    check(vw>0&&vh>0)
+                    val x=before.getDouble("x");val y=before.getDouble("y")
+                    path=cropDesignImage(context,bitmap,android.graphics.RectF((x/vw*bitmap.width).toFloat(),(y/vh*bitmap.height).toFloat(),((x+before.getDouble("w"))/vw*bitmap.width).toFloat(),((y+before.getDouble("h"))/vh*bitmap.height).toFloat()))
+                }finally{bitmap.recycle()}
+            }
+            check(epoch==WebPreviewBridge.currentDocumentEpoch()&&pins==WebPreviewBridge.state.value.pinnedElements)
+            if(onSendToChat(WebPreviewBridge.formatPickedListForChat(pins),path)){path=null;clearSelectionPins()}
+        }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){
+            android.widget.Toast.makeText(context,"Selection changed or capture failed; retry",android.widget.Toast.LENGTH_SHORT).show()
+        }finally{path?.let{java.io.File(it).delete()};sendingSelection=false}
+    }
     fun captureBeforeSnapshot() {
         val wv = activeWebView ?: return
         scope.launch {
@@ -531,7 +563,7 @@ internal fun WebPreviewPanel(
                                     }
                                 }
                             }.trim()
-                            if (text.isNotBlank()) onSendToChat(text)
+                            if (text.isNotBlank()) scope.launch { onSendToChat(text,null) }
                         }
                     },
                 )
@@ -553,8 +585,7 @@ internal fun WebPreviewPanel(
                 ViteOverlayBanner(
                     overlay = ov,
                     onFix = {
-                        onSendToChat(ov.toChatPrompt())
-                        WebPreviewBridge.dismissViteOverlay()
+                        scope.launch { if(onSendToChat(ov.toChatPrompt(),null))WebPreviewBridge.dismissViteOverlay() }
                     },
                     onDismiss = { WebPreviewBridge.dismissViteOverlay() },
                 )
@@ -566,13 +597,12 @@ internal fun WebPreviewPanel(
             if (state.pinnedElements.isNotEmpty()) {
                 val latest = state.pinnedElements.last()
                 Column(Modifier.fillMaxWidth()) {
+                    if(state.pinnedElements.size==1)DsSettingsRow(title="Attach selected region image",trailing={DsSwitch(checked=attachRegion,onCheckedChange={attachRegion=it},enabled=!sendingSelection)})
                     PinnedElementsBanner(
                         pins = state.pinnedElements,
                         onAnnotate = { showAnnotateSheet = true },
                         onSend = {
-                            val prompt = WebPreviewBridge.formatPickedListForChat(state.pinnedElements)
-                            if (prompt.isNotBlank()) onSendToChat(prompt)
-                            clearSelectionPins()
+                            scope.launch { sendPins() }
                         },
                         onDismiss = { clearSelectionPins() },
                     )
@@ -784,9 +814,7 @@ internal fun WebPreviewPanel(
             onSendNow = { note, intent ->
                 WebPreviewBridge.updateLastPinAnnotation(note, intent)
                 showAnnotateSheet = false
-                val prompt = WebPreviewBridge.formatPickedListForChat(WebPreviewBridge.state.value.pinnedElements)
-                if (prompt.isNotBlank()) onSendToChat(prompt)
-                clearSelectionPins()
+                scope.launch { sendPins() }
             },
         )
     }
@@ -804,7 +832,7 @@ internal fun WebPreviewPanel(
             },
             onFixInChat = { prompt ->
                 showDiagnosticSheet = false
-                onSendToChat(prompt)
+                scope.launch { onSendToChat(prompt,null) }
             },
         )
     }

@@ -142,6 +142,7 @@ class WebPreviewBridgeTest {
     @Test
     fun handleBridgeMessage_supportsRetargetPreservingNoteAndRoutesAndAgentAction() {
         WebPreviewBridge.clearPins()
+        WebPreviewBridge.updateState{it.copy(pickerActive=true)}
         WebPreviewBridge.handleBridgeMessage(
             """{"type":"picked","url":"http://localhost:5173/","tag":"svg","selector":"button > svg","text":"","ancestors":[{"selector":"button","tag":"button","label":"button"},{"selector":"button > svg","tag":"svg","label":"svg"}]}"""
         )

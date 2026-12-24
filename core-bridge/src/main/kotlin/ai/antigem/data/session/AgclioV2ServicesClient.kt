@@ -917,6 +917,17 @@ class AgclioV2ServicesClient(
 
     // ── WebPreview, DSH Pricing & Extensions Marketplace ─────────────────────
 
+    suspend fun verifyDesignTarget(target:ai.antigem.data.webpreview.DesignTarget):Unit=withContext(Dispatchers.IO){
+        val body=org.json.JSONObject().put("profile",target.key.profile).put("provider",target.key.provider.wire)
+            .put("conversationId",target.key.conversationId).put("runtimeId",target.runtimeId)
+            .put("cwd",target.cwd).put("bridgeEpoch",target.bridgeEpoch)
+        val request=Request.Builder().url("${baseUrl()}/api/v2/design/verify")
+            .applyHeaders(extraHeaders=mapOf("x-agclio-persistence-environment" to target.key.profile))
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+        executeCheckedEnvelope(request)
+        Unit
+    }
+
     suspend fun webPreviewSessions(
         activeOnly: Boolean = false,
         extraHeaders: Map<String, String> = emptyMap(),

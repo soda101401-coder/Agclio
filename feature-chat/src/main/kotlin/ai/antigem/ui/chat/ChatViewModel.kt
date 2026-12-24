@@ -326,6 +326,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         conversation?.let { SessionKey(chatStorageProfile(), it.toProviderId(), it.id) }
 
     internal val focusedRustSnapshots = observeFocusedRustSnapshots()
+    fun designTarget(): ai.antigem.data.webpreview.DesignTarget? {
+        val key = chatSessionKeyFor(store.currentConversation.value) ?: return null
+        val snapshot = focusedRustSnapshots.replayCache.lastOrNull()?.takeIf { it.key == key && !it.canonicalMeta.archived } ?: return null
+        val runtime = snapshot.canonicalMeta.runtimeId?.takeIf { it.isNotBlank() } ?: return null
+        val cwd = snapshot.canonicalMeta.cwd?.takeIf { it.isNotBlank() } ?: return null
+        return ai.antigem.data.webpreview.DesignTarget(key,runtime,cwd,snapshot.bridgeEpoch)
+    }
+    fun designTargetStillSelected(target: ai.antigem.data.webpreview.DesignTarget): Boolean =
+        chatSessionKeyFor(store.currentConversation.value)==target.key &&
+            (focusedRustSnapshots.replayCache.lastOrNull()?.takeIf{it.key==target.key}?.let{designTarget()==target} ?: true)
     internal val focusedChatChrome = focusedRustSnapshots
         .map { it.toChatSessionChrome() }
         .distinctUntilChanged()

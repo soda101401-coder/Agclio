@@ -115,6 +115,22 @@ internal fun rememberChatDraftState(
         inputState.setTextAndPlaceCursorAtEnd(if (current.isBlank()) text else current.trimEnd() + "\n\n" + text)
         ai.antigem.data.run.RunPanel.chatHandoff.value = null
     }
+    val designContext=LocalContext.current
+    val designHandoff by ai.antigem.data.run.RunPanel.designHandoff.collectAsStateWithLifecycle()
+    LaunchedEffect(designHandoff,activeConversationKey) {
+        val handoff = designHandoff ?: return@LaunchedEffect
+        // Never deliver to a different or newly replaced CLI session.
+        if (activeConversationKey != handoff.target.key.conversationId || !viewModel.designTargetStillSelected(handoff.target)) return@LaunchedEffect
+        try{ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge().verifyDesignTarget(handoff.target)}
+        catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){return@LaunchedEffect}
+        if(activeConversationKey!=handoff.target.key.conversationId||!viewModel.designTargetStillSelected(handoff.target))return@LaunchedEffect
+        val current = inputState.text.toString()
+        inputState.setTextAndPlaceCursorAtEnd(if(current.isBlank()) handoff.text else current.trimEnd()+"\n\n"+handoff.text)
+        handoff.imagePath?.let{path->
+            viewModel.addAttachmentsFromUrisImpl(listOf(FileProvider.getUriForFile(designContext,"${designContext.packageName}.fileprovider",java.io.File(path))),designContext,sameDestination={viewModel.designTargetStillSelected(handoff.target)})
+        }
+        ai.antigem.data.run.RunPanel.designHandoff.compareAndSet(handoff,null)
+    }
     val slashTrigger by remember { derivedStateOf { findSlashTrigger(inputState.text) } }
     val mentionTrigger by remember {
         derivedStateOf {

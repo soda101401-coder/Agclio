@@ -291,6 +291,7 @@ object RunPanel {
 
     /** Text for the chat's message box ("Send to chat"); the chat takes it and sets this back to null. */
     val chatHandoff = MutableStateFlow<String?>(null)
+    val designHandoff = MutableStateFlow<ai.antigem.data.webpreview.DesignHandoff?>(null)
 
     /** Finished runs whose result the user has seen (the bubble stops showing them). */
     private val _seen = MutableStateFlow<Set<String>>(emptySet())

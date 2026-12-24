@@ -200,6 +200,11 @@ object WebPreviewBridge {
         }
     }
 
+    fun currentDocumentEpoch():Int=docEpoch
+    suspend fun selectionGeometry(selector:String):JSONObject{
+        val host=activeHost?:return JSONObject()
+        return host.evaluateJson("JSON.stringify((()=>{const e=document.querySelector("+JSONObject.quote(selector)+");if(!e)return {};const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight}})())")
+    }
     fun onPageStarted() {
         docEpoch++
         lastSnapshotLines = emptyList()
@@ -245,7 +250,8 @@ object WebPreviewBridge {
         }
     }
 
-    fun handleBridgeMessage(rawJson: String) {
+    fun handleBridgeMessage(rawJson: String, documentEpoch:Int=docEpoch) {
+        if(documentEpoch!=docEpoch||rawJson.length>256*1024)return
         val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
         when (obj.optString("type")) {
             "stats" -> {
@@ -309,6 +315,7 @@ object WebPreviewBridge {
                 _state.update { it.copy(viteOverlay = null) }
             }
             "picked", "retarget" -> {
+                if(documentEpoch!=docEpoch||!_state.value.pickerActive&&_state.value.pinnedElements.isEmpty())return
                 val picked = parsePicked(obj)
                 val isRetarget = obj.optString("type") == "retarget"
                 _state.update { cur ->
@@ -339,7 +346,7 @@ object WebPreviewBridge {
         val ancArr = obj.optJSONArray("ancestors")
         val ancestors = buildList {
             if (ancArr != null) {
-                for (i in 0 until ancArr.length()) {
+                for (i in 0 until minOf(ancArr.length(),12)) {
                     val a = ancArr.optJSONObject(i) ?: continue
                     val sel = a.optString("selector")
                     val label = a.optString("label")
@@ -350,15 +357,15 @@ object WebPreviewBridge {
             }
         }
         return PickedElementInfo(
-            url = obj.optString("url"),
-            tag = obj.optString("tag"),
-            selector = obj.optString("selector"),
-            text = obj.optString("text"),
+            url = runCatching { URI(obj.optString("url")).let { URI(it.scheme,null,it.host,it.port,it.path,null,null).toString() } }.getOrDefault("").take(512),
+            tag = obj.optString("tag").take(64),
+            selector = obj.optString("selector").take(512),
+            text = if(obj.optString("tag").equals("input",true)) "" else obj.optString("text").take(160),
             rectSummary = rectStr,
             stylesSummary = stylesStr,
             framework = src?.optString("framework")?.ifBlank { null },
             component = src?.optString("component")?.ifBlank { null },
-            source = src?.optString("source")?.ifBlank { null },
+            source = src?.optString("source")?.substringBefore("?")?.take(512)?.ifBlank { null },
             ancestors = ancestors,
         )
     }

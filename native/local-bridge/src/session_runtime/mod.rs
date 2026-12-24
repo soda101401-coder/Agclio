@@ -8,6 +8,7 @@ pub mod host_requests;
 pub(crate) mod provider_capabilities;
 mod provider_selection;
 pub mod screen_view;
+mod design_preview;
 mod queue_projection;
 pub mod store;
 pub mod stream;
@@ -281,6 +282,7 @@ impl SessionRuntime {
             .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))
             .route("/api/v2/resources", get(get_resources))
             .route("/api/v2/sessions/screen", get(get_screen_view))
+            .route("/api/v2/design/verify", post(design_preview::verify))
             .route(
                 "/api/v2/sessions/command",
                 post(dispatch_command).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),

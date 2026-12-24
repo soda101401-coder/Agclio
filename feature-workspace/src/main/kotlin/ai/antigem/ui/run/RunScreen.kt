@@ -61,12 +61,12 @@ private class RunPanelPrefs(context: Context) {
  * previous screen; [onSendToChat] switches to the chat after a run's output was put in its message box.
  */
 @Composable
-fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)? = null) {
+fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)? = null, designTarget: () -> ai.antigem.data.webpreview.DesignTarget? = { null }, designTargetStillSelected:(ai.antigem.data.webpreview.DesignTarget)->Boolean={false}) {
     val runs by RunManager.runs.collectAsStateWithLifecycle()
     // Full-screen Back belongs to the retained-route navigation host (M11).
     // results that finish while the screen is in front are seen already (no bubble for them later)
     LaunchedEffect(isVisible, runs) { if (isVisible) RunPanel.markSeen() }
-    RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat, onInstallRuntime = onInstallRuntime)
+    RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat, onInstallRuntime = onInstallRuntime, designTarget = designTarget, designTargetStillSelected=designTargetStillSelected)
 }
 
 /**
@@ -89,7 +89,7 @@ fun RunBubbleHost(isRunScreen: Boolean) {
 }
 
 @Composable
-private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)?) {
+private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)?, designTarget: () -> ai.antigem.data.webpreview.DesignTarget?,designTargetStillSelected:(ai.antigem.data.webpreview.DesignTarget)->Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { RunPanelPrefs(context) }
@@ -269,14 +269,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                         },
                         onBackToCommands = { activeTab = RunScreenTab.COMMANDS }
                     )
-                    RunScreenTab.PREVIEW -> WebPreviewPanel(
-                        runs = runs,
-                        isVisible = isVisible,
-                        onSendToChat = { text ->
-                            RunPanel.chatHandoff.value = text
-                            onSendToChat()
-                        }
-                    )
+                    RunScreenTab.PREVIEW -> DesignPreviewPanel(runs,isVisible,designTarget,designTargetStillSelected,onSendToChat)
                     RunScreenTab.COMMANDS -> CommandsView(
                     folder = folder,
                     activeProjectPath = activeProjectPath,

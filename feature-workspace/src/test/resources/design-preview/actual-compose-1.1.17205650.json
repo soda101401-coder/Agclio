@@ -1,0 +1,288 @@
+{
+  "previewId": "example.preview.FixtureKt.FixturePreview_Actual source preview_9f80f5dc",
+  "methodFQN": "example.preview.FixtureKt.FixturePreview",
+  "width": 825,
+  "height": 440,
+  "densityDpi": 440,
+  "fontScale": 1.0,
+  "uiMode": 0,
+  "deviceId": "Custom",
+  "showSystemUi": false,
+  "isWearDevice": false,
+  "isScreenRound": false,
+  "components": [
+    {
+      "name": "Wrap",
+      "bounds": {
+        "left": 33,
+        "top": 33,
+        "right": 792,
+        "bottom": 407,
+        "width": 759,
+        "height": 374
+      },
+      "sourceLocation": {
+        "fileName": "ComposeViewAdapter.android.kt",
+        "lineNumber": 574,
+        "packageHash": 1052902897
+      },
+      "children": [
+        {
+          "name": "InvokeComposableViaReflection",
+          "bounds": {
+            "left": 33,
+            "top": 33,
+            "right": 792,
+            "bottom": 407,
+            "width": 759,
+            "height": 374
+          },
+          "sourceLocation": {
+            "fileName": "ComposeViewAdapter.android.kt",
+            "lineNumber": 576,
+            "packageHash": 1052902897
+          },
+          "children": [
+            {
+              "name": "FixturePreview",
+              "bounds": {
+                "left": 33,
+                "top": 33,
+                "right": 792,
+                "bottom": 407,
+                "width": 759,
+                "height": 374
+              },
+              "children": [
+                {
+                  "name": "MaterialTheme",
+                  "bounds": {
+                    "left": 33,
+                    "top": 33,
+                    "right": 792,
+                    "bottom": 407,
+                    "width": 759,
+                    "height": 374
+                  },
+                  "sourceLocation": {
+                    "fileName": "Fixture.kt",
+                    "lineNumber": 15,
+                    "packageHash": 1129904964
+                  },
+                  "children": [
+                    {
+                      "name": "ProvideTextStyle",
+                      "bounds": {
+                        "left": 33,
+                        "top": 33,
+                        "right": 792,
+                        "bottom": 407,
+                        "width": 759,
+                        "height": 374
+                      },
+                      "sourceLocation": {
+                        "fileName": "MaterialTheme.kt",
+                        "lineNumber": 113,
+                        "packageHash": 1842882507
+                      },
+                      "children": [
+                        {
+                          "name": "Column",
+                          "bounds": {
+                            "left": 33,
+                            "top": 33,
+                            "right": 792,
+                            "bottom": 407,
+                            "width": 759,
+                            "height": 374
+                          },
+                          "sourceLocation": {
+                            "fileName": "Fixture.kt",
+                            "lineNumber": 16,
+                            "packageHash": 1129904964
+                          },
+                          "children": [
+                            {
+                              "name": "Column",
+                              "bounds": {
+                                "left": 33,
+                                "top": 33,
+                                "right": 792,
+                                "bottom": 407,
+                                "width": 759,
+                                "height": 374
+                              },
+                              "sourceLocation": {
+                                "fileName": "Composables.kt",
+                                "lineNumber": 411,
+                                "packageHash": 575200393
+                              },
+                              "children": [
+                                {
+                                  "name": "Text",
+                                  "bounds": {
+                                    "left": 33,
+                                    "top": 33,
+                                    "right": 548,
+                                    "bottom": 99,
+                                    "width": 515,
+                                    "height": 66
+                                  },
+                                  "sourceLocation": {
+                                    "fileName": "Fixture.kt",
+                                    "lineNumber": 17,
+                                    "packageHash": 1129904964
+                                  },
+                                  "semantics": {
+                                    "text": "Native Compose preview"
+                                  }
+                                },
+                                {
+                                  "name": "Button",
+                                  "bounds": {
+                                    "left": 33,
+                                    "top": 110,
+                                    "right": 470,
+                                    "bottom": 220,
+                                    "width": 437,
+                                    "height": 110
+                                  },
+                                  "sourceLocation": {
+                                    "fileName": "Fixture.kt",
+                                    "lineNumber": 18,
+                                    "packageHash": 1129904964
+                                  },
+                                  "children": [
+                                    {
+                                      "name": "Surface",
+                                      "bounds": {
+                                        "left": 33,
+                                        "top": 110,
+                                        "right": 470,
+                                        "bottom": 220,
+                                        "width": 437,
+                                        "height": 110
+                                      },
+                                      "sourceLocation": {
+                                        "fileName": "Button.kt",
+                                        "lineNumber": 156,
+                                        "packageHash": 1842882507
+                                      },
+                                      "children": [
+                                        {
+                                          "name": "Box",
+                                          "bounds": {
+                                            "left": 33,
+                                            "top": 110,
+                                            "right": 470,
+                                            "bottom": 220,
+                                            "width": 437,
+                                            "height": 110
+                                          },
+                                          "sourceLocation": {
+                                            "fileName": "Surface.kt",
+                                            "lineNumber": 222,
+                                            "packageHash": 1842882507
+                                          },
+                                          "children": [
+                                            {
+                                              "name": "ProvideContentColorTextStyle",
+                                              "bounds": {
+                                                "left": 99,
+                                                "top": 132,
+                                                "right": 404,
+                                                "bottom": 198,
+                                                "width": 305,
+                                                "height": 66
+                                              },
+                                              "sourceLocation": {
+                                                "fileName": "Button.kt",
+                                                "lineNumber": 167,
+                                                "packageHash": 1842882507
+                                              },
+                                              "children": [
+                                                {
+                                                  "name": "Row",
+                                                  "bounds": {
+                                                    "left": 99,
+                                                    "top": 132,
+                                                    "right": 404,
+                                                    "bottom": 198,
+                                                    "width": 305,
+                                                    "height": 66
+                                                  },
+                                                  "sourceLocation": {
+                                                    "fileName": "Button.kt",
+                                                    "lineNumber": 171,
+                                                    "packageHash": 1842882507
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "name": "Text",
+                                                      "bounds": {
+                                                        "left": 99,
+                                                        "top": 138,
+                                                        "right": 404,
+                                                        "bottom": 193,
+                                                        "width": 305,
+                                                        "height": 55
+                                                      },
+                                                      "sourceLocation": {
+                                                        "fileName": "Fixture.kt",
+                                                        "lineNumber": 18,
+                                                        "packageHash": 1129904964
+                                                      },
+                                                      "semantics": {
+                                                        "text": "Select this button"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ],
+                                          "semantics": {
+                                            "role": "Button",
+                                            "actions": "OnClick",
+                                            "mergingSemantics": "true"
+                                          },
+                                          "modifiers": {
+                                            "background": "#FF6750A4, shape=RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))",
+                                            "clip": "true",
+                                            "clickable": "enabled=true"
+                                          },
+                                          "touchBounds": {
+                                            "left": 33,
+                                            "top": 99,
+                                            "right": 470,
+                                            "bottom": 231,
+                                            "width": 437,
+                                            "height": 132
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "modifiers": {
+                                "padding": "12.0.dp"
+                              }
+                            }
+                          ],
+                          "modifiers": {
+                            "padding": "12.0.dp"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

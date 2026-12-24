@@ -636,6 +636,8 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {
                                                     ai.antigem.ui.run.RunScreen(
+                                                        designTarget = { chatViewModel.designTarget() },
+                                                        designTargetStillSelected = chatViewModel::designTargetStillSelected,
                                                         onInstallRuntime = installRuntime,
                                                         isVisible = currentViewMode == AppViewMode.RUN,
                                                         onClose = {
