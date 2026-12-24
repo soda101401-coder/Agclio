@@ -179,6 +179,8 @@ impl AgyDriver {
             if ext.get("agyHub") != Some(&check) {
                 ext.remove("agyQueuedSlots");
                 ext.remove("agyQueueObservedEpoch");
+                ext.remove("agyQueueKnownSlots");
+                ext.remove("agyQueueComplete");
             }
         }
         snapshot.native_ext["agyHub"] = check;

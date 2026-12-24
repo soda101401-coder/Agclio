@@ -736,7 +736,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.DSH -> dshBackend.queuedMessages
         AgentKind.OPENCODE -> openCodeBackend.queuedMessages
         AgentKind.CODEX -> codexBackend.queuedMessages
-    } }, acpFallback = emptyList(), started = SharingStarted.WhileSubscribed(5_000))
+    } }, rustPaseoBackend.queuedMessages, acpFallback = emptyList(), acpRust = { _, rust -> rust.queuedMessages }, started = SharingStarted.WhileSubscribed(5_000))
     fun sendQueuedNow(conversationId: String?, id: String) = sendQueuedNowImpl(conversationId, id)
     fun deleteQueued(conversationId: String?, id: String) = deleteQueuedImpl(conversationId, id)
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) = refreshQuotasImpl(force, showToastFeedback)

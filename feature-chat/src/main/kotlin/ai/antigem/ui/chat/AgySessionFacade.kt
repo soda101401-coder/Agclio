@@ -204,25 +204,7 @@ class AgySessionFacade(
     private val _agyLoginIssue = MutableStateFlow<AgyLoginIssue?>(null)
     val agyLoginIssue: StateFlow<AgyLoginIssue?> = _agyLoginIssue.asStateFlow()
 
-    val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
-        val native = ext as? JsonObject ?: return@map emptyList()
-        val attempts = native["agyQueueAttempts"] as? JsonObject
-        (native["agyQueuedSlots"] as? JsonArray).orEmpty().mapNotNull { entry ->
-            val row = entry as? JsonObject ?: return@mapNotNull null
-            fun value(key: String) = (row[key] as? JsonPrimitive)?.contentOrNull
-            val id = value("id") ?: return@mapNotNull null
-            val attempted = attempts?.containsKey(id) == true
-            QueuedMessage(
-                id = id, text = value("text").orEmpty(),
-                attachmentCount = value("attachmentCount")?.toIntOrNull() ?: 0,
-                canSendNow = value("canSendNow") == "true" && !attempted,
-                canDelete = value("canDelete") == "true",
-                delivery = if (attempted) QueuedMessageDelivery.SYNC_PENDING else
-                    if (value("delivery") == "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION")
-                        QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN,
-            )
-        }
-    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val queuedMessages = rustBackend.queuedMessages
 
     private val _activeSideQuestion = MutableStateFlow<SideQuestionState?>(null)
     val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()

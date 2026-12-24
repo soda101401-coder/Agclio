@@ -412,7 +412,7 @@ impl ProviderDriver for CodexDriver {
                 let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
                 let created_key = snapshot.key.clone();
                 let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
-                if let Some(published) = self.store.replace_snapshot_at_revision(snapshot, expected) { return Ok(published); }
+                if let Some(published) = self.store.replace_snapshot_at_revision(snapshot, expected) { self.refresh_queue(&codex,&created_key); return Ok(published); }
                 self.release_unpublished_team_root(&codex, &created_key, newly_admitted).await;
                 return Err(DriverError::internal("Codex native session created but publication conflicted; refresh sessions"));
             }
@@ -456,6 +456,7 @@ impl ProviderDriver for CodexDriver {
                 self.release_unpublished_team_root(&codex, key, newly_admitted).await;
                 return Err(DriverError::internal("Codex native resume received but publication conflicted; reopen session"));
             };
+            self.refresh_queue(&codex,key);
             if let Some(pending) = prior_pending {
                 self.flush_pending_config(ctx, key, Some(pending)).await;
                 return Ok(self.store.snapshot(key).unwrap_or(published));
@@ -880,8 +881,14 @@ impl ProviderDriver for CodexDriver {
             if matches!(action, "team_deliver" | "team_release") {
                 return self.team_action(&self.session_context(ctx, key, false)?, key, action, &params).await;
             }
-            let (method, rpc_params, timeout) =
-                resolve_codex_native_action(action, &key.conversation_id, params)?;
+            let (action,params)=if matches!(action,"send_queued_now"|"delete_queued") {
+                let id=params["id"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("Missing queued submission id"))?;
+                let snapshot=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Native queue is not loaded"))?;
+                let row=snapshot.canonical_meta.queued_items.iter().find(|r|r.id==id).ok_or_else(||DriverError::conflict("Queue changed; refresh before editing"))?;
+                if action=="send_queued_now"&&!row.can_send_now||action=="delete_queued"&&!row.can_delete{return Err(DriverError::conflict("Queue operation not currently available"));}
+                (if action=="send_queued_now"{"queue_start"}else{"queue_delete"},json!({"queuedSubmissionId":id}))
+            }else{(action,params)};
+            let (method, rpc_params, timeout) = resolve_codex_native_action(action, &key.conversation_id, params)?;
             let thread = rpc_params["threadId"].as_str();
             if thread.is_some_and(|id| id != key.conversation_id) {
                 return Err(DriverError::conflict("Codex action belongs to another session"));
@@ -897,6 +904,9 @@ impl ProviderDriver for CodexDriver {
             };
             let reply = self.rpc(&scoped, method, rpc_params, timeout).await?;
             extract_rpc_result(&reply)?;
+            if matches!(method,"thread/queue/start"|"thread/queue/delete"|"thread/queue/add"){
+                if let Ok(native)=self.resolve_codex(&scoped){self.refresh_queue(&native,key);}
+            }
             Ok(reply)
         })
     }

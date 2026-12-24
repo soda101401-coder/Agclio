@@ -95,6 +95,8 @@ pub struct StatusHud {
     pub plan_mode: bool,
     #[serde(default)]
     pub queued_count: u32,
+    #[serde(default)] pub queued_items: Vec<super::types::SessionQueueEntry>,
+    #[serde(default)] pub queue_details_complete: bool,
     #[serde(default)]
     pub pending_approval_count: usize,
 }
@@ -417,6 +419,8 @@ pub fn build_screen_view(
             compacting: snapshot.canonical_meta.compacting,
             plan_mode: snapshot.canonical_meta.plan_mode,
             queued_count: snapshot.canonical_meta.queued_count,
+            queued_items: snapshot.canonical_meta.queued_items.clone(),
+            queue_details_complete: snapshot.canonical_meta.queue_details_complete,
             pending_approval_count,
         },
         composer_policy: ComposerPolicy {

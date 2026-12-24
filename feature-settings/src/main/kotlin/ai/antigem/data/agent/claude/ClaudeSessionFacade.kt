@@ -154,20 +154,7 @@ class ClaudeSessionFacade(
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
-        val queue = (ext as? JsonObject)?.get("queuedMessages") as? JsonObject
-        queue?.entries.orEmpty().mapNotNull { (id, value) ->
-            val item = value as? JsonObject ?: return@mapNotNull null
-            if ((item["state"] as? JsonPrimitive)?.contentOrNull != "queued") return@mapNotNull null
-            val text = (item["text"] as? JsonPrimitive)?.contentOrNull ?: listOfNotNull(
-                (item["command"] as? JsonPrimitive)?.contentOrNull, (item["args"] as? JsonPrimitive)?.contentOrNull,
-            ).joinToString(" ")
-            QueuedMessage(
-                id = id, text = text, attachmentCount = (item["attachmentCount"] as? JsonPrimitive)?.intOrNull ?: 0,
-                canSendNow = true, canDelete = true, interruptsCurrentTurn = true,
-            )
-        }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val queuedMessages = rustBackend.queuedMessages
 
     private val _controlMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val controlMessages: SharedFlow<String> = _controlMessages.asSharedFlow()

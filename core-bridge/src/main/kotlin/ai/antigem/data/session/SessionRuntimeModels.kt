@@ -210,6 +210,11 @@ data class SessionSummary(
 )
 
 @Serializable
+data class SessionQueueEntry(val id:String,val text:String,val attachmentCount:Int=0,val canSendNow:Boolean=false,val canDelete:Boolean=false,val interruptsCurrentTurn:Boolean=false,val delivery:String="AFTER_TURN") {
+    fun asQueuedMessage()=ai.antigem.domain.model.QueuedMessage(id,text,attachmentCount.coerceAtLeast(0),canSendNow,canDelete,
+        interruptsCurrentTurn=interruptsCurrentTurn,delivery=runCatching{ai.antigem.domain.model.QueuedMessageDelivery.valueOf(delivery)}.getOrDefault(ai.antigem.domain.model.QueuedMessageDelivery.AFTER_TURN))
+}
+@Serializable
 data class SessionCanonicalMeta(
     val title: String? = null,
     val cwd: String? = null,
@@ -219,6 +224,8 @@ data class SessionCanonicalMeta(
     val canSteer: Boolean = false,
     val queuedCount: Int = 0,
     val runtimeId: String? = null,
+    val queuedItems: List<SessionQueueEntry> = emptyList(),
+    val queueDetailsComplete: Boolean = false,
 )
 
 @Serializable

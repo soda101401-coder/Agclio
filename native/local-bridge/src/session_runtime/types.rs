@@ -347,6 +347,15 @@ fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
 
+/// Native queue readback, not a UI draft or an optimistic dispatch receipt.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct SessionQueueEntry {
+    pub id:String, pub text:String, pub attachment_count:u32,
+    pub can_send_now:bool, pub can_delete:bool, pub interrupts_current_turn:bool,
+    pub delivery:String,
+}
+
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
 /// so any UI shell (Compose, SwiftUI, Web, TUI) can render core chrome and controls
 /// without provider-specific JSON probing.
@@ -369,6 +378,10 @@ pub struct SessionCanonicalMeta {
     pub can_steer: bool,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub queued_count: u32,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub queued_items: Vec<SessionQueueEntry>,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub queue_details_complete: bool,
 }
 
 impl SessionCanonicalMeta {
@@ -381,6 +394,7 @@ impl SessionCanonicalMeta {
             && !self.plan_mode
             && !self.can_steer
             && self.queued_count == 0
+            && self.queued_items.is_empty() && !self.queue_details_complete
     }
 }
 

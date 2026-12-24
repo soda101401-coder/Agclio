@@ -5,6 +5,8 @@ pub(crate) mod connection;
 mod workspace;
 #[path = "paseo_timeline.rs"]
 mod timeline;
+#[path="paseo_queue.rs"]
+mod queue;
 
 pub(crate) use timeline::project_paseo_event;
 
@@ -123,6 +125,7 @@ impl PaseoDriver {
         let _guard=self.manager.generation_guard(connection_generation).await.map_err(DriverError::conflict)?;
         if let Some(key) = key {
             timeline::watch(&conn, self.store.clone(), key.clone());
+            queue::watch(&conn,self.store.clone(),key.clone());
         }
         if let Some(previous) = connections.insert(slot, conn.clone()) {
             previous.timeline.close();

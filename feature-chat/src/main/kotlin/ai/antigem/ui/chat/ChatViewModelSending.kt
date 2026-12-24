@@ -27,6 +27,8 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.MessageRole
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -770,7 +772,10 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
 
 internal fun ChatViewModel.sendQueuedNowImpl(conversationId: String?, id: String) {
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) return
+    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
+        if(rustPaseoBackend.queuedMessages.value.any{it.id==id&&it.canSendNow})rustPaseoBackend.dispatchNativeAction(conversation.id,"promoteQueueItem",buildJsonObject{put("messageId",id)})
+        return
+    }
     if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
     when (conversation.agent) {
         AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
@@ -788,7 +793,10 @@ internal fun ChatViewModel.deleteQueuedImpl(conversationId: String?, id: String)
         return
     }
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) return
+    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
+        if(rustPaseoBackend.queuedMessages.value.any{it.id==id&&it.canDelete})rustPaseoBackend.dispatchNativeAction(conversation.id,"withdrawQueueItem",buildJsonObject{put("messageId",id)})
+        return
+    }
     if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
     when (conversation.agent) {
         AgentKind.CODEX -> codexBackend.deleteQueued(id)

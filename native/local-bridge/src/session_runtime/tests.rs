@@ -1138,6 +1138,8 @@ fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
         plan_mode: true,
         can_steer: true,
         queued_count: 2,
+        queued_items: vec![],
+        queue_details_complete: false,
     };
     rt.store().apply_delta(
         &key,

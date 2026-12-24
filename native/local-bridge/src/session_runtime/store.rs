@@ -1144,7 +1144,9 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
             .and_then(Value::as_bool)
             .unwrap_or(false)
         || matches!(snapshot.key.provider, ProviderId::Codex | ProviderId::Dsh);
-    let queued_count = extract_queued_count(ext);
+    let (queued_items,queue_details_complete)=super::queue_projection::project(snapshot);
+    // Older wire snapshots can have count-only arrays. They stay count-only, never fabricated rows.
+    let queued_count=if queue_details_complete||!queued_items.is_empty(){queued_items.len().min(u32::MAX as usize) as u32}else{extract_queued_count(ext)};
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id: canonical_runtime_id(snapshot.key.provider, ext),
@@ -1155,6 +1157,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         plan_mode,
         can_steer,
         queued_count,
+        queued_items,
+        queue_details_complete,
     };
 }
 

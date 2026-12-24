@@ -80,6 +80,8 @@ pub(crate) struct Connection {
     pub(super) owner: PaseoOwner,
     writer: Arc<AsyncMutex<WsWriter>>,
     pub(super) timeline: Arc<super::timeline::TimelineSync>,
+    pub(super) queue_id: Option<String>,
+    pub(super) queue_wakeup:Arc<tokio::sync::Notify>,
     pending: PendingRequests,
     reader_task: tokio::task::JoinHandle<()>,
     pub(super) execution_id: String,
@@ -208,19 +210,21 @@ impl Connection {
             let reader_writer = writer.clone();
             let timeline = Arc::new(super::timeline::TimelineSync::default());
             let reader_timeline = timeline.clone();
+            let queue_id=if key.is_some()&&server_info.features.iter().any(|f|f=="agentMessageQueue"){Some(operation_id())}else{None};
+            let reader_queue_id=queue_id.clone();let queue_wakeup=Arc::new(tokio::sync::Notify::new());let reader_queue_wakeup=queue_wakeup.clone();
             let reader_task = tokio::spawn(async move {
                 while let Ok(Some(packet)) = read_json(&mut reader, &reader_writer).await {
                     if packet["type"] != "session" { continue; }
                     let msg = &packet["message"];
                     if let (Some(store), Some(key)) = (&store, &key) {
-                        if !reader_timeline.observe(store, key, msg) {
-                            super::project_daemon_message(store, key, msg);
-                        }
+                        if let Some(id)=reader_queue_id.as_deref(){if super::queue::observe(store,key,id,msg){reader_queue_wakeup.notify_one();}}
+                        if !reader_timeline.observe(store, key, msg) { super::project_daemon_message(store, key, msg); }
                     }
                     complete_request(&reader_pending, msg, store.as_ref().zip(key.as_ref()));
                 }
                 reader_pending.lock().unwrap().clear();
                 reader_timeline.close();
+                if let (Some(store),Some(key),Some(id))=(&store,&key,reader_queue_id.as_deref()){super::queue::invalidate(store,key,id);reader_queue_wakeup.notify_one();}
                 if let (Some(store), Some(key)) = (&store, &key) {
                     use crate::session_runtime::types::{RunPhase, RunState, SessionDelta};
                     if let Some((approval_ids, non_terminal)) = store.inspect_snapshot(key, |snap| {
@@ -253,7 +257,7 @@ impl Connection {
                     }
                 }
             });
-            Ok(Self { writer, pending, reader_task, timeline, execution_id: endpoint.execution_id, binary_upload, server_info, owner })
+            Ok(Self { writer, pending, reader_task, timeline, queue_id, queue_wakeup, execution_id: endpoint.execution_id, binary_upload, server_info, owner })
         }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))
     }
 

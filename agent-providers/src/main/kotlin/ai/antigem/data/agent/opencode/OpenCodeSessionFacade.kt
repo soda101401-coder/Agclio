@@ -225,15 +225,7 @@ class OpenCodeSessionFacade(
         .map { it.openCodeChildInteractions() }
         .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    val queuedMessages: StateFlow<List<QueuedMessage>> = combine(openCodeSessionId, rustBackend.nativeExt) { id, native ->
-        if (id == null) emptyList()
-        else native.obj().o("inbox").orEmpty().values.mapNotNull { raw ->
-            val item = raw.obj() ?: return@mapNotNull null
-            val key = item.str("id") ?: return@mapNotNull null
-            QueuedMessage(key, item.str("text").orEmpty(),
-                canSendNow = item.str("delivery") == "queue", canDelete = true)
-        }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val queuedMessages = rustBackend.queuedMessages
 
     val isLoadingConversation: StateFlow<Boolean> = rustBackend.isLoadingConversation
 

@@ -7,6 +7,7 @@ pub mod drivers;
 pub mod host_requests;
 pub(crate) mod provider_capabilities;
 pub mod screen_view;
+mod queue_projection;
 pub mod store;
 pub mod stream;
 pub mod sync;

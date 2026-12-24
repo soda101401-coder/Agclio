@@ -185,15 +185,17 @@ pub(super) fn project_queued_messages(
     if indices.len() != messages.len() || indices.iter().any(|idx| idx.as_u64().is_none_or(|i| i >= total)) {
         return;
     }
-    let Some((mut rows, epoch)) = store.inspect_snapshot(key, |snapshot| {
+    let Some((mut rows, mut known_slots, epoch)) = store.inspect_snapshot(key, |snapshot| {
         let current = snapshot.native_ext["agyQueueObservedEpoch"].as_u64() == Some(snapshot.bridge_epoch);
         let rows = snapshot.native_ext["agyQueuedSlots"].as_array()
             .filter(|_| current).into_iter().flatten().filter_map(|row| Some((row["slot"].as_u64()?, row.clone())))
             .filter(|(index, _)| *index < total).collect::<BTreeMap<_,_>>();
-        (rows, snapshot.bridge_epoch)
+        let known = snapshot.native_ext["agyQueueKnownSlots"].as_array().filter(|_|current).into_iter().flatten().filter_map(Value::as_u64).filter(|idx|*idx<total).collect::<std::collections::BTreeSet<_>>();
+        (rows, known, snapshot.bridge_epoch)
     }) else { return; };
     for (index, message) in indices.iter().zip(messages) {
         let index = index.as_u64().expect("indices validated");
+        known_slots.insert(index);
         let id = message["id"].as_str().filter(|id| !id.is_empty());
         let recipient = message["recipient"].as_str().filter(|id| !id.is_empty());
         if message["hideFromUser"] == true || id.is_none() || recipient.is_some_and(|r| r != key.conversation_id) {
@@ -217,6 +219,8 @@ pub(super) fn project_queued_messages(
     }
     patch.insert("agyQueuedSlots".to_owned(),Value::Array(rows.into_values().collect()));
     patch.insert("agyQueueObservedEpoch".to_owned(), json!(epoch));
+    patch.insert("agyQueueComplete".to_owned(),json!(known_slots.len() as u64==total));
+    patch.insert("agyQueueKnownSlots".to_owned(),json!(known_slots));
 }
 
 struct QueuedOperation<'a> { driver: &'a AgyDriver, key: &'a SessionKey, id: &'a str }

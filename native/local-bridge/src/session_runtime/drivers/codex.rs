@@ -45,6 +45,7 @@ pub struct CodexDriver {
     source: CodexSource,
     store: SessionStore,
     attached_generations: Arc<Mutex<HashSet<u64>>>,
+    queue_refreshing: Arc<Mutex<HashSet<(SessionKey,u64)>>>,
     native_team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>,
 }
 
@@ -54,6 +55,7 @@ impl CodexDriver {
             source,
             store,
             attached_generations: Arc::new(Mutex::new(HashSet::new())),
+            queue_refreshing: Arc::new(Mutex::new(HashSet::new())),
             native_team: None,
         }
     }
@@ -154,6 +156,7 @@ impl CodexDriver {
         let runtime = match &self.source { CodexSource::Hosted(host) => host.runtime_for_generation(key), _ => None };
         let hosted = matches!(&self.source, CodexSource::Hosted(_));
         let attached = self.attached_generations.clone();
+        let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
@@ -169,6 +172,12 @@ impl CodexDriver {
                                 }).unwrap_or(false) { continue; }
                             }
                             project_owned_codex_frame(&store, &profile, &requests, &frame, runtime.as_deref().map(|id| (id, key))).await;
+                            let data=frame.get("data").unwrap_or(&frame["payload"]);
+                            if data["method"]=="thread/queue/changed" {
+                                if let Some(id)=data["params"]["threadId"].as_str(){if let Ok(session)=SessionKey::validated(&profile,ProviderId::Codex,id){
+                                    queue::schedule(native.clone(),store.clone(),session,runtime.clone(),queue_refreshing.clone());
+                                }}
+                            }
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
@@ -185,6 +194,8 @@ impl CodexDriver {
 
 #[path = "codex_commands.rs"]
 mod commands;
+#[path="codex_queue.rs"]
+mod queue;
 #[path = "codex_team.rs"]
 mod team;
 #[path = "codex_history.rs"]

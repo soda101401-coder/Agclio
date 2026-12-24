@@ -113,7 +113,7 @@ class DshNativeChat(
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), DshPendingInteractions())
 
     val plan = backend.nativeExt.map { it.obj("plan").bool("active") == true }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
-    val queue = backend.nativeExt.map(::nativeQueue).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val queue = backend.queuedMessages
     private val draftControls = MutableStateFlow<Pair<String, JsonObject>?>(null)
 
     fun runtimeOf(id: String): String? = backend.currentConversation.value?.takeIf {
@@ -480,20 +480,3 @@ private fun JsonObject?.bool(key: String): Boolean? = (this?.get(key) as? JsonPr
 private fun JsonObject?.str(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull
 private fun JsonObject?.int(key:String):Int?=(this?.get(key) as? JsonPrimitive)?.intOrNull
 private fun controlLabel(value:JsonElement?):String?=when(value){is JsonPrimitive->value.contentOrNull;is JsonObject->value.str("zh")?:value.str("zh-CN")?:value.str("en")?:value.values.firstNotNullOfOrNull{(it as? JsonPrimitive)?.contentOrNull};else->null}
-
-internal fun nativeQueue(wire: JsonElement): List<QueuedMessage> {
-    return wire.objOrNull().array("dshQueue").mapNotNull { raw ->
-        val row = raw as? JsonObject
-        val id = row.str("id") ?: return@mapNotNull null
-        val placement = row.str("placement")
-        if (placement != "queued" && placement != "steering") return@mapNotNull null
-        val text = row.str("text").orEmpty()
-        val files = ((row?.get("attachmentCount") as? JsonPrimitive)?.intOrNull ?: 0).coerceAtLeast(0)
-        QueuedMessage(
-            id = id, text = text.ifBlank { if (files > 0) "[$files 个附件]" else "" },
-            attachmentCount = files, canSendNow = placement == "queued",
-            canDelete = true, isPending = false, interruptsCurrentTurn = false,
-            delivery = if (placement == "queued") QueuedMessageDelivery.AFTER_TURN else QueuedMessageDelivery.NEXT_MODEL_CALL,
-        )
-    }
-}

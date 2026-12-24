@@ -154,15 +154,7 @@ class CodexSessionFacade(
         }
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
-    val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { native ->
-        val raw = native.obj()?.o("codex")?.a("queued") ?: native.obj()?.a("queued") ?: return@map emptyList()
-        raw.mapNotNull { el ->
-            val obj = el.obj() ?: return@mapNotNull null
-            val id = obj.str("id") ?: return@mapNotNull null
-            val text = obj.str("text") ?: obj.str("content").orEmpty()
-            QueuedMessage(id = id, text = text)
-        }
-    }.stateIn(backendScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val queuedMessages = rustBackend.queuedMessages
 
     internal val nativeModePresets = MutableStateFlow<List<JsonObject>?>(null)
     internal val _planMode = MutableStateFlow<CodexPlanChoice?>(null)

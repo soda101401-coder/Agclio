@@ -333,6 +333,10 @@ class RustAgentChatBackend(
         _claudeDraftOptions.value = if (value == null) current - name else current + (name to value)
     }
     private val lastSnapshot = MutableStateFlow<SessionSnapshot?>(null)
+    val queuedMessages: StateFlow<List<ai.antigem.domain.model.QueuedMessage>> = lastSnapshot.map { snapshot ->
+        val owner=focus
+        snapshot?.takeIf{owner!=null&&isCurrentFocus(owner)&&it.key==owner.key&&it.key==activeKey}?.canonicalMeta?.queuedItems.orEmpty().map(SessionQueueEntry::asQueuedMessage)
+    }.stateIn(scope,SharingStarted.Eagerly,emptyList())
 
     fun observeFocusedSnapshot(conversationId: String): Flow<SessionSnapshot?> = lastSnapshot.map { snapshot ->
         snapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
