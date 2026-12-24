@@ -107,26 +107,14 @@ private fun JsonObject.stringList(key: String): List<String> =
 fun ToolRecord.toToolCall(): ToolCall = toToolCall(isAgy = false, agyApproval = null)
 
 private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): ToolCall {
-    val mappedType = when (kind.lowercase()) {
-        "bash" -> ToolType.BASH
-        "run_command" -> if (isAgy) ToolType.BASH else ToolType.UNKNOWN
-        "ask_question" -> if (isAgy) ToolType.ASK_CHOICE else ToolType.UNKNOWN
-        "edit_file" -> ToolType.EDIT_FILE
-        "view_file" -> ToolType.VIEW_FILE
-        "search_web" -> ToolType.SEARCH_WEB
-        "mcp", "hook" -> ToolType.MCP
-        else -> ToolType.UNKNOWN
-    }
+    val mappedType = UnifiedToolTimelineMapper.resolveToolType(kind = kind, name = name)
     val metaObj = meta.objOrNull()
     val inputRaw = metaObj?.let { obj ->
         obj.str("inputRaw")
             ?: obj["input"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.toString()
             ?: obj["arguments"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.toString()
     }
-    val filePaths = metaObj?.let { obj ->
-        val list = obj.stringList("filePaths")
-        if (list.isNotEmpty()) list else listOfNotNull(obj.str("path") ?: obj.str("filePath"))
-    }.orEmpty()
+    val filePaths = UnifiedToolTimelineMapper.extractFilePaths(metaObj)
     val agyPayload = agyApproval?.payload?.objOrNull()
     val agyInteraction = agyPayload?.get("requestedInteraction")?.objOrNull()
     val agyPermission = agyInteraction?.get("permission")?.objOrNull()
@@ -225,10 +213,36 @@ fun SessionMessage.toChatMessage(
 private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
     if (blocks.isEmpty()) return emptyList()
     val toolsById = mappedToolCalls.associateBy(ToolCall::id)
+    val recordsById = toolCalls.associateBy(ToolRecord::id)
     val seenToolIds = LinkedHashSet<String>()
     val lastIndex = blocks.lastIndex
     val result = ArrayList<StructuredBlock>(blocks.size)
     var seq = 0
+    fun appendToolBlocks(tool: ToolCall) {
+        result.add(
+            StructuredBlock.ToolExecution(
+                id = "$id:tool:${tool.id}:$seq",
+                sequence = seq++,
+                timestampMs = updatedAtMs,
+                status = ExecutionState.fromLegacyStatus(tool.status),
+                toolCallId = tool.id,
+                toolCall = tool,
+                argumentsRaw = tool.inputRaw,
+                targetObject = tool.filePaths.firstOrNull(),
+            )
+        )
+        recordsById[tool.id]?.let { record ->
+            result.addAll(
+                UnifiedToolTimelineMapper.extractCompanionBlocks(
+                    messageId = id,
+                    updatedAtMs = updatedAtMs,
+                    record = record,
+                    tool = tool,
+                    nextSeq = { seq++ },
+                )
+            )
+        }
+    }
     blocks.forEachIndexed { index, block ->
         val isTailStreaming = streaming && index == lastIndex
         when (block) {
@@ -262,33 +276,13 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
             is MessageBlock.ToolCall -> {
                 val tool = toolsById[block.toolId] ?: return@forEachIndexed
                 seenToolIds.add(tool.id)
-                result.add(
-                    StructuredBlock.ToolExecution(
-                        id = "$id:tool:${tool.id}:$seq",
-                        sequence = seq++,
-                        timestampMs = updatedAtMs,
-                        status = ExecutionState.fromLegacyStatus(tool.status),
-                        toolCallId = tool.id,
-                        toolCall = tool,
-                        argumentsRaw = tool.inputRaw,
-                    )
-                )
+                appendToolBlocks(tool)
             }
         }
     }
     for (tool in mappedToolCalls) {
         if (tool.id !in seenToolIds) {
-            result.add(
-                StructuredBlock.ToolExecution(
-                    id = "$id:tool:${tool.id}:$seq",
-                    sequence = seq++,
-                    timestampMs = updatedAtMs,
-                    status = ExecutionState.fromLegacyStatus(tool.status),
-                    toolCallId = tool.id,
-                    toolCall = tool,
-                    argumentsRaw = tool.inputRaw,
-                )
-            )
+            appendToolBlocks(tool)
         }
     }
     return result

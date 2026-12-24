@@ -25,19 +25,39 @@ enum class ExecutionState {
     val isActive: Boolean
         get() = this == QUEUED || this == RUNNING || this == WAITING_APPROVAL || this == WAITING_INPUT
 
+    /**
+     * Vibe Kanban-aligned severity rank for collapsed tool groups:
+     * failed > rejected > terminated/canceled > waiting > running > queued > success > unknown.
+     */
+    val severity: Int
+        get() = when (this) {
+            FAILED -> 8
+            REJECTED -> 7
+            TERMINATED -> 6
+            CANCELED -> 5
+            WAITING_APPROVAL, WAITING_INPUT -> 4
+            RUNNING -> 3
+            QUEUED -> 2
+            SUCCESS -> 1
+            UNKNOWN -> 0
+        }
+
     companion object {
-        fun fromLegacyStatus(raw: String?): ExecutionState = when (raw?.uppercase()) {
-            "QUEUED", "PENDING" -> QUEUED
-            "RUNNING", "IN_PROGRESS", "INPROGRESS" -> RUNNING
-            "PENDING_APPROVAL", "WAITING" -> WAITING_APPROVAL
-            "AWAITING_CHOICE", "WAITING_INPUT", "PAUSED" -> WAITING_INPUT
-            "SUCCESS", "DONE", "COMPLETED" -> SUCCESS
-            "FAILED", "ERROR" -> FAILED
-            "REJECTED", "DECLINED" -> REJECTED
-            "TERMINATED" -> TERMINATED
-            "CANCELED", "CANCELLED", "INTERRUPTED" -> CANCELED
+        fun fromLegacyStatus(raw: String?): ExecutionState = when (raw?.trim()?.uppercase()) {
+            "QUEUED", "PENDING", "CREATED" -> QUEUED
+            "RUNNING", "IN_PROGRESS", "INPROGRESS", "STARTED", "EXECUTING" -> RUNNING
+            "PENDING_APPROVAL", "WAITING", "WAITING_FOR_CONFIRMATION", "AWAITING_APPROVAL" -> WAITING_APPROVAL
+            "AWAITING_CHOICE", "WAITING_INPUT", "AWAITING_INPUT", "NEEDS_INPUT", "PAUSED" -> WAITING_INPUT
+            "SUCCESS", "DONE", "COMPLETED", "OK" -> SUCCESS
+            "FAILED", "ERROR", "TIMED_OUT", "TIMEOUT" -> FAILED
+            "REJECTED", "DECLINED", "DENIED", "REJECT", "DENY" -> REJECTED
+            "TERMINATED", "KILLED" -> TERMINATED
+            "CANCELED", "CANCELLED", "INTERRUPTED", "ABORTED" -> CANCELED
             else -> UNKNOWN
         }
+
+        fun worstOf(states: Iterable<ExecutionState>): ExecutionState =
+            states.maxByOrNull { it.severity } ?: UNKNOWN
     }
 }
 
@@ -65,11 +85,11 @@ fun ToolType.toSemanticCategory(toolName: String = "", command: String = ""): To
     if (lowerName in setOf(
             "task", "agent", "subagent", "invoke_subagent", "browser_subagent",
             "define_subagent", "manage_subagents", "send_message", "collab_agent",
-            "delegate", "swarm", "run_workflow",
+            "collab_agent_tool_call", "delegate", "swarm", "run_workflow",
         )) {
         return ToolSemanticCategory.SUBAGENT
     }
-    if (lowerName in setOf("update_plan", "update_steps", "todowrite", "todo_write", "plan")) {
+    if (lowerName in setOf("update_plan", "update_steps", "todowrite", "todo_write", "plan", "plan_update")) {
         return ToolSemanticCategory.PLAN
     }
     if (lowerName in setOf("manage_task", "schedule")) {
