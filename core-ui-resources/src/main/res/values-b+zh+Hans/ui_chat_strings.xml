@@ -95,8 +95,6 @@
     <string name="agclio_team_connect">连接 Paseo</string>
     <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的 Agent 和团队。</string>
     <string name="agclio_team_open_settings">前往 Paseo 设置</string>
-    <string name="paseo_submission_not_confirmed_restore">未确认送达 · 恢复到输入框</string>
-    <string name="paseo_submission_syncing">已提交 · 正在同步</string>
     <string name="paseo_picker_provider_loading">Paseo 正在探测此提供方。</string>
     <string name="paseo_picker_provider_disabled">此提供方已停用。</string>
     <string name="paseo_picker_provider_unavailable">当前 Paseo 服务无法启动此提供方。</string>
@@ -121,7 +119,6 @@
     <string name="paseo_picker_profile_model_unselectable">模型不可选择</string>
     <string name="paseo_picker_profile_current_model">沿用当前模型</string>
     <string name="paseo_picker_empty">暂无可用模型，请检查 Paseo 连接状态。</string>
-    <string name="paseo_submission_sending">发送中…</string>
     <string name="agclio_team_member_count">%1$d 个成员</string>
     <string name="agclio_team_running">运行中</string>
     <string name="agclio_team_idle">未运行</string>

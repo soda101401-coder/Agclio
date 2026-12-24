@@ -15,19 +15,17 @@ import ai.antigem.data.agent.opencode.OpenCodeTranscript
 import ai.antigem.data.agent.paseo.PaseoConnectionConfig
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
-import ai.antigem.data.agent.paseo.PaseoSubmission
 import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.session.SessionSnapshot
+import ai.antigem.data.session.paseoReportedModel
 import ai.antigem.data.session.toProviderId
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ModelQuota
 import ai.antigem.ui.components.MessageSendActions
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -71,26 +69,12 @@ internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnap
 internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = combine(
     store.currentConversation,
     selectedModelId,
-    paseoBackend.sessionControls,
-) { conv, providerSelectedModelId, paseoControls ->
-    if (AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO) {
-        if (isPaseoDraftId(conv?.id)) conv?.modelId.orEmpty()
-        else paseoControls[conv?.id]?.model.orEmpty()
-    } else {
-        providerSelectedModelId
-    }
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
-
-internal fun ChatViewModel.buildFocusedPaseoSubmissionsFlow(): StateFlow<Map<String, PaseoSubmission>> = combine(
-    store.currentConversation.map { conv ->
-        if (AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO) conv?.id else null
-    }.distinctUntilChanged(),
-    paseoBackend.submissions,
-) { convId, submissions ->
-    if (convId == null || submissions.isEmpty()) emptyMap()
-    else submissions.filterValues { it.conversationId == convId || it.draftId == convId }
-}.distinctUntilChanged().flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    focusedRustSnapshots,
+) { conv, providerSelectedModelId, snapshot ->
+    if (conv?.paseo != true) providerSelectedModelId
+    else if (isPaseoDraftId(conv.id)) conv.modelId.orEmpty()
+    else snapshot?.takeIf { it.key == chatSessionKeyFor(conv) }?.paseoReportedModel().orEmpty()
+}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), "")
 
 internal data class CanonicalChatProjection(
     val messages: List<ChatMessage> = emptyList(),
@@ -128,33 +112,9 @@ internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessag
     return combine(
         store.currentConversation.map { it?.id }.distinctUntilChanged(),
         canonicalMessages,
-        focusedPaseoSubmissions,
         localDeliveryFlow,
-    ) { convId, canonical, submissions, localDelivery ->
-        if (submissions.isEmpty()) {
-            mergeLocalDeliveryMessages(canonical, localDelivery)
-        } else {
-            val nativeIds = canonical.mapTo(HashSet(canonical.size)) { it.id }
-            val echoedIds = canonical.mapNotNullTo(HashSet()) { it.renderClientId }
-            val userTexts = if (submissions.values.any { it.initial }) {
-                canonical.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
-            } else {
-                emptySet()
-            }
-            canonical + submissions.values
-                .filter { it.id !in nativeIds && it.id !in echoedIds && (!it.initial || it.text !in userTexts) }
-                .map { pending ->
-                    ChatMessage(
-                        id = pending.id,
-                        conversationId = convId ?: pending.conversationId,
-                        role = MessageRole.USER,
-                        content = pending.text,
-                        createdAt = pending.createdAt,
-                        attachments = pending.attachments,
-                        renderClientId = pending.id,
-                    )
-                }
-        }
+    ) { convId, canonical, localDelivery ->
+        mergeLocalDeliveryMessages(canonical, localDelivery.filter { it.conversationId == convId })
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
@@ -168,26 +128,6 @@ internal fun ChatViewModel.buildFocusedPaseoPermissionFlow(): StateFlow<PaseoPer
     if (convId == null) null
     else permissions.values.firstOrNull { it.agentId == convId }
 }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun ChatViewModel.buildFocusedPaseoQuotaFlow(): StateFlow<ModelQuota?> {
-    val targetFlow = combine(
-        store.currentConversation.map { conv ->
-            conv?.id?.takeIf {
-                AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO &&
-                    !isPaseoDraftId(it)
-            }
-        }.distinctUntilChanged(),
-        paseoBackend.connected,
-        focusedSelectedModelId,
-    ) { agentId, connected, modelId ->
-        Triple(agentId, connected, modelId)
-    }.distinctUntilChanged()
-
-    return targetFlow.flatMapLatest { (agentId, connected, modelId) ->
-        flowOf<ModelQuota?>(null)
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-}
 
 internal fun ChatViewModel.buildFocusedModelNamesFlow(): StateFlow<Map<String, String>> = combine(
     store.currentConversation,

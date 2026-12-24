@@ -161,17 +161,12 @@ fun ChatScreen(
         onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
 
-    val paseoSubmissions by viewModel.focusedPaseoSubmissions.collectAsStateWithLifecycle()
     val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.paseo, currentConv?.acpProvider, isReadOnlyChat) {
         viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
-    val paseoNativeMessageIds = remember(canonicalMessages, paseoSubmissions) {
-        if (paseoSubmissions.isEmpty()) emptySet() else canonicalMessages.mapTo(HashSet()) { it.id }
-    }
     val paseoPermission by viewModel.focusedPaseoPermission.collectAsStateWithLifecycle()
     val paseoSelection = paseoConfig.selection
-    val paseoQuota by viewModel.focusedPaseoQuota.collectAsStateWithLifecycle()
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
     val composerQuote = rememberChatQuoteInsertion(draftState, currentConv?.id, isReadOnlyChat)
@@ -227,7 +222,7 @@ fun ChatScreen(
     )
     val currentQuota = when {
         mode.isAcp -> agyAcpQuota?.ring
-        mode.isPaseo -> paseoQuota
+        mode.isPaseo -> null
         else -> quotas.find { it.modelId == selectedModelId }
     }
 
@@ -324,7 +319,6 @@ fun ChatScreen(
         currentConv = currentConv,
         isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
         messages = messages,
-        canonicalMessageIds = paseoNativeMessageIds,
         hasLocalAcpHistoryMessages = currentConv?.id?.let { it == canonicalChat.localAcpHistoryConversationId } == true,
         feedItems = feedItems,
         artifacts = artifacts,
@@ -345,7 +339,6 @@ fun ChatScreen(
         connectingAcp = mode.isAcp && backendControls?.conversationId == currentConv?.id &&
             backendControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
         engineStatus = statuses.engineStatus(mode),
-        paseoSubmissions = paseoSubmissions,
         effectiveSlashCommands = effectiveSlashCommands,
         slashTrigger = draftState.slashTrigger,
         mentionTrigger = draftState.mentionTrigger,

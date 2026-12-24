@@ -1,7 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
-
 import ai.antigem.core.voice.VoiceCallThinkingTier
 import ai.antigem.core.voice.VoiceModeSessionController
 import ai.antigem.core.voice.VoiceSettings
@@ -65,21 +63,12 @@ internal fun PhoneCallReasoningEffect(
 ) {
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
-    val paseoSessionControls by viewModel.paseoSessionControls.collectAsStateWithLifecycle()
-    val effectiveModelId = when {
-        origin?.paseo == true -> {
-            val convId = origin.conversationId
-            val isDraft = isPaseoDraftId(convId)
-            if (isDraft) {
-                currentConv?.modelId?.takeIf { it.isNotBlank() }.orEmpty()
-            } else {
-                convId?.let { paseoSessionControls[it]?.model }?.takeIf { it.isNotBlank() }
-                    ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
-                    ?: ""
-            }
-        }
-        else -> modelId
-    }
+    val focusedModelId by viewModel.focusedSelectedModelId.collectAsStateWithLifecycle()
+    val effectiveModelId = if (origin?.paseo == true) {
+        currentConv?.takeIf { it.paseo && it.id == origin.conversationId }?.let {
+            focusedModelId.ifBlank { it.modelId.orEmpty() }
+        }.orEmpty()
+    } else modelId
     val desired = settings.voiceCallThinkingTier.takeIf { active && settings.voiceCallAutoLowThinking }
     DisposableEffect(reasoning) { onDispose { reasoning.restore() } }
     LaunchedEffect(origin, effectiveModelId, desired) {

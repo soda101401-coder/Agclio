@@ -69,14 +69,12 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.data.checkpoint.CheckpointSummary
 import ai.antigem.data.remote.SlashCommandItem
-import ai.antigem.data.agent.paseo.PaseoSubmission
 
 @Stable
 internal data class ChatTimelineUiState(
     val currentConv: Conversation?,
     val isExistingConversation: Boolean,
     val messages: List<ChatMessage>,
-    val canonicalMessageIds: Set<String>,
     val hasLocalAcpHistoryMessages: Boolean,
     val feedItems: List<ChatFeedItem>,
     val artifacts: List<ArtifactSnapshot>,
@@ -96,7 +94,6 @@ internal data class ChatTimelineUiState(
     val conversationError: String?,
     val connectingAcp: Boolean,
     val engineStatus: ai.antigem.ui.agents.AgentStatusEntry?,
-    val paseoSubmissions: Map<String, PaseoSubmission>,
     val effectiveSlashCommands: List<SlashCommandItem>,
     val slashTrigger: SlashTrigger?,
     val mentionTrigger: MentionTrigger?,
@@ -161,7 +158,6 @@ internal fun ChatTimeline(
     val currentConv = state.currentConv
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
-    val canonicalMessageIds = state.canonicalMessageIds
     val feedItems = state.feedItems
     val timelineDerived by produceState(
         initialValue = Pair<String?, ChatTimelineRowMetadata>(null, ChatTimelineRowMetadata(emptyMap(), emptySet(), emptySet())),
@@ -189,7 +185,6 @@ internal fun ChatTimeline(
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val conversationError = state.conversationError
-    val paseoSubmissions = state.paseoSubmissions
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
     val workingSnapshot = state.workingSnapshot
@@ -378,13 +373,11 @@ internal fun ChatTimeline(
                                                 }
                                             }
                                             val willDeleteOutput = lastMessageId != feedItem.message.id
-                                            val submission = paseoSubmissions[feedItem.message.id]
-                                                ?.takeIf { it.id !in canonicalMessageIds }
                                             UserMessageBubble(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = ai.antigem.data.preferences.AppBuildConfig.isDebug,
-                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false) && submission == null,
+                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -402,12 +395,6 @@ internal fun ChatTimeline(
                                                 animateEnter = animateUserEnter,
                                                 onEnterAnimationFinished = { userEnterTracker.markFinished(feedItem.key) }
                                             )
-                                            if (submission != null) {
-                                                PaseoSubmissionStatus(submission, canRestore = inputState.text.isEmpty()) {
-                                                    inputState.setTextAndPlaceCursorAtEnd(submission.text)
-                                                    submission.attachments.forEach(viewModel::addAttachment)
-                                                }
-                                            }
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
                                             val animateThinkingEnter = feedItem.isStreaming && userEnterTracker.shouldAnimateThinking(feedItem.key)

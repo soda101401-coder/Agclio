@@ -5,9 +5,7 @@ import ai.antigem.core.resources.R
 import android.content.res.Resources
 import androidx.compose.ui.res.stringResource
 
-import ai.antigem.ui.designsystem.DsButtonKind
 
-import ai.antigem.ui.designsystem.DsButton
 
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -15,9 +13,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
-import ai.antigem.data.agent.paseo.PaseoSubmission
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,11 +24,8 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -156,23 +149,6 @@ fun PaseoModelSelectorSheet(
         }
         if (first) item("empty") {
             ai.antigem.ui.models.ModelChoiceMessage(if (query.isNotEmpty()) noMatches else stringResource(R.string.paseo_picker_empty))
-        }
-    }
-}
-
-@Composable
-internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Boolean, onRestore: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.End) {
-        if (submission.failed) {
-            DsButton(text = stringResource(R.string.paseo_submission_not_confirmed_restore), onClick = onRestore, enabled = canRestore, kind = DsButtonKind.TEXT)
-        } else {
-            Text(
-                stringResource(
-                    if (submission.accepted) R.string.paseo_submission_syncing else R.string.paseo_submission_sending
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

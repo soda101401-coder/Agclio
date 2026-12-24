@@ -95,8 +95,6 @@
     <string name="agclio_team_connect">Connect to Paseo</string>
     <string name="agclio_team_connect_hint">Connect to your Paseo daemon to read saved agents and teams.</string>
     <string name="agclio_team_open_settings">Paseo settings</string>
-    <string name="paseo_submission_not_confirmed_restore">Unconfirmed · Restore draft</string>
-    <string name="paseo_submission_syncing">Submitted · Syncing</string>
     <string name="paseo_picker_provider_loading">Paseo is checking this provider.</string>
     <string name="paseo_picker_provider_disabled">This provider is disabled.</string>
     <string name="paseo_picker_provider_unavailable">The current daemon cannot start this provider.</string>
@@ -121,7 +119,6 @@
     <string name="paseo_picker_profile_model_unselectable">Model cannot be selected</string>
     <string name="paseo_picker_profile_current_model">Use current model</string>
     <string name="paseo_picker_empty">No models available. Check your Paseo connection.</string>
-    <string name="paseo_submission_sending">Sending…</string>
     <string name="agclio_team_member_count">%1$d members</string>
     <string name="agclio_team_running">Running</string>
     <string name="agclio_team_idle">Not running</string>

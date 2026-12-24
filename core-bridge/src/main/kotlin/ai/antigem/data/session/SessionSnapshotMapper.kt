@@ -448,6 +448,13 @@ fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
     }
 }
 
+/** Model reported by the selected Paseo daemon session, never a UI-selected fallback. */
+fun SessionSnapshot.paseoReportedModel(): String? {
+    if (key.provider != ProviderId.PASEO) return null
+    return projectChatModels().second
+        ?: nativeExt.objOrNull()?.let { it.str("modelId") ?: it.str("model") }
+}
+
 fun SessionSnapshot.paseoLastSendDisposition(): String? =
     if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSendDisposition") else null
 

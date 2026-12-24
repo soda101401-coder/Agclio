@@ -30,9 +30,8 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
     combine(
         backendRegistry.nativeRunStates(),
         acpRunSnapshots,
-        paseoBackend.runStates,
         dshBackend.pendingInteractions,
-    ) { native, acp, paseo, dshPending ->
+    ) { native, acp, dshPending ->
         buildMap {
             native.forEach { snapshot ->
                 if (snapshot.conversationId.isNotBlank() ||
@@ -41,7 +40,6 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.
             }
             dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
             acp.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
-            paseo.forEach { (id, snapshot) -> putIfAbsent(id, snapshot) }
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 

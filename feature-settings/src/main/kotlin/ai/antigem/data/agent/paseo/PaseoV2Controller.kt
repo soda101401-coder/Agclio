@@ -10,13 +10,10 @@ import ai.antigem.data.session.PaseoV2ConfigUpdateRequest
 import ai.antigem.data.session.PaseoV2Status
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionRuntimeJson
-import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.data.remote.SlashCommandItem
 import android.content.Context
@@ -45,16 +42,6 @@ class PaseoV2Controller(
     private val v2: AgclioV2ServicesClient,
     private val rustBackendProvider: () -> RustAgentChatBackend? = { null },
 ) {
-    data class SessionControls(
-        val model: String?,
-        val modeId: String?,
-        val thinkingOptionId: String?,
-        val modeChoices: List<AgentControlChoice>,
-        val options: List<PaseoOptionControl> = emptyList(),
-    ) {
-        val availableModes: Set<String> get() = modeChoices.mapTo(mutableSetOf()) { it.id }
-    }
-
     private val app = context.applicationContext
     private val prefs = PaseoConnectionPreferences(app)
 
@@ -107,9 +94,6 @@ class PaseoV2Controller(
     private val _profiles = MutableStateFlow<List<PaseoAgentProfile>>(emptyList())
     val profiles: StateFlow<List<PaseoAgentProfile>> = _profiles.asStateFlow()
 
-    private val _usage = MutableStateFlow<Map<String, PaseoChatUsage>>(emptyMap())
-    val usage: StateFlow<Map<String, PaseoChatUsage>> = _usage.asStateFlow()
-
     // Resolve the provider lazily: ChatViewModel creates the registry after this controller.
     private val projectedPermissions: StateFlow<Map<String, Pair<PaseoPermission, ApprovalItem>>> by lazy {
         val rust = rustBackendProvider()
@@ -132,17 +116,8 @@ class PaseoV2Controller(
             .stateIn(scope, SharingStarted.Eagerly, emptyMap())
     }
 
-    private val _submissions = MutableStateFlow<Map<String, PaseoSubmission>>(emptyMap())
-    val submissions: StateFlow<Map<String, PaseoSubmission>> = _submissions.asStateFlow()
-
     private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
-
-    private val _runStates = MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap())
-    val runStates: StateFlow<Map<String, AgentRunSnapshot>> = _runStates.asStateFlow()
-
-    private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
-    val sessionControls: StateFlow<Map<String, SessionControls>> = _sessionControls.asStateFlow()
 
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()

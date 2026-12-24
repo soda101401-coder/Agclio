@@ -5,7 +5,6 @@ import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ChatAttachment
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,34 +25,7 @@ fun paseoAgentKind(provider: String?): AgentKind? = when (provider) {
     else -> null
 }
 
-data class PaseoChatUsage(
-    val contextUsed: Long? = null,
-    val contextMax: Long? = null,
-    val input: Long? = null,
-    val output: Long? = null,
-    val cacheRead: Long? = null
-) {
-    val contextFraction: Double?
-        get() = contextUsed?.let { used -> contextMax?.let { used.toDouble() / it } }
-}
-
 data class PaseoConnectionTest(val message: String, val success: Boolean? = null)
-
-data class PaseoSubmission(
-    val id: String,
-    val conversationId: String,
-    val text: String,
-    val failed: Boolean = false,
-    val accepted: Boolean = false,
-    val queued: Boolean = false,
-    val initial: Boolean = false,
-    val serverId: String? = null,
-    val nativeQueueId: String? = null,
-    val queueOperation: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis(),
-    val attachments: List<ChatAttachment> = emptyList(),
-    val draftId: String? = null,
-)
 
 data class PaseoPermissionAction(val id: String?, val label: String, val behavior: String)
 

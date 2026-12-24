@@ -345,7 +345,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun chatSessionKeyFor(conversation: Conversation?): SessionKey? =
         conversation?.let { SessionKey(chatStorageProfile(), it.toProviderId(), it.id) }
 
-    private val focusedRustSnapshots = observeFocusedRustSnapshots()
+    internal val focusedRustSnapshots = observeFocusedRustSnapshots()
     internal val focusedChatChrome = focusedRustSnapshots
         .map { it.toChatSessionChrome() }
         .distinctUntilChanged()
@@ -844,12 +844,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
     override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
     val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
-    val focusedPaseoSubmissions: StateFlow<Map<String, ai.antigem.data.agent.paseo.PaseoSubmission>> = buildFocusedPaseoSubmissionsFlow()
     internal val canonicalChatProjection = buildCanonicalChatProjection()
     val canonicalMessages: StateFlow<List<ChatMessage>> = buildCanonicalMessagesFlow()
     val displayMessages: StateFlow<List<ChatMessage>> = buildDisplayMessagesFlow()
     val focusedPaseoPermission: StateFlow<ai.antigem.data.agent.paseo.PaseoPermission?> = buildFocusedPaseoPermissionFlow()
-    val focusedPaseoQuota: StateFlow<ModelQuota?> = buildFocusedPaseoQuotaFlow()
     val focusedModelNames: StateFlow<Map<String, String>> = buildFocusedModelNamesFlow()
     val focusedBackendSlashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = buildFocusedBackendSlashCommandsFlow()
     internal val backendConnectivityState: StateFlow<ChatBackendConnectivityState> = buildBackendConnectivityStateFlow()
@@ -865,8 +863,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val focusedClaudeModelInfos: StateFlow<List<ai.antigem.data.agent.claude.ClaudeModelInfo>> = buildFocusedClaudeModelInfosFlow()
     internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
     internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
-    internal val paseoSessionControls: StateFlow<Map<String, ai.antigem.data.agent.paseo.PaseoV2Controller.SessionControls>>
-        get() = paseoBackend.sessionControls
 
     internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
     internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
