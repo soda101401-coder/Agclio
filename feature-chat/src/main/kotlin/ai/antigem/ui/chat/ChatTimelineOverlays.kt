@@ -93,6 +93,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
         lastSlashRefresh = now
         when {
+            currentConv?.paseo == true -> viewModel.rustPaseoBackend.refreshSessions()
             currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel::ensureAcpConnected)
             isClaudeChat -> viewModel.refreshClaudeInfoForChat()
             isCodexChat -> viewModel.refreshCodexSkills(includeExtensions = true)
@@ -148,7 +149,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
         UnifiedSlashCommands.canRunOnTap(
             item = item,
-            supportsImmediateCommand = isCodexChat || isDshChat || isAcpChat || currentConv?.paseo == true,
+            supportsImmediateCommand = isCodexChat || isDshChat || isAcpChat || isOpenCodeChat || isAgyChat || currentConv?.paseo == true,
             isClaudeChat = isClaudeChat,
             nothingBefore = slash == null || slash.nothingBefore,
             isActivelyRunning = isActivelyRunning,
@@ -262,11 +263,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
                 else emptyList()
             }
             val threadJob = async {
-                if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || isDshChat) {
-                    ai.antigem.data.history.UnifiedConversationStore.list(query = trimmed, limit = 12)
-                        .getOrElse { emptyList() }
-                        .filterNot { it.id == currentConv?.id }
-                } else emptyList()
+                ai.antigem.data.history.UnifiedConversationStore.list(query = trimmed, limit = 12)
+                    .getOrElse { emptyList() }
+                    .filterNot { it.id == currentConv?.id }
             }
             val fileJob = async {
                 if (trimmed.isNotBlank() && !mentionProjectPath.isNullOrBlank()) {

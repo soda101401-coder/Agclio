@@ -16,9 +16,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.core.resources.R
+import ai.antigem.data.session.AuthLoginRequest
+import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
@@ -29,6 +32,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -49,6 +53,7 @@ fun RustProviderAuthControlsCard(
     runtimeId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     val authStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
     val preflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val refreshing by RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
@@ -115,31 +120,82 @@ fun RustProviderAuthControlsCard(
             if (displayError != null) {
                 DsHintBanner(text = displayError, tone = DsStatusTone.WARNING)
             }
-            DsButton(
-                text = stringResource(R.string.agclio_acp_dialog_refresh),
-                leadingIcon = DsRoundedIcons.Refresh,
-                kind = DsButtonKind.SECONDARY,
-                enabled = !probing && !refreshing,
-                loading = probing || refreshing,
-                onClick = {
-                    scope.launch {
-                        probing = true
-                        probeError = null
-                        val res = RustBridgeControlStore.updateAuthStatus(
-                            AuthStatusUpdateRequest(
-                                provider = providerId,
-                                probeOnly = true,
-                            ), runtimeId = runtimeId,
-                        )
-                        res.onSuccess { observedStatus = it }
-                        res.onFailure { err ->
-                            probeError = err.message
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsButton(
+                    text = stringResource(R.string.agclio_acp_dialog_refresh),
+                    leadingIcon = DsRoundedIcons.Refresh,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !probing && !refreshing,
+                    loading = probing || refreshing,
+                    onClick = {
+                        scope.launch {
+                            probing = true
+                            probeError = null
+                            val res = RustBridgeControlStore.updateAuthStatus(
+                                AuthStatusUpdateRequest(
+                                    provider = providerId,
+                                    probeOnly = true,
+                                ), runtimeId = runtimeId,
+                            )
+                            res.onSuccess { observedStatus = it }
+                            res.onFailure { err -> probeError = err.message }
+                            probing = false
+                            onAfterSync?.invoke()
                         }
-                        probing = false
-                        onAfterSync?.invoke()
-                    }
-                },
-            )
+                    },
+                )
+                if (effectivePhase == AuthPhase.SIGNED_IN) {
+                    DsButton(
+                        text = "Sign out",
+                        kind = DsButtonKind.OUTLINE,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !probing && !refreshing,
+                        onClick = {
+                            scope.launch {
+                                probing = true
+                                probeError = null
+                                val res = RustBridgeControlStore.logoutAuth(
+                                    AuthLogoutRequest(provider = providerId)
+                                )
+                                res.onSuccess { observedStatus = it }
+                                res.onFailure { err -> probeError = err.message }
+                                probing = false
+                                onAfterSync?.invoke()
+                            }
+                        },
+                    )
+                } else {
+                    DsButton(
+                        text = "Sign in",
+                        kind = DsButtonKind.PRIMARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !probing && !refreshing && effectivePhase != AuthPhase.SIGNING_IN,
+                        onClick = {
+                            scope.launch {
+                                probing = true
+                                probeError = null
+                                val res = RustBridgeControlStore.startAuthLogin(
+                                    AuthLoginRequest(provider = providerId)
+                                )
+                                res.onSuccess { updated ->
+                                    observedStatus = updated
+                                    updated.loginUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                        runCatching { uriHandler.openUri(url) }
+                                    }
+                                }
+                                res.onFailure { err -> probeError = err.message }
+                                probing = false
+                                onAfterSync?.invoke()
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }

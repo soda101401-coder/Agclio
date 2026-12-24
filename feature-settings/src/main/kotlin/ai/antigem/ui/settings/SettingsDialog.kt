@@ -539,6 +539,100 @@ fun SettingsDialog(
                                 }
                                 openShortcut(section, target)
                             },
+                            onOpenCapabilityAction = { provider, category ->
+                                when (category) {
+                                    ai.antigem.ui.unified.UnifiedActionCategory.MCP -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
+                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
+                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.CODEX -> {
+                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.MCP
+                                            openShortcut(section, SettingsSection.CODEX_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
+                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP
+                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.DSH -> {
+                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
+                                            openShortcut(section, SettingsSection.DSH_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.MCP)
+                                        ai.antigem.data.session.ProviderId.PASEO -> openShortcut(section, SettingsSection.PASEO)
+                                        ai.antigem.data.session.ProviderId.ACP -> openShortcut(section, SettingsSection.EXTENSIONS)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.HOOKS -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
+                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.HOOKS
+                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.CODEX -> {
+                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.HOOKS
+                                            openShortcut(section, SettingsSection.CODEX_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.AGY_HOOKS_RULES)
+                                        else -> openShortcut(section, SettingsSection.EXTENSIONS)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.RULES -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.CODEX -> {
+                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.RULES
+                                            openShortcut(section, SettingsSection.CODEX_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
+                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS
+                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.AGY_HOOKS_RULES)
+                                        else -> openShortcut(section, SettingsSection.COMMANDS)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.MEMORY -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
+                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.CODEX -> {
+                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
+                                            openShortcut(section, SettingsSection.CODEX_PAGE)
+                                        }
+                                        else -> openShortcut(section, SettingsSection.AGENT_MEMORY)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.INSTRUCTIONS -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
+                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.INSTRUCTIONS
+                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.DSH -> {
+                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.INSTRUCTIONS
+                                            openShortcut(section, SettingsSection.DSH_PAGE)
+                                        }
+                                        else -> openShortcut(section, SettingsSection.GLOBAL_CONTEXT)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.SCHEDULES -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.DSH -> {
+                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.SCHEDULES
+                                            openShortcut(section, SettingsSection.DSH_PAGE)
+                                        }
+                                        else -> openShortcut(section, SettingsSection.LOCAL_AUTOMATIONS)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.CUSTOM_PROVIDERS -> when (provider) {
+                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
+                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PROVIDERS
+                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
+                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
+                                        }
+                                        ai.antigem.data.session.ProviderId.DSH -> {
+                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MODELS
+                                            openShortcut(section, SettingsSection.DSH_PAGE)
+                                        }
+                                        else -> openShortcut(section, SettingsSection.AGENTS)
+                                    }
+                                    ai.antigem.ui.unified.UnifiedActionCategory.WEB_CONSOLE -> openShortcut(section, SettingsSection.WEB_PREVIEW)
+                                }
+                            },
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(

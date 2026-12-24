@@ -37,6 +37,7 @@ class HistoryDrawerAgentFilterTest {
         val filters = historyDrawerAgentFilters(setOf(AgentKind.CODEX), listOf(paseo), emptyList())
 
         assertFalse(requireNotNull(filters[1]).matches(paseo))
-        assertEquals(listOf(null, "CODEX"), filters.map { it?.key })
+        assertTrue(requireNotNull(filters[2]).matches(paseo))
+        assertEquals(listOf(null, "CODEX", "PASEO"), filters.map { it?.key })
     }
 }

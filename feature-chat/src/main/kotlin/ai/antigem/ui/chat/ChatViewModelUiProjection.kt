@@ -192,6 +192,7 @@ internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<Lis
 
 internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMode) {
     when {
+        mode.isPaseo -> rustPaseoBackend.refreshSessions()
         mode.isClaude -> claudeBackend.refreshInfoForChat()
         mode.isCodex -> codexBackend.refreshSkills(force = false)
         mode.isOpenCode -> openCodeBackend.refreshSlashCommands()

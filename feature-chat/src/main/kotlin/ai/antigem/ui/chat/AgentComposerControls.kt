@@ -444,7 +444,9 @@ internal fun AgentComposerRequests(
             }
             else -> pendingApprovals.forEach { add(it.toolCall.id) }
         }
-        pendingQuestion?.toolCall?.id?.let(::add)
+        // The message-derived question can be pending without having a rendered
+        // legacy panel. Only a real docked presentation suppresses its exact ID.
+        dockedQuestion?.toolCall?.id?.let(::add)
     }
     val unifiedRequests = remember(state.isReadOnlyChat, presentedIds, unifiedPending, currentConv?.id) {
         val convId = currentConv?.id

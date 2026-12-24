@@ -172,12 +172,14 @@ internal fun rememberChatSlashCommands(
             val agySlashScope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
             val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
             val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+            val rustAgyCommands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
             LaunchedEffect(agySlashScope, hubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
                 if (hubOnline) {
                     ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
                 }
             }
-            agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+            val cached = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+            UnifiedSlashCommands.mergeBackendCommands(emptyList(), rustAgyCommands + cached)
         }
         else -> emptyList()
     }

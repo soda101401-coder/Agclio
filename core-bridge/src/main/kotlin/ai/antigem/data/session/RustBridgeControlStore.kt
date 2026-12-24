@@ -257,12 +257,14 @@ object RustBridgeControlStore {
     }
 
     suspend fun startAuthLogin(request: AuthLoginRequest): Result<ProviderAuthStatus> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
         return client.startAuthLogin(request).onSuccess { status ->
             updateSingleAuth(status)
         }
     }
 
     suspend fun logoutAuth(request: AuthLogoutRequest): Result<ProviderAuthStatus> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
         return client.logoutAuth(request).onSuccess { status ->
             updateSingleAuth(status)
         }

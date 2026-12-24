@@ -72,4 +72,21 @@ class UnifiedComposerControlsProjectionTest {
         assertEquals(ComposerControlSource.ROUTED, composerControlSource(catalogs[ProviderId.OPENCODE], true, true, false, true))
     }
 
+    @Test
+    fun `selectUnifiedComposerControls preserves controls with commands or busy queue capabilities even without options`() {
+        val commandOnly = AgentChatControls(
+            conversationId = "c1",
+            commands = listOf(ai.antigem.data.agent.AgentSlashCommand("compact", "Compact")),
+        )
+        val queueOnly = AgentChatControls(
+            conversationId = "c2",
+            canQueue = true,
+            queuedCount = 2,
+        )
+        val empty = AgentChatControls(conversationId = "c3")
+        assertEquals(commandOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CLAUDE, "c1"), mapOf(ProviderId.CLAUDE to commandOnly)))
+        assertEquals(queueOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.PASEO, "c2"), mapOf(ProviderId.PASEO to queueOnly)))
+        assertNull(selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CODEX, "c3"), mapOf(ProviderId.CODEX to empty)))
+    }
+
 }

@@ -27,7 +27,18 @@ import android.content.Context
 /** Exact provider and conversation, independent of the display route. */
 internal data class ComposerControlRoute(val provider: ProviderId, val conversationId: String)
 internal fun selectUnifiedComposerControls(route: ComposerControlRoute?, catalogs: Map<ProviderId, AgentChatControls?>): AgentChatControls? =
-    route?.let { owner -> catalogs[owner.provider]?.takeIf { it.conversationId == owner.conversationId && it.options.any { option -> option.isChatControl } } }
+    route?.let { owner ->
+        catalogs[owner.provider]?.takeIf { controls ->
+            controls.conversationId == owner.conversationId && (
+                controls.options.any { option -> option.isChatControl } ||
+                    controls.commands.isNotEmpty() ||
+                    controls.canSteer ||
+                    controls.canQueue ||
+                    controls.queuedCount > 0 ||
+                    controls.approval != null
+                )
+        }
+    }
 
 internal data class ComposerAvailability(
     val isOnline: Boolean,

@@ -202,6 +202,8 @@ internal fun ChatComposerArea(
 
     val currentConv = state.currentConv
     val activeControls = state.routedControls?.takeIf { it.conversationId == currentConv?.id }
+    val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
+    val liveComposerControls = activeControls ?: unifiedControls?.takeIf { it.conversationId == currentConv?.id }
     val rawQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null } ?: state.selectedModelId
     val (quickModels, activeQuickModelId) = if (quickModelOpen && state.isOpenCodeChat &&
         currentConv?.acpProvider == null && !state.isPaseoChat && !state.isReadOnlyChat
@@ -353,7 +355,7 @@ internal fun ChatComposerArea(
         activeSubagents.count { it.status.isActive },
         visibleRunSnapshot?.activeSubagentCount ?: 0
     )
-    val serverQueuedCount = activeControls?.queuedCount ?: 0
+    val serverQueuedCount = liveComposerControls?.queuedCount ?: 0
     val collapsedMetaParts = buildList {
         if (latestPlan != null && latestPlan.steps.isNotEmpty()) {
             add("${latestPlan.completedCount}/${latestPlan.steps.size}")
@@ -369,13 +371,13 @@ internal fun ChatComposerArea(
         }
     }
     val canSendWhileRunning = !hasBackendControls ||
-        activeControls?.canSteer == true ||
-        activeControls?.canQueue == true
+        liveComposerControls?.canSteer == true ||
+        liveComposerControls?.canQueue == true
     val effectiveDeliveryMode = when {
         !isActivelyRunning || isPaseoChat -> null
-        activeControls?.canSteer == true && activeControls.canQueue -> state.busyDeliveryMode
-        activeControls?.canSteer == true -> "steer"
-        activeControls?.canQueue == true -> "followUp"
+        liveComposerControls?.canSteer == true && liveComposerControls.canQueue -> state.busyDeliveryMode
+        liveComposerControls?.canSteer == true -> "steer"
+        liveComposerControls?.canQueue == true -> "followUp"
         else -> null
     }
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }

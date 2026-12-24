@@ -165,7 +165,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) { (owner, _, id), acp, paseo ->
         when (owner) {
             AgentBackendRegistry.Owner.ACP -> acp
-            AgentBackendRegistry.Owner.PASEO -> paseo?.takeIf { it.options.any { option -> option.choices.isNotEmpty() } }
+            AgentBackendRegistry.Owner.PASEO -> paseo?.takeIf { controls ->
+                controls.options.any { option -> option.choices.isNotEmpty() } ||
+                    controls.commands.isNotEmpty() ||
+                    controls.canSteer ||
+                    controls.canQueue ||
+                    controls.queuedCount > 0 ||
+                    controls.approval != null
+            }
             else -> null
         }?.takeIf { it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -325,7 +332,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val rustPaseoBackend get() = rustSessionHub.backend(ProviderId.PASEO)
 
     val activeReportedUsage = focusedRustSnapshots.map { snapshot ->
-        snapshot?.takeIf { it.key.provider == ProviderId.PASEO }?.usage?.let { usage ->
+        snapshot?.usage?.let { usage ->
             val input = usage.inputTokens.takeIf { it > 0L }
             val output = usage.outputTokens.takeIf { it > 0L }
             val cached = usage.cachedInputTokens.takeIf { it > 0L }
@@ -403,8 +410,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.CLAUDE -> combine(claudeBackend.availableModels, backend.availableModels) { facade, rust ->
             facade.ifEmpty { rust }
         }
-        AgentKind.OPENCODE -> openCodeBackend.chatAvailableModels
-        AgentKind.DSH -> dshBackend.availableModels
+        AgentKind.OPENCODE -> combine(openCodeBackend.chatAvailableModels, backend.availableModels) { facade, rust ->
+            facade.ifEmpty { rust }
+        }
+        AgentKind.DSH -> combine(dshBackend.availableModels, backend.availableModels) { facade, rust ->
+            facade.ifEmpty { rust }
+        }
         else -> backend.availableModels
     }
 
@@ -481,7 +492,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun Flow<List<Conversation>>.hasRunningChat(): Flow<Boolean> =
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
+    private val anyRustPendingApproval: Flow<Boolean> = combine(
+        ProviderId.entries.map { provider ->
+            backendRegistry.rustBackend(provider)?.pendingApprovals?.map { it.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false)
+        }
+    ) { values -> values.any { it } }.distinctUntilChanged()
+
+    private val anyRustBackendActive: Flow<Boolean> = combine(
+        ProviderId.entries.flatMap { provider ->
+            val rust = backendRegistry.rustBackend(provider)
+            if (rust == null) emptyList() else listOf(rust.isStreaming, rust.conversations.hasRunningChat())
+        }
+    ) { values -> values.any { it } }.distinctUntilChanged()
+
     val hasAnyPendingApproval: StateFlow<Boolean> = combine(
+        anyRustPendingApproval,
         dshBackend.pendingInteractions.map { it.hasPending }.distinctUntilChanged(),
         agyBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         claudeBackend.pendingPermissions.map { it.isNotEmpty() }.distinctUntilChanged(),
@@ -489,13 +514,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.pendingForms.map { it.isNotEmpty() }.distinctUntilChanged(),
         openCodeBackend.childInteractions.map { list -> list.any { it.needsApproval || it.needsInput } }.distinctUntilChanged(),
         codexBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
-        rustPaseoBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
-        rustAcpBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
     ) { pending ->
         pending.any { it }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
+        anyRustBackendActive,
         agyBackend.isAnyGenerationOrTaskActive,
         claudeBackend.isCurrentChatActivelyRunning,
         openCodeBackend.isCurrentChatActivelyRunning,
@@ -505,10 +529,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         claudeBackend.conversations.hasRunningChat(),
         openCodeBackend.conversations.hasRunningChat(),
         codexBackend.conversations.hasRunningChat(),
-        rustPaseoBackend.isStreaming,
-        rustPaseoBackend.conversations.hasRunningChat(),
-        rustAcpBackend.isStreaming,
-        rustAcpBackend.conversations.hasRunningChat(),
     ) { active ->
         active.any { it }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -516,8 +536,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isCurrentChatActivelyRunning = routed(
         { backend ->
             when (backend.kind) {
-                AgentKind.AGY -> agyBackend.isCurrentChatActivelyRunning
-                AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning
+                AgentKind.AGY -> combine(agyBackend.isCurrentChatActivelyRunning, backend.isStreaming) { legacy, rust -> legacy || rust }
+                AgentKind.CLAUDE -> combine(claudeBackend.isCurrentChatActivelyRunning, backend.isStreaming) { legacy, rust -> legacy || rust }
                 AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH -> backend.isStreaming
             }
         },

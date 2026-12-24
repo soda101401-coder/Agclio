@@ -144,11 +144,10 @@ class AgentBackendRegistry(
     }
 
     fun selectModel(conversation: Conversation?, modelId: String) {
-        if (conversation != null && ownerOf(conversation) == Owner.NATIVE && conversation.agent == AgentKind.DSH && dsh != null) {
-            dsh.selectModel(modelId)
-            return
-        }
         if (conversation != null) {
+            if (ownerOf(conversation) == Owner.NATIVE && conversation.agent == AgentKind.DSH && dsh != null) {
+                dsh.selectModel(modelId)
+            }
             rustBackend(conversation.toProviderId())?.let {
                 it.selectModel(conversation.id, modelId)
                 return

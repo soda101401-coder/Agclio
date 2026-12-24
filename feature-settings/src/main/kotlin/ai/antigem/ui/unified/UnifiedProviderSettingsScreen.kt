@@ -15,11 +15,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.data.session.AgyConfigUpdateV2Request
+import ai.antigem.data.session.AuthLoginRequest
+import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.data.session.ProviderCapabilities
 import ai.antigem.data.session.ProviderControlCatalogResponse
@@ -45,6 +51,12 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsTopBarActions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -70,6 +82,7 @@ fun UnifiedProviderSettingsScreen(
     var draft by remember(selectedProvider) { mutableStateOf<UnifiedSchemaDraftState?>(null) }
     var saveNotice by remember(selectedProvider) { mutableStateOf<String?>(null) }
 
+    val scope = rememberCoroutineScope()
     val authStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
     val descriptor = remember(selectedProvider) { UnifiedProviderRegistry.descriptorFor(selectedProvider) }
 
@@ -141,13 +154,14 @@ fun UnifiedProviderSettingsScreen(
             )
         } else {
             UnifiedGenericAuthCard(
+                provider = selectedProvider,
                 providerName = descriptor.displayName,
                 status = authStatus,
                 onRefresh = { refreshTick++ },
             )
         }
 
-        if (authStatus != null && authStatus.quotas.isNotEmpty()) {
+        if (authStatus != null && (authStatus.quotas.isNotEmpty() || (authStatus.balance != null && authStatus.balance !is JsonNull))) {
             UnifiedQuotaCard(authStatus)
         }
 
@@ -197,9 +211,38 @@ fun UnifiedProviderSettingsScreen(
                     saveNotice = null
                 },
                 onSave = {
-                    // Pending Rust /api/v2/providers/config mutation endpoint: keep draft diff ready & inform cleanly.
-                    val count = currentDraft.overrides.size
-                    saveNotice = "Prepared $count unified config change(s) for ${descriptor.displayName} (${currentDraft.dirtyJsonPatch().keys.joinToString(", ")})."
+                    val patch = currentDraft.dirtyJsonPatch()
+                    if (selectedProvider == ProviderId.AGY) {
+                        val req = AgyConfigUpdateV2Request(
+                            autoExecutionPolicy = (patch["autoExecutionPolicy"] as? JsonPrimitive)?.contentOrNull,
+                            nonWorkspaceFileAccessPolicy = (patch["nonWorkspaceFileAccessPolicy"] as? JsonPrimitive)?.contentOrNull,
+                            artifactReviewMode = (patch["artifactReviewMode"] as? JsonPrimitive)?.contentOrNull,
+                            enableTerminalSandbox = (patch["enableTerminalSandbox"] as? JsonPrimitive)?.booleanOrNull,
+                            planningMode = (patch["planningMode"] as? JsonPrimitive)?.contentOrNull,
+                        )
+                        val hasKnownField = req.autoExecutionPolicy != null ||
+                            req.nonWorkspaceFileAccessPolicy != null ||
+                            req.artifactReviewMode != null ||
+                            req.enableTerminalSandbox != null ||
+                            req.planningMode != null
+                        if (hasKnownField) {
+                            scope.launch {
+                                RustBridgeControlStore.updateAgyConfig(req)
+                                    .onSuccess {
+                                        draft = currentDraft.discard()
+                                        saveNotice = "Saved ${descriptor.displayName} config changes."
+                                        refreshTick++
+                                    }
+                                    .onFailure { err ->
+                                        saveNotice = "Failed to save ${descriptor.displayName} config: ${err.message ?: "unknown error"}"
+                                    }
+                            }
+                        } else {
+                            saveNotice = "Prepared ${currentDraft.overrides.size} unified config change(s) for ${descriptor.displayName} (${patch.keys.joinToString(", ")})."
+                        }
+                    } else {
+                        saveNotice = "Prepared ${currentDraft.overrides.size} unified config change(s) for ${descriptor.displayName} (${patch.keys.joinToString(", ")})."
+                    }
                 },
             )
         } else if (!loading) {
@@ -261,10 +304,15 @@ fun UnifiedProviderSettingsScreen(
 
 @Composable
 private fun UnifiedGenericAuthCard(
+    provider: ProviderId,
     providerName: String,
     status: ProviderAuthStatus?,
     onRefresh: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var busy by remember(provider) { mutableStateOf(false) }
+    var actionError by remember(provider) { mutableStateOf<String?>(null) }
     val phase = status?.phase ?: AuthPhase.UNKNOWN
     val (label, tone) = when (phase) {
         AuthPhase.SIGNED_IN -> "Signed in" to DsStatusTone.SUCCESS
@@ -302,30 +350,144 @@ private fun UnifiedGenericAuthCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            status?.error?.takeIf { it.isNotBlank() }?.let { err ->
-                DsHintBanner(text = err, tone = DsStatusTone.WARNING)
+            val displayError = actionError ?: status?.error?.takeIf { it.isNotBlank() }
+            if (displayError != null) {
+                DsHintBanner(text = displayError, tone = DsStatusTone.WARNING)
             }
-            DsButton(
-                text = "Refresh",
-                leadingIcon = DsRoundedIcons.Refresh,
-                kind = DsButtonKind.SECONDARY,
-                size = DsButtonSize.COMPACT,
-                onClick = onRefresh,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsButton(
+                    text = "Refresh",
+                    leadingIcon = DsRoundedIcons.Refresh,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !busy,
+                    loading = busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            actionError = null
+                            RustBridgeControlStore.updateAuthStatus(
+                                AuthStatusUpdateRequest(provider = provider, probeOnly = true)
+                            ).onFailure { actionError = it.message }
+                            busy = false
+                            onRefresh()
+                        }
+                    },
+                )
+                if (phase == AuthPhase.SIGNED_IN) {
+                    DsButton(
+                        text = "Sign out",
+                        kind = DsButtonKind.OUTLINE,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                actionError = null
+                                RustBridgeControlStore.logoutAuth(AuthLogoutRequest(provider = provider))
+                                    .onFailure { actionError = it.message }
+                                busy = false
+                                onRefresh()
+                            }
+                        },
+                    )
+                } else {
+                    DsButton(
+                        text = "Sign in",
+                        kind = DsButtonKind.PRIMARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !busy && phase != AuthPhase.SIGNING_IN,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                actionError = null
+                                RustBridgeControlStore.startAuthLogin(AuthLoginRequest(provider = provider))
+                                    .onSuccess { updated ->
+                                        updated.loginUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                            runCatching { uriHandler.openUri(url) }
+                                        }
+                                    }
+                                    .onFailure { actionError = it.message }
+                                busy = false
+                                onRefresh()
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
+private fun formatUnifiedBalance(balance: kotlinx.serialization.json.JsonElement?): String? = when (balance) {
+    null, is JsonNull -> null
+    is JsonPrimitive -> balance.contentOrNull?.takeIf { it.isNotBlank() }
+    is JsonObject -> {
+        val amount = (balance["formatted"] ?: balance["display"] ?: balance["amount"] ?: balance["balance"])
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val currency = (balance["currency"] as? JsonPrimitive)?.contentOrNull
+        when {
+            !amount.isNullOrBlank() && !currency.isNullOrBlank() && !amount.contains(currency, ignoreCase = true) -> "$amount $currency"
+            !amount.isNullOrBlank() -> amount
+            else -> null
+        }
+    }
+    else -> null
+}
+
+private fun formatQuotaWindowSubtitle(windowDurationMins: Long?, resetsAtMs: Long?): String? {
+    val parts = buildList {
+        windowDurationMins?.takeIf { it > 0L }?.let { mins ->
+            val label = when {
+                mins % (60L * 24L) == 0L -> "${mins / (60L * 24L)}d window"
+                mins % 60L == 0L -> "${mins / 60L}h window"
+                else -> "${mins}m window"
+            }
+            add(label)
+        }
+        resetsAtMs?.takeIf { it > 0L }?.let { resetAt ->
+            val diffMs = resetAt - System.currentTimeMillis()
+            if (diffMs > 0L) {
+                val totalMins = (diffMs / 60_000L).coerceAtLeast(1L)
+                val hours = totalMins / 60L
+                val mins = totalMins % 60L
+                val days = hours / 24L
+                val remHours = hours % 24L
+                val rel = when {
+                    days > 0L -> if (remHours > 0L) "${days}d ${remHours}h" else "${days}d"
+                    hours > 0L -> if (mins > 0L) "${hours}h ${mins}m" else "${hours}h"
+                    else -> "${mins}m"
+                }
+                add("Resets in $rel")
+            }
+        }
+    }
+    return parts.joinToString(" · ").ifBlank { null }
+}
+
 @Composable
 private fun UnifiedQuotaCard(status: ProviderAuthStatus) {
+    val balanceText = remember(status.balance) { formatUnifiedBalance(status.balance) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
         DsSectionHeader(title = "Usage & Quotas")
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            status.quotas.forEachIndexed { idx, q ->
-                if (idx > 0) {
+            var rowCount = 0
+            if (balanceText != null) {
+                DsSettingsRow(
+                    title = "Balance",
+                    trailing = { DsStatusPill(label = balanceText, tone = DsStatusTone.NEUTRAL, numeric = true) },
+                )
+                rowCount++
+            }
+            status.quotas.forEach { q ->
+                if (rowCount > 0) {
                     DsHairlineDivider(
                         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
                     )
@@ -344,8 +506,10 @@ private fun UnifiedQuotaCard(status: ProviderAuthStatus) {
                 }
                 DsSettingsRow(
                     title = q.label?.takeIf { it.isNotBlank() } ?: q.id,
+                    subtitle = formatQuotaWindowSubtitle(q.windowDurationMins, q.resetsAtMs),
                     trailing = { DsStatusPill(label = percentText, tone = tone, numeric = true) },
                 )
+                rowCount++
             }
         }
     }
