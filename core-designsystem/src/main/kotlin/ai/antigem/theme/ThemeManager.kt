@@ -80,8 +80,8 @@ object ThemeManager {
         private set
 
     /** Calibrated system-owned Frosted glass optical defaults (matches single-layer chromatic rim spec). */
-    const val DEFAULT_FROSTED_BLUR_RADIUS = 18
-    const val DEFAULT_FROSTED_CARD_TRANSPARENCY = 28
+    const val DEFAULT_FROSTED_BLUR_RADIUS = 15
+    const val DEFAULT_FROSTED_CARD_TRANSPARENCY = 20
 
     var glassBlurRadius by mutableStateOf(DEFAULT_FROSTED_BLUR_RADIUS)
         private set

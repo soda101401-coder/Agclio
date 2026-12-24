@@ -13,10 +13,8 @@ fun BackdropEffectScope.blur(
     if (!isRenderEffectSupported()) return
     if (radius <= 0f) return
 
-    if (edgeTreatment != TileMode.Clamp || renderEffect != null) {
-        if (radius > padding) {
-            padding = radius
-        }
+    if (radius > padding) {
+        padding = radius
     }
 
     renderEffect =

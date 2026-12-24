@@ -5,6 +5,7 @@ import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -182,13 +183,13 @@ internal data class DsFrostedOpticalSpec(
 
 internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (isDark) {
     DsFrostedOpticalSpec(
-        backdropBrightness = 0.04f,
-        backdropContrast = 0.95f,
-        backdropSaturation = 1.34f,
-        veilAlphaScale = 0.66f,
-        graphiteLiftAlpha = 0.22f,
-        innerSheenTopAlpha = 0.045f,
-        innerSheenBottomAlpha = 0.02f,
+        backdropBrightness = 0.03f,
+        backdropContrast = 0.88f,
+        backdropSaturation = 1.10f,
+        veilAlphaScale = 0.90f,
+        graphiteLiftAlpha = 0.16f,
+        innerSheenTopAlpha = 0.04f,
+        innerSheenBottomAlpha = 0.018f,
         // Restrained ColorDodge chromatic pickup: tints on colorful backdrops without blowing out OLED black
         chromaticRimWidth = 1.1.dp,
         chromaticPrimaryAlpha = 0.28f,
@@ -203,13 +204,13 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
     )
 } else {
     DsFrostedOpticalSpec(
-        backdropBrightness = 0.06f,
-        backdropContrast = 0.93f,
-        backdropSaturation = 1.22f,
-        veilAlphaScale = 0.62f,
+        backdropBrightness = 0.08f,
+        backdropContrast = 0.90f,
+        backdropSaturation = 1.08f,
+        veilAlphaScale = 0.96f,
         graphiteLiftAlpha = 0f,
-        innerSheenTopAlpha = 0.12f,
-        innerSheenBottomAlpha = 0.05f,
+        innerSheenTopAlpha = 0.10f,
+        innerSheenBottomAlpha = 0.04f,
         // Luminous single-layer light chromatic rim
         chromaticRimWidth = 1.15.dp,
         chromaticPrimaryAlpha = 0.68f,
@@ -345,6 +346,7 @@ fun Modifier.dsReadableFloatingBackground(
  * (boosting backdrop saturation while lifting pure-black shadows / preserving clean light mist)
  * before compositing the theme veil and a subtle 45-degree interior volume sheen.
  */
+@Composable
 internal fun Modifier.dsDrawFrostedBackdrop(
     backdrop: Backdrop,
     shape: Shape,
@@ -353,40 +355,54 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     isDark: Boolean,
     fallback: Color = Color.Transparent,
 ): Modifier {
-    val spec = dsFrostedOpticalSpec(isDark)
+    val spec = remember(isDark) { dsFrostedOpticalSpec(isDark) }
     val veilAlpha = (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
     val veil = tintColor.copy(alpha = veilAlpha)
-    val graphiteLift = if (spec.graphiteLiftAlpha > 0f) {
-        Color(0xFF202227).copy(alpha = spec.graphiteLiftAlpha)
-    } else {
-        null
+    val graphiteLift = remember(spec.graphiteLiftAlpha) {
+        if (spec.graphiteLiftAlpha > 0f) Color(0xFF202227).copy(alpha = spec.graphiteLiftAlpha) else null
     }
-    val sheenTop = Color.White.copy(alpha = spec.innerSheenTopAlpha)
-    val sheenBottom = Color.White.copy(alpha = spec.innerSheenBottomAlpha)
-    var cachedSheenW = -1f
-    var cachedSheenH = -1f
-    var cachedSheenBrush: Brush? = null
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        shadow = null,
-        innerShadow = null,
-        highlight = null,
-        effects = {
+    val sheenTop = remember(spec.innerSheenTopAlpha) { Color.White.copy(alpha = spec.innerSheenTopAlpha) }
+    val sheenBottom = remember(spec.innerSheenBottomAlpha) { Color.White.copy(alpha = spec.innerSheenBottomAlpha) }
+    val shapeLambda = remember(shape) { { shape } }
+    val effectsLambda = remember(blurRadius, spec) {
+        val b = spec.backdropBrightness
+        val c = spec.backdropContrast
+        val s = spec.backdropSaturation
+        val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
             if (size.width >= 1f && size.height >= 1f) {
-                blur(blurRadius.toPx().coerceAtLeast(0.5f))
+                // Compress contrast & apply subtle ambient saturation before Gaussian blur so
+                // blur() receives an active RenderEffect chain + full radius padding and never
+                // streaks edge pixels; cap sigma below Skia's aggressive >48px mipmap shimmer tier.
                 colorControls(
-                    brightness = spec.backdropBrightness,
-                    contrast = spec.backdropContrast,
-                    saturation = spec.backdropSaturation,
+                    brightness = b,
+                    contrast = c,
+                    saturation = s,
                 )
+                val sigmaPx = (blurRadius.toPx() * 0.72f).coerceIn(1f, 44f)
+                blur(sigmaPx)
             }
-        },
-        onDrawBehind = if (fallback.alpha > 0f) ({ drawRect(fallback) }) else null,
-        onDrawBackdrop = { drawBackdrop ->
+        }
+        block
+    }
+    val onDrawBehindLambda = remember(fallback) {
+        if (fallback.alpha > 0f) {
+            val block: DrawScope.() -> Unit = { drawRect(fallback) }
+            block
+        } else {
+            null
+        }
+    }
+    val onDrawBackdropLambda = remember {
+        val block: DrawScope.(DrawScope.() -> Unit) -> Unit = { drawBackdrop ->
             if (size.width > 0f && size.height > 0f) drawBackdrop()
-        },
-        onDrawSurface = {
+        }
+        block
+    }
+    val onDrawSurfaceLambda = remember(veil, graphiteLift, sheenTop, sheenBottom) {
+        var cachedSheenW = -1f
+        var cachedSheenH = -1f
+        var cachedSheenBrush: Brush? = null
+        val block: DrawScope.() -> Unit = {
             if (size.width > 0f && size.height > 0f) {
                 if (graphiteLift != null) {
                     drawRect(graphiteLift)
@@ -406,7 +422,19 @@ internal fun Modifier.dsDrawFrostedBackdrop(
                     }
                 drawRect(sheenBrush)
             }
-        },
+        }
+        block
+    }
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = shapeLambda,
+        shadow = null,
+        innerShadow = null,
+        highlight = null,
+        effects = effectsLambda,
+        onDrawBehind = onDrawBehindLambda,
+        onDrawBackdrop = onDrawBackdropLambda,
+        onDrawSurface = onDrawSurfaceLambda,
     )
 }
 
