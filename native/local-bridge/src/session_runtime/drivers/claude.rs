@@ -133,11 +133,11 @@ impl ClaudeDriver {
             return Err(DriverError::conflict("Claude session belongs to another runtime"));
         }
         let Some((runtime, generation)) = self.host().live_session_identity(&key.conversation_id).await else {
-            if ctx.team_dispatch { return Err(DriverError::conflict("Team Claude session is not live")); }
+            if ctx.owner_pinned() { return Err(DriverError::conflict("Pinned Claude session is not live")); }
             return Ok(None);
         };
-        if ctx.team_dispatch && ctx.team_generation != Some(generation) { return Err(DriverError::conflict("Team Claude generation changed")); }
-        let recover = recover && !ctx.team_dispatch;
+        if ctx.owner_pinned() && ctx.team_generation != Some(generation) { return Err(DriverError::conflict("Team Claude generation changed")); }
+        let recover = recover && !ctx.owner_pinned();
         let Some(runtime) = runtime else {
             if previous.is_some() { return Err(DriverError::conflict("Claude native runtime ownership unavailable")); }
             return Ok(Some(generation)); // Standalone remote/test owner is the actual fixed native host.

@@ -64,6 +64,7 @@ pub(super) async fn handle_dispatch(
     ctx.host_requests=None;
     let result = match req.action {
         DispatchAction::Send { input, params, attachments, timeout_ms } => {
+            if let Err(err)=runtime.ensure_no_voice_dispatch(&key,&ctx){return err_response(err);}
             // ACP's ordinary session API accepts executionId as an override.
             // Do not let it replace the execution just admitted for Team.
             if params.get("executionId").is_some_and(|id|

@@ -237,7 +237,7 @@ impl AgyDriver {
     }
 
     async fn ready_session_context(&self,ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<DriverContext,DriverError>{
-        if ctx.team_dispatch || params["generation"].as_u64().is_some() || !ctx.has_host_requests(){return Ok(ctx.clone());}
+        if ctx.owner_pinned() || params["generation"].as_u64().is_some() || !ctx.has_host_requests(){return Ok(ctx.clone());}
         match self.resolve_session_target(ctx,key,params,true).await {
             Ok(_)=>Ok(ctx.clone()),
             Err(e) if e.status==axum::http::StatusCode::SERVICE_UNAVAILABLE=>{
@@ -270,8 +270,8 @@ impl AgyDriver {
         &self, ctx: &DriverContext, key: &SessionKey, params: &Value, resuming: bool,
     ) -> Result<AgyHubTarget, DriverError> {
         let persisted = self.persisted_binding(key);
-        if ctx.team_dispatch && persisted.as_ref().map(|(_,generation)|*generation)!=ctx.team_generation { return Err(DriverError::conflict("Team AGY generation changed")); }
-        let resuming = resuming && !ctx.team_dispatch;
+        if ctx.owner_pinned() && persisted.as_ref().map(|(_,generation)|*generation)!=ctx.team_generation { return Err(DriverError::conflict("Team AGY generation changed")); }
+        let resuming = resuming && !ctx.owner_pinned();
         let discovered = self.session_configs.lock().unwrap_or_else(|e| e.into_inner())
             .get(key).and_then(|config| config.discovered_hub.clone());
         let Some((runtime, old_generation)) = persisted.or(discovered) else {

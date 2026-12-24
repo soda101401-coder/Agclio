@@ -110,6 +110,14 @@ object LocalVoiceServerManager {
     @Volatile private var installPending = false
     private var owned: OwnedServer? = null
 
+    suspend fun observedVoiceCapability(): LocalVoiceServerState = withContext(Dispatchers.IO) {
+        val current=_state.value
+        if(current.phase!=LocalVoiceServerPhase.RUNNING)return@withContext current
+        if(!lifecycle.tryLock())return@withContext current.copy(phase=LocalVoiceServerPhase.CHECKING)
+        try { val live=owned; if(live==null||!live.execution.process.isAlive||live.runtimeId!=current.runtimeId)current.copy(phase=LocalVoiceServerPhase.STOPPED) else current }
+        finally { lifecycle.unlock() }
+    }
+
     suspend fun check(context: Context): LocalVoiceServerState = withContext(Dispatchers.IO) {
         if (installPending) return@withContext _state.value
         val app = context.applicationContext

@@ -30,6 +30,7 @@ mod server_info;
 pub(crate) mod protocols;
 pub(crate) mod trajectory;
 mod session_runtime;
+mod voice_service;
 mod services;
 #[cfg(test)]
 mod tests;
@@ -176,6 +177,10 @@ fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    if args.as_slice() == ["voice-audio-v1"] {
+        voice_service::run_audio_worker().await?;
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("paseo-config") {
         match services::paseo_config::run(&args[1..]) {
             Ok(true) => return Ok(()),
@@ -730,7 +735,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
-        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1"]);
+        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1", "voice-service-v1"]);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }

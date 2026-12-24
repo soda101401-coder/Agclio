@@ -274,6 +274,24 @@ class AgclioSessionClient(
         }
     }
 
+    suspend fun voiceTurn(profile:String,transactionId:String,afterRevision:Long?,isCurrent:()->Boolean):Result<VoiceTurnStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url=(baseUrl()+"/api/v2/voice/turn").toHttpUrl().newBuilder().addQueryParameter("profile",profile).addQueryParameter("transactionId",transactionId).apply{afterRevision?.let{addQueryParameter("afterRevision",it.toString())}}.build()
+            val req=Request.Builder().url(url).get().applyHeaders(profile,emptyMap()).build()
+            val value=SessionRuntimeJson.decodeFromJsonElement<VoiceTurnStatus>(executeJson(req,isCurrent))
+            check(isCurrent()){ "Voice turn route changed" };value
+        }.onFailure{if(it is CancellationException)throw it}
+    }
+
+    suspend fun finishVoiceTurn(profile:String,transactionId:String,cancel:Boolean,isCurrent:()->Boolean):Result<Unit> = withContext(Dispatchers.IO){
+        runCatching {
+            val body=buildJsonObject{put("profile",profile);put("transactionId",transactionId)}
+            val req=Request.Builder().url(baseUrl()+"/api/v2/voice/turn/"+(if(cancel)"cancel" else "release"))
+                .applyHeaders(profile,emptyMap()).post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeJson(req,isCurrent);Unit
+        }.onFailure{if(it is CancellationException)throw it}
+    }
+
     suspend fun cancelTurn(
         key: SessionKey,
         extraHeaders: Map<String, String> = emptyMap(),

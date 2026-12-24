@@ -374,6 +374,7 @@ class VoiceReadAloudController(
                     TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
             }
         }.getOrNull()
+        VoiceDeviceObservation.systemTtsOfflineAvailable(offlineVoice != null)
         if (offlineVoice != null) {
             engine.setVoice(offlineVoice)
         } else {

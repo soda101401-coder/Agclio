@@ -370,6 +370,12 @@ fn build_prompt_blocks(input: &Value, attachments: &[SessionAttachment]) -> Resu
 }
 
 impl ProviderDriver for AcpDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();let execution=self.store.inspect_snapshot(key,|s|s.native_ext["executionId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("ACP voice execution unavailable"))?;
+        if pinned.instance_id.as_deref().is_some_and(|id|id!=execution)||params["executionId"].as_str().is_some_and(|id|id!=execution){return Err(DriverError::conflict("ACP voice execution changed"));}
+        let runtime=self.store.inspect_snapshot(key,|s|s.native_ext["runtimeId"].as_str().map(str::to_owned)).flatten();if pinned.runtime_id.as_ref().zip(runtime.as_ref()).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("ACP voice runtime changed"));}pinned.instance_id=Some(execution);pinned.runtime_id=runtime.or(pinned.runtime_id);self.verify_dispatch_owner(&pinned,key)?;pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn id(&self) -> ProviderId {
         ProviderId::Acp
     }
@@ -670,7 +676,7 @@ impl ProviderDriver for AcpDriver {
         &'a self, ctx: &'a DriverContext, key: &'a SessionKey, input: Value,
         attachments: Vec<SessionAttachment>, params: Value, timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(self.run_prompt(ctx, key, input, attachments, params, timeout_ms, None))
+        Box::pin(self.run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None))
     }
 
     fn submit_turn<'a>(
@@ -1192,27 +1198,30 @@ impl ProviderDriver for AcpDriver {
 /// Covers message/thought chunks, tool_call/tool_call_update, plan, available_commands_update,
 /// current_mode_update, session_info_update, config_option_update, and permission_request.
 pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update: &Value) {
-    let msg_id = update["messageId"].as_str().filter(|s| !s.is_empty()).unwrap_or("acp-live").to_owned();
+    project_acp_update_turn(store,key,update,None)
+}
+pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update:&Value,turn:Option<&str>){
+    let msg_id=update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-live-{id}")).unwrap_or_else(||"acp-live".into()));
     match update["sessionUpdate"].as_str() {
         Some("agent_message_chunk") => {
             if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(key, SessionDelta::MessageAppend {
-                    message_id: msg_id, role: "assistant".to_owned(), turn_id: None, delta: delta.to_owned(),
+                    message_id: msg_id, role: "assistant".to_owned(), turn_id: turn.map(str::to_owned), delta: delta.to_owned(),
                 });
             }
         }
         Some("user_message_chunk") => {
             if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(key, SessionDelta::MessageAppend {
-                    message_id: update["messageId"].as_str().unwrap_or("acp-user").to_owned(),
-                    role: "user".to_owned(), turn_id: None, delta: delta.to_owned(),
+                    message_id: update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-user-{id}")).unwrap_or_else(||"acp-user".into())),
+                    role: "user".to_owned(), turn_id: turn.map(str::to_owned), delta: delta.to_owned(),
                 });
             }
         }
         Some("agent_thought_chunk") => {
             if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(key, SessionDelta::ThoughtAppend {
-                    message_id: msg_id, turn_id: None, delta: delta.to_owned(),
+                    message_id: msg_id, turn_id: turn.map(str::to_owned), delta: delta.to_owned(),
                 });
             }
         }
@@ -1239,7 +1248,7 @@ pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update:
                 .unwrap_or_default();
             store.apply_delta(key, SessionDelta::ToolRecordUpsert {
                 message_id: msg_id,
-                turn_id: None,
+                turn_id: turn.map(str::to_owned),
                 tool: crate::session_runtime::types::ToolRecord {
                     id: tool_id.to_owned(),
                     kind,

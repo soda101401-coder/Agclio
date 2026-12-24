@@ -112,11 +112,13 @@ pub struct DriverContext {
     pub(crate) host_requests: Option<super::host_requests::HostRequests>,
     // Private Team admission scope. Never inferred from ordinary public requests.
     pub(crate) team_dispatch: bool,
+    pub(crate) voice_pinned: bool,
     pub(crate) team_generation: Option<u64>,
 }
 
 impl DriverContext {
     pub fn has_host_requests(&self)->bool{self.host_requests.is_some()}
+    pub(crate) fn owner_pinned(&self)->bool{self.team_dispatch||self.voice_pinned}
     pub async fn request_host(&self,request:super::host_requests::HostRequest)->Result<Value,DriverError>{
         if request.profile!=self.profile || self.runtime_id.as_deref().is_some_and(|id| request.runtime_id.as_deref()!=Some(id)){return Err(DriverError::conflict("Host capability scope changed"));}
         self.host_requests.as_ref().ok_or_else(||DriverError::unavailable("Platform host capability unavailable"))?.request(request).await
@@ -141,6 +143,10 @@ pub trait ProviderDriver: Send + Sync {
         Box::pin(async move { self.verify_dispatch_owner(ctx,key)?; Ok(ctx.clone()) })
     }
 
+    /// Pin the original live owner for a voice dispatch; same native admission authority as Team.
+    fn pin_voice_owner<'a>(&'a self, ctx:&'a DriverContext,key:&'a SessionKey,_params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        self.pin_dispatch_owner(ctx,key)
+    }
     fn capabilities(&self) -> super::types::ProviderCapabilities {
         super::types::ProviderCapabilities::minimal(self.id())
     }

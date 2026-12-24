@@ -22,7 +22,7 @@ impl Drop for PendingGuard {fn drop(&mut self){let mut q=self.broker.inner.state
 struct Receipt {request_id:u64, success:bool, #[serde(default)] result:Value, error:Option<String>}
 impl HostRequests {
  pub fn new(secret:String)->std::io::Result<Self>{if secret.len()!=64 || !secret.bytes().all(|b|b.is_ascii_hexdigit()){return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Invalid host control credential"))}Ok(Self{inner:Arc::new(Inner{secret,seq:AtomicU64::new(1),state:Mutex::new(Queue::default()),notify:Notify::new()})})}
- fn authorized(&self,headers:&HeaderMap)->bool{let Some(token)=headers.get(HOST_HEADER).map(|v|v.as_bytes())else{return false};let expected=self.inner.secret.as_bytes();token.len()==expected.len() && token.iter().zip(expected).fold(0u8,|acc,(a,b)|acc|(a^b))==0}
+ pub(crate) fn authorized(&self,headers:&HeaderMap)->bool{let Some(token)=headers.get(HOST_HEADER).map(|v|v.as_bytes())else{return false};let expected=self.inner.secret.as_bytes();token.len()==expected.len() && token.iter().zip(expected).fold(0u8,|acc,(a,b)|acc|(a^b))==0}
  pub async fn request(&self,request:HostRequest)->Result<Value,DriverError>{
    if !valid_profile(&request.profile)||request.conversation_id.as_deref().is_some_and(|id|!valid_conversation_id(id))||request.runtime_id.as_deref().is_some_and(|id|id.is_empty()||id.trim()!=id||id.chars().any(char::is_control)) {return Err(DriverError::bad_request("Invalid host capability scope"));}
    if !request.intent.is_object(){return Err(DriverError::bad_request("Host capability intent must be structured"));}

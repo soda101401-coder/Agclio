@@ -109,10 +109,11 @@ impl DshDriver {
             return Err(DriverError::conflict("DSH session belongs to another owner"));
         }
         let owner = session_owner(&self.store, key);
-        if ctx.team_dispatch && !matches!(&owner,Some(EndpointOwner::Hosted{runtime_id,generation}) if ctx.runtime_id.as_deref()==Some(runtime_id.as_str()) && ctx.instance_id.as_deref()==Some(generation.as_str())){return Err(DriverError::conflict("DSH Team native owner changed"));}
+        if (ctx.team_dispatch || (ctx.voice_pinned && matches!(&owner,Some(EndpointOwner::Hosted{..})))) && !matches!(&owner,Some(EndpointOwner::Hosted{runtime_id,generation}) if ctx.runtime_id.as_deref()==Some(runtime_id.as_str()) && ctx.instance_id.as_deref()==Some(generation.as_str())){return Err(DriverError::conflict("DSH Team native owner changed"));}
         if owner.is_none() && !resuming {
             return Err(DriverError::conflict("Open the DSH session before sending a command"));
         }
+        let resuming=resuming&&!ctx.voice_pinned;
         let ep = self.resolve_target(ctx, params.unwrap_or(&Value::Null), owner.as_ref()).await?;
         if !resuming && owner.as_ref() != Some(&ep.owner) {
             return Err(DriverError::conflict("DSH daemon changed; reopen the session"));

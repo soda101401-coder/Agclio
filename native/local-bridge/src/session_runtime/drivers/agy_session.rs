@@ -3,6 +3,19 @@
 use super::*;
 
 impl ProviderDriver for AgyDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();
+        if pinned.team_generation.is_none(){
+            pinned=self.ready_session_context(&pinned,key,params).await?;
+            if let Some((runtime,old))=self.persisted_binding(key){
+                let target=self.resolve_session_target(&pinned,key,params,true).await?;
+                if target.runtime_binding.as_ref().is_some_and(|(_,g)|*g!=old){self.resume_session(&pinned,key,json!({"runtimeId":runtime})).await?;}
+            }
+            pinned.team_generation=self.persisted_binding(key).map(|(_,g)|g);
+        }
+        pinned=self.pin_dispatch_owner(&pinned,key).await?;pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
         Box::pin(async move {
             if key.profile!=ctx.profile || key.provider!=ProviderId::Agy || self.persisted_binding(key).is_none(){return Err(DriverError::conflict("Team AGY session is not published"));}
@@ -277,7 +290,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let scoped=self.ready_session_context(ctx,key,&params).await?;let ctx=&scoped;
-            if !ctx.team_dispatch { if let Some((runtime, generation)) = self.persisted_binding(key) {
+            if !ctx.owner_pinned() { if let Some((runtime, generation)) = self.persisted_binding(key) {
                 if params["generation"].is_null() && params["runtimeId"].as_str().is_none_or(|requested| requested == runtime) {
                     let binding = json!({ "runtimeId": runtime });
                     let target = self.resolve_session_target(ctx, key, &binding, true).await?;

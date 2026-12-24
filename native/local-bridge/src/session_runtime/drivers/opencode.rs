@@ -258,13 +258,37 @@ impl OpenCodeDriver {
                 project_opencode_sse_event(&store,&profile,event);
                 if let Some((key,owner))=owned.as_ref(){
                     let Some(runtime)=owner.runtime_id.as_deref() else{return};
-                    let (kind,status)=match event["type"].as_str(){Some("session.execution.succeeded")=>("completed","COMPLETED"),Some("session.execution.failed")=>("failed","FAILED"),Some("session.execution.interrupted")=>("cancelled","CANCELLED"),_=>return};
                     let Some(event_id)=event["id"].as_str().filter(|id|!id.is_empty()) else{return};
                     let Some(seq)=event["durable"]["seq"].as_u64() else{return};
                     if event["durable"]["aggregateID"].as_str()!=Some(key.conversation_id.as_str()){return}
-                    let Some(counter)=store.inspect_snapshot(key,|s|{let last=&s.native_ext["openCodeTerminal"];if last["generation"]==owner.generation.as_str()&&last["seq"].as_u64().is_some_and(|old|seq<=old){None}else{Some(last["counter"].as_u64().unwrap_or(0).saturating_add(1))}}).flatten() else{return};
-                    let receipt=json!({"turnId":event_id,"status":status,"summary":null,"runtimeId":runtime,"generation":owner.generation});
-                    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeTerminal":{"kind":kind,"counter":counter,"executionId":event_id,"generation":owner.generation,"seq":seq},"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|s.native_ext["openCodeRuntimeId"].as_str()==Some(runtime)&&owners.lock().unwrap().get(key).is_some_and(|o|o.generation==owner.generation&&o.runtime_id==owner.runtime_id)&&!(s.native_ext["openCodeTerminal"]["generation"]==owner.generation.as_str()&&s.native_ext["openCodeTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
+                    let owns=|s:&SessionSnapshot|s.native_ext["openCodeRuntimeId"].as_str()==Some(runtime)&&owners.lock().unwrap().get(key).is_some_and(|o|o.generation==owner.generation&&o.runtime_id==owner.runtime_id);
+                    let props=event.get("data").or_else(||event.get("properties")).unwrap_or(event);
+                    let kind=event["type"].as_str().unwrap_or("");
+                    if matches!(kind,"session.execution.started"|"session.inbox.delivered"|"session.step.started"){
+                        if let Some(snapshot)=store.snapshot(key).filter(&owns){
+                            let prior=&snapshot.native_ext["openCodeVoiceScope"];
+                            let mut cycle=if kind=="session.execution.started"{json!({"generation":owner.generation,"seq":seq,"executionId":event_id,"prompts":[],"assistants":[]})}else if prior["generation"]==owner.generation.as_str()&&prior["seq"].as_u64().is_some_and(|old|seq>old)&&prior["executionId"].is_string(){prior.clone()}else{Value::Null};
+                            if cycle.is_object()&&(kind!="session.execution.started"||prior["generation"]!=owner.generation.as_str()||prior["seq"].as_u64().is_none_or(|old|seq>old)){
+                                let (field,id)=if kind=="session.inbox.delivered"{("prompts",props["inboxID"].as_str())}else{("assistants",props["assistantMessageID"].as_str())};
+                                if let Some(id)=id.filter(|s|!s.is_empty()){if let Some(rows)=cycle[field].as_array_mut(){if !rows.iter().any(|v|v.as_str()==Some(id)){rows.push(json!(id));}}}
+                                cycle["seq"]=json!(seq);
+                                let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeVoiceScope":cycle})},|s|s.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==*prior));
+                            }
+                        }
+                        return;
+                    }
+                    let (kind,status)=match kind{"session.execution.succeeded"=>("completed","COMPLETED"),"session.execution.failed"=>("failed","FAILED"),"session.execution.interrupted"=>("cancelled","CANCELLED"),_=>return};
+                    let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
+                    let last=&snapshot.native_ext["openCodeTerminal"];if last["generation"]==owner.generation.as_str()&&last["seq"].as_u64().is_some_and(|old|seq<=old){return;}
+                    let counter=last["counter"].as_u64().unwrap_or(0).saturating_add(1);
+                    let cycle=&snapshot.native_ext["openCodeVoiceScope"];
+                    let (prompt_id,summary)=if cycle["generation"]==owner.generation.as_str()&&cycle["seq"].as_u64().is_some_and(|old|old<seq)&&cycle["prompts"].as_array().is_some_and(|a|a.len()==1){
+                        let ids=cycle["assistants"].as_array();
+                        let text=snapshot.messages.iter().filter(|m|m.role=="assistant"&&ids.is_some_and(|a|a.iter().any(|v|v.as_str()==Some(m.id.as_str())))).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");
+                        (cycle["prompts"][0].as_str(),Some(text))
+                    }else{(None,None)};
+                    let receipt=json!({"turnId":event_id,"status":status,"summary":summary,"runtimeId":runtime,"generation":owner.generation,"voicePromptId":prompt_id,"voiceExecutionId":cycle["executionId"]});
+                    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeTerminal":{"kind":kind,"counter":counter,"executionId":event_id,"generation":owner.generation,"seq":seq},"openCodeVoiceScope":Value::Null,"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==*cycle&&!(s.native_ext["openCodeTerminal"]["generation"]==owner.generation.as_str()&&s.native_ext["openCodeTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
                 }
             };
             let url = format!("http://127.0.0.1:{port}/api/event");

@@ -203,6 +203,14 @@ fn settings(data: &Value, provider: &str) -> PaseoAgentSettings {
 }
 
 impl ProviderDriver for PaseoDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();let conn=self.connection(&pinned,Some(key)).await?;
+        let proof=serde_json::to_value(&conn.owner).map_err(|e|DriverError::internal(e.to_string()))?;
+        let execution=proof["executionId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::conflict("Paseo voice owner unavailable"))?;
+        if pinned.runtime_id.as_deref().is_some_and(|id|id!=conn.owner.runtime_id)||pinned.instance_id.as_deref().is_some_and(|id|id!=execution&&id!=conn.owner.runtime_id){return Err(DriverError::conflict("Paseo voice execution changed"));}
+        pinned.runtime_id=Some(conn.owner.runtime_id.clone());pinned.instance_id=Some(execution.to_owned());pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn id(&self) -> ProviderId {
         ProviderId::Paseo
     }
@@ -742,7 +750,7 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
                 store.apply_delta(
                     key,
                     SessionDelta::NativeExtPatched {
-                        patch: json!({ "lastSettledTurnId": settled }),
+                        patch: json!({ "lastSettledTurnId": settled,"paseoTerminal":{"turnId":settled,"status":event["type"]} }),
                     },
                 );
             }

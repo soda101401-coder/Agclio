@@ -30,7 +30,7 @@ impl ClaudeDriver {
     // The Android supervisor owns actual launch paths and credentials. The driver owns
     // when to prepare a native session, with persisted logical owner and semantic intent.
     async fn ready_local_session(&self, ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<(),DriverError>{
-        if ctx.team_dispatch || !ctx.has_host_requests() || !matches!(&self.source,ClaudeSource::Local{..}){return Ok(());}
+        if ctx.owner_pinned() || !ctx.has_host_requests() || !matches!(&self.source,ClaudeSource::Local{..}){return Ok(());}
         if ctx.profile!=key.profile{return Err(DriverError::conflict("Claude storage profile changed"));}
         let snap=self.store.snapshot(key).ok_or_else(||DriverError::conflict("Open the Claude session before sending"))?;
         let owner=snap.canonical_meta.runtime_id.as_deref();
@@ -147,6 +147,16 @@ impl ClaudeDriver {
 }
 
 impl ProviderDriver for ClaudeDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();
+        if pinned.team_generation.is_none(){
+            self.ready_local_session(&pinned,key,params).await?;self.ensure_remote_prepared(&key.conversation_id,params).await?;
+            pinned.team_generation=self.confirm_runtime_owner(&pinned,key,true).await?;
+        }
+        pinned=self.pin_dispatch_owner(&pinned,key).await?;
+        pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
         Box::pin(async move {
             if key.profile!=ctx.profile || key.provider!=ProviderId::Claude || self.store.snapshot(key).is_none(){return Err(DriverError::conflict("Team Claude session is not published"));}
@@ -530,8 +540,8 @@ impl ProviderDriver for ClaudeDriver {
             let queue_text = input.as_str().map(str::to_owned);
             let frame = build_user_turn_frame(&msg_uuid, input, &attachments, &params, recalled)?;
 
-            if !ctx.team_dispatch { self.ready_local_session(ctx,key,&params).await?;self.ensure_remote_prepared(&key.conversation_id, &params).await?; }
-            let generation = self.confirm_runtime_owner(ctx, key, !ctx.team_dispatch).await?;
+            if !ctx.owner_pinned() { self.ready_local_session(ctx,key,&params).await?;self.ensure_remote_prepared(&key.conversation_id, &params).await?; }
+            let generation = self.confirm_runtime_owner(ctx, key, !ctx.owner_pinned()).await?;
             let was_running = self
                 .store
                 .snapshot(key)

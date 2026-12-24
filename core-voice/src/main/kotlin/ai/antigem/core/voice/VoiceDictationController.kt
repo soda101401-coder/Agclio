@@ -851,7 +851,8 @@ class VoiceDictationController(
                                 model = fallback.model,
                                 wavBytes = wav,
                                 language = fallback.language,
-                                prompt = fallback.promptHint
+                                prompt = fallback.promptHint,
+                                slot = fallback.apiKeySlot
                             ).also { if (it.isFailure) agyFallbackNeedsSetup = true }
                         } else {
                             agyFallbackNeedsSetup = true
@@ -869,7 +870,8 @@ class VoiceDictationController(
                         model = config.model,
                         wavBytes = wav,
                         language = config.language,
-                        prompt = config.promptHint
+                        prompt = config.promptHint,
+                        slot = config.apiKeySlot
                     )
                 }
             }

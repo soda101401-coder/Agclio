@@ -218,6 +218,12 @@ object RustLocalBridge {
             call("/api/local/session-host/receipt", JSONObject().put("requestId", id).put("success", success)
                 .put("result", result ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL), 10, hostControlHeaders()).optBoolean("accepted")
 
+        internal fun bindVoiceEndpoint(profile:String,slot:String,leaseId:String,endpoint:JSONObject?):JSONObject =
+            call("/api/v2/voice/configure",JSONObject().put("slot",slot).put("leaseId",leaseId).put("endpoint",endpoint?:JSONObject.NULL),
+                timeoutSeconds=8,headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+
+        internal fun publishVoiceDevice(profile:String,body:JSONObject):JSONObject = call("/api/v2/voice/device",body,8,hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+
         private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))
 
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,

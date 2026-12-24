@@ -107,6 +107,20 @@ impl CodexDriver {
 }
 
 impl ProviderDriver for CodexDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();
+        if matches!(&self.source,CodexSource::Hosted(_)) && pinned.codex_generation.is_none(){
+            pinned=self.ready_session_context(&pinned,key).await?;
+            let previous=self.store.inspect_snapshot(key,|s|s.native_ext["codexOwner"]["generation"].as_u64()).flatten();
+            if pinned.codex_generation!=previous{self.resume_session(&pinned,key,json!({})).await?;}
+        }
+        let live=self.resolve_codex(&pinned)?;
+        if pinned.codex_generation.is_some_and(|g|g!=live.generation()){return Err(DriverError::conflict("Codex voice generation changed"));}
+        pinned.codex_generation=Some(live.generation());
+        pinned=self.pin_dispatch_owner(&pinned,key).await?;
+        pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
         Box::pin(async move {
             if key.profile!=ctx.profile || key.provider!=ProviderId::Codex || self.store.snapshot(key).is_none(){return Err(DriverError::conflict("Team Codex session is not published"));}
@@ -476,7 +490,7 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             // Team dispatch is generation-pinned; ordinary UI may prove replacement by native resume.
-            if !ctx.team_dispatch && matches!(&self.source, CodexSource::Hosted(_)) {
+            if !ctx.owner_pinned() && matches!(&self.source, CodexSource::Hosted(_)) {
                 let live = self.ready_session_context(ctx,key).await?;
                 let previous = self.store.inspect_snapshot(key, |s| s.native_ext["codexOwner"]["generation"].as_u64()).flatten();
                 if live.codex_generation != previous { self.resume_session(&live, key, json!({})).await?; }

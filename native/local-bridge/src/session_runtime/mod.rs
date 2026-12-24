@@ -12,6 +12,7 @@ pub mod store;
 pub mod stream;
 pub mod sync;
 pub mod types;
+pub(crate) mod voice_turns;
 
 #[cfg(test)]
 mod tests;
@@ -138,6 +139,7 @@ pub struct SessionRuntime {
     host_requests: Option<host_requests::HostRequests>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
+    voice: crate::voice_service::VoiceService,
 }
 
 impl Default for SessionRuntime {
@@ -184,6 +186,7 @@ impl SessionRuntime {
         self.shutdown.as_ref().is_some_and(|rx| *rx.borrow())
     }
 
+    pub(crate) fn ensure_no_voice_dispatch(&self,key:&SessionKey,ctx:&DriverContext)->Result<(),DriverError>{self.voice.turns.admit_send(&self.store,key,None,ctx)}
     pub(crate) fn session_lock_shard(&self, key: &SessionKey) -> usize {
         let mut hasher = DefaultHasher::new();
         key.hash(&mut hasher);
@@ -264,6 +267,9 @@ impl SessionRuntime {
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route("/api/v2/voice/turn", get(voice_turns::get_turn))
+            .route("/api/v2/voice/turn/cancel", post(voice_turns::cancel_turn))
+            .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))
             .route("/api/v2/resources", get(get_resources))
             .route("/api/v2/sessions/screen", get(get_screen_view))
             .route(
@@ -284,7 +290,8 @@ impl SessionRuntime {
                     }),
             )
             .merge(auth.routes())
-            .merge(crate::services::shared_mcp::routes(self.host_requests.clone()));
+            .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
+            .merge(self.voice.routes(self.host_requests.clone()));
         if let Some(broker)=self.host_requests.as_ref(){routes.merge(broker.routes())}else{routes}
     }
 }
@@ -339,6 +346,7 @@ impl SessionRuntimeBuilder {
             host_requests: self.host_requests,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
+            voice: crate::voice_service::VoiceService::default(),
         }
     }
 }
@@ -369,6 +377,7 @@ pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<Stri
         runtime_id: None,
         host_requests: None,
         team_dispatch: false,
+        voice_pinned: false,
         team_generation: None,
     })
 }
@@ -894,6 +903,9 @@ async fn dispatch_command(
     }
     match command {
         SessionCommand::Create { provider, mut params } => {
+            let voice_txn=match voice_turns::take_voice(&mut params){Ok(v)=>v,Err(e)=>return err_response(e)};
+            if voice_txn.is_some()&&provider!=ProviderId::Paseo{return err_response(DriverError::bad_request("Only an initial prompt create can carry a voice turn"));}
+            if let Some(id)=voice_txn.as_deref(){params["clientMessageId"]=json!(id);}
             let driver = match runtime.driver(provider) {
                 Ok(d) => d,
                 Err(e) => return err_response(e),
@@ -902,11 +914,20 @@ async fn dispatch_command(
             let key=SessionKey{profile:ctx.profile.clone(),provider,conversation_id:"pending-create".into()};
             let attachments:Vec<types::SessionAttachment>=if provider==ProviderId::Paseo { match params.get("attachments").cloned().map(serde_json::from_value).transpose(){Ok(v)=>v.unwrap_or_default(),Err(_)=>return err_response(DriverError::bad_request("Invalid attachments"))} }else{Vec::new()};
             let resource=match resources::stage_native(home,&key,None,&attachments,&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
+            if let Err(e)=runtime.voice.turns.admit_create(&ctx,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(e);}
+            if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before create"));}
             match driver.create_session(&ctx, params).await {
                 Ok(snapshot) => {let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
+                    if let Some(id)=voice_txn.as_deref(){
+                       let _guard=runtime.lock_session(&snapshot.key).await;
+                       match driver.pin_voice_owner(&ctx,&snapshot.key,&serde_json::Value::Null).await{
+                         Ok(pinned)=>{runtime.voice.turns.bind_created(&snapshot,id,&pinned);if runtime.voice.turns.accept(&runtime.store,Some(id),&snapshot.key,&serde_json::Value::Null){runtime.voice.turns.cancel_exact(&runtime,&snapshot.key,id).await;}},
+                         Err(e)=>runtime.voice.turns.fail(&ctx.profile,Some(id),e.message),
+                       }
+                    }
                     Json(json!({ "success": true, "snapshot": snapshot,"resourcesPending":!committed })).into_response()
                 }
-                Err(e) => {resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
+                Err(e) => {runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
             }
         }
         SessionCommand::Resume {
@@ -964,8 +985,11 @@ async fn dispatch_command(
                     .into_response();
                 }
             }
-            // Optional Rust-owned lexical memory recall when requested or enabled on params.
+            // Application voice receipt binds to the exact existing native send.
             let mut params = params;
+            let voice_txn=match voice_turns::take_voice(&mut params){Ok(v)=>v,Err(e)=>return err_response(e)};
+            if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return err_response(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
+            // Optional Rust-owned lexical memory recall when requested or enabled on params.
             if txn_id.is_some() || delivery_mode.is_some() {
                 if params.is_null() {
                     params = json!({});
@@ -1001,9 +1025,13 @@ async fn dispatch_command(
                     }
                 }
             }
+            let ctx=if voice_txn.is_some(){match driver.pin_voice_owner(&ctx,&key,&params).await{Ok(v)=>v,Err(e)=>return err_response(e)}}else{ctx};
+            if provider==ProviderId::Paseo{if let Some(id)=voice_txn.as_deref(){params["messageId"]=json!(id);}}
             let home=runtime.store.sync().map(|s|s.home_dir());
             let resource_snapshot=runtime.store.snapshot(&key);
             let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
+            if let Err(e)=runtime.voice.turns.admit_send(&runtime.store,&key,voice_txn.as_deref(),&ctx){resources::abort_native(home,resource,true).await;return err_response(e);}
+            if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before send"));}
             match driver
                 .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
@@ -1011,10 +1039,11 @@ async fn dispatch_command(
                 Ok(result) => {
                     let after=runtime.store.snapshot(&key);
                     let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
+                    if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(&runtime,&key,id).await;}}
                     if let Some(id) = txn_id {runtime.record_txn(&key,id,result.clone());}
                     Json(json!({ "success": true, "result": result,"resourcesPending":!committed })).into_response()
                 }
-                Err(e)=>{resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
+                Err(e)=>{runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
             }
         }
         SessionCommand::Cancel {

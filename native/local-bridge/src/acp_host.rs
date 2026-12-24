@@ -282,7 +282,8 @@ impl Host {
                 if !self.register_session_route(profile, session_id, execution_id) { return false; }
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
-                    crate::session_runtime::drivers::acp::project_acp_update(&store, &key, &params["update"]);
+                    let turn=store.inspect_snapshot(&key,|s|if s.native_ext["executionId"].as_str()==Some(execution_id){s.run_state.active_turn_id.clone().filter(|id|id.starts_with("acp-prompt-"))}else{None}).flatten();
+                    crate::session_runtime::drivers::acp::project_acp_update_turn(&store, &key, &params["update"],turn.as_deref());
                 }
             }
             AcpInboundFrame::Notification { method, raw }

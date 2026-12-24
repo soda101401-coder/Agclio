@@ -10,9 +10,11 @@ internal fun ChatViewModel.sendCascadedVoiceTurn(
     content: String,
     directive: String?,
     dot: TeamDotConfig?,
+    transactionId:String?=null,
+    onBound:(String)->Unit={},
 ): Boolean = sendMessageImpl(
     content = content,
-    voiceTurn = PhoneCallTurn(directive),
+    voiceTurn = PhoneCallTurn(directive,transactionId,onBound),
     contextMode = if (dot == null) ChatViewModel.ChatContextMode.STANDARD else ChatViewModel.ChatContextMode.DOT_IM,
     dotSystemContext = dot?.let {
         buildDotSoloSystemContext(

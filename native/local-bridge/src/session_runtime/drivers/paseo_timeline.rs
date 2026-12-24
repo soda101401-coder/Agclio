@@ -27,6 +27,12 @@ pub(super) fn project_timeline_row(
     }
 }
 
+fn native_timeline_item(wrapper:&Value)->Value{
+ let mut item=wrapper.get("item").unwrap_or(wrapper).clone();
+ if let Some(turn)=wrapper["turnId"].as_str().filter(|s|!s.is_empty()){if let Some(o)=item.as_object_mut(){o.insert("turnId".into(),json!(turn));}}
+ if wrapper["rejected"]==true{if let Some(o)=item.as_object_mut(){o.insert("rejected".into(),json!(true));}}
+ item
+}
 fn timeline_delta(item: &Value, seq: Option<u64>) -> Option<SessionDelta> {
     let mut item = item.clone();
     let fields = item.as_object_mut()?;
@@ -70,7 +76,7 @@ fn event_delta(ev: &Value) -> Option<SessionDelta> {
                 "assistant"
             };
             let mut meta = ev["meta"].as_object().cloned().unwrap_or_default();
-            for field in ["attachments", "clientMessageId", "timestamp"] {
+            for field in ["attachments", "clientMessageId", "timestamp", "rejected"] {
                 if let Some(value) = ev.get(field) {
                     meta.insert(field.into(), value.clone());
                 }
@@ -82,7 +88,7 @@ fn event_delta(ev: &Value) -> Option<SessionDelta> {
                     text: ev["text"].as_str().unwrap_or("").to_owned(),
                     thought: None,
                     tool_calls: Vec::new(),
-                    turn_id: None,
+                    turn_id: ev["turnId"].as_str().map(str::to_owned),
                     streaming: false,
                     meta: Value::Object(meta),
                     updated_at_ms: now_ms(),
@@ -210,7 +216,7 @@ impl TimelineSync {
                 (Some(epoch), Some(seq)) if state.pending.len() < 512 => {
                     state
                         .pending
-                        .push((epoch.to_owned(), seq, event["item"].clone()));
+                        .push((epoch.to_owned(), seq, native_timeline_item(event)));
                 }
                 _ => {
                     // An unpositioned row or buffer overflow needs a newer authoritative read.
@@ -230,7 +236,7 @@ impl TimelineSync {
         if seq.is_some() {
             state.seq = seq;
         }
-        project_timeline_row(store, key, &event["item"], seq);
+        project_timeline_row(store, key, &native_timeline_item(event), seq);
         true
     }
 
@@ -339,8 +345,8 @@ async fn refresh_inner(
         if reply["hasOlder"] != true {
             let mut projection = SessionSnapshot::empty(key.clone());
             for entry in pages.iter().rev().flatten() {
-                let item = entry.get("item").unwrap_or(entry);
-                append_history(&mut projection, item, entry["seqStart"].as_u64());
+                let item=native_timeline_item(entry);
+                append_history(&mut projection, &item, entry["seqStart"].as_u64());
             }
             let mut state = conn.timeline.state.lock().unwrap();
             if state.closed || state.observed != observed {

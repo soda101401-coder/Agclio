@@ -1,6 +1,28 @@
 use super::*;
 
 impl ProviderDriver for DshDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=ctx.clone();
+        let original=session_owner(&self.store,key).ok_or_else(||DriverError::conflict("DSH voice owner unavailable"))?;
+        let retained=if !ctx.voice_pinned {
+            match &original{
+              EndpointOwner::Hosted{runtime_id,generation} if ctx.instance_id.as_deref().is_none_or(|id|id==runtime_id)=>self.resolve_session_endpoint(ctx,key,Some(params),true).await?.owner,
+              _=>original,
+            }
+        }else{original};
+        match &retained{
+          EndpointOwner::Hosted{runtime_id,generation}=>{
+            if pinned.instance_id.as_deref().is_some_and(|id|id!=generation&&id!=runtime_id)||pinned.runtime_id.as_deref().is_some_and(|id|id!=runtime_id){return Err(DriverError::conflict("DSH voice generation changed"));}
+            pinned.runtime_id=Some(runtime_id.clone());pinned.instance_id=Some(generation.clone());
+            pinned=self.pin_dispatch_owner(&pinned,key).await?;
+          }
+          EndpointOwner::Direct{generation,..}=>{
+            if pinned.instance_id.as_deref().is_some_and(|id|id!=generation){return Err(DriverError::conflict("DSH voice endpoint changed"));}
+            pinned.instance_id=Some(generation.clone());pinned.host_requests=None;self.resolve_session_endpoint(&pinned,key,None,false).await?;
+          }
+        }pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn id(&self) -> ProviderId {
         ProviderId::Dsh
     }

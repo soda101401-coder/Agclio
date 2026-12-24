@@ -19,13 +19,15 @@ impl AcpDriver {
     ) -> Result<Value, DriverError> {
         if params["steer"] == true {
             return self
-                .run_prompt(ctx, key, input, attachments, params, timeout_ms, None)
+                .run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None)
                 .await;
         }
         let driver = self.clone();
         let ctx = ctx.clone();
         let key = key.clone();
         let (written, mut receipt) = oneshot::channel();
+        let turn_id = format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed));
+        let admitted_id=turn_id.clone();
         let mut turn = tokio::spawn(async move {
             driver
                 .run_prompt(
@@ -35,13 +37,13 @@ impl AcpDriver {
                     attachments,
                     params,
                     timeout_ms,
-                    Some(written),
+                    Some(written), Some(admitted_id),
                 )
                 .await
         });
         tokio::select! {
             biased;
-            Ok(()) = &mut receipt => Ok(json!({"written": true})),
+            Ok(()) = &mut receipt => Ok(json!({"written": true,"turnId":turn_id})),
             result = &mut turn => result.map_err(|err| DriverError::internal(err.to_string()))?,
         }
     }
@@ -55,6 +57,7 @@ impl AcpDriver {
         params: Value,
         timeout_ms: Option<u64>,
         written: Option<oneshot::Sender<()>>,
+        admitted_id:Option<String>,
     ) -> Result<Value, DriverError> {
         let host = self.require_host()?;
         let blocks = build_prompt_blocks(&input, &attachments)?;
@@ -84,7 +87,7 @@ impl AcpDriver {
                 .map_err(Self::map_io_err);
         }
 
-        let turn_id = format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed));
+        let turn_id = admitted_id.unwrap_or_else(||format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed)));
         let started = self.store.apply_delta_if(
             key,
             SessionDelta::RunStateChanged {

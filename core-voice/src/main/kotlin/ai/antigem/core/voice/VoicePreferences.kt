@@ -24,15 +24,19 @@ object VoicePreferences {
 
     @Volatile
     private var prefs: SharedPreferences? = null
+    @Volatile private var applicationContext: Context? = null
+    internal fun requireVoiceContext(): Context = checkNotNull(applicationContext) { "Voice host has not been initialized" }
 
     private val _settings = MutableStateFlow(VoiceSettings())
     val settings: StateFlow<VoiceSettings> = _settings.asStateFlow()
 
     @Synchronized
     fun init(context: Context) {
+        applicationContext = context.applicationContext
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
+        VoiceDeviceObservation.start(context.applicationContext)
         val raw = sp.getString(KEY_SETTINGS_JSON, null)
         if (!raw.isNullOrBlank()) {
             _settings.value = runCatching {

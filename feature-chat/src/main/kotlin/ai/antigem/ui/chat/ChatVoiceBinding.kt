@@ -4,6 +4,9 @@ import ai.antigem.ui.team.TeamDotConfig
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.*
 import ai.antigem.data.agent.VoiceLiveSessionBridge
+import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.ProviderId
+import androidx.lifecycle.viewModelScope
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
 import ai.antigem.data.local.LocalServerManager
@@ -327,6 +330,19 @@ internal fun rememberChatVoiceBinding(
     var dotVoiceCallActive by remember { mutableStateOf(false) }
     var codexVoiceThreadId by remember { mutableStateOf<String?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
+    var voiceTransaction by remember { mutableStateOf<Pair<RustAgentChatBackend,String>?>(null) }
+    var voiceBoundConversation by remember { mutableStateOf<String?>(null) }
+    fun releaseVoiceReceipt(){
+        val turn=voiceTransaction ?: return
+        voiceTransaction=null;voiceBoundConversation=null
+        viewModel.viewModelScope.launch { turn.first.finishVoiceTurn(turn.second,false) }
+    }
+    fun voiceBackend():RustAgentChatBackend? {
+        val send=viewModel.currentSendOrigin()
+        return if(send.paseo)viewModel.backendRegistry.rustBackend(ProviderId.PASEO)
+        else if(send.acpProvider!=null)viewModel.backendRegistry.rustBackend(ProviderId.ACP)
+        else viewModel.backendRegistry.backendOf(send.agent) as? RustAgentChatBackend
+    }
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
     var pendingTaskResult by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -377,21 +393,25 @@ internal fun rememberChatVoiceBinding(
                         },
                     )
                 } else if (!canSendVoice()) false else {
-                    val previous = viewModel.messages.value.mapTo(hashSetOf()) { it.id }
-                    val accepted = viewModel.sendCascadedVoiceTurn(trimmed, directive, dotCallConfig)
-                    if (accepted) {
-                        beforeTurn = previous
-                        dispatchedPrompt = trimmed
-                        currentOnSubmitted()
+                    val backend=voiceBackend() ?: return@VoiceModeSessionController false
+                    releaseVoiceReceipt()
+                    val txn=backend.allocateVoiceTurn()
+                    voiceTransaction=backend to txn
+                    voiceBoundConversation=null
+                    val accepted=viewModel.sendCascadedVoiceTurn(trimmed,directive,dotCallConfig,txn){id->
+                        if(voiceTransaction?.second==txn)voiceBoundConversation=id
                     }
+                    if(accepted)currentOnSubmitted() else releaseVoiceReceipt()
                     accepted
                 }
             },
             onInterruptAgent = {
                 if (dotVoiceCallActive) {
                     currentDotVoiceBridge?.interruptTurn()
-                } else if (isOriginConversation() && beforeTurn != null) {
-                    viewModel.stopStreaming()
+                } else if (isOriginConversation()) {
+                    val voice=voiceTransaction
+                    if(voice!=null)viewModel.viewModelScope.launch { voice.first.finishVoiceTurn(voice.second,true) }
+                    else if(beforeTurn!=null)viewModel.stopStreaming()
                 }
             },
             resolveAutoEngine = { resolveEffectiveVoiceEngine(VoiceModeEngine.AUTO) },
@@ -490,6 +510,7 @@ internal fun rememberChatVoiceBinding(
     LaunchedEffect(session.phase) {
         if (session.phase == VoiceSessionPhase.IDLE || session.phase == VoiceSessionPhase.ERROR) {
             dotVoiceCallActive = false
+            releaseVoiceReceipt()
             reasoning.restore()
             voiceModelSwap.restore()
         }
@@ -497,6 +518,7 @@ internal fun rememberChatVoiceBinding(
 
     fun stopAll() {
         dotVoiceCallActive = false
+        releaseVoiceReceipt()
         reasoning.restore()
         voiceModelSwap.restore()
         origin = null
@@ -562,12 +584,12 @@ internal fun rememberChatVoiceBinding(
         lastObservedConversationId = conversationId
         val handoff = viewModel.currentConversation.value?.firstPromptHandoff
         val voicePrompt = dispatchedPrompt
-        val promotedVoiceTurn = handoff != null && handoff.conversationId == conversationId &&
+        val promotedVoiceTurn = (voiceTransaction != null && voiceBoundConversation == conversationId && conversationId != null) || (handoff != null && handoff.conversationId == conversationId &&
             handoff.draftId == origin?.conversationId.orEmpty() && voicePrompt != null &&
             viewModel.messages.value.any {
                 it.role == MessageRole.USER && it.renderClientId == handoff.clientId &&
                     it.id !in beforeTurn.orEmpty() && PromptExpansion.collapse(it.content).trim() == voicePrompt
-            }
+            })
         val promoted = conversationChanged && conversationId != null &&
             (conversationId == codexVoiceThreadId || promotedVoiceTurn) &&
             origin?.copy(conversationId = conversationId, draftSessionId = null)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
@@ -793,14 +815,45 @@ internal fun rememberChatVoiceBinding(
         readState.error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
     }
     // Ignore everything that existed before this voice turn, even when history is restored.
+    // Cascaded calls consume a scoped Rust receipt. The separate realtime tool bridge below retains its own native path.
+    LaunchedEffect(voiceTransaction) {
+        val voice=voiceTransaction ?: return@LaunchedEffect
+        var revision:Long?=null
+        var missingAttempts=0
+        var lastText=""
+        while(voiceTransaction==voice){
+            val observed=voice.first.readVoiceTurn(voice.second,revision).getOrElse{
+                if(it is CancellationException)throw it
+                if(voiceTransaction==voice){releaseVoiceReceipt();controller.onAgentTurnEndedWithoutReply()}
+                return@LaunchedEffect
+            }
+            if(voiceTransaction!=voice)return@LaunchedEffect
+            if(observed.phase=="missing"){
+                if(++missingAttempts>80){releaseVoiceReceipt();controller.onAgentTurnEndedWithoutReply();return@LaunchedEffect}
+                delay(250);continue
+            }
+            revision=observed.revision
+            if(observed.conversationId!=null&&voiceBoundConversation!=null&&observed.conversationId!=voiceBoundConversation){releaseVoiceReceipt();controller.onAgentTurnEndedWithoutReply();return@LaunchedEffect}
+            if(observed.terminal){
+                if(observed.phase=="completed"&&observed.text.isNotBlank()){
+                    repeat(40){
+                        if(voiceTransaction!=voice||isOriginConversation())return@repeat
+                        if(observed.conversationId==null||voiceBoundConversation?.let{it!=observed.conversationId}==true)return@repeat
+                        delay(25)
+                    }
+                    if(voiceTransaction!=voice)return@LaunchedEffect
+                    if(isOriginConversation())controller.onAgentStreamingText(observed.text,false) else controller.onAgentTurnEndedWithoutReply()
+                } else controller.onAgentTurnEndedWithoutReply()
+                releaseVoiceReceipt();return@LaunchedEffect
+            }
+            if(isOriginConversation()&&observed.text.isNotBlank()&&observed.text!=lastText){lastText=observed.text;controller.onAgentStreamingText(observed.text,true)}
+            if(observed.phase=="pending"&&observed.conversationId==null)delay(200)
+        }
+    }
     val previous = beforeTurn
     val activeTask = pendingTaskResult
     val expectedPrompt = dispatchedPrompt ?: session.userTranscript.trim()
-    val watchingTurn = previous != null && (
-        (session.engine == VoiceModeEngine.AGENT_CASCADED &&
-            session.phase in setOf(VoiceSessionPhase.THINKING, VoiceSessionPhase.SPEAKING)) ||
-            activeTask != null
-        )
+    val watchingTurn = previous != null && activeTask != null
     val reply = remember(watchingTurn, previous, messages, conversationId, expectedPrompt) {
         if (!watchingTurn || previous == null) null
         else {

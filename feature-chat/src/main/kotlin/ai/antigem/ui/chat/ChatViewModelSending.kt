@@ -271,7 +271,7 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     return null
 }
 
-internal data class PhoneCallTurn(val directive: String?)
+internal data class PhoneCallTurn(val directive:String?,val transactionId:String?=null,val onBound:(String)->Unit={})
 
 internal fun ChatViewModel.sendNow(
     content: String,
@@ -394,6 +394,8 @@ internal fun ChatViewModel.sendNow(
                 rustAcp.sendMessageWithAttachments(
                     content = prompt,
                     attachments = batchAttachments,
+                    voiceTxnId = voiceTurn?.transactionId,
+                    onVoiceBound = voiceTurn?.onBound ?: {},
                     onNotSent = {
                         recoverDraft(id, true)
                         onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
@@ -429,6 +431,8 @@ internal fun ChatViewModel.sendNow(
                 attachments = batchAttachments,
                 paseoTurnBehavior = paseoTurnBehavior,
                 deliveryMode = deliveryMode,
+                voiceTxnId = voiceTurn?.transactionId,
+                onVoiceBound = voiceTurn?.onBound ?: {},
                 onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
                 onAccepted = { acceptedId -> uploadFolders.keys.removeAll(origin.attachmentIds); armMemory(acceptedId) },
             )
@@ -517,6 +521,8 @@ internal fun ChatViewModel.sendNow(
                 content = prompt,
                 attachments = batchAttachments,
                 deliveryMode = deliveryMode,
+                voiceTxnId = voiceTurn?.transactionId,
+                onVoiceBound = voiceTurn?.onBound ?: {},
                 onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true) },
                 onAccepted = receipt,
             )

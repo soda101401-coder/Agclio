@@ -303,6 +303,16 @@ impl OpenCodeDriver {
 }
 
 impl ProviderDriver for OpenCodeDriver {
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+        let mut pinned=self.resolved_context_with_host(ctx,Some(key)).await?;
+        if !self.proxy.requires_generation(){self.upstream(&pinned,Some(key))?;pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;return Ok(pinned);}
+        let runtime=self.store.inspect_snapshot(key,|s|s.native_ext["openCodeRuntimeId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("OpenCode voice owner unavailable"))?;
+        pinned.runtime_id=Some(runtime);
+        let already=self.owners.lock().unwrap().get(key).is_some_and(|o|Some(o.generation.as_str())==pinned.opencode_generation.as_deref()&&self.owner_is_live(o));
+        if !already {if ctx.voice_pinned{return Err(DriverError::conflict("OpenCode voice native generation lost"));}self.resume_session(&pinned,key,json!({})).await?;}
+        pinned=self.pin_dispatch_owner(&pinned,key).await?;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
+    })}
+
     fn id(&self) -> ProviderId {
         ProviderId::Opencode
     }

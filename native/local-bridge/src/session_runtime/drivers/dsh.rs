@@ -516,6 +516,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                 for rec in records {
                     let ev = rec.get("event").unwrap_or(rec);
                     project_dsh_durable_event(store, key, ev);
+                    project_dsh_team_terminal(store,key,ev,owner);
                 }
             }
         }
@@ -549,7 +550,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
 
 fn project_dsh_team_terminal(store:&SessionStore,key:&SessionKey,ev:&Value,owner:&EndpointOwner){
  if ev["type"]!="turn/end"{return}
- let EndpointOwner::Hosted{runtime_id,generation}=owner else{return};
+ let (runtime_id,generation)=match owner{EndpointOwner::Hosted{runtime_id,generation}=>(Some(runtime_id.as_str()),generation),EndpointOwner::Direct{generation,..}=>(None,generation)};
  let data=&ev["data"];let Some(turn)=data["turn"].as_u64() else{return};let Some(seq)=ev["seq"].as_u64() else{return};
  let (kind,status)=match data["reason"]["kind"].as_str(){Some("completed")=>("completed","COMPLETED"),Some("aborted")=>("cancelled","CANCELLED"),Some("error"|"blocked"|"max-tokens")=>("failed","FAILED"),_=>return};
  let turn_id=turn.to_string();let expected=serde_json::to_value(owner).expect("DSH native owner serializes");
@@ -579,7 +580,7 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
             store.apply_delta(key, SessionDelta::MessageUpsert {
                 message: SessionMessage {
                     id, role: "user".into(), text: text.into(), thought: None, tool_calls: Vec::new(),
-                    turn_id: None, streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
+                    turn_id: store.inspect_snapshot(key,|s|s.run_state.active_turn_id.clone()).flatten(), streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
                     blocks: Vec::new(),
                     content_rev: 0,
                 },
@@ -591,7 +592,7 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
             store.apply_delta(key, SessionDelta::MessageUpsert {
                 message: SessionMessage {
                     id, role: "assistant".into(), text: text.into(), thought: data["reasoning"].as_str().map(str::to_owned),
-                    tool_calls: Vec::new(), turn_id: None, streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
+                    tool_calls: Vec::new(), turn_id: store.inspect_snapshot(key,|s|s.run_state.active_turn_id.clone()).flatten(), streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
                     blocks: Vec::new(),
                     content_rev: 0,
                 },

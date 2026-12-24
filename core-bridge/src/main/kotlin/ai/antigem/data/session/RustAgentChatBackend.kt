@@ -570,6 +570,19 @@ class RustAgentChatBackend(
         }
     }
 
+    private val voiceRoutes=ConcurrentHashMap<String,Route>()
+    fun allocateVoiceTurn():String {val id=UUID.randomUUID().toString();voiceRoutes.entries.removeIf{!isCurrentRoute(it.value)};voiceRoutes[id]=currentRoute();return id}
+    suspend fun readVoiceTurn(transactionId:String,afterRevision:Long?):Result<VoiceTurnStatus>{
+        val route=voiceRoutes[transactionId]?:return Result.failure(IllegalStateException("Voice transaction closed"))
+        return client.voiceTurn(route.profile,transactionId,afterRevision){isCurrentRoute(route)}
+    }
+    suspend fun finishVoiceTurn(transactionId:String,cancel:Boolean):Result<Unit>{
+        val route=voiceRoutes[transactionId]?:return Result.success(Unit)
+        if(!cancel)voiceRoutes.remove(transactionId,route)
+        if(!isCurrentRoute(route))return Result.failure(IllegalStateException("Original voice route changed"))
+        return client.finishVoiceTurn(route.profile,transactionId,cancel){isCurrentRoute(route)}
+    }
+
     override fun sendMessageWithReceipt(
         content: String,
         onNotSent: (String) -> Unit,
@@ -589,10 +602,13 @@ class RustAgentChatBackend(
         deliveryMode: String? = null,
         onNotSent: (String) -> Unit = {},
         onAccepted: (String) -> Unit = {},
+        voiceTxnId:String?=null,
+        onVoiceBound:(String)->Unit={},
     ): Boolean {
         val text = content.trim()
         if (text.isEmpty() && attachments.isEmpty()) return false
         val route = currentRoute()
+        if(voiceTxnId!=null&&voiceRoutes[voiceTxnId]?.let{!isCurrentRoute(it)||it.profile!=route.profile||it.scope!=route.scope}!=false)return false
         val profile = route.profile
         val originalFocus = focus
         val focused = currentConversation.value?.takeIf { it.toProviderId() == provider }
@@ -740,7 +756,7 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = if (initialTurnDispatched) createParams.withHostResources() else createParams,
+                    params = if (initialTurnDispatched) createParams.withHostResources().let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
                     extraHeaders = headers,
                 ).getOrElse { err ->
                     releaseUnclaimedAcp()
@@ -766,6 +782,7 @@ class RustAgentChatBackend(
                 }
                 draftId = null
                 val owner = selectFocus(created.key, route)
+                if(voiceTxnId!=null)onVoiceBound(created.key.conversationId)
                 store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
                     if (claudeDraft != null) claudeModel else _selectedModelId.value, text, attachments.firstOrNull()?.name)
                 attachStream(owner)
@@ -783,13 +800,15 @@ class RustAgentChatBackend(
                 !prepareClaude(key, existing = true, requireFocus = explicitKey == null)
             ) return@launch
 
+            if(voiceTxnId!=null)onVoiceBound(key.conversationId)
             client.sendTurn(
                 key = key,
                 input = JsonPrimitive(expandedText),
                 attachments = sessionAttachments,
                 params = (if (provider == ProviderId.CLAUDE) claudeOptions
-                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources(),
-                clientTxnId = java.util.UUID.randomUUID().toString(),
+                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources()
+                    .let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))},
+                clientTxnId = voiceTxnId ?: java.util.UUID.randomUUID().toString(),
                 deliveryMode = deliveryMode,
                 extraHeaders = headers,
             ).onSuccess {
