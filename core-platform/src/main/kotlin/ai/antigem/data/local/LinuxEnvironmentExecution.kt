@@ -294,7 +294,8 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
         LinuxPreparationGate.withLock(context, distro) {
         val mappedRequirements = if (requirements.sharedTools.isEmpty()) requirements else
             requirements.copy(sharedTools = requirements.sharedTools -
-                (NativeToolPackages.verifiedGuestTools(root, distro).keys + SharedTools.localPortableTools(root).keys))
+                (NativeToolPackages.verifiedGuestTools(root, distro).keys +
+                    requirements.sharedTools.filterTo(mutableSetOf()) { SharedTools.localPortableRelease(root, it) != null }))
         LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
         var hostReady: Boolean? = null
         try {
