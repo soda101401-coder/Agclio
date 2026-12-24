@@ -197,10 +197,16 @@ internal fun ChatComposerModelControls(
         ComposerControlSource.ROUTED -> {
             val controls = checkNotNull(effectiveControls)
             if (nativeOptionsBackend != null) {
-                val quota = nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
-                    selectedModelId, state.showModelQuota, includeControlGroups = false)
                 val surface = viewModel.routedControlSurface(controls)
-                quota.copy(controlGroups = if (surface != null) liveComposerControlGroups(viewModel, surface, controls.options) else emptyList())
+                val routedGroups = surface?.let { liveComposerControlGroups(viewModel, it, controls.options) }.orEmpty()
+                if (routedGroups.isNotEmpty()) {
+                    val quota = nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
+                        selectedModelId, state.showModelQuota, includeControlGroups = false)
+                    quota.copy(controlGroups = routedGroups)
+                } else {
+                    nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
+                        selectedModelId, state.showModelQuota, includeControlGroups = true)
+                }
             } else routedComposerSections(viewModel, state, controls, chatControlQuota)
         }
         ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(

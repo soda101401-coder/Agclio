@@ -79,8 +79,19 @@ fun RustProviderAuthControlsCard(
         ?: AuthPhase.UNKNOWN
 
     LaunchedEffect(kind, refreshKey, runtimeId, routeScope) {
-        if (runtimeId != null) RustBridgeControlStore.readScopedAuthStatus(providerId, runtimeId).onSuccess { observedStatus = it }
-        else RustBridgeControlStore.refreshAuthStatuses()
+        if (runtimeId != null) {
+            probing = true
+            probeError = null
+            try {
+                RustBridgeControlStore.readScopedAuthStatus(providerId, runtimeId)
+                    .onSuccess { observedStatus = it }
+                    .onFailure { err -> probeError = err.message }
+            } finally {
+                probing = false
+            }
+        } else {
+            RustBridgeControlStore.refreshAuthStatuses()
+        }
     }
 
     val (phaseLabel, phaseTone) = when (effectivePhase) {
@@ -89,7 +100,11 @@ fun RustProviderAuthControlsCard(
         AuthPhase.EXPIRED -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.WARNING
         AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.DANGER
         AuthPhase.SIGNED_OUT -> stringResource(R.string.settings_signed_out) to DsStatusTone.NEUTRAL
-        AuthPhase.UNKNOWN -> stringResource(R.string.agclio_acp_dialog_checking) to DsStatusTone.NEUTRAL
+        AuthPhase.UNKNOWN -> when {
+            probing || refreshing -> stringResource(R.string.agclio_acp_dialog_checking) to DsStatusTone.NEUTRAL
+            probeError != null -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.WARNING
+            else -> stringResource(R.string.agclio_settings_not_connected) to DsStatusTone.NEUTRAL
+        }
     }
 
     val summary = listOfNotNull(

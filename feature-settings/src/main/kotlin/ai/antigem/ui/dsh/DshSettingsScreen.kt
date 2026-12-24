@@ -1,11 +1,6 @@
 package ai.antigem.ui.dsh
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.settings.AgentSettingsDetails
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.core.resources.R
@@ -15,9 +10,6 @@ import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.dsh.DshChatBackend
-import ai.antigem.data.agent.dsh.DshWebConsoleSession
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -27,7 +19,6 @@ import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
@@ -43,25 +34,17 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
-import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,10 +64,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsJoinedActionPair
-import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
-import ai.antigem.ui.settings.SettingsSheet
 
 /** The pages of Settings → DeepSeek DSH (each opens from the DSH row list). */
 enum class DshSettingsPage(@StringRes val titleRes: Int) {
@@ -683,301 +664,5 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             },
             onDismiss = { confirmSignOut = false }
         )
-    }
-}
-
-@Composable
-private fun DshServerPage(backend: DshChatBackend) {
-    val context = LocalContext.current
-    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
-    val connected by backend.connected.collectAsStateWithLifecycle()
-    val models by backend.availableModels.collectAsStateWithLifecycle()
-    val remoteBaseUrl by backend.remoteBaseUrl.collectAsStateWithLifecycle()
-    val remoteHostHeader by backend.remoteHostHeader.collectAsStateWithLifecycle()
-    val serviceError by backend.conversationError.collectAsStateWithLifecycle()
-
-    var showRemoteForm by remember { mutableStateOf(false) }
-    var remoteUrlInput by remember(remoteBaseUrl) { mutableStateOf(remoteBaseUrl) }
-    var remoteHostInput by remember(remoteHostHeader) { mutableStateOf(remoteHostHeader) }
-    var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
-    var disabledModules by remember { mutableStateOf(DshLocalRuntime.disabledOptionalModules(context)) }
-    val consoleScope = rememberCoroutineScope()
-    var webConsoleSession by remember(backend, remoteBaseUrl, remoteHostHeader) {
-        mutableStateOf<DshWebConsoleSession?>(null)
-    }
-    var confirmDisableHeadlessForWeb by remember(backend, remoteBaseUrl, remoteHostHeader) {
-        mutableStateOf<DshWebConsoleSession?>(null)
-    }
-    var pendingOpenWebConsole by remember { mutableStateOf(false) }
-    var consoleUnavailable by remember(connected, remoteBaseUrl, remoteHostHeader) { mutableStateOf(false) }
-
-    LaunchedEffect(backend) {
-        backend.probeLocalEngine()
-    }
-
-    LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
-        val current = webConsoleSession ?: return@LaunchedEffect
-        if (connected && current.isCurrent()) current.awaitReplacement()
-        if (webConsoleSession === current) webConsoleSession = null
-    }
-
-    val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
-    val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
-    val busy = installing || starting || pendingOpenWebConsole
-
-    DsSettingsSubPage {
-        // 1. Local Engine Status Card
-        SettingsContentCard {
-            AgentSettingsStatusHeader(
-                agent = AgentKind.DSH,
-                title = stringResource(R.string.agent_secondary_dsh_engine),
-                status = when (runtimeStatus.phase) {
-                    DshLocalRuntime.Phase.RUNNING -> stringResource(
-                        if (connected) R.string.agent_secondary_dsh_connected else R.string.agent_secondary_dsh_waiting_connection
-                    )
-                    DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.component_transfer_dsh)
-                    DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agent_secondary_dsh_starting)
-                    DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agent_secondary_dsh_error)
-                    DshLocalRuntime.Phase.STOPPED -> stringResource(
-                        when {
-                            runtimeStatus.installed -> R.string.agent_secondary_dsh_stopped
-                            runtimeStatus.missingExecutable -> R.string.agent_secondary_not_installed
-                            else -> R.string.agclio_settings_not_connected
-                        }
-                    )
-                },
-                statusColor = when (runtimeStatus.phase) {
-                    DshLocalRuntime.Phase.RUNNING -> if (connected) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                    DshLocalRuntime.Phase.ERROR -> AppColors.danger
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-
-            DshEngineWorkStatus(runtimeStatus, busy = busy, showLocalVersion = remoteBaseUrl.isBlank())
-
-            val err = runtimeStatus.error ?: serviceError
-            if (!err.isNullOrBlank() && !busy) {
-                Spacer(Modifier.height(10.dp))
-                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_service), err)
-            }
-        }
-
-        val consoleSupported = remember { dshConsoleProfileSupported() }
-        val canOpenWebConsole = !busy && connected && consoleSupported
-        DsSettingsGroup(count = 1) {
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_dsh_ui_open_web),
-                subtitle = when {
-                    pendingOpenWebConsole -> stringResource(R.string.agclio_dsh_ui_web_console_restarting)
-                    !connected -> stringResource(R.string.agclio_settings_not_connected)
-                    !consoleSupported || consoleUnavailable -> stringResource(R.string.agclio_dsh_ui_web_console_unavailable)
-                    remoteBaseUrl.isBlank() && headlessFastBoot -> stringResource(R.string.agclio_dsh_ui_web_console_headless_hint)
-                    else -> stringResource(R.string.agclio_dsh_ui_web_console_private)
-                },
-                icon = DsRoundedIcons.External,
-                enabled = canOpenWebConsole,
-                showChevron = true,
-                onClick = {
-                    val session = backend.webConsoleSession()
-                    consoleUnavailable = session == null
-                    if (session == null) return@DsSettingsRow
-                    if (!session.isRemote && headlessFastBoot) {
-                        confirmDisableHeadlessForWeb = session
-                    } else {
-                        webConsoleSession = session
-                    }
-                }
-            )
-        }
-        confirmDisableHeadlessForWeb?.let { previous ->
-            DsConfirmDialog(
-                title = stringResource(R.string.agclio_dsh_ui_web_console_headless_title),
-                message = stringResource(R.string.agclio_dsh_ui_web_console_headless_message),
-                confirmLabel = stringResource(R.string.agclio_dsh_ui_web_console_headless_confirm),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                onDismiss = { confirmDisableHeadlessForWeb = null },
-                onConfirm = {
-                    confirmDisableHeadlessForWeb = null
-                    if (previous.isCurrent() && !previous.isRemote && !pendingOpenWebConsole) {
-                        headlessFastBoot = false
-                        DshLocalRuntime.setHeadlessFastBootEnabled(context, false)
-                        pendingOpenWebConsole = true
-                        consoleScope.launch {
-                            try {
-                                val fresh = backend.restartForConsole(previous)
-                                val stillHeadless = fresh == null || DshLocalRuntime.isHeadlessFastBootEnabled(context)
-                                consoleUnavailable = fresh == null
-                                if (!stillHeadless && fresh?.isCurrent() == true) webConsoleSession = fresh
-                            } finally {
-                                pendingOpenWebConsole = false
-                            }
-                        }
-                    }
-                }
-            )
-        }
-        webConsoleSession?.let { activeSession ->
-            DshWebConsoleDialog(
-                session = activeSession,
-                onDismiss = { webConsoleSession = null }
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
-            DsSettingsGroup(count = 1) {
-                AgentSettingAction(
-                    title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
-                    icon = DsRoundedIcons.Download,
-                    enabled = !busy,
-                    busy = installing,
-                    onClick = { backend.installLocalEngine() }
-                )
-            }
-        }
-
-        val metaLines = buildList {
-            if (ai.antigem.data.preferences.AppBuildConfig.isDebug) {
-                runtimeStatus.runtimeId?.let { add(stringResource(R.string.agclio_dsh_native_environment, it)) }
-                runtimeStatus.binaryPath?.let { add(stringResource(R.string.agclio_dsh_native_binary, it)) }
-                runtimeStatus.baseUrl?.let { add(stringResource(R.string.agclio_dsh_native_loopback, it)) }
-            }
-            if (models.isNotEmpty()) add(pluralStringResource(R.plurals.agclio_dsh_native_available_models, models.size, models.size))
-        }
-        if (metaLines.isNotEmpty()) {
-            AgentSettingsDetails(stringResource(R.string.agclio_agent_cli_details), DsRoundedIcons.Terminal) {
-                SelectionContainer {
-                    Text(metaLines.joinToString("\n"), style = AgclioDesign.typography.codeInline)
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(stringResource(R.string.agent_secondary_advanced))
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_secondary_dsh_fast_boot),
-                    subtitle = stringResource(R.string.agent_secondary_dsh_fast_boot_detail),
-                    trailing = {
-                        DsSwitch(
-                            checked = headlessFastBoot,
-                            onCheckedChange = { enabled ->
-                                headlessFastBoot = enabled
-                                DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
-                                if (remoteBaseUrl.isBlank() && (runtimeStatus.isRunning || connected)) {
-                                    backend.restartLocalEngine()
-                                }
-                            }
-                        )
-                    }
-                )
-            }
-        }
-        AgentSettingsDetails(
-            title = stringResource(R.string.agent_secondary_dsh_modules),
-            subtitle = if (disabledModules.isEmpty()) stringResource(R.string.agent_secondary_dsh_modules_all)
-                else stringResource(R.string.agent_secondary_dsh_modules_disabled, disabledModules.size),
-            icon = DsRoundedIcons.Extensions
-        ) {
-            val modules = DshLocalRuntime.OptionalModule.entries
-            DsSettingsGroup(modules.size) { index ->
-                val module = modules[index]
-                DsSettingsRow(
-                    title = module.label,
-                    subtitle = module.description,
-                    trailing = {
-                        DsSwitch(
-                            checked = module !in disabledModules,
-                            onCheckedChange = { enabled ->
-                                DshLocalRuntime.setOptionalModuleDisabled(context, module, disabled = !enabled)
-                                disabledModules = DshLocalRuntime.disabledOptionalModules(context)
-                                if (remoteBaseUrl.isBlank() && (runtimeStatus.isRunning || connected)) {
-                                    backend.restartLocalEngine()
-                                }
-                            }
-                        )
-                    }
-                )
-            }
-        }
-
-        DsSettingsGroup(if (remoteBaseUrl.isNotBlank()) 2 else 1) { index ->
-            if (index == 0) DsSettingsRow(
-                title = stringResource(R.string.settings_form_dsh_remote),
-                subtitle = stringResource(
-                    if (remoteBaseUrl.isNotBlank()) R.string.settings_form_dsh_remote_configured else R.string.settings_form_dsh_remote_optional
-                ),
-                icon = DsRoundedIcons.Network,
-                showChevron = true,
-                onClick = {
-                    remoteUrlInput = remoteBaseUrl
-                    remoteHostInput = remoteHostHeader
-                    showRemoteForm = true
-                }
-            ) else DsSettingsRow(
-                title = stringResource(R.string.settings_form_dsh_use_local),
-                icon = DsRoundedIcons.Refresh,
-                onClick = {
-                    remoteUrlInput = ""
-                    remoteHostInput = ""
-                    backend.disconnectRemoteAndUseLocal()
-                }
-            )
-        }
-        if (showRemoteForm) SettingsSheet(
-            title = stringResource(R.string.settings_form_dsh_remote),
-            onDismiss = { showRemoteForm = false },
-            footer = {
-                DsButton(
-                    text = stringResource(R.string.agy_cloud_ui_connect),
-                    kind = DsButtonKind.PRIMARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = remoteUrlInput.isNotBlank(),
-                    onClick = {
-                        backend.connectRemote(
-                            baseUrlOrLaunchUrl = remoteUrlInput.trim(),
-                            hostHeader = remoteHostInput.trim().takeIf { it.isNotEmpty() }
-                        )
-                        showRemoteForm = false
-                    }
-                )
-            }
-        ) {
-            DsFormGroup {
-                DsPasswordFormFieldRow(
-                    label = stringResource(R.string.settings_form_dsh_url),
-                    value = remoteUrlInput,
-                    onValueChange = { remoteUrlInput = it },
-                    showDescription = stringResource(R.string.settings_form_show_address),
-                    hideDescription = stringResource(R.string.settings_form_hide_address),
-                    supportingText = stringResource(R.string.settings_form_dsh_url_hint),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-                )
-                DsFormFieldRow(
-                    label = stringResource(R.string.settings_form_dsh_host_optional),
-                    value = remoteHostInput,
-                    onValueChange = { remoteHostInput = it },
-                    supportingText = stringResource(R.string.settings_form_dsh_host_hint),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    showDivider = false
-                )
-            }
-        }
-
-        // 4. Recent Logs (collapsed by default to keep the settings page scannable)
-        if (runtimeStatus.recentLogs.isNotEmpty()) {
-            AgentSettingsDetails(
-                title = stringResource(R.string.cli_panel_service_detail),
-                icon = DsRoundedIcons.Terminal
-            ) {
-                SelectionContainer {
-                    Text(
-                        runtimeStatus.recentLogs.takeLast(24).joinToString("\n"),
-                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
 }

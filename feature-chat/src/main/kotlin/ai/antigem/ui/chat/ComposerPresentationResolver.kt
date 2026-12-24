@@ -289,7 +289,7 @@ internal fun projectComposerControlGroups(
                 onSelect = { onSelect(raw, choice.id) },
             )
         },
-        advanced = raw.placement == AgentControlPlacement.MORE || raw.semantic == AgentControlCategory.MODEL_CONFIG,
+        advanced = raw.placement == AgentControlPlacement.MORE,
         id = raw.id,
         type = raw.type,
         transition = transition,

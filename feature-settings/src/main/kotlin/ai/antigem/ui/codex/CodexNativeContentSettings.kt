@@ -1,0 +1,310 @@
+package ai.antigem.ui.codex
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.codex.CodexSessionFacade
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.AgentCatalogText
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsPageBody
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevision: Int, settingsTarget: String) {
+    val catalogText = AgentCatalogText.current()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var skills by remember { mutableStateOf<List<CodexSessionFacade.NativeSkill>>(emptyList()) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun reload() {
+        busy = true
+        error = null
+        try {
+            backend.nativeSkills(settingsTarget = settingsTarget).onSuccess { skills = it }.onFailure {
+                skills = emptyList()
+                error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_read_failed)
+            }
+        } finally { busy = false }
+    }
+    LaunchedEffect(backend, inventoryRevision) { reload() }
+    SettingsContentCard {
+        Text(stringResource(R.string.agclio_codex_settings_native_skills), style = AgclioDesign.typography.rowTitle)
+        if (busy && skills.isEmpty() && error == null) {
+            DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
+        }
+        error?.let { ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_skills), it) }
+        if (!busy && error == null && skills.isEmpty()) {
+            DsEmptyState(
+                icon = DsRoundedIcons.Skills,
+                title = stringResource(R.string.agclio_codex_settings_skills_none),
+                kind = DsEmptyStateKind.INLINE
+            )
+        }
+        skills.forEach { skill ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(skill.name, style = AgclioDesign.typography.rowTitle)
+                    Text(listOfNotNull(skill.scope?.let(catalogText::name), skill.path).joinToString(" · "),
+                        style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (skill.description.isNotBlank()) Text(skill.description,
+                        style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                val enabled = skill.enabled
+                DsButton(text = stringResource(when (enabled) { true -> R.string.agclio_codex_settings_disable; false -> R.string.agclio_codex_settings_enable; null -> R.string.agclio_codex_settings_unknown }),
+                    kind = DsButtonKind.SECONDARY, enabled = !busy && enabled != null,
+                    onClick = {
+                        if (!busy && enabled != null) {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    backend.setNativeSkillEnabled(skill.path, !enabled, settingsTarget)
+                                        .onSuccess { reload() }
+                                        .onFailure { error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_write_failed) }
+                                } finally { busy = false }
+                            }
+                        }
+                    })
+            }
+        }
+    }
+}
+
+
+/** Explicit inspection of native memory; content stays in this page and is not imported or sent. */
+@Composable
+internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var initialReadPending by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf<CodexSessionFacade.NativeMemorySettings?>(null) }
+    var settingsNotice by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<CodexSessionFacade.NativeMemoryStatus?>(null) }
+    var statusError by remember { mutableStateOf<String?>(null) }
+    var summary by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var pendingSetting by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    var shareSource by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
+    var excerpt by remember { mutableStateOf("") }
+    var shareNotice by remember { mutableStateOf<String?>(null) }
+
+    fun refreshAll() {
+        if (loading) return
+        loading = true
+        settingsNotice = null
+        statusError = null
+        summaryError = null
+        scope.launch {
+            try {
+                backend.nativeMemorySettings()
+                    .onSuccess { settings = it }
+                    .onFailure { settingsNotice = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
+                backend.nativeMemoryStatus()
+                    .onSuccess { status = it }
+                    .onFailure { statusError = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
+                backend.nativeMemorySummary()
+                    .onSuccess { summary = it }
+                    .onFailure { summaryError = it.message ?: context.getString(R.string.agclio_codex_settings_memory_read_failed) }
+            } finally {
+                initialReadPending = false
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshAll() }
+
+    SettingsPageBody {
+        ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_memory_controls)) {
+            if (initialReadPending && settings == null) {
+                SettingsContentCard {
+                    DsLoadingRow(stringResource(R.string.agclio_codex_settings_memory_loading))
+                }
+            }
+            settings?.let { state ->
+                val featureStatus = when (state.featureEnabled) {
+                    true -> stringResource(R.string.agclio_codex_settings_enabled)
+                    false -> stringResource(R.string.agclio_codex_settings_disabled)
+                    null -> stringResource(R.string.agclio_codex_settings_cli_default)
+                }
+                ai.antigem.ui.designsystem.DsSettingsGroup(3) { index ->
+                    when (index) {
+                        0 -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_native_memory),
+                            trailingText = featureStatus
+                        )
+                        1 -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_memory_use),
+                            subtitle = if (state.useMemories == null) stringResource(R.string.agclio_codex_settings_cli_default) else null,
+                            enabled = !loading,
+                            onClick = { pendingSetting = false to (state.useMemories != true) },
+                            trailing = {
+                                ai.antigem.ui.designsystem.DsSwitch(
+                                    checked = state.useMemories == true,
+                                    enabled = !loading,
+                                    onCheckedChange = { pendingSetting = false to it }
+                                )
+                            }
+                        )
+                        else -> ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_memory_generate),
+                            subtitle = if (state.generateMemories == null) stringResource(R.string.agclio_codex_settings_cli_default) else null,
+                            enabled = !loading,
+                            onClick = { pendingSetting = true to (state.generateMemories != true) },
+                            trailing = {
+                                ai.antigem.ui.designsystem.DsSwitch(
+                                    checked = state.generateMemories == true,
+                                    enabled = !loading,
+                                    onCheckedChange = { pendingSetting = true to it }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
+
+        ai.antigem.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_stored_memory)) {
+            SettingsContentCard {
+                status?.let { st ->
+                    Text(
+                        stringResource(
+                            R.string.agclio_codex_settings_consolidated,
+                            st.consolidatedThreads,
+                            stringResource(if (st.ready) R.string.main_ui_ready else R.string.agclio_codex_settings_not_ready),
+                        ),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val summaryText = summary?.summary?.takeIf { it.isNotBlank() }
+                when {
+                    initialReadPending -> DsLoadingRow(stringResource(R.string.agclio_codex_settings_stored_loading))
+                    summaryText != null -> {
+                        SelectionContainer {
+                            Text(summaryText, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        DsButton(
+                            text = stringResource(R.string.agclio_codex_settings_copy_shared),
+                            kind = DsButtonKind.SECONDARY,
+                            minHeight = 36.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !loading,
+                            onClick = {
+                                shareSource = summary
+                                excerpt = ""
+                                shareNotice = null
+                            }
+                        )
+                    }
+                    else -> {
+                        Text(
+                            summaryError ?: statusError ?: stringResource(R.string.agclio_codex_settings_memory_empty),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                statusError?.takeIf {
+                    !initialReadPending && (summaryText != null || (summaryError != null && summaryError != it))
+                }?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+            }
+        }
+    }
+    pendingSetting?.let { (generate, enabled) ->
+        DsConfirmDialog(title = stringResource(R.string.agclio_codex_settings_change_memory_title),
+            message = stringResource(
+                when {
+                    generate && enabled -> R.string.agclio_codex_settings_generate_on
+                    generate -> R.string.agclio_codex_settings_generate_off
+                    enabled -> R.string.agclio_codex_settings_use_on
+                    else -> R.string.agclio_codex_settings_use_off
+                }
+            ),
+            confirmLabel = stringResource(R.string.agclio_codex_settings_confirm), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !loading,
+            onDismiss = { pendingSetting = null },
+            onConfirm = {
+                val before = settings
+                pendingSetting = null
+                if (before != null) {
+                    loading = true
+                    settingsNotice = null
+                    scope.launch {
+                        try {
+                            backend.setNativeMemorySetting(before, generate, enabled).onSuccess {
+                                settings = it.settings
+                                settingsNotice = context.getString(if (it.overridden) R.string.agclio_codex_settings_overridden else R.string.agclio_codex_settings_saved_verified)
+                            }.onFailure { settings = null; settingsNotice = it.message ?: context.getString(R.string.agclio_codex_settings_memory_save_failed) }
+                        } finally { loading = false }
+                    }
+                }
+            })
+    }
+    shareSource?.let { original ->
+        val sourceText = original.summary.orEmpty()
+        val origin = remember(original) { ai.antigem.data.memory.NativeMemoryOrigin.capture(
+            "codex", "summary", original.threadId, sourceText, "") }
+        val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, null, sourceText, original.storageScope)
+        val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
+            original.summary?.contains(it) == true }
+        DsConfirmDialog(title = stringResource(R.string.agclio_codex_settings_share_title),
+            message = stringResource(R.string.agclio_codex_settings_share_warning),
+            confirmLabel = stringResource(R.string.agclio_codex_settings_save_excerpt), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid && review.ready && !loading,
+            onDismiss = { shareSource = null },
+            onConfirm = {
+                val text = excerpt
+                shareSource = null
+                excerpt = ""
+                loading = true
+                scope.launch {
+                    try {
+                        backend.shareNativeMemoryExcerpt(original, text).onSuccess {
+                            shareNotice = context.getString(if (it) R.string.agclio_codex_settings_shared_saved else R.string.agclio_codex_settings_shared_unchanged)
+                        }.onFailure { shareNotice = it.message ?: context.getString(R.string.agclio_codex_settings_share_failed) }
+                    } finally { loading = false }
+                }
+            },
+            content = {
+                ai.antigem.ui.settings.NativeMemoryReviewContent(review)
+                ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
+                    singleLine = false, minLines = 4, maxLines = 12, label = stringResource(R.string.agclio_codex_settings_excerpt),
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                if (excerpt.isNotBlank() && !valid) Text(stringResource(R.string.agclio_codex_settings_excerpt_invalid))
+            })
+    }
+}
