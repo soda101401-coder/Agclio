@@ -44,6 +44,19 @@ object RustBridgeControlStore {
         )
     }
 
+    private val sessionClient: AgclioSessionClient by lazy {
+        AgclioSessionClient(
+            baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
+            requestAuthorizer = { req ->
+                RustPublicServices.routeSharedBridge(
+                    req,
+                    RustPublicServices.sharedBridgeScope(),
+                    AgclioSessionClient.CAPABILITY,
+                )
+            },
+        )
+    }
+
     private val refreshMutex = Mutex()
     @Volatile private var lastRefreshScope: String = ""
 
@@ -355,6 +368,29 @@ object RustBridgeControlStore {
             _marketplace.value = resp
             _lastUpdatedAtMs.value = System.currentTimeMillis()
         }
+    }
+
+    suspend fun readProviderCapabilities(
+        provider: ProviderId? = null,
+        profile: String = "default",
+    ): Result<List<ProviderCapabilities>> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return sessionClient.providerCapabilities(profile = profile, provider = provider)
+    }
+
+    suspend fun readProviderControls(
+        provider: ProviderId,
+        profile: String = "default",
+        runtimeId: String? = null,
+        cwd: String? = null,
+    ): Result<ProviderControlCatalogResponse> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        return sessionClient.providerControls(
+            profile = profile,
+            provider = provider,
+            runtimeId = runtimeId,
+            cwd = cwd,
+        )
     }
 
     fun providerIdFor(kind: AgentKind): ProviderId = kind.toProviderId()

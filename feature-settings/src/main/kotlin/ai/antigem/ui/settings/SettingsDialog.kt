@@ -118,6 +118,7 @@ enum class SettingsSection(
     DSH_ACCOUNT_SERVER("Engine & connection", "Configure the DSH engine for sign-in", R.string.agclio_settings_dsh_page_server, R.string.settings_section_dsh_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agent Management", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    UNIFIED_PROVIDERS("Unified Providers", "Schema-driven settings for all CLI runtimes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENT_TEAM("Agent Team", "Manage team roles, sync status, and standalone Markdown job descriptions", R.string.settings_section_agent_team_title, R.string.settings_section_agent_team_subtitle),
     APP_RUNTIME_STRATEGY("App runtime strategy", "Manage local agent startup and idle retention", R.string.settings_app_runtime_strategy, R.string.settings_app_runtime_strategy_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
@@ -340,6 +341,7 @@ fun SettingsDialog(
                                 R.string.token_stats_all_engines
                         }
                     )
+                    section == SettingsSection.UNIFIED_PROVIDERS -> section.title
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -522,6 +524,21 @@ fun SettingsDialog(
                             onApply = onApplyAgents,
                             onNavigate = { openShortcut(section, it) },
                             paseo = paseo
+                        )
+
+                        SettingsSection.UNIFIED_PROVIDERS -> ai.antigem.ui.unified.UnifiedProviderSettingsScreen(
+                            onOpenLegacyProviderPage = { provider ->
+                                val target = when (provider) {
+                                    ai.antigem.data.session.ProviderId.CLAUDE -> SettingsSection.CLAUDE
+                                    ai.antigem.data.session.ProviderId.CODEX -> SettingsSection.CODEX
+                                    ai.antigem.data.session.ProviderId.OPENCODE -> SettingsSection.OPENCODE
+                                    ai.antigem.data.session.ProviderId.DSH -> SettingsSection.DSH
+                                    ai.antigem.data.session.ProviderId.AGY -> SettingsSection.ANTIGRAVITY
+                                    ai.antigem.data.session.ProviderId.PASEO -> SettingsSection.PASEO
+                                    ai.antigem.data.session.ProviderId.ACP -> SettingsSection.AGENTS
+                                }
+                                openShortcut(section, target)
+                            },
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(

@@ -400,6 +400,15 @@ private fun MainSettingsMenu(
         }.joinToString(" · ")
         add(
             SettingsRowItem(
+                DsRoundedIcons.Settings,
+                MaterialTheme.colorScheme.primary,
+                SettingsSection.UNIFIED_PROVIDERS.title,
+                "All 7 CLIs · Schema UI",
+                glyphTone = SettingsGlyphTone.CONNECTION
+            ) { onNavigate(SettingsSection.UNIFIED_PROVIDERS) }
+        )
+        add(
+            SettingsRowItem(
                 DsRoundedIcons.Hub,
                 MaterialTheme.colorScheme.primary,
                 resources.getString(SettingsSection.AGENTS.titleRes),
