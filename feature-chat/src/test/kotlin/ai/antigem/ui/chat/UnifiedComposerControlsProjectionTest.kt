@@ -76,7 +76,7 @@ class UnifiedComposerControlsProjectionTest {
     fun `selectUnifiedComposerControls preserves controls with commands or busy queue capabilities even without options`() {
         val commandOnly = AgentChatControls(
             conversationId = "c1",
-            commands = listOf(ai.antigem.data.agent.AgentSlashCommand("compact", "Compact")),
+            commands = listOf(AgentControlChoice("compact", "Compact")),
         )
         val queueOnly = AgentChatControls(
             conversationId = "c2",
