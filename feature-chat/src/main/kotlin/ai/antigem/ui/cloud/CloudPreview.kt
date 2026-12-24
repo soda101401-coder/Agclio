@@ -45,7 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +99,7 @@ fun CloudPausedSurfaceBanner(
     forceVisible: Boolean = false,
     onResumed: () -> Unit = {},
 ) {
-    val envStates by AgyCloud.environmentStates.collectAsState()
+    val envStates by AgyCloud.environmentStates.collectAsStateWithLifecycle()
     val errorIndicatesPaused = remember(errorText) { AgyCloud.isPausedEnvironmentError(errorText) }
     LaunchedEffect(conversationId, errorText, errorIndicatesPaused) {
         if (conversationId.isNotBlank() && errorIndicatesPaused) {

@@ -4,8 +4,12 @@ import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -555,21 +559,43 @@ internal class SessionCommandFailure(
     val isUnsupportedProtocolVersion = errorCode == AgclioSessionClient.ERR_UNSUPPORTED_PROTOCOL_VERSION
 }
 
+data class StreamDisconnect(
+    val code: Int? = null,
+    val message: String? = null,
+    val retryable: Boolean = true,
+)
+
 /**
- * Live WebSocket subscription holder exposing a single [StateFlow] for the active [SessionKey].
+ * Live WebSocket subscription holder exposing a single [StateFlow] for the active [SessionKey],
+ * plus revision-gap resync signals and single-terminal disconnect events for supervised reconnects.
  */
 class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
+    companion object {
+        private val NON_RETRYABLE_HTTP_CODES = setOf(401, 403)
+        private val NON_RETRYABLE_CLOSE_CODES = setOf(1008, 4401, 4403)
+    }
+
     private val lock = Any()
     private var selectedKey = initialKey
     private var socket: WebSocket? = null
     private var closed = false
+    private var terminated = false
     private val _snapshot = MutableStateFlow<SessionSnapshot?>(null)
     private val _connected = MutableStateFlow(false)
     private val _lastError = MutableStateFlow<String?>(null)
+    private val _disconnect = MutableStateFlow<StreamDisconnect?>(null)
+    private val _healthyFrames = MutableStateFlow(0L)
+    private val _resyncRequests = MutableSharedFlow<SessionKey>(
+        extraBufferCapacity = 4,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     val snapshot: StateFlow<SessionSnapshot?> = _snapshot.asStateFlow()
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    val disconnect: StateFlow<StreamDisconnect?> = _disconnect.asStateFlow()
+    val healthyFrames: StateFlow<Long> = _healthyFrames.asStateFlow()
+    val resyncRequests: SharedFlow<SessionKey> = _resyncRequests.asSharedFlow()
 
     val activeKey: SessionKey get() = synchronized(lock) { selectedKey }
 
@@ -581,6 +607,23 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
             }
         }
         if (!attached) socket.close(1000, "closed")
+    }
+
+    /**
+     * Reconciles an authoritative HTTP resync snapshot into this stream's base state.
+     */
+    internal fun seedSnapshot(snapshot: SessionSnapshot) {
+        synchronized(lock) {
+            if (closed || snapshot.key != selectedKey) return
+            val cur = _snapshot.value
+            val epochChanged = cur != null &&
+                snapshot.bridgeEpoch != 0L &&
+                cur.bridgeEpoch != 0L &&
+                snapshot.bridgeEpoch != cur.bridgeEpoch
+            if (cur != null && cur.key == selectedKey && !epochChanged && snapshot.revision < cur.revision) return
+            _snapshot.value = snapshot
+            _healthyFrames.value = _healthyFrames.value + 1L
+        }
     }
 
     /**
@@ -607,10 +650,30 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
         }
     }
 
+    private fun isCurrentSocketLocked(webSocket: WebSocket): Boolean {
+        if (closed) return false
+        val current = socket
+        if (current == null) {
+            socket = webSocket
+            return true
+        }
+        return current === webSocket
+    }
+
+    private fun finishOnceLocked(webSocket: WebSocket, code: Int?, message: String?, retryable: Boolean) {
+        if (!isCurrentSocketLocked(webSocket) || terminated) return
+        terminated = true
+        closed = true
+        socket = null
+        _connected.value = false
+        if (message != null) _lastError.value = message
+        _disconnect.value = StreamDisconnect(code = code, message = message, retryable = retryable)
+    }
+
     internal val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             synchronized(lock) {
-                if (!closed) {
+                if (isCurrentSocketLocked(webSocket)) {
                     _connected.value = true
                     _lastError.value = null
                 }
@@ -622,7 +685,7 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
                 SessionRuntimeJson.decodeFromString(WsServerFrame.serializer(), text)
             }.getOrNull() ?: return
             synchronized(lock) {
-                if (closed) return
+                if (!isCurrentSocketLocked(webSocket)) return
                 val expectedKey = selectedKey
                 when (frame) {
                     is WsServerFrame.Snapshot -> {
@@ -634,39 +697,80 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
                             frame.snapshot.bridgeEpoch != cur.bridgeEpoch
                         if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
                         _snapshot.value = frame.snapshot
+                        _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Resync -> {
                         if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
                         _snapshot.value = frame.snapshot
+                        _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Delta -> {
                         if (frame.event.key != expectedKey) return
                         val base = _snapshot.value?.takeIf { it.key == expectedKey }
-                            ?: SessionSnapshot(key = expectedKey)
+                        if (base == null) {
+                            // Never fabricate an empty base for an incremental delta; request full snapshot resync.
+                            _resyncRequests.tryEmit(expectedKey)
+                            return
+                        }
+                        val epochChanged = frame.event.bridgeEpoch != 0L &&
+                            base.bridgeEpoch != 0L &&
+                            frame.event.bridgeEpoch != base.bridgeEpoch
+                        if (epochChanged) {
+                            _snapshot.value = null
+                            _resyncRequests.tryEmit(expectedKey)
+                            return
+                        }
+                        if (frame.event.revision <= base.revision) {
+                            _healthyFrames.value = _healthyFrames.value + 1L
+                            return
+                        }
+                        if (base.revision > 0L && frame.event.revision > base.revision + 1L) {
+                            // Revision gap detected; refetch authoritative snapshot before applying further deltas.
+                            _resyncRequests.tryEmit(expectedKey)
+                            return
+                        }
                         _snapshot.value = base.applyEnvelope(frame.event)
+                        _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Error -> _lastError.value = frame.message
-                    is WsServerFrame.Pong -> Unit
+                    is WsServerFrame.Pong -> _healthyFrames.value = _healthyFrames.value + 1L
                 }
             }
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            // Answer server close with 1000 (never echo 1005 which throws IllegalArgumentException).
+            runCatching { webSocket.close(1000, null) }
             synchronized(lock) {
-                if (closed) return
-                closed = true
-                socket = null
-                _connected.value = false
-                _lastError.value = t.message ?: "WebSocket failure"
+                finishOnceLocked(
+                    webSocket = webSocket,
+                    code = code,
+                    message = reason.takeIf { it.isNotBlank() },
+                    retryable = code !in NON_RETRYABLE_CLOSE_CODES,
+                )
+            }
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            val httpCode = response?.code
+            synchronized(lock) {
+                finishOnceLocked(
+                    webSocket = webSocket,
+                    code = httpCode,
+                    message = t.message ?: "WebSocket failure",
+                    retryable = httpCode !in NON_RETRYABLE_HTTP_CODES,
+                )
             }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             synchronized(lock) {
-                if (closed) return
-                closed = true
-                socket = null
-                _connected.value = false
+                finishOnceLocked(
+                    webSocket = webSocket,
+                    code = code,
+                    message = reason.takeIf { it.isNotBlank() },
+                    retryable = code !in NON_RETRYABLE_CLOSE_CODES,
+                )
             }
         }
     }
@@ -675,6 +779,7 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
         val detached = synchronized(lock) {
             if (closed) return
             closed = true
+            terminated = true
             _connected.value = false
             socket.also { socket = null }
         }

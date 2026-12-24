@@ -55,7 +55,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,18 +83,17 @@ fun ClaudeModelSheet(
     account: ClaudeAccountManager,
     onDismiss: () -> Unit
 ) {
-    val models by backend.availableModels.collectAsState()
-    val selected by backend.selectedModelId.collectAsState()
-    val active by backend.activeModel.collectAsState()
-    val refreshingModels by backend.isRefreshingModels.collectAsState()
-    val refreshingUsage by account.isRefreshingUsage.collectAsState()
-    val modelsError by backend.modelsError.collectAsState()
-    val conversation by backend.currentConversation.collectAsState()
-    val defaultUsage by account.usage.collectAsState()
-    val nativeAccount by account.sessionAccount.collectAsState()
-    val nativeGroups by backend.liveQuotaGroups.collectAsState()
-    val providers by backend.providers.collectAsState()
-    val defaultAccountState by account.state.collectAsState()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val selected by backend.selectedModelId.collectAsStateWithLifecycle()
+    val refreshingModels by backend.isRefreshingModels.collectAsStateWithLifecycle()
+    val refreshingUsage by account.isRefreshingUsage.collectAsStateWithLifecycle()
+    val modelsError by backend.modelsError.collectAsStateWithLifecycle()
+    val conversation by backend.currentConversation.collectAsStateWithLifecycle()
+    val defaultUsage by account.usage.collectAsStateWithLifecycle()
+    val nativeAccount by account.sessionAccount.collectAsStateWithLifecycle()
+    val nativeGroups by backend.liveQuotaGroups.collectAsStateWithLifecycle()
+    val providers by backend.providers.collectAsStateWithLifecycle()
+    val defaultAccountState by account.state.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
@@ -107,8 +106,8 @@ fun ClaudeModelSheet(
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     remember { ModelGroupPrefs.init(context) }
-    val groupOverrides by ModelGroupPrefs.overrides(QuotaAgent.CLAUDE).collectAsState()
-    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.CLAUDE).collectAsState()
+    val groupOverrides by ModelGroupPrefs.overrides(QuotaAgent.CLAUDE).collectAsStateWithLifecycle()
+    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.CLAUDE).collectAsStateWithLifecycle()
     var editingGroups by remember { mutableStateOf(false) }
     // plan limits as groups: "All models" (5h + 7d) and one per model with its own weekly share (Fable)
     val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
@@ -144,9 +143,6 @@ fun ClaudeModelSheet(
             if (planGroups.size > 1) EditGroupsAction(editingGroups, AppColors.primary) { editingGroups = !editingGroups }
         }
     ) { query, noMatches, choose ->
-        if (active != null) item("active") {
-            ModelChoiceMessage(stringResource(R.string.claude_chat_controls_this_chat_is_running, active.toString()))
-        }
         item("edit") {
             DsExpandableContent(expanded = editingGroups) {
                 EditGroupsBanner(AppColors.primary) { editingGroups = false }
@@ -242,10 +238,10 @@ fun ClaudeModelSheet(
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacade, onDismiss: () -> Unit) {
-    val conversation by backend.currentConversation.collectAsState()
-    val defaultUsage by account.usage.collectAsState()
-    val defaultStatus by account.status.collectAsState()
-    val sessionAccount by account.sessionAccount.collectAsState()
+    val conversation by backend.currentConversation.collectAsStateWithLifecycle()
+    val defaultUsage by account.usage.collectAsStateWithLifecycle()
+    val defaultStatus by account.status.collectAsStateWithLifecycle()
+    val sessionAccount by account.sessionAccount.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
@@ -257,12 +253,12 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
         else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force = true)
         else account.clearSessionAccount()
     }
-    val nativeGroups by backend.liveQuotaGroups.collectAsState()
+    val nativeGroups by backend.liveQuotaGroups.collectAsStateWithLifecycle()
     val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
-    val sessionUsage by backend.rustBackend.sessionUsage.collectAsState()
+    val sessionUsage by backend.rustBackend.sessionUsage.collectAsStateWithLifecycle()
     val cost = sessionUsage.takeIf { id != null && it.conversationId == id && it.costCurrency.equals("USD", ignoreCase = true) }
         ?.totalCostUsd
-    val selected by backend.selectedModelId.collectAsState()
+    val selected by backend.selectedModelId.collectAsStateWithLifecycle()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
     if (ClaudeSessionFacade.providerOf(selected).isNotEmpty()) {
         DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {

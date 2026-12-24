@@ -15,21 +15,21 @@ import ai.antigem.ui.models.modelMatches
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 
 @Composable
 fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
-    val models by backend.chatAvailableModels.collectAsState()
-    val selected by backend.selectedModelId.collectAsState()
-    val refreshing by backend.chatIsRefreshingModels.collectAsState()
-    val error by backend.chatModelsError.collectAsState()
-    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
+    val models by backend.chatAvailableModels.collectAsStateWithLifecycle()
+    val selected by backend.selectedModelId.collectAsStateWithLifecycle()
+    val refreshing by backend.chatIsRefreshingModels.collectAsStateWithLifecycle()
+    val error by backend.chatModelsError.collectAsStateWithLifecycle()
+    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsStateWithLifecycle(initialValue = emptyMap())
     val (pickerModels, selectedBase) = rememberOpenCodeModelChoices(speedBases, models, selected)
     val groups = remember(pickerModels) { pickerModels.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
-    val conversation by backend.currentConversation.collectAsState()
+    val conversation by backend.currentConversation.collectAsStateWithLifecycle()
     val conversationId = conversation?.id
     LaunchedEffect(backend, conversationId) { backend.refreshChatModels() }
 

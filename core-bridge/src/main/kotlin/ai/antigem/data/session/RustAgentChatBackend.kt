@@ -30,7 +30,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -1019,35 +1024,101 @@ class RustAgentChatBackend(
         closeStream()
         val attempt = Any().also { streamAttempt = it }
         collectorJob = scope.launch {
-            if (!isCurrentFocus(owner)) return@launch
-            val next = try {
-                client.openStream(
-                    initialKey = owner.key,
-                    extraHeaders = if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId, start = false) else extraHeadersProvider(),
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (isCurrentFocus(owner) && streamAttempt === attempt) store.conversationError.value = error.message
-                return@launch
-            }
-            if (!isCurrentFocus(owner) || streamAttempt !== attempt) {
-                next.close()
-                return@launch
-            }
-            stream = next
-            streamRoute = owner.route
-            if (provider == ProviderId.ACP) launch {
-                next.connected.collect {
-                    if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) refreshAcpControls()
+            var reconnectAttempt = 0
+            while (isCurrentFocus(owner) && streamAttempt === attempt && isCurrentRoute(owner.route)) {
+                val lastKnown = lastSnapshot.value?.takeIf { it.key == owner.key }
+                val headers = try {
+                    if (provider == ProviderId.DSH) sessionCommandHeaders(owner.key.conversationId, start = false) else extraHeadersProvider()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (isCurrentFocus(owner) && streamAttempt === attempt) store.conversationError.value = error.message
+                    delay(computeFullJitterBackoffMs(reconnectAttempt++))
+                    continue
                 }
-            }
-            next.snapshot.collect { snap ->
-                val current = focus
-                if (snap != null && current != null && snap.key == current.key && isCurrentRoute(owner.route) &&
-                    isCurrentFocus(current) && streamAttempt === attempt && stream === next) {
-                    applySnapshot(snap)
+                val next = try {
+                    client.openStream(
+                        initialKey = owner.key,
+                        sinceRevision = lastKnown?.revision?.takeIf { it > 0L },
+                        sinceEpoch = lastKnown?.bridgeEpoch?.takeIf { it > 0L },
+                        extraHeaders = headers,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (isCurrentFocus(owner) && streamAttempt === attempt) store.conversationError.value = error.message
+                    val nonRetryable = error is SessionCommandFailure && (error.isAuthRequired || error.isUnsupportedProtocolVersion)
+                    if (nonRetryable) return@launch
+                    delay(computeFullJitterBackoffMs(reconnectAttempt++))
+                    continue
                 }
+                if (!isCurrentFocus(owner) || streamAttempt !== attempt || !isCurrentRoute(owner.route)) {
+                    next.close()
+                    return@launch
+                }
+                stream = next
+                streamRoute = owner.route
+
+                val disconnect = try {
+                    coroutineScope {
+                        val snapJob = launch {
+                            next.snapshot
+                                .filterNotNull()
+                                .coalesceSessionSnapshots()
+                                .collect { snap ->
+                                    val current = focus
+                                    if (current != null && snap.key == current.key && isCurrentRoute(owner.route) &&
+                                        isCurrentFocus(current) && streamAttempt === attempt && stream === next) {
+                                        applySnapshot(snap)
+                                    }
+                                }
+                        }
+                        val resyncJob = launch {
+                            next.resyncRequests.conflate().collect { resyncKey ->
+                                if (!isCurrentFocus(owner) || streamAttempt !== attempt || stream !== next || resyncKey != owner.key) {
+                                    return@collect
+                                }
+                                client.snapshot(resyncKey, extraHeaders = headers).onSuccess { fresh ->
+                                    if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) {
+                                        next.seedSnapshot(fresh)
+                                        applySnapshot(fresh)
+                                    }
+                                }
+                                delay(500L)
+                            }
+                        }
+                        val healthyJob = launch {
+                            next.healthyFrames.collect { count ->
+                                if (count > 0L) reconnectAttempt = 0
+                            }
+                        }
+                        val acpJob = if (provider == ProviderId.ACP) launch {
+                            next.connected.collect {
+                                if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) refreshAcpControls()
+                            }
+                        } else null
+
+                        val terminal = next.disconnect.filterNotNull().first()
+                        snapJob.cancel()
+                        resyncJob.cancel()
+                        healthyJob.cancel()
+                        acpJob?.cancel()
+                        terminal
+                    }
+                } finally {
+                    next.close()
+                    if (stream === next) {
+                        stream = null
+                        streamRoute = null
+                    }
+                }
+
+                if (!isCurrentFocus(owner) || streamAttempt !== attempt || !isCurrentRoute(owner.route)) return@launch
+                if (!disconnect.retryable) {
+                    disconnect.message?.let { store.conversationError.value = it }
+                    return@launch
+                }
+                delay(computeFullJitterBackoffMs(reconnectAttempt++))
             }
         }
     }
@@ -1056,6 +1127,8 @@ class RustAgentChatBackend(
         val previous = lastSnapshot.value
         val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
         if (sameApprovalScope && previous.revision > incoming.revision) return
+        val isFreshScope = previous == null || !sameApprovalScope
+
         // Equal StateFlow values retain their published DTOs; reply admission tests identity.
         val published = _pendingApprovals.value
         val snap = if (sameApprovalScope && published !== incoming.pendingApprovals && published == incoming.pendingApprovals) {
@@ -1064,30 +1137,58 @@ class RustAgentChatBackend(
             incoming
         }
         lastSnapshot.value = snap
-        store.messages.value = snap.projectChatMessages()
-        val run = snap.toAgentRunSnapshot()
-        _runState.value = run
-        _isStreaming.value = run.phase.isActive
-        _contextState.value = snap.toContextWindowState()
-        _sessionUsage.value = snap.toSessionUsageSummary(
-            fallbackModelId = _selectedModelId.value.ifBlank { store.currentConversation.value?.modelId.orEmpty() },
-        )
-        if (!sameApprovalScope) _pendingApprovals.value = emptyList()
-        _pendingApprovals.value = snap.pendingApprovals
-        _configOptions.value = snap.configOptions
-        _plans.value = snap.plans
-        _nativeExt.value = snap.nativeExt
-        _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
-        snap.acpSessionTitle()?.let { updatedTitle ->
-            val current = store.currentConversation.value
-            if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
-                store.currentConversation.value = current.copy(title = updatedTitle)
+
+        if (isFreshScope || previous.messages !== snap.messages) {
+            store.messages.value = snap.projectChatMessages()
+        }
+        if (isFreshScope || previous.runState !== snap.runState) {
+            val run = snap.toAgentRunSnapshot()
+            _runState.value = run
+            _isStreaming.value = run.phase.isActive
+            if (snap.runState.error != null) {
+                store.conversationError.value = snap.runState.error
+            } else if (previous?.runState?.error != null) {
+                store.conversationError.value = null
             }
         }
-        extractModels(snap)
-        if (provider == ProviderId.ACP) refreshAcpControls()
-        if (snap.runState.error != null) {
-            store.conversationError.value = snap.runState.error
+        if (isFreshScope || previous.contextState !== snap.contextState) {
+            _contextState.value = snap.toContextWindowState()
+        }
+        val nativeExtChanged = isFreshScope || previous.nativeExt !== snap.nativeExt
+        val configChanged = isFreshScope || previous.configOptions !== snap.configOptions
+        val canonicalMetaChanged = isFreshScope || previous.canonicalMeta !== snap.canonicalMeta
+        if (isFreshScope || previous.usage !== snap.usage || nativeExtChanged) {
+            _sessionUsage.value = snap.toSessionUsageSummary(
+                fallbackModelId = _selectedModelId.value.ifBlank { store.currentConversation.value?.modelId.orEmpty() },
+            )
+        }
+        if (isFreshScope || previous.pendingApprovals !== snap.pendingApprovals) {
+            if (!sameApprovalScope) _pendingApprovals.value = emptyList()
+            _pendingApprovals.value = snap.pendingApprovals
+        }
+        if (configChanged) {
+            _configOptions.value = snap.configOptions
+        }
+        if (isFreshScope || previous.plans !== snap.plans) {
+            _plans.value = snap.plans
+        }
+        if (nativeExtChanged) {
+            _nativeExt.value = snap.nativeExt
+            _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
+        }
+        if (canonicalMetaChanged || nativeExtChanged) {
+            snap.acpSessionTitle()?.let { updatedTitle ->
+                val current = store.currentConversation.value
+                if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
+                    store.currentConversation.value = current.copy(title = updatedTitle)
+                }
+            }
+        }
+        if (configChanged || canonicalMetaChanged || nativeExtChanged) {
+            extractModels(snap)
+        }
+        if (provider == ProviderId.ACP && (configChanged || canonicalMetaChanged)) {
+            refreshAcpControls()
         }
     }
     private fun clearProjection() {

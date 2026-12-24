@@ -39,7 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -189,15 +189,15 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?, reso
 /** Codex's model picker, with the account's shared quota above the available models. */
 @Composable
 fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
-    val models by backend.availableModels.collectAsState()
-    val selected by backend.selectedModelId.collectAsState()
-    val refreshing by backend.isRefreshingModels.collectAsState()
-    val error by backend.modelsError.collectAsState()
-    val limits by backend.chatRateLimits.collectAsState()
-    val conversation by backend.currentConversation.collectAsState()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val selected by backend.selectedModelId.collectAsStateWithLifecycle()
+    val refreshing by backend.isRefreshingModels.collectAsStateWithLifecycle()
+    val error by backend.modelsError.collectAsStateWithLifecycle()
+    val limits by backend.chatRateLimits.collectAsStateWithLifecycle()
+    val conversation by backend.currentConversation.collectAsStateWithLifecycle()
     val conversationId = conversation?.id
     val tierControl by remember(backend, conversationId, selected) { backend.observeNextTurnSpeed(selected) }
-        .collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = null)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun refreshFocusedLimits() {
         if (backend.currentConversation.value?.id != conversationId) return

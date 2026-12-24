@@ -15,7 +15,7 @@ import ai.antigem.ui.models.modelMatches
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
@@ -26,12 +26,12 @@ fun DshModelSheet(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val models by backend.availableModels.collectAsState()
-    val selected by backend.selectedModelId.collectAsState()
-    val refreshing by backend.isRefreshingModels.collectAsState()
-    val connected by backend.connected.collectAsState()
-    val accountState by backend.accountState.collectAsState()
-    val error by backend.conversationError.collectAsState()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val selected by backend.selectedModelId.collectAsStateWithLifecycle()
+    val refreshing by backend.isRefreshingModels.collectAsStateWithLifecycle()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val accountState by backend.accountState.collectAsStateWithLifecycle()
+    val error by backend.conversationError.collectAsStateWithLifecycle()
 
     val groups = remember(models) {
         models.groupBy { model ->
