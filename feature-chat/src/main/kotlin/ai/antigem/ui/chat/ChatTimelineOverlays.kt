@@ -129,11 +129,13 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, isAcpChat, agySlashAtStart) {
         if (!isSlashActive) emptyList()
         else {
-            val custom = ai.antigem.data.remote.PromptExpansion.baseSlashItems().filterNot { candidate ->
-                (isCodexChat || isDshChat || isAcpChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
-                    effectiveSlashCommands.any { it.command.equals(candidate.command, ignoreCase = true) }
-            }
-            (custom + effectiveSlashCommands).filter { item ->
+            val merged = UnifiedSlashCommands.mergeWithCustomCommands(
+                customCommands = ai.antigem.data.remote.PromptExpansion.baseSlashItems(),
+                effectiveCommands = effectiveSlashCommands,
+                preferNativeOnCollision = isCodexChat || isDshChat || isAcpChat ||
+                    currentConv?.paseo == true || slashAgent == ai.antigem.domain.model.AgentKind.AGY,
+            )
+            merged.filter { item ->
                 val agyPositionValid = slashAgent != ai.antigem.domain.model.AgentKind.AGY || agySlashAtStart ||
                     (item.type == "custom" && customCommands.any { it.name == item.name && it.pluginId.isBlank() && it.skill.isBlank() })
                 agyPositionValid && (item.type != "app" || canOpenSlashPage) &&
@@ -142,10 +144,16 @@ internal fun BoxScope.TimelineSlashSuggestions(
         }
     }
 
-    // a Claude/Codex/DSH/ACP native command that needs no argument runs on tap (when nothing else is typed and no turn runs)
+    // Native Rust/CLI commands that need no argument run on tap (when nothing else is typed and no turn runs)
     val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
-        (isClaudeChat || ((isCodexChat || isDshChat || isAcpChat) && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
-            (slash == null || slash.nothingBefore) && !isActivelyRunning && !hasAttachments
+        UnifiedSlashCommands.canRunOnTap(
+            item = item,
+            supportsImmediateCommand = isCodexChat || isDshChat || isAcpChat || currentConv?.paseo == true,
+            isClaudeChat = isClaudeChat,
+            nothingBefore = slash == null || slash.nothingBefore,
+            isActivelyRunning = isActivelyRunning,
+            hasAttachments = hasAttachments,
+        )
     }
     DsExpandableContent(
         expanded = slashSuggestions.isNotEmpty(),
@@ -232,20 +240,18 @@ internal fun BoxScope.TimelineMentionSuggestions(
 ) {
     val scope = rememberCoroutineScope()
     val activeChatProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
-    val mentionProjectPath = activeChatProject?.path
+    val mentionProjectPath = remember(activeChatProject?.path, currentConv?.workingDirectory, currentConv?.workspaceUri) {
+        UnifiedMentionSource.resolveWorkspaceRoot(activeChatProject?.path, currentConv)
+    }
     // Floating Mention Suggestions when user types @ (sessions immediately, workspace files on query)
     val atIndex = mention?.index ?: -1
     val isAtMentioning = mention != null && !isReadOnlyChat
     val atQuery = mention?.query ?: ""
 
-    var dshCandidates by remember { mutableStateOf<List<ai.antigem.protocol.dsh.DshSessionRefCandidate>>(emptyList()) }
-    var threadSuggestions by remember { mutableStateOf<List<ai.antigem.data.history.UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
-    var fileSuggestions by remember { mutableStateOf<List<ai.antigem.data.files.ExplorerEntry>>(emptyList()) }
+    var mentionResults by remember { mutableStateOf(UnifiedMentionResults()) }
     LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id) {
         if (!isAtMentioning) {
-            dshCandidates = emptyList()
-            threadSuggestions = emptyList()
-            fileSuggestions = emptyList()
+            mentionResults = UnifiedMentionResults()
             return@LaunchedEffect
         }
         val trimmed = atQuery.trim()
@@ -267,13 +273,18 @@ internal fun BoxScope.TimelineMentionSuggestions(
                     ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, trimmed, filesOnly = false)
                 } else emptyList()
             }
-            dshCandidates = dshJob.await()
-            threadSuggestions = threadJob.await()
-            fileSuggestions = fileJob.await()
+            mentionResults = UnifiedMentionResults(
+                dshCandidates = dshJob.await(),
+                threadSuggestions = threadJob.await(),
+                fileSuggestions = fileJob.await(),
+            )
         }
     }
 
-    val hasAny = dshCandidates.isNotEmpty() || threadSuggestions.isNotEmpty() || fileSuggestions.isNotEmpty()
+    val dshCandidates = mentionResults.dshCandidates
+    val threadSuggestions = mentionResults.threadSuggestions
+    val fileSuggestions = mentionResults.fileSuggestions
+    val hasAny = mentionResults.hasAny
     val mentionMotionStyle = ai.antigem.theme.ThemeManager.popupMotionStyle
     val mentionReduced = AgclioDesign.reducedMotion
     val mentionOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
@@ -324,9 +335,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                     modifier = Modifier.size(DsRoundedIcons.messageSize))
                             },
                             onClick = {
-                                val raw = inputState.text.toString()
-                                val prefix = if (atIndex in 0..raw.length) raw.substring(0, atIndex) else raw
-                                inputState.setTextAndPlaceCursorAtEnd("$prefix${item.mention} ")
+                                inputState.setTextAndPlaceCursorAtEnd(
+                                    UnifiedMentionSource.insertMentionToken(inputState.text.toString(), atIndex, item.mention)
+                                )
                             }
                         )
                     }
@@ -352,9 +363,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                     modifier = Modifier.size(DsRoundedIcons.messageSize))
                             },
                             onClick = {
-                                val raw = inputState.text.toString()
-                                val before = if (atIndex in 0..raw.length) raw.substring(0, atIndex).trimEnd() else raw
-                                inputState.setTextAndPlaceCursorAtEnd(if (before.isEmpty()) "" else "$before ")
+                                inputState.setTextAndPlaceCursorAtEnd(
+                                    UnifiedMentionSource.stripMentionTrigger(inputState.text.toString(), atIndex)
+                                )
                                 scope.launch {
                                     viewModel.attachThreadReference(
                                         threadId = thread.id,
@@ -390,9 +401,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                 )
                             },
                             onClick = {
-                                val raw = inputState.text.toString()
-                                val prefix = if (atIndex in 0..raw.length) raw.substring(0, atIndex) else raw
-                                inputState.setTextAndPlaceCursorAtEnd("$prefix@${file.path} ")
+                                inputState.setTextAndPlaceCursorAtEnd(
+                                    UnifiedMentionSource.insertMentionToken(inputState.text.toString(), atIndex, "@${file.path}")
+                                )
                             }
                         )
                     }

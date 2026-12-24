@@ -1,0 +1,140 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.files.ExplorerEntry
+import ai.antigem.data.history.UnifiedConversationStore
+import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.domain.model.Conversation
+import ai.antigem.protocol.dsh.DshSessionRefCandidate
+
+/**
+ * Provider-agnostic slash-command (`/`) and mention (`@`) unification across all 7 Rust CLIs.
+ * Preserves existing overlay UI/animations verbatim while eliminating per-CLI data/workspace gaps.
+ */
+object UnifiedSlashCommands {
+
+    fun fromRustChoices(choices: List<AgentControlChoice>): List<SlashCommandItem> =
+        choices.mapNotNull { choice ->
+            val rawId = choice.id.trim().removePrefix("/")
+            if (rawId.isEmpty()) return@mapNotNull null
+            val command = "/$rawId"
+            SlashCommandItem(
+                name = choice.label.trim().removePrefix("/").ifEmpty { rawId },
+                command = command,
+                description = choice.description.trim(),
+                type = "command",
+                argumentHint = choice.argumentHint.trim(),
+            )
+        }
+
+    /**
+     * Merges Rust `/api/v2/...` snapshot commands with legacy backend commands, deduplicating
+     * case-insensitively by `command` while preserving richer descriptions and argument hints.
+     */
+    fun mergeBackendCommands(
+        rustCommands: List<AgentControlChoice>,
+        legacyCommands: List<SlashCommandItem>,
+    ): List<SlashCommandItem> {
+        if (rustCommands.isEmpty()) return legacyCommands
+        val normalizedRust = fromRustChoices(rustCommands)
+        if (legacyCommands.isEmpty()) return normalizedRust
+
+        val byCommand = LinkedHashMap<String, SlashCommandItem>(legacyCommands.size + normalizedRust.size)
+        for (item in legacyCommands) {
+            val key = item.command.trim().lowercase()
+            if (key.isNotEmpty()) byCommand[key] = item
+        }
+        for (rustItem in normalizedRust) {
+            val key = rustItem.command.trim().lowercase()
+            if (key.isEmpty()) continue
+            val existing = byCommand[key]
+            byCommand[key] = if (existing == null) {
+                rustItem
+            } else {
+                existing.copy(
+                    description = existing.description.ifBlank { rustItem.description },
+                    argumentHint = existing.argumentHint.ifBlank { rustItem.argumentHint },
+                )
+            }
+        }
+        return byCommand.values.toList()
+    }
+
+    /**
+     * Merges custom user slash commands with provider commands, letting native provider
+     * commands take precedence on exact command-name collisions.
+     */
+    fun mergeWithCustomCommands(
+        customCommands: List<SlashCommandItem>,
+        effectiveCommands: List<SlashCommandItem>,
+        preferNativeOnCollision: Boolean,
+    ): List<SlashCommandItem> {
+        val filteredCustom = if (preferNativeOnCollision) {
+            val nativeKeys = effectiveCommands.mapTo(HashSet()) { it.command.trim().lowercase() }
+            customCommands.filterNot { it.command.trim().lowercase() in nativeKeys }
+        } else {
+            customCommands
+        }
+        return filteredCustom + effectiveCommands
+    }
+
+    /**
+     * Unified rule for whether tapping a slash command executes immediately instead of inserting text.
+     */
+    fun canRunOnTap(
+        item: SlashCommandItem,
+        supportsImmediateCommand: Boolean,
+        isClaudeChat: Boolean,
+        nothingBefore: Boolean,
+        isActivelyRunning: Boolean,
+        hasAttachments: Boolean,
+    ): Boolean {
+        if (isActivelyRunning || hasAttachments || !nothingBefore) return false
+        if (item.type == "app" || item.type == "plugin" || item.type == "custom") return false
+        if (item.argumentHint.isNotBlank()) return false
+        return isClaudeChat || (supportsImmediateCommand && item.type == "command")
+    }
+}
+
+data class UnifiedMentionResults(
+    val dshCandidates: List<DshSessionRefCandidate> = emptyList(),
+    val threadSuggestions: List<UnifiedConversationStore.UnifiedThreadSummary> = emptyList(),
+    val fileSuggestions: List<ExplorerEntry> = emptyList(),
+) {
+    val hasAny: Boolean
+        get() = dshCandidates.isNotEmpty() || threadSuggestions.isNotEmpty() || fileSuggestions.isNotEmpty()
+}
+
+object UnifiedMentionSource {
+
+    /**
+     * Resolves the workspace root for `@file` autocomplete across all 7 CLIs:
+     * active IDE project path -> conversation working directory -> conversation workspace URI.
+     */
+    fun resolveWorkspaceRoot(activeProjectPath: String?, conversation: Conversation?): String? {
+        activeProjectPath?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        conversation?.workingDirectory?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val uri = conversation?.workspaceUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (uri.startsWith("file://", ignoreCase = true)) {
+            uri.removePrefix("file://").takeIf { it.isNotBlank() }
+        } else {
+            uri
+        }
+    }
+
+    /**
+     * Bounds-safe replacement of the active `@query` span with [token] followed by a trailing space.
+     */
+    fun insertMentionToken(rawText: String, atIndex: Int, token: String): String {
+        val prefix = if (atIndex in 0..rawText.length) rawText.substring(0, atIndex) else rawText
+        return "$prefix$token "
+    }
+
+    /**
+     * Removes the active `@query` span after attaching a thread reference chip.
+     */
+    fun stripMentionTrigger(rawText: String, atIndex: Int): String {
+        val before = if (atIndex in 0..rawText.length) rawText.substring(0, atIndex).trimEnd() else rawText.trimEnd()
+        return if (before.isEmpty()) "" else "$before "
+    }
+}

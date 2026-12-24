@@ -1,0 +1,124 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnifiedSlashAndMentionCoordinatorTest {
+
+    @Test
+    fun mergeBackendCommands_mergesRustAndLegacyWithoutDuplicates() {
+        val legacy = listOf(
+            SlashCommandItem(
+                name = "compact",
+                command = "/compact",
+                description = "Compact conversation context",
+                type = "command",
+            ),
+            SlashCommandItem(
+                name = "review",
+                command = "/review",
+                description = "",
+                type = "command",
+            ),
+        )
+        val rust = listOf(
+            AgentControlChoice(
+                id = "review",
+                label = "review",
+                description = "Review current diff",
+                argumentHint = "[branch]",
+            ),
+            AgentControlChoice(
+                id = "/plan",
+                label = "plan",
+                description = "Switch to plan mode",
+            ),
+        )
+
+        val merged = UnifiedSlashCommands.mergeBackendCommands(rust, legacy)
+        assertEquals(listOf("/compact", "/review", "/plan"), merged.map { it.command })
+        val review = merged.first { it.command == "/review" }
+        assertEquals("Review current diff", review.description)
+        assertEquals("[branch]", review.argumentHint)
+    }
+
+    @Test
+    fun canRunOnTap_respectsArgumentsRunningAttachmentsAndItemType() {
+        val noArgCmd = SlashCommandItem(name = "compact", command = "/compact", description = "", type = "command")
+        val withArgCmd = SlashCommandItem(name = "model", command = "/model", description = "", type = "command", argumentHint = "<name>")
+        val customCmd = SlashCommandItem(name = "fix", command = "/fix", description = "", type = "custom")
+
+        assertTrue(
+            UnifiedSlashCommands.canRunOnTap(
+                item = noArgCmd,
+                supportsImmediateCommand = true,
+                isClaudeChat = false,
+                nothingBefore = true,
+                isActivelyRunning = false,
+                hasAttachments = false,
+            )
+        )
+        assertFalse(
+            UnifiedSlashCommands.canRunOnTap(
+                item = withArgCmd,
+                supportsImmediateCommand = true,
+                isClaudeChat = true,
+                nothingBefore = true,
+                isActivelyRunning = false,
+                hasAttachments = false,
+            )
+        )
+        assertFalse(
+            UnifiedSlashCommands.canRunOnTap(
+                item = noArgCmd,
+                supportsImmediateCommand = true,
+                isClaudeChat = true,
+                nothingBefore = true,
+                isActivelyRunning = true,
+                hasAttachments = false,
+            )
+        )
+        assertFalse(
+            UnifiedSlashCommands.canRunOnTap(
+                item = customCmd,
+                supportsImmediateCommand = true,
+                isClaudeChat = true,
+                nothingBefore = true,
+                isActivelyRunning = false,
+                hasAttachments = false,
+            )
+        )
+    }
+
+    @Test
+    fun resolveWorkspaceRoot_fallsBackFromIdeProjectToConversationPaths() {
+        val conv = Conversation(
+            id = "c1",
+            title = "Test",
+            agent = AgentKind.CODEX,
+            workingDirectory = "/repo/workdir",
+            workspaceUri = "file:///repo/uri",
+        )
+        assertEquals("/ide/active", UnifiedMentionSource.resolveWorkspaceRoot("/ide/active", conv))
+        assertEquals("/repo/workdir", UnifiedMentionSource.resolveWorkspaceRoot(null, conv))
+        assertEquals(
+            "/repo/uri",
+            UnifiedMentionSource.resolveWorkspaceRoot(" ", conv.copy(workingDirectory = "")),
+        )
+        assertNull(UnifiedMentionSource.resolveWorkspaceRoot(null, conv.copy(workingDirectory = "", workspaceUri = "")))
+    }
+
+    @Test
+    fun mentionTokenHelpers_replaceAndStripSafely() {
+        assertEquals("check @src/App.kt ", UnifiedMentionSource.insertMentionToken("check @app", 6, "@src/App.kt"))
+        assertEquals("hello ", UnifiedMentionSource.stripMentionTrigger("hello @thread", 6))
+        assertEquals("", UnifiedMentionSource.stripMentionTrigger("@thread", 0))
+    }
+}

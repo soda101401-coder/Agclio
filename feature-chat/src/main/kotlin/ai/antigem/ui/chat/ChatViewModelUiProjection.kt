@@ -153,28 +153,34 @@ internal fun ChatViewModel.buildFocusedModelNamesFlow(): StateFlow<Map<String, S
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<List<SlashCommandItem>> = combine(
-    store.currentConversation,
-    newChatAgent,
-) { conv, draftAgent ->
-    val mode = ChatAgentMode(conv, draftAgent)
-    when {
-        mode.isPaseo -> "paseo"
-        mode.isClaude -> "claude"
-        mode.isCodex -> "codex"
-        mode.isOpenCode -> "opencode"
-        mode.isDsh -> "dsh"
-        else -> ""
+internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<List<SlashCommandItem>> {
+    val legacySlashFlow = combine(
+        store.currentConversation,
+        newChatAgent,
+    ) { conv, draftAgent ->
+        val mode = ChatAgentMode(conv, draftAgent)
+        when {
+            mode.isPaseo -> "paseo"
+            mode.isClaude -> "claude"
+            mode.isCodex -> "codex"
+            mode.isOpenCode -> "opencode"
+            mode.isDsh -> "dsh"
+            else -> ""
+        }
+    }.distinctUntilChanged().flatMapLatest { kind ->
+        when (kind) {
+            "claude" -> claudeBackend.slashCommands
+            "codex" -> codexBackend.slashCommands
+            "opencode" -> openCodeBackend.slashCommands
+            "dsh" -> dshBackend.slashCommands
+            else -> flowOf(emptyList())
+        }
     }
-}.distinctUntilChanged().flatMapLatest { kind ->
-    when (kind) {
-        "claude" -> claudeBackend.slashCommands
-        "codex" -> codexBackend.slashCommands
-        "opencode" -> openCodeBackend.slashCommands
-        "dsh" -> dshBackend.slashCommands
-        else -> flowOf(emptyList())
-    }
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val rustSlashFlow = unifiedComposerControls.map { it?.commands.orEmpty() }.distinctUntilChanged()
+    return combine(rustSlashFlow, legacySlashFlow) { rustCommands, legacyCommands ->
+        UnifiedSlashCommands.mergeBackendCommands(rustCommands, legacyCommands)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+}
 
 internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMode) {
     when {
