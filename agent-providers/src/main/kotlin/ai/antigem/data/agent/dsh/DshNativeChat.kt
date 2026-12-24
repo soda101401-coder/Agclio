@@ -351,23 +351,13 @@ class DshNativeChat(
 
     fun answer(question: DshUserQuestionRequest, answers: List<DshQuestionAnswer>?) {
         val id = currentId()?.takeIf { it == question.sessionId } ?: return
-        val nativePending = backend.pendingApprovals.value.firstOrNull { it.requestId == question.eventId }
-        if (nativePending != null) {
-            val result = answers?.let { buildJsonObject { put("answers", JsonArray(it.map(DshQuestionAnswer::toJson))) } }
-            val rejection = if (answers == null) buildJsonObject { put("message", "declined") } else null
-            backend.respondCurrentApproval(id, nativePending, result = result, error = rejection, onFailure = ::error)
-            return
-        }
-        if (answers == null) return // Closing a continued question persists no answer.
-        val known = backend.nativeExt.value.obj("userQuestions").array("active").any {
-            val row = it as? JsonObject
-            row.str("state") == "continued" && row.str("callId") == question.eventId
-        }
-        if (!known) return
-        backend.respondApproval(question.eventId, result = buildJsonObject {
-            put("continued", true); put("callId", question.eventId)
-            put("answers", JsonArray(answers.map(DshQuestionAnswer::toJson)))
-        }, expectedConversationId = id, onFailure = ::error)
+        val nativePending = backend.pendingRequests.value.firstOrNull {
+            it.requestId == question.eventId && backend.ownsPendingApproval(id, it)
+        } ?: return
+        if (nativePending.kind == "dsh_continued_question" && answers == null) return // No native dismiss operation.
+        val result = answers?.let { buildJsonObject { put("answers", JsonArray(it.map(DshQuestionAnswer::toJson))) } }
+        val rejection = if (answers == null) buildJsonObject { put("message", "declined") } else null
+        backend.respondCurrentApproval(id, nativePending, result = result, error = rejection, onFailure = ::error)
     }
 
     fun regenerate(messageId: String) {

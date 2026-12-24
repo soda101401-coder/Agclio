@@ -42,8 +42,8 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                         {"form": {"sessionID": "reconnect", "id": "f-live", "title": "Confirm", "fields": []}},
                     ]})),
                     "/api/question?directory=%2Fwork%2Fdemo" => Some(json!([
-                        {"sessionID": "reconnect", "id": "q-live", "question": "Continue?"},
-                        {"sessionID": "other", "id": "q-foreign", "question": "Different session"},
+                        {"sessionID":"reconnect","id":"q-live","questions":[{"question":"Continue?","header":"Continue","options":[{"label":"Yes","description":"Continue"}]}]},
+                        {"sessionID":"other","id":"q-foreign","questions":[{"question":"Different session","header":"Different","options":[{"label":"Yes","description":"Continue"}]}]},
                     ])),
                     _ if path.starts_with("/api/session/reconnect/message?") => Some(json!({"data": []})),
                     _ => None,
@@ -113,6 +113,8 @@ async fn uses_fixed_opencode_paths_attachments_lifecycle_and_native_actions() {
         .await
         .unwrap();
     driver.cancel_turn(&ctx, &key).await.unwrap();
+    assert!(driver.respond_approval(&ctx,&key,"not-observed",Some(json!({"decision":"once"})),None).await.is_err());
+    project_opencode_sse_event(&driver.store,"default",&json!({"type":"permission.asked","data":{"sessionID":"ses-1","id":"perm-1","action":"shell"}}));
     driver
         .respond_approval(&ctx, &key, "perm-1", Some(json!({ "decision": "once" })), None)
         .await
@@ -175,7 +177,6 @@ async fn uses_fixed_opencode_paths_attachments_lifecycle_and_native_actions() {
 
 #[tokio::test]
 async fn native_questions_and_forms_resolve_only_through_their_own_routes() {
-    use crate::session_runtime::types::ApprovalItem;
     let (driver, calls) = spawn_mock_opencode().await;
     let ctx = DriverContext {
         profile: "default".to_owned(),
@@ -183,22 +184,15 @@ async fn native_questions_and_forms_resolve_only_through_their_own_routes() {
         ..Default::default()
     };
     let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
-    for (id, kind) in [("form-1", "form.created"), ("q-native", "question.asked"), ("form-2", "form.created")] {
-        driver.store.apply_delta(&key, SessionDelta::ApprovalAdded {
-            approval: ApprovalItem {
-                request_id: id.to_owned(),
-                kind: kind.to_owned(),
-                title: id.to_owned(),
-                preview: None,
-                options: Vec::new(),
-                payload: json!({ "id": id, "sessionID": "ses-1" }),
-            },
-        });
+    for id in ["form-1","form-2"] {
+        project_opencode_sse_event(&driver.store,"default",&json!({"type":"form.created","data":{"sessionID":"ses-1","id":id,"title":"Confirm","fields":[{"key":"passes","type":"boolean","title":"Passes"}]}}));
     }
+    project_opencode_sse_event(&driver.store,"default",&json!({"type":"question.asked","data":{"sessionID":"ses-1","id":"q-native","questions":[{"question":"Continue?","header":"Continue","options":[{"label":"Yes","description":"Continue"}]},{"question":"Any notes?","header":"Notes","options":[]}]}}));
     assert!(driver.respond_approval(&ctx, &key, "q-native", Some(json!({"answers":[42]})), None).await.is_err());
     assert_eq!(driver.store.snapshot(&key).unwrap().pending_approvals.len(), 3);
-    driver.respond_approval(&ctx, &key, "q-native", Some(json!({"answers":[["Yes"],[]]})), None).await.unwrap();
-    driver.respond_approval(&ctx, &key, "form-1", Some(json!({"answer":{"passes":true}})), None).await.unwrap();
+    driver.respond_approval(&ctx, &key, "q-native", Some(json!({"answers":{"q_2":[],"q_1":["Yes"]}})), None).await.unwrap();
+    assert!(driver.respond_approval(&ctx,&key,"form-1",Some(json!({"action":"accept","content":{"unknown":true}})),None).await.is_err());
+    driver.respond_approval(&ctx, &key, "form-1", Some(json!({"action":"accept","content":{"passes":true}})), None).await.unwrap();
     driver.respond_approval(&ctx, &key, "form-2", None, Some(json!({"cancelled":true}))).await.unwrap();
     assert!(driver.store.snapshot(&key).unwrap().pending_approvals.is_empty());
     let rows = calls.lock().unwrap();

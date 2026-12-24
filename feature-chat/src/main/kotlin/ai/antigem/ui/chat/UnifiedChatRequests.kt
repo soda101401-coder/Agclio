@@ -62,6 +62,8 @@ sealed interface UnifiedChatRequest {
     val raw: RustApprovalItem
     val title: String
 
+    data class Unsupported(override val requestId:String,override val raw:RustApprovalItem,override val title:String) : UnifiedChatRequest
+
     data class Approval(
         override val requestId: String,
         override val raw: RustApprovalItem,
@@ -112,7 +114,9 @@ object UnifiedChatRequestMapper {
     fun classify(item: RustApprovalItem): UnifiedChatRequest {
         val kind = item.kind.trim().lowercase()
         val payloadObj = item.payload as? JsonObject
-        val paramsObj = (payloadObj?.get("params") as? JsonObject) ?: payloadObj
+        val presentation = payloadObj?.get("presentation") as? JsonObject
+        val paramsObj = presentation ?: (payloadObj?.get("params") as? JsonObject) ?: payloadObj
+        if(presentation?.str("kind")=="unsupported")return UnifiedChatRequest.Unsupported(item.requestId,item,item.title)
         val attribution = paramsObj?.str("serverName")
             ?: paramsObj?.str("source")
             ?: payloadObj?.str("serverName")
@@ -123,6 +127,11 @@ object UnifiedChatRequestMapper {
             parseUrlElicitation(item, paramsObj, attribution)?.let { return it }
         }
 
+        if(paramsObj?.str("mode")=="nativeForm"){
+            val fields=(paramsObj["fields"] as? JsonArray)?.mapNotNull{it as? JsonObject}.orEmpty()
+            val form=AcpElicitationForm.fromOpenCode(item.title,fields)
+            return if(form==null)UnifiedChatRequest.Unsupported(item.requestId,item,item.title)else UnifiedChatRequest.ElicitationForm(item.requestId,item,item.title,form,attribution)
+        }
         // 2. Form Elicitation (Zed / MCP JSON Schema form)
         if (paramsObj != null && (kind.contains("elicitation") || kind.contains("form") || paramsObj.containsKey("requestedSchema"))) {
             val formParams=if(paramsObj["mode"]==null&&paramsObj["requestedSchema"] is JsonObject)JsonObject(paramsObj+("mode" to JsonPrimitive("form")))else paramsObj
@@ -138,7 +147,7 @@ object UnifiedChatRequestMapper {
         }
 
         // 3. Structured User Question (T3 Code UserInputQuestion / AskUserQuestion)
-        if (paramsObj != null && (isQuestionKind(kind) || paramsObj["questions"] is JsonArray)) {
+        if (paramsObj != null && (isQuestionKind(kind) || paramsObj.str("kind")=="question" || paramsObj["questions"] is JsonArray)) {
             parseQuestionnaire(item, paramsObj)?.let { questionnaire ->
                 return UnifiedChatRequest.Question(
                     requestId = item.requestId,
@@ -150,6 +159,7 @@ object UnifiedChatRequestMapper {
             }
         }
 
+        if(isQuestionKind(kind)||kind.contains("elicitation")||kind.contains("form")||paramsObj?.str("kind")=="question")return UnifiedChatRequest.Unsupported(item.requestId,item,item.title)
         // 4. Default: Standard permission / tool approval
         val approval = item.toAgentApproval()
         return UnifiedChatRequest.Approval(
@@ -334,47 +344,13 @@ object UnifiedChatRequestPayloads {
 }
 
 @Composable
-internal fun UnifiedChatRequestDock(
-    requests: List<UnifiedChatRequest>,
-    agent: AgentKind,
-    submittingIds: Set<String>,
-    onRespondApproval: (UnifiedChatRequest.Approval, String?) -> Unit,
-    onRespondQuestion: (UnifiedChatRequest.Question, List<AskQuestionResponseItemDto>?) -> Unit,
-    onRespondElicitation: (UnifiedChatRequest, String, JsonObject?) -> Boolean,
-    onAllowAllApprovals: ((List<UnifiedChatRequest.Approval>) -> Unit)? = null,
-    onDenyAllApprovals: ((List<UnifiedChatRequest.Approval>) -> Unit)? = null,
-) {
-    val cancelLabel = stringResource(android.R.string.cancel)
-    val approvals = remember(requests) { requests.filterIsInstance<UnifiedChatRequest.Approval>() }
-    val uiApprovals: List<UiApprovalItem> = remember(approvals, agent, cancelLabel) {
-        approvals.map { req ->
-            req.approval.toApprovalItem(agent, cancelLabel) { _, choiceId ->
-                onRespondApproval(req, choiceId)
-            }
-        }
-    }
-    val lastApprovals = remember { arrayOf(emptyList<UiApprovalItem>()) }
-    SideEffect { if (uiApprovals.isNotEmpty()) lastApprovals[0] = uiApprovals }
-
-    DsExpandableContent(expanded = uiApprovals.isNotEmpty()) {
-        val canBatch = approvals.size > 1 && uiApprovals.none { it.nativeActions != null }
-        AgentApprovalPanel(
-            items = uiApprovals.ifEmpty { lastApprovals[0] },
-            submissionPending = { key -> key in submittingIds },
-            onAllowAll = if (canBatch && onAllowAllApprovals != null) {
-                { onAllowAllApprovals(approvals) }
-            } else null,
-            onDenyAll = if (canBatch && onDenyAllApprovals != null) {
-                { onDenyAllApprovals(approvals) }
-            } else null,
-        )
-    }
-
-    val activeNonApproval = remember(requests, approvals.isEmpty()) {
-        if (approvals.isNotEmpty()) null
-        else requests.firstOrNull { it !is UnifiedChatRequest.Approval }
-    }
-
+internal fun UnifiedChatRequestContent(
+    requests:List<UnifiedChatRequest>,
+    submittingIds:Set<String>,
+    onRespondQuestion:(UnifiedChatRequest.Question,List<AskQuestionResponseItemDto>?)->Unit,
+    onRespondElicitation:(UnifiedChatRequest,String,JsonObject?)->Boolean,
+){
+    val activeNonApproval=remember(requests){requests.firstOrNull{it !is UnifiedChatRequest.Approval}}
     DsExpandableContent(expanded = activeNonApproval != null) {
         when (val req = activeNonApproval) {
             is UnifiedChatRequest.Question -> {
@@ -403,6 +379,10 @@ internal fun UnifiedChatRequestDock(
                     onAnswer = { action -> onRespondElicitation(req, action, null) },
                 )
             }
+            is UnifiedChatRequest.Unsupported -> AgentRequestFrame(
+                title=req.title,subtitle=stringResource(R.string.agclio_chat_native_question_unsupported),
+                actions={DsButton(text=stringResource(R.string.accounts_ui_cancel),enabled=req.requestId !in submittingIds,onClick={onRespondElicitation(req,"cancel",null)})},
+            ){}
             is UnifiedChatRequest.Approval, null -> Unit
         }
     }

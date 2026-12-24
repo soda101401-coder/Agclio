@@ -151,7 +151,7 @@ class UnifiedChatRequestsTest {
             },
         )
         val unsafe = UnifiedChatRequestMapper.classify(unsafeRaw)
-        assertTrue(unsafe is UnifiedChatRequest.Approval)
+        assertTrue(unsafe is UnifiedChatRequest.Unsupported)
     }
 
     @Test

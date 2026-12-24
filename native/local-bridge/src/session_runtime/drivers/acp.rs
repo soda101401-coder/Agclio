@@ -693,6 +693,8 @@ impl ProviderDriver for AcpDriver {
             let pending = self.store.snapshot(key).and_then(|s| {
                 s.pending_approvals.into_iter().find(|a| a.request_id == request_id)
             });
+            let observed=pending.as_ref().ok_or_else(||DriverError::conflict("ACP request is no longer pending for this session"))?;
+            if !matches!(observed.kind.as_str(),"acp_permission"|"acp_elicitation"){return Err(DriverError::conflict("Unknown ACP native request type"));}
             let rpc_id = pending
                 .as_ref()
                 .and_then(|a| a.payload.get("rpcId"))
@@ -709,7 +711,9 @@ impl ProviderDriver for AcpDriver {
                 .and_then(|e| e.get("cancelled"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let (normalized_result, normalized_error) = if is_cancelled_err && !is_elicitation {
+            let (normalized_result, normalized_error) = if is_cancelled_err && is_elicitation {
+                (Some(json!({"action":"cancel"})),None)
+            } else if is_cancelled_err && !is_elicitation {
                 (Some(json!({ "outcome": { "outcome": "cancelled" } })), None)
             } else if error.is_some() {
                 (None, error)
@@ -735,6 +739,20 @@ impl ProviderDriver for AcpDriver {
                 };
                 (Some(res), None)
             };
+            if let Some(res)=normalized_result.as_ref(){
+                if is_elicitation{
+                    let action=res["action"].as_str().ok_or_else(||DriverError::bad_request("ACP elicitation requires a native action"))?;
+                    if !matches!(action,"accept"|"decline"|"cancel"){return Err(DriverError::bad_request("Invalid ACP elicitation action"));}
+                }else{
+                    match res["outcome"]["outcome"].as_str(){
+                        Some("cancelled")=>{},
+                        Some("selected")=>{let id=res["outcome"]["optionId"].as_str().ok_or_else(||DriverError::bad_request("ACP permission requires a native option ID"))?;
+                            if !observed.options.iter().any(|o|o.id==id){return Err(DriverError::bad_request("ACP option not advertised by this native request"));}
+                        },
+                        _=>return Err(DriverError::bad_request("ACP permission requires a native outcome")),
+                    }
+                }
+            }
             let execution = pending.as_ref().and_then(|a| a.payload["executionId"].as_str());
             host.rpc_respond(
                 &ctx.profile,

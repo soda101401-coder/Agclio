@@ -151,13 +151,14 @@ class AgySessionFacade(
         rustBackend.pendingApprovals, messages, rustBackend.currentConversation,
     ) { approvals, rows, conversation ->
         val id = conversation?.id ?: return@combine emptyList()
-        val active = approvals.mapTo(HashSet()) { it.requestId }
+        val permissionRequests = approvals.filterNot { it.kind == "ask_question" || it.kind == "elicitation" }
+        val active = permissionRequests.mapTo(HashSet()) { it.requestId }
         val matched = rows.asSequence().filter { it.conversationId == id }.flatMap { message ->
             message.toolCalls.asSequence().filter { it.id in active }.map { PendingToolApproval(it, message.id) }
         }.distinctBy { it.toolCall.id }.toMutableList()
         val matchedIds = matched.mapTo(HashSet()) { it.toolCall.id }
         val fallbackMsgId = rows.lastOrNull { it.conversationId == id }?.id ?: id
-        approvals.filter { it.requestId !in matchedIds }.forEach { item ->
+        permissionRequests.filter { it.requestId !in matchedIds }.forEach { item ->
             matched.add(
                 PendingToolApproval(
                     toolCall = ai.antigem.domain.model.ToolCall(

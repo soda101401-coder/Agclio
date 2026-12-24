@@ -56,12 +56,25 @@ pub(crate) fn build_approval_frames(
         ));
     }
 
-    let Some(res) = result else {
+    let Some(mut res) = result else {
         return Err(DriverError::bad_request(
             "Claude approval requires result or error",
         ));
     };
 
+    // The common dock returns only the chosen native-projected ID. Resolve
+    // indexed suggestions against the pending native request, never UI rules.
+    let choice=res["choiceId"].as_str().or_else(||res["decision"].as_str()).map(str::to_owned);
+    if let Some(choice)=choice.as_deref(){
+        if let Some(mode)=choice.strip_prefix("plan:"){
+            if !matches!(mode,"acceptEdits"|"default")||tool_name!="ExitPlanMode" {return Err(DriverError::bad_request("Invalid plan response"));}
+            res["nextMode"]=json!(mode);
+        }else if let Some(index)=choice.strip_prefix("suggestion:"){
+            let index=index.parse::<usize>().map_err(|_|DriverError::bad_request("Invalid permission suggestion"))?;
+            if payload.and_then(|p|p["permission_suggestions"].as_array()).and_then(|a|a.get(index)).is_none_or(|v|!v.is_object()){return Err(DriverError::bad_request("Claude did not offer this permission suggestion"));}
+            res["suggestionIndex"]=json!(index);
+        }
+    }
     // 1. Plan approval with permission-mode switch
     let next_mode = res["nextMode"]
         .as_str()

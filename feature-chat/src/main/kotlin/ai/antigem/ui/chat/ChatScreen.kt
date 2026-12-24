@@ -204,7 +204,7 @@ fun ChatScreen(
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
             (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
             (mode.isCodex && statuses.codexPending.isNotEmpty()) ||
-            (mode.isDsh && (statuses.dshPendingApprovals.isNotEmpty() || statuses.dshPendingQuestions.isNotEmpty())) ||
+            (mode.isDsh && (statuses.dshPendingApprovals.isNotEmpty() || statuses.dshPendingQuestions.any { it.rawPayload["state"] != kotlinx.serialization.json.JsonPrimitive("continued") })) ||
             (mode.isPaseo && paseoPermission != null),
     )
     val currentModel = chatDisplayModel(

@@ -113,7 +113,7 @@ fun AgentApprovalPanel(
     modifier: Modifier = Modifier,
     onAllowAll: (() -> Unit)? = null,
     onDenyAll: (() -> Unit)? = null,
-    submissionPending: ((String) -> Boolean)? = null,
+    submissionPending: ((String) -> Boolean?)? = null,
 ) {
     val item = items.firstOrNull() ?: return
     val reducedMotion = AgclioDesign.reducedMotion

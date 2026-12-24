@@ -296,6 +296,7 @@ class AgclioSessionClient(
         result: JsonElement? = null,
         error: JsonElement? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -306,7 +307,7 @@ class AgclioSessionClient(
                 result?.let { put("result", it) }
                 error?.let { put("error", it) }
             }
-            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
         }
     }
 

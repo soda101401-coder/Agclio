@@ -117,6 +117,9 @@ class RustAgentChatBackend(
 
     private val _pendingApprovals = MutableStateFlow<List<ApprovalItem>>(emptyList())
     val pendingApprovals: StateFlow<List<ApprovalItem>> = _pendingApprovals.asStateFlow()
+    // Full interaction surface; pendingApprovals keeps its existing blocking-only semantics.
+    private val _pendingRequests = MutableStateFlow<List<ApprovalItem>>(emptyList())
+    val pendingRequests: StateFlow<List<ApprovalItem>> = _pendingRequests.asStateFlow()
 
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
@@ -935,8 +938,7 @@ class RustAgentChatBackend(
             (epoch == null || lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch == epoch)
         fun stillCurrent(): Boolean = responseScopeCurrent() &&
             (expectedConversationId == null || owner.key.conversationId == expectedConversationId) &&
-            (expectedApproval == null ||
-                lastSnapshot.value?.takeIf { it.key == owner.key }?.pendingApprovals?.any { it === expectedApproval } == true)
+            (expectedApproval == null || ownsPendingApproval(owner.key.conversationId, expectedApproval))
         if (!stillCurrent()) return false
         scope.launch {
             if (!stillCurrent()) return@launch
@@ -946,6 +948,7 @@ class RustAgentChatBackend(
                 result = result,
                 error = error,
                 extraHeaders = headersForSession(owner.key),
+                mayDispatch = ::stillCurrent,
             ).onSuccess { if (responseScopeCurrent()) onAccepted() }.onFailure { err ->
                 if (err is CancellationException) throw err
                 if (responseScopeCurrent()) onFailure(err.message ?: "Failed to respond to approval")
@@ -958,10 +961,15 @@ class RustAgentChatBackend(
         focus?.takeIf { provider == ProviderId.CLAUDE && it.key.conversationId == conversationId &&
             currentConversation.value?.id == conversationId && isCurrentFocus(it) }
 
-    fun ownsPendingApproval(conversationId: String, approval: ApprovalItem): Boolean =
-        activeKey?.takeIf { it.conversationId == conversationId }?.let { key ->
-            lastSnapshot.value?.takeIf { it.key == key }?.pendingApprovals?.any { it === approval }
-        } == true
+    fun ownsPendingApproval(conversationId: String, approval: ApprovalItem): Boolean {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
+        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return false
+        return if (approval.nonBlockingInteraction) {
+            _pendingRequests.value.any { it === approval } && snapshot.nativeInteractionRequests().any { it == approval }
+        } else {
+            snapshot.pendingApprovals.any { it === approval }
+        }
+    }
 
     fun configureClaude(ownerToken: Any, conversationId: String?, patch: JsonObject,
         onResult: (Result<JsonElement>) -> Unit) =
@@ -985,6 +993,8 @@ class RustAgentChatBackend(
         draftId = null
         if (provider == ProviderId.CLAUDE) _claudeDraftOptions.value = emptyMap()
         lastSnapshot.value = null
+        _pendingApprovals.value = emptyList()
+        _pendingRequests.value = emptyList()
         closeStream()
     }
 
@@ -1207,8 +1217,9 @@ class RustAgentChatBackend(
         val error = if (choiceId == null) {
             buildJsonObject { put("cancelled", true) }
         } else null
-        val pending = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
-            ?.pendingApprovals?.firstOrNull { it.requestId == requestId }
+        val pending = _pendingRequests.value.firstOrNull {
+            it.requestId == requestId && ownsPendingApproval(conversationId, it)
+        }
         if (pending != null) {
             respondCurrentApproval(
                 conversationId = conversationId,
@@ -1432,6 +1443,11 @@ class RustAgentChatBackend(
             if (!sameApprovalScope) _pendingApprovals.value = emptyList()
             _pendingApprovals.value = snap.pendingApprovals
         }
+        if (isFreshScope || previous.pendingApprovals !== snap.pendingApprovals || nativeExtChanged) {
+            val prior = if (sameApprovalScope) _pendingRequests.value else emptyList()
+            if (!sameApprovalScope) _pendingRequests.value = emptyList()
+            _pendingRequests.value = snap.projectInteractionRequests(prior)
+        }
         if (configChanged) {
             _configOptions.value = snapshotWithCatalog(snap).configOptions
         }
@@ -1473,6 +1489,7 @@ class RustAgentChatBackend(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _pendingApprovals.value = emptyList()
+        _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
         _plans.value = emptyList()
         _nativeExt.value = JsonNull

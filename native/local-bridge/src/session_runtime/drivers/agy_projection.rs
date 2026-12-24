@@ -5,7 +5,7 @@
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        ApprovalItem, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta, SessionKey,
+        ApprovalItem, ApprovalOption, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta, SessionKey,
         SessionMessage, SessionSnapshot, SessionSummary, ToolRecord, UsageSummary, now_ms,
     },
 };
@@ -545,17 +545,27 @@ fn approval_from_step(
         })
         .unwrap_or("Approval")
         .to_owned();
+    let mut options=Vec::new();
+    if !matches!(kind,"ask_question"|"elicitation"){
+        let permission=&ri["permission"];
+        let scopes=super::interactions::offered_permission_scopes(permission);
+        if let Some(scopes)=scopes {
+            for scope in scopes {options.push(ApprovalOption{id:format!("scope:{scope}"),label:scope.trim_start_matches("PERMISSION_SCOPE_").to_ascii_lowercase(),kind:Some(if scope=="PERMISSION_SCOPE_ONCE"{"allow_once"}else{"allow_always"}.into())});}
+        }else{options.push(ApprovalOption{id:"allow".into(),label:"Allow".into(),kind:Some("allow_once".into())});}
+        options.push(ApprovalOption{id:"deny".into(),label:"Deny".into(),kind:Some("reject_once".into())});
+    }
     ApprovalItem {
         request_id: format!("step:{step_idx}"),
         kind: kind.to_owned(),
         title,
         preview: None,
-        options: Vec::new(),
+        options,
         payload: json!({
             "cascadeId": cascade_id,
             "trajectoryId": trajectory_id,
             "stepIndex": step_idx,
             "interactionType": kind,
+            "proposedCommandLine": step["runCommand"]["proposedCommandLine"].as_str().or_else(||step["runCommand"]["commandLine"].as_str()),
             "requestedInteraction": ri,
         }),
     }

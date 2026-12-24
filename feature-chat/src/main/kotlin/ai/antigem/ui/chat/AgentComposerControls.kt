@@ -400,60 +400,6 @@ internal fun AgentComposerRequests(
             )
         }
     }
-    // keep the last requests on screen while the panel animates away
-    val lastApprovalItems = remember(state.activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
-    SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
-    DsExpandableContent(
-        expanded = approvalItems.isNotEmpty()
-    ) {
-        val canBatch = approvalItems.isNotEmpty() && approvalItems.none { it.nativeActions != null } &&
-            activeControls == null && !state.isPaseoChat
-        ai.antigem.ui.agents.AgentApprovalPanel(
-            items = approvalItems.ifEmpty { lastApprovalItems[0] },
-            submissionPending = when {
-                activeControls != null -> null
-                state.isPaseoChat -> { key -> state.paseoPermission?.let { "${it.serverId}:${it.key}" == key && it.responding } == true }
-                state.isCodexChat -> { key -> key in codexAnswering }
-                state.isClaudeChat -> { _ -> false } // Socket handoff is synchronous; pending removal belongs to the backend.
-                else -> null
-            },
-            onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
-                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = true)?.let { submitCodex(request, it) } } }
-            } else if (state.isOpenCodeChat) {
-                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "once") } }
-            } else if (state.isClaudeChat) {
-                { state.claudePending.filterNot { it.toolName == "ExitPlanMode" || it.toolName == "AskUserQuestion" }
-                    .forEach { viewModel.approveClaudeToolAlways(it, -1) } }
-            } else if (state.isDshChat) {
-                {
-                    val sid = currentConv?.id
-                    state.dshPendingApprovals
-                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
-                        .forEach { viewModel.respondDshApproval(it.eventId, allow = true) }
-                }
-            } else {
-                { viewModel.approveAllPendingTools(pendingApprovals) }
-            },
-            onDenyAll = if (!canBatch) null else if (state.isCodexChat) {
-                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = false)?.let { submitCodex(request, it) } } }
-            } else if (state.isOpenCodeChat) {
-                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "reject") } }
-            } else if (state.isClaudeChat) {
-                { state.claudePending.filterNot { it.toolName == "AskUserQuestion" }
-                    .forEach { viewModel.rejectClaudeToolById(it, null) } }
-            } else if (state.isDshChat) {
-                {
-                    val sid = currentConv?.id
-                    state.dshPendingApprovals
-                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
-                        .forEach { viewModel.respondDshApproval(it.eventId, allow = false) }
-                }
-            } else {
-                { viewModel.rejectAllPendingTools(pendingApprovals) }
-            }
-        )
-    }
-
     val pendingQuestion = if (codex != null) remember(codexQuestion) { codexQuestion?.dockedQuestion() }
     else remember(state.activeConversationKey, state.messages, currentConv?.agent) {
         ai.antigem.ui.agents.findPendingQuestion(
@@ -478,11 +424,128 @@ internal fun AgentComposerRequests(
         !state.isReadOnlyChat && nativeClaudeQuestion == null && paseoQuestion == null &&
             codexElicitation == null && openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
     }
+    val unifiedPending by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
+    // Native view models below are presentation variants over the same Rust receipts, not a second manager.
+    // Use exact request IDs: a native approval must not hide another independent Rust question.
+    val presentedIds = buildSet<String> {
+        when {
+            state.isPaseoChat -> state.paseoPermission?.requestId?.let(::add)
+            activeControls != null -> activeControls.approval?.id?.let(::add)
+            state.isCodexChat -> codexPending.forEach { add(it.key) }
+            state.isOpenCodeChat -> {
+                state.openCodePending.forEach { add(it.id) }
+                openCodeForm?.id?.let(::add)
+            }
+            state.isClaudeChat -> state.claudePending.forEach { add(it.requestId) }
+            state.isDshChat -> {
+                val sid=currentConv?.id
+                state.dshPendingApprovals.filter { sid.isNullOrBlank()||it.sessionId.isBlank()||it.sessionId==sid }.forEach { add(it.eventId) }
+                state.dshPendingQuestions.filter { sid.isNullOrBlank()||it.sessionId.isBlank()||it.sessionId==sid }.forEach { add(it.eventId) }
+            }
+            else -> pendingApprovals.forEach { add(it.toolCall.id) }
+        }
+        pendingQuestion?.toolCall?.id?.let(::add)
+    }
+    val unifiedRequests = remember(state.isReadOnlyChat, presentedIds, unifiedPending, currentConv?.id) {
+        val convId = currentConv?.id
+        if (state.isReadOnlyChat || convId == null || unifiedPending?.first != convId) emptyList()
+        else unifiedPending?.second.orEmpty().filterNot { it.requestId in presentedIds }.map(UnifiedChatRequestMapper::classify)
+    }
+    var unifiedSubmitting by remember(state.activeConversationKey) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(unifiedRequests) {
+        unifiedSubmitting = unifiedSubmitting.intersect(unifiedRequests.map { it.requestId }.toSet())
+    }
+    fun submitUnified(
+        req: UnifiedChatRequest,
+        result: kotlinx.serialization.json.JsonElement? = null,
+        error: kotlinx.serialization.json.JsonElement? = null,
+    ): Boolean {
+        val convId = currentConv?.id ?: return false
+        if (req.requestId in unifiedSubmitting) return false
+        unifiedSubmitting += req.requestId
+        return viewModel.respondUnifiedChatRequest(
+            conversationId = convId,
+            approval = req.raw,
+            result = result,
+            error = error,
+            onFailure = { err ->
+                unifiedSubmitting -= req.requestId
+                viewModel.agentUiHooks.onErrorMessage(err)
+            },
+        ).also { accepted ->
+            if (!accepted) unifiedSubmitting -= req.requestId
+        }
+    }
+    val genericApprovals=unifiedRequests.filterIsInstance<UnifiedChatRequest.Approval>()
+    val genericRows=genericApprovals.map { req ->
+        req.approval.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources.getString(android.R.string.cancel)) { _, choiceId ->
+            if(choiceId!=null) submitUnified(req,result=UnifiedChatRequestPayloads.approvalResult(choiceId))
+            else submitUnified(req,error=UnifiedChatRequestPayloads.approvalCancelError())
+            Unit
+        }
+    }
+    val allApprovalItems=approvalItems+genericRows
+    // keep the last requests on screen while the panel animates away
+    val lastApprovalItems = remember(state.activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+    SideEffect { if (allApprovalItems.isNotEmpty()) lastApprovalItems[0] = allApprovalItems }
+    DsExpandableContent(
+        expanded = allApprovalItems.isNotEmpty()
+    ) {
+        val canBatch = allApprovalItems.isNotEmpty() && allApprovalItems.none { it.nativeActions != null } &&
+            activeControls == null && !state.isPaseoChat && genericRows.isEmpty()
+        ai.antigem.ui.agents.AgentApprovalPanel(
+            items = allApprovalItems.ifEmpty { lastApprovalItems[0] },
+            submissionPending = { key ->
+                if (genericApprovals.any { it.requestId == key }) key in unifiedSubmitting else when {
+                    activeControls != null -> null
+                    state.isPaseoChat -> state.paseoPermission?.let { "${it.serverId}:${it.key}" == key && it.responding } == true
+                    state.isCodexChat -> key in codexAnswering
+                    state.isClaudeChat -> false
+                    else -> null
+                }
+            },
+            onAllowAll = if (approvalItems.isEmpty()&&genericApprovals.size>1&&genericRows.none { it.nativeActions!=null }) {{ genericApprovals.forEach { req -> req.approval.choices.firstOrNull { it.approvalKind=="allow_once" || it.id=="allow" }?.let { submitUnified(req,result=UnifiedChatRequestPayloads.approvalResult(it.id)) } } }} else if (!canBatch) null else if (state.isCodexChat) {
+                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = true)?.let { submitCodex(request, it) } } }
+            } else if (state.isOpenCodeChat) {
+                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "once") } }
+            } else if (state.isClaudeChat) {
+                { state.claudePending.filterNot { it.toolName == "ExitPlanMode" || it.toolName == "AskUserQuestion" }
+                    .forEach { viewModel.approveClaudeToolAlways(it, -1) } }
+            } else if (state.isDshChat) {
+                {
+                    val sid = currentConv?.id
+                    state.dshPendingApprovals
+                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+                        .forEach { viewModel.respondDshApproval(it.eventId, allow = true) }
+                }
+            } else {
+                { viewModel.approveAllPendingTools(pendingApprovals) }
+            },
+            onDenyAll = if (approvalItems.isEmpty()&&genericApprovals.size>1&&genericRows.none { it.nativeActions!=null }) {{ genericApprovals.forEach { req -> req.approval.denyId?.let { submitUnified(req,result=UnifiedChatRequestPayloads.approvalResult(it)) } ?: submitUnified(req,error=UnifiedChatRequestPayloads.approvalCancelError()) } }} else if (!canBatch) null else if (state.isCodexChat) {
+                { codexApprovals.forEach { request -> codexApprovalReply(request, allow = false)?.let { submitCodex(request, it) } } }
+            } else if (state.isOpenCodeChat) {
+                { state.openCodePending.forEach { viewModel.replyOpenCodePermission(it.id, "reject") } }
+            } else if (state.isClaudeChat) {
+                { state.claudePending.filterNot { it.toolName == "AskUserQuestion" }
+                    .forEach { viewModel.rejectClaudeToolById(it, null) } }
+            } else if (state.isDshChat) {
+                {
+                    val sid = currentConv?.id
+                    state.dshPendingApprovals
+                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+                        .forEach { viewModel.respondDshApproval(it.eventId, allow = false) }
+                }
+            } else {
+                { viewModel.rejectAllPendingTools(pendingApprovals) }
+            }
+        )
+    }
+
     SideEffect { onDockedQuestionChanged(nativeClaudeQuestion?.first?.toolUseId ?: dockedQuestion?.toolCall?.id ?:
-        openCodeForm?.takeIf { approvalItems.isEmpty() && !state.isReadOnlyChat }
+        openCodeForm?.takeIf { allApprovalItems.isEmpty() && !state.isReadOnlyChat }
             ?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
     DsExpandableContent(
-        expanded = dockedQuestion != null || nativeClaudeQuestion != null
+        expanded = allApprovalItems.isEmpty() && (dockedQuestion != null || nativeClaudeQuestion != null)
     ) {
         nativeClaudeQuestion?.let { (pending, questionnaire) ->
             ai.antigem.ui.agents.AgentQuestionPanel(
@@ -518,7 +581,7 @@ internal fun AgentComposerRequests(
         }
     }
 
-    if (approvalItems.isEmpty() && !state.isReadOnlyChat) {
+    if (allApprovalItems.isEmpty() && !state.isReadOnlyChat) {
         openCodeForm?.let { request ->
             val form = remember(request) {
                 ai.antigem.data.agent.acp.AcpElicitationForm.fromOpenCode(request.title, request.fields)
@@ -616,90 +679,24 @@ internal fun AgentComposerRequests(
         }
 
     }
-    val unifiedPending by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
-    val hasLegacyRequests = approvalItems.isNotEmpty() ||
-        nativeClaudeQuestion != null ||
-        dockedQuestion != null ||
-        openCodeForm != null ||
-        dshQuestion != null ||
-        paseoQuestion != null ||
-        codexElicitation != null
-    val unifiedRequests = remember(state.isReadOnlyChat, hasLegacyRequests, unifiedPending, currentConv?.id) {
-        val convId = currentConv?.id
-        if (state.isReadOnlyChat || hasLegacyRequests || convId == null || unifiedPending?.first != convId) {
-            emptyList()
-        } else {
-            unifiedPending?.second.orEmpty().map(UnifiedChatRequestMapper::classify)
-        }
-    }
-    var unifiedSubmitting by remember(state.activeConversationKey) { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(unifiedRequests) {
-        unifiedSubmitting = unifiedSubmitting.intersect(unifiedRequests.map { it.requestId }.toSet())
-    }
-    fun submitUnified(
-        req: UnifiedChatRequest,
-        result: kotlinx.serialization.json.JsonElement? = null,
-        error: kotlinx.serialization.json.JsonElement? = null,
-    ): Boolean {
-        val convId = currentConv?.id ?: return false
-        if (req.requestId in unifiedSubmitting) return false
-        unifiedSubmitting += req.requestId
-        return viewModel.respondUnifiedChatRequest(
-            conversationId = convId,
-            approval = req.raw,
-            result = result,
-            error = error,
-            onFailure = { err ->
-                unifiedSubmitting -= req.requestId
-                viewModel.agentUiHooks.onErrorMessage(err)
-            },
-        ).also { accepted ->
-            if (!accepted) unifiedSubmitting -= req.requestId
-        }
-    }
-    if (unifiedRequests.isNotEmpty()) {
-        UnifiedChatRequestDock(
+    if (allApprovalItems.isEmpty() && !state.isReadOnlyChat && nativeClaudeQuestion==null && dockedQuestion==null && openCodeForm==null && dshQuestion==null && paseoQuestion==null && codexElicitation==null) {
+        UnifiedChatRequestContent(
             requests = unifiedRequests,
-            agent = currentConv?.agent ?: AgentKind.AGY,
             submittingIds = unifiedSubmitting,
-            onRespondApproval = { req, choiceId ->
-                if (choiceId != null) {
-                    submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(choiceId))
-                } else {
-                    submitUnified(req, error = UnifiedChatRequestPayloads.approvalCancelError())
-                }
-            },
             onRespondQuestion = { req, responses ->
-                if (responses != null) {
-                    submitUnified(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
-                } else {
-                    submitUnified(req, error = UnifiedChatRequestPayloads.questionCancelError())
-                }
+                if (responses != null) submitUnified(req,result=UnifiedChatRequestPayloads.questionResult(req.questionnaire,responses))
+                else submitUnified(req,error=UnifiedChatRequestPayloads.questionCancelError())
+                Unit
             },
             onRespondElicitation = { req, action, content ->
-                submitUnified(req, result = UnifiedChatRequestPayloads.elicitationResult(action, content))
-            },
-            onAllowAllApprovals = { list ->
-                list.forEach { req ->
-                    val allowId = req.approval.choices.firstOrNull { it.id != req.approval.denyId }?.id ?: return@forEach
-                    submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(allowId))
-                }
-            },
-            onDenyAllApprovals = { list ->
-                list.forEach { req ->
-                    val denyId = req.approval.denyId
-                    if (denyId != null) {
-                        submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(denyId))
-                    } else {
-                        submitUnified(req, error = UnifiedChatRequestPayloads.approvalCancelError())
-                    }
-                }
+                if(req is UnifiedChatRequest.Unsupported)submitUnified(req,error=UnifiedChatRequestPayloads.questionCancelError())
+                else submitUnified(req,result=UnifiedChatRequestPayloads.elicitationResult(action,content))
             },
         )
     }
     return when {
-        approvalItems.isNotEmpty() || unifiedRequests.any { it is UnifiedChatRequest.Approval } -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || paseoQuestion != null || codexElicitation != null || unifiedRequests.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        allApprovalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
+        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || (dshQuestion != null && dshQuestion.rawPayload["state"] != kotlinx.serialization.json.JsonPrimitive("continued")) || paseoQuestion != null || codexElicitation != null || unifiedRequests.any { it !is UnifiedChatRequest.Question || it.questionnaire.isBlocking } -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

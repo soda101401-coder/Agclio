@@ -79,7 +79,7 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     // 4. Inbound permission request -> respond_approval sends JSON-RPC response
     host.inject_stdout_for_test("exec-1", "work", &json!({
         "jsonrpc": "2.0", "id": "perm-7", "method": "session/request_permission",
-        "params": { "sessionId": snap.key.conversation_id, "toolCall": { "title": "Run cargo" } }
+        "params": { "sessionId": snap.key.conversation_id, "toolCall": { "title": "Run cargo" }, "options": [{"optionId":"allow_once","name":"Allow once","kind":"allow_once"}] }
     }).to_string());
     assert_eq!(store.snapshot(&snap.key).unwrap().pending_approvals.len(), 1);
     driver.respond_approval(&ctx, &snap.key, "perm-7", Some(json!({ "optionId": "allow_once" })), None).await.unwrap();
@@ -130,7 +130,7 @@ async fn acp_permission_requests_are_isolated_per_stdio_execution() {
     for (execution, key) in [("one", &a), ("two", &b)] {
         host.inject_stdout_for_test(execution, "work", &json!({
             "jsonrpc": "2.0", "id": 7, "method": "session/request_permission",
-            "params": { "sessionId": key.conversation_id, "toolCall": { "title": "Read fixture" } }
+            "params": { "sessionId": key.conversation_id, "toolCall": { "title": "Read fixture" }, "options": [{"optionId":"native-option","name":"Allow once","kind":"allow_once"}] }
         }).to_string());
         assert_eq!(store.snapshot(key).unwrap().pending_approvals.len(), 1);
     }
@@ -141,6 +141,8 @@ async fn acp_permission_requests_are_isolated_per_stdio_execution() {
     assert_eq!(store.snapshot(&b).unwrap().pending_approvals.len(), 1);
     assert!(driver.respond_approval(&ctx, &a, "7", None, None).await.is_err());
     assert!(one.try_recv().is_err());
+    assert!(driver.respond_approval(&ctx, &b, "7", Some(json!({ "choiceId": "unadvertised" })), None).await.is_err());
+    assert!(two.try_recv().is_err());
     driver.respond_approval(&ctx, &b, "7", Some(json!({ "optionId": "native-option" })), None).await.unwrap();
     let line = two.try_recv().unwrap();
     let sent: Value = serde_json::from_str(&line).unwrap();

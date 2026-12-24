@@ -509,15 +509,8 @@ Ok(ProviderControlCatalog{provider:ProviderId::Paseo,config_options:opts,native_
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let response = match (result, error) {
-                (Some(result), None) if result.is_object() => result,
-                (None, Some(_)) => json!({"behavior":"deny"}),
-                _ => {
-                    return Err(DriverError::bad_request(
-                        "Paseo requires a native permission response",
-                    ));
-                }
-            };
+            let pending=self.store.snapshot(key).and_then(|snap|snap.pending_approvals.into_iter().find(|item|item.request_id==request_id)).ok_or_else(||DriverError::conflict("Paseo request is no longer pending for this agent"))?;
+            let response=paseo_interaction_reply(&pending,result.as_ref(),error.as_ref())?;
             let conn = self.connection(ctx, Some(key)).await?;
             self.subscribe(&conn, key).await?;
             conn.permission(&key.conversation_id, request_id, response).await
@@ -767,17 +760,78 @@ fn resolve_pending_approval(store: &SessionStore, key: &SessionKey, event: &Valu
     }
 }
 
+fn paseo_permission_choices(request:&Value)->Vec<crate::session_runtime::types::ApprovalOption>{
+    use crate::session_runtime::types::ApprovalOption;
+    if let Some(actions)=request["actions"].as_array(){return actions.iter().filter_map(|a|{
+        let id=a["id"].as_str().filter(|s|!s.is_empty())?;let behavior=a["behavior"].as_str()?;
+        let kind=match behavior{"allow"=>"allow_once","deny"=>"reject_once",_=>return None};
+        Some(ApprovalOption{id:id.into(),label:a["label"].as_str().filter(|s|!s.is_empty()).unwrap_or(id).into(),kind:Some(kind.into())})
+    }).collect()}
+    vec![ApprovalOption{id:"deny".into(),label:"Deny".into(),kind:Some("reject_once".into())},ApprovalOption{id:"allow".into(),label:"Allow".into(),kind:Some("allow_once".into())}]
+}
+fn paseo_question_presentation(request:&Value)->Option<Value>{
+    let questions=request["input"]["questions"].as_array().filter(|q|!q.is_empty())?;
+    let mut ids=HashSet::new();let mut rows=Vec::new();let mut dismiss=None;
+    for q in questions {
+        let id=q["header"].as_str().filter(|s|!s.trim().is_empty())?;
+        if !ids.insert(id){return None}let prompt=q["question"].as_str()?;
+        let mut option_ids=HashSet::new();let mut options=Vec::new();
+        for o in q["options"].as_array()?{let label=o["label"].as_str()?;if !option_ids.insert(label){return None}options.push(json!({"id":label,"label":label,"description":o["description"]}));}
+        let custom=options.is_empty()||q["allowOther"]==true||q["isOther"]==true;
+        if dismiss.is_none(){dismiss=q["dismissLabel"].as_str();}
+        rows.push(json!({"id":id,"question":prompt,"header":id,"options":options,"multiSelect":q["multiSelect"]==true,"allowCustomAnswer":custom,"allowEmpty":custom&&q["allowEmpty"]==true}));
+    }
+    Some(json!({"kind":"question","questions":rows,"title":request["title"],"description":request["description"],"dismissLabel":dismiss,"allowCustomNote":false,"isBlocking":true}))
+}
+fn paseo_interaction_reply(pending:&ApprovalItem,result:Option<&Value>,error:Option<&Value>)->Result<Value,DriverError>{
+    let body=result.unwrap_or(&Value::Null);
+    if error.is_none()&&matches!(body["behavior"].as_str(),Some("allow"|"deny")){return Ok(body.clone())} // existing native caller contract
+    if pending.payload["kind"]=="question" {
+        let view=paseo_question_presentation(&pending.payload);
+        let rows=view.as_ref().and_then(|v|v["questions"].as_array());
+        if error.is_some(){
+            if let Some(rows)=rows.filter(|rows|rows.iter().all(|q|q["allowEmpty"]==true&&q["options"].as_array().is_some_and(Vec::is_empty))){
+                let mut answers=serde_json::Map::new();for row in rows{if let Some(id)=row["id"].as_str(){answers.insert(id.into(),json!(""));}}
+                let mut input=pending.payload["input"].clone();input["answers"]=Value::Object(answers);return Ok(json!({"behavior":"allow","updatedInput":input}));
+            }
+            return Ok(json!({"behavior":"deny","message":"Dismissed by user"}));
+        }
+        let rows=rows.ok_or_else(||DriverError::bad_request("Unsupported Paseo native question"))?;
+        let answers=body["answers"].as_object().ok_or_else(||DriverError::bad_request("Paseo question requires answers keyed by native header"))?;
+        if answers.len()!=rows.len(){return Err(DriverError::bad_request("Paseo question count changed"));}
+        let mut native=serde_json::Map::new();for q in rows{
+            let id=q["id"].as_str().unwrap_or_default();let values=answers.get(id).and_then(Value::as_array).ok_or_else(||DriverError::bad_request("Paseo question ID changed"))?;
+            let opts=q["options"].as_array().unwrap();
+            if (values.is_empty()&&q["allowEmpty"]!=true)||(values.len()>1&&q["multiSelect"]!=true)||!values.iter().all(|v|v.as_str().is_some_and(|s|!s.trim().is_empty()&&(q["allowCustomAnswer"]==true||opts.iter().any(|o|o["id"]==s)))){return Err(DriverError::bad_request("Invalid Paseo answer"));}
+            if !values.is_empty()||opts.is_empty(){native.insert(id.into(),json!(values.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));}
+        }
+        let mut input=pending.payload["input"].clone();input["answers"]=Value::Object(native);return Ok(json!({"behavior":"allow","updatedInput":input}));
+    }
+    if error.is_some(){return Ok(json!({"behavior":"deny"}));}
+    let id=body["choiceId"].as_str().or_else(||body["decision"].as_str()).ok_or_else(||DriverError::bad_request("Paseo permission requires a selected action"))?;
+    if let Some(actions)=pending.payload["actions"].as_array(){let row=actions.iter().find(|a|a["id"]==id&&matches!(a["behavior"].as_str(),Some("allow"|"deny"))).ok_or_else(||DriverError::bad_request("Unknown Paseo permission action"))?;return Ok(json!({"behavior":row["behavior"],"selectedActionId":id}));}
+    if matches!(id,"allow"|"deny"){Ok(json!({"behavior":id}))}else{Err(DriverError::bad_request("Unknown Paseo permission action"))}
+}
+#[cfg(test)]
+mod unified_paseo_request_tests{
+ use super::*;
+ #[test]fn question_preserves_native_input_and_header(){let p=paseo_approval(&json!({"id":"r","kind":"question","input":{"token":"retained","questions":[{"header":"a","question":"Choose","options":[{"label":"A"}]}]}})).unwrap();assert_eq!(p.payload["presentation"]["kind"],"question");assert_eq!(paseo_interaction_reply(&p,Some(&json!({"answers":{"a":["A"]}})),None).unwrap()["updatedInput"]["answers"],json!({"a":"A"}));assert!(paseo_interaction_reply(&p,Some(&json!({"answers":{"a":["Wrong"]}})),None).is_err());}
+ #[test]fn permission_choice_is_exact_native_action(){let p=paseo_approval(&json!({"id":"r","actions":[{"id":"once","behavior":"allow","label":"Allow once"}]})).unwrap();assert_eq!(paseo_interaction_reply(&p,Some(&json!({"choiceId":"once"})),None).unwrap(),json!({"behavior":"allow","selectedActionId":"once"}));assert!(paseo_interaction_reply(&p,Some(&json!({"choiceId":"unknown"})),None).is_err());}
+}
+
 fn paseo_approval(request: &Value) -> Option<ApprovalItem> {
     let request_id = request["id"].as_str().or_else(|| request["requestId"].as_str())?;
     if request_id.is_empty() { return None; }
     let mut payload = request.as_object()?.clone();
     payload.insert("type".into(), json!("permission_request"));
+    let question=request["kind"]=="question";
+    if question { payload.insert("presentation".into(),paseo_question_presentation(request).unwrap_or_else(||json!({"kind":"unsupported","mode":"question"}))); }
     Some(ApprovalItem {
         request_id: request_id.to_owned(),
         kind: "paseo_permission".into(),
         title: request["title"].as_str().unwrap_or("Paseo Permission").to_owned(),
         preview: request["description"].as_str().or_else(|| request["command"].as_str()).map(str::to_owned),
-        options: Vec::new(),
+        options: if question {vec![]} else {paseo_permission_choices(request)},
         payload: Value::Object(payload),
     })
 }

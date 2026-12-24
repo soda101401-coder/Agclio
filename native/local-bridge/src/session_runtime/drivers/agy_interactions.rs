@@ -400,6 +400,15 @@ pub(crate) fn normalize_permission_scope(raw: Option<&str>) -> &'static str {
     }
 }
 
+pub(crate) fn native_scope_name(value:&Value)->Option<&'static str>{
+    match value.as_u64(){Some(1)=>Some("PERMISSION_SCOPE_ONCE"),Some(2)=>Some("PERMISSION_SCOPE_CONVERSATION"),Some(3)=>Some("PERMISSION_SCOPE_WORKSPACE"),Some(4)=>Some("PERMISSION_SCOPE_GLOBAL"),Some(5)=>Some("PERMISSION_SCOPE_PROJECT"),_=>match value.as_str(){Some("PERMISSION_SCOPE_ONCE")=>Some("PERMISSION_SCOPE_ONCE"),Some("PERMISSION_SCOPE_CONVERSATION")=>Some("PERMISSION_SCOPE_CONVERSATION"),Some("PERMISSION_SCOPE_WORKSPACE")=>Some("PERMISSION_SCOPE_WORKSPACE"),Some("PERMISSION_SCOPE_GLOBAL")=>Some("PERMISSION_SCOPE_GLOBAL"),Some("PERMISSION_SCOPE_PROJECT")=>Some("PERMISSION_SCOPE_PROJECT"),_=>None}}
+}
+pub(crate) fn offered_permission_scopes(permission:&Value)->Option<Vec<&'static str>>{
+    if let Some(filter)=permission["approvalScopeFilter"].as_array().filter(|a|!a.is_empty()) {return Some(filter.iter().filter_map(native_scope_name).collect());}
+    if permission["persistSuggestionType"].as_u64()==Some(2)||permission["persistSuggestionType"].as_str()==Some("PERSIST_SUGGESTION_TYPE_BLOCKED"){return Some(vec!["PERMISSION_SCOPE_ONCE"]);}
+    None
+}
+
 pub(crate) enum ApprovalDispatch {
     Single {
         request_id: String,
@@ -597,23 +606,24 @@ fn build_single_interaction_body(
         .unwrap_or("permission")
         .to_ascii_lowercase();
 
-    let allow = if error.is_some() {
-        false
-    } else {
-        payload
-            .and_then(|p| {
-                p["allow"]
-                    .as_bool()
-                    .or_else(|| p["confirm"].as_bool())
-                    .or_else(|| p["approved"].as_bool())
-            })
-            .unwrap_or(true)
-    };
-    let scope = if allow {
-        normalize_permission_scope(payload.and_then(|p| p["scope"].as_str()))
-    } else {
-        "PERMISSION_SCOPE_ONCE"
-    };
+    let choice=payload.and_then(|p|p["choiceId"].as_str().or_else(||p["decision"].as_str()));
+    let explicit=payload.and_then(|p|p["allow"].as_bool().or_else(||p["confirm"].as_bool()).or_else(||p["approved"].as_bool()));
+    let allow=if error.is_some(){false}else if let Some(allow)=explicit{allow}else if let Some(choice)=choice{
+        match choice {"deny"=>false,"allow"=>true,choice if choice.strip_prefix("scope:").and_then(|s|native_scope_name(&json!(s))).is_some()=>true,_=>return Err(DriverError::bad_request("Unknown AGY decision"))}
+    }else if matches!(interaction_type.as_str(),"ask_question"|"askquestion") {
+        // Native question replies carry a response array / skip / cancel, not permission flags.
+        let p=payload.ok_or_else(||DriverError::bad_request("Missing AGY question response"))?;
+        if p["cancelled"].as_bool()==Some(true){false}else if p["responses"].is_array()||p["skip"].as_bool()==Some(true)||p["skipped"].as_bool()==Some(true){true}else{return Err(DriverError::bad_request("Missing AGY question response"));}
+    }else if interaction_type=="elicitation" {
+        match payload.and_then(|p|p["elicitationAction"].as_str().or_else(||p["action"].as_str())){Some("accept")=>true,Some("decline"|"cancel")=>false,_=>return Err(DriverError::bad_request("Missing AGY elicitation decision"))}
+    }else{return Err(DriverError::bad_request("AGY approval requires an explicit decision"));};
+    let scope=if allow {
+        let scope=normalize_permission_scope(payload.and_then(|p|p["scope"].as_str()).or_else(||choice.and_then(|c|c.strip_prefix("scope:"))));
+        if let Some(scopes)=pending.and_then(|p|offered_permission_scopes(&p.payload["requestedInteraction"]["permission"])) {
+            if !scopes.contains(&scope){return Err(DriverError::bad_request("AGY did not offer this permission scope"));}
+        }
+        scope
+    }else{"PERMISSION_SCOPE_ONCE"};
     let deny_reason = error
         .and_then(|e| e["message"].as_str().or_else(|| e.as_str()))
         .or_else(|| {
@@ -621,6 +631,8 @@ fn build_single_interaction_body(
                 p["userDenyInstruction"]
                     .as_str()
                     .or_else(|| p["reason"].as_str())
+                    .or_else(|| p["feedback"].as_str())
+                    .or_else(|| p["message"].as_str())
             })
         })
         .filter(|s| !s.is_empty())
@@ -691,6 +703,7 @@ fn build_single_interaction_body(
         "run_command" | "runcommand" => {
             let proposed = payload
                 .and_then(|p| p["proposedCommandLine"].as_str())
+                .or_else(||pending.and_then(|a|a.payload["proposedCommandLine"].as_str()))
                 .unwrap_or("");
             let submitted = payload
                 .and_then(|p| p["submittedCommandLine"].as_str())
@@ -715,6 +728,7 @@ fn build_single_interaction_body(
         "file_permission" | "filepermission" => {
             let path_uri = payload
                 .and_then(|p| p["absolutePathUri"].as_str())
+                .or_else(||pending.and_then(|a|a.payload["requestedInteraction"]["filePermission"]["absolutePathUri"].as_str()))
                 .unwrap_or("");
             interaction.insert(
                 "filePermission".to_owned(),
@@ -871,5 +885,20 @@ pub(crate) fn extract_annotations_patch(patch: &Value) -> Option<(Value, bool)> 
             .as_bool()
             .unwrap_or(!requires_whole);
         Some((Value::Object(ann), merge))
+    }
+}
+
+#[cfg(test)]
+mod unified_approval_tests {
+    use super::*;
+    #[test]
+    fn unified_decision_never_implicitly_allows(){
+        let item=ApprovalItem{request_id:"step:3".into(),kind:"permission".into(),title:"Native permission".into(),preview:None,options:Vec::new(),payload:json!({"trajectoryId":"t","stepIndex":3,"requestedInteraction":{"permission":{"approvalScopeFilter":[1,2]}}})};
+        assert!(build_single_interaction_body("c","step:3",Some(&json!({})),None,Some(&item)).is_err());
+        assert!(build_single_interaction_body("c","step:3",Some(&json!({"choiceId":"scope:PERMISSION_SCOPE_GLOBAL"})),None,Some(&item)).is_err());
+        let allowed=build_single_interaction_body("c","step:3",Some(&json!({"choiceId":"scope:PERMISSION_SCOPE_CONVERSATION"})),None,Some(&item)).unwrap();
+        assert_eq!(allowed["interaction"]["permission"]["scope"],"PERMISSION_SCOPE_CONVERSATION");
+        let denied=build_single_interaction_body("c","step:3",Some(&json!({"decision":"deny","feedback":"revise"})),None,Some(&item)).unwrap();
+        assert_eq!(denied["interaction"]["permission"]["allow"],false);assert_eq!(denied["interaction"]["permission"]["userDenyInstruction"],"revise");
     }
 }

@@ -157,6 +157,8 @@ data class ApprovalItem(
     val payload: JsonElement = JsonNull,
     val preview: String? = null,
     val options: List<ApprovalOption> = emptyList(),
+    // Client-only source identity. Not a Rust wire field or a blocking-state override.
+    @kotlinx.serialization.Transient internal val nonBlockingInteraction: Boolean = false,
 )
 
 @Serializable

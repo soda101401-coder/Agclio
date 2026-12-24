@@ -102,7 +102,7 @@ impl ProviderDriver for DshDriver {
     })}
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {Box::pin(async move {
 use crate::session_runtime::types::{ProviderControlCatalog,ConfigOption};
-let settings_key=SessionKey{profile:ctx.profile.clone(),provider:ProviderId::Dsh,conversation_id:"settings".into()}; let target=key.unwrap_or(&settings_key); let (models,perms,agents)=tokio::join!(self.native_action(ctx,target,"list_models",json!({})),self.native_action(ctx,target,"list_permission_presets",json!({})),self.native_action(ctx,target,"list_agent_presets",json!({}))); let models=models?; let mut diagnostics=Vec::new();
+let settings_key=SessionKey{profile:ctx.profile.clone(),provider:ProviderId::Dsh,conversation_id:"settings".into()}; let target=key.unwrap_or(&settings_key); let captured_owner=key.and_then(|k|session_owner(&self.store,k)); let (models,perms,agents)=tokio::join!(self.native_action(ctx,target,"list_models",json!({})),self.native_action(ctx,target,"list_permission_presets",json!({})),self.native_action(ctx,target,"list_agent_presets",json!({}))); let models=models?; let mut diagnostics=Vec::new();
 let snap=key.and_then(|k|self.store.snapshot(k)); let ext=snap.as_ref().map(|s|&s.native_ext).unwrap_or(&Value::Null); let default=models.get("default").or_else(||models.get("defaultModel")).unwrap_or(&Value::Null); let current=if key.is_some(){ext["modelSelection"].get("next").filter(|v|!v.is_null()).unwrap_or(&Value::Null)}else{default}; let current_id=current["provider"].as_str().zip(current["model"].as_str()).map(|(p,m)|format!("{p}:{m}"));
 let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices}; let mut model_choices=Vec::new(); let mut effort_choices=Vec::new();
 for p in models.get("groups").or_else(||models.get("providers")).and_then(Value::as_array).into_iter().flatten(){ let Some(pid)=p["id"].as_str().or_else(||p["provider"].as_str())else{continue}; if p["available"]==false{continue} for m in p["models"].as_array().into_iter().flatten(){ let Some(id)=m["id"].as_str()else{continue};let target=format!("{pid}:{id}");let levels=m["reasoning"].get("efforts").or_else(||m["reasoning"].get("levels")).or_else(||m.get("reasoningEfforts")).or_else(||m.get("reasoning_efforts")).or_else(||m.get("thinkingLevels")).or_else(||m.get("effortLevels")).and_then(Value::as_array); let efforts:Vec<_>=levels.into_iter().flatten().filter_map(|v|v.as_str().or_else(||v["id"].as_str()).or_else(||v["value"].as_str()).or_else(||v["level"].as_str()).map(|id|json!({"id":id,"value":id,"label":v["label"].as_str().unwrap_or(id)}))).collect(); if current_id.as_deref()==Some(target.as_str()){effort_choices=efforts.clone();} let inputs=m.get("inputModalities").or_else(||m.get("input_modalities")).or_else(||m.get("input")).or_else(||m["capabilities"].get("inputModalities")).or_else(||m["modalities"].get("input")).and_then(Value::as_array); let images=m["supportsImages"].as_bool().or_else(||m["supports_images"].as_bool()).or_else(||m["imageInput"].as_bool()).or_else(||m["image_input"].as_bool()).or_else(||m["capabilities"]["image"].as_bool()).or_else(||m["capabilities"]["vision"].as_bool()).or_else(||m["capabilities"]["supportsImages"].as_bool()).or_else(||inputs.filter(|v|!v.is_empty()).map(|v|v.iter().any(|x|x.as_str().is_some_and(|s|s.trim().eq_ignore_ascii_case("image"))))); model_choices.push(json!({"id":target,"value":target,"label":m["name"].as_str().or_else(||m["displayName"].as_str()).or_else(||m["label"].as_str()).unwrap_or(id),"provider":pid,"providerLabel":p["name"].as_str().or_else(||p["displayName"].as_str()).unwrap_or(pid),"reasoningEfforts":efforts,"defaultReasoningEffort":m["reasoning"]["defaultEffort"].as_str().or_else(||m["reasoning"]["default_effort"].as_str()),"contextWindow":m["contextWindow"].as_i64().or_else(||m["context_window"].as_i64()),"modelId":id,"maxOutputTokens":m["maxOutputTokens"].as_i64().or_else(||m["max_output_tokens"].as_i64()).or_else(||m["maxTokens"].as_i64()),"supportsImages":images})); }}
@@ -113,7 +113,16 @@ fn presets(v:&Value)->Vec<Value> {
   if let Some(arr)=v.as_array().or_else(||["presets","items","catalog","options","values","entries"].iter().find_map(|k|v[*k].as_array())){return arr.iter().filter_map(|p|item(p,None)).collect()}
   v.get("presets").or_else(||v.get("catalog")).unwrap_or(v).as_object().into_iter().flatten().filter(|(_,p)|p.is_object()).filter_map(|(k,p)|item(p,Some(k.as_str()))).collect()
 }
-let mut options=vec![option("model","model","Model",json!(current_id),model_choices)];match perms {Ok(perms)=>options.push(option("permissionPreset","permission","Permission",ext["permissions"]["currentValue"].clone(),presets(&perms))),Err(e)=>diagnostics.push(json!({"control":"permissionPreset","message":e.message}))}; if ext["agentPresetSelectable"]!=false {match agents{Ok(agents)=>options.push(option("agentPreset","mode","Agent preset",ext["agentPreset"].as_str().or_else(||ext["agentPreset"]["id"].as_str()).or_else(||ext["agentPreset"]["currentValue"].as_str()).map(|id|json!(id)).unwrap_or(Value::Null),presets(&agents))),Err(e)=>diagnostics.push(json!({"control":"agentPreset","message":e.message}))};} if let Some(active)=ext["plan"]["active"].as_bool(){options.push(option("mode","mode","Mode",json!(if active{"plan"}else{"normal"}),vec![json!({"id":"normal","value":"normal","label":"Execute"}),json!({"id":"plan","value":"plan","label":"Plan"})]));} if !effort_choices.is_empty(){options.push(option("reasoningEffort","thought_level","Reasoning",current.get("reasoningEffort").or_else(||current.get("reasoning_effort")).cloned().unwrap_or(Value::Null),effort_choices));} Ok(ProviderControlCatalog{provider:ProviderId::Dsh,config_options:options,native_ext:json!({"diagnostics":diagnostics})}) })}
+let mut options=vec![option("model","model","Model",json!(current_id),model_choices)];match perms {Ok(perms)=>options.push(option("permissionPreset","permission","Permission",ext["permissions"]["currentValue"].clone(),presets(&perms))),Err(e)=>diagnostics.push(json!({"control":"permissionPreset","message":e.message}))}; if ext["agentPresetSelectable"]!=false {match agents{Ok(agents)=>options.push(option("agentPreset","mode","Agent preset",ext["agentPreset"].as_str().or_else(||ext["agentPreset"]["id"].as_str()).or_else(||ext["agentPreset"]["currentValue"].as_str()).map(|id|json!(id)).unwrap_or(Value::Null),presets(&agents))),Err(e)=>diagnostics.push(json!({"control":"agentPreset","message":e.message}))};} if let Some(active)=ext["plan"]["active"].as_bool(){options.push(option("mode","mode","Mode",json!(if active{"plan"}else{"normal"}),vec![json!({"id":"normal","value":"normal","label":"Execute"}),json!({"id":"plan","value":"plan","label":"Plan"})]));} if !effort_choices.is_empty(){options.push(option("reasoningEffort","thought_level","Reasoning",current.get("reasoningEffort").or_else(||current.get("reasoning_effort")).cloned().unwrap_or(Value::Null),effort_choices));} if let Some(key)=key.filter(|k|captured_owner.is_some()&&captured_owner==session_owner(&self.store,k)){
+    if let Some(permission)=options.iter().find(|v|v.id=="permissionPreset"){
+        let catalog=json!(permission.choices);
+        if self.store.snapshot(key).is_some_and(|s|s.native_ext["dshApprovalPresets"]!=catalog){self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"dshApprovalPresets":catalog})});}
+        let choices=dsh_permission_options(&self.store,key);
+        if let Some(snap)=self.store.snapshot(key){for mut pending in snap.pending_approvals.into_iter().filter(|p|p.kind=="dsh_permission"){
+            if pending.options!=choices{pending.options=choices.clone();self.store.apply_delta(key,SessionDelta::ApprovalAdded{approval:pending});}
+        }}
+    }
+} Ok(ProviderControlCatalog{provider:ProviderId::Dsh,config_options:options,native_ext:json!({"diagnostics":diagnostics})}) })}
 
     fn list_sessions<'a>(
         &'a self,
@@ -315,14 +324,15 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
         Box::pin(async move {
             let ep = self.resolve_session_endpoint(ctx, key, None, false).await?;
             let result = result.as_ref().unwrap_or(&Value::Null);
-            if result["continued"].as_bool() == Some(true) {
-                let call_id = result["callId"].as_str().filter(|id| *id == request_id)
-                    .ok_or_else(|| DriverError::bad_request("DSH continued question requires its native callId"))?;
-                if error.is_some() || !result["answers"].is_array() {
-                    return Err(DriverError::bad_request("DSH continued question requires structured answers"));
-                }
+            let continued=self.store.snapshot(key).and_then(|snap|snap.native_ext["userQuestions"]["active"].as_array().and_then(|rows|rows.iter().find(|row|row["state"]=="continued"&&row["callId"]==request_id).cloned()));
+            if result["continued"].as_bool() == Some(true)||continued.is_some()&&self.store.snapshot(key).is_some_and(|snap|!snap.pending_approvals.iter().any(|row|row.request_id==request_id)) {
+                let native=continued.ok_or_else(||DriverError::conflict("DSH continued question no longer exists"))?;
+                if result["continued"]==true&&result["callId"]!=request_id{return Err(DriverError::bad_request("DSH continued question requires its native callId"));}
+                if error.is_some(){return Err(DriverError::bad_request("DSH continued question has no native dismiss operation"));}
+                let presentation=dsh_question_presentation(&native,request_id,false).ok_or_else(||DriverError::conflict("DSH continued questions changed"))?;
+                let answers=dsh_structured_answers(&presentation,result)?;
                 let reply = self.call_rpc(&ep, "userQuestions/answer", json!({
-                    "agentId": key.conversation_id, "callId": call_id, "answer": { "answers": result["answers"] }
+                    "agentId": key.conversation_id, "callId": request_id, "answer": { "answers": answers }
                 })).await?;
                 if reply.as_bool() != Some(true) {
                     return Err(DriverError::conflict("DSH continued question is no longer accepting answers"));
@@ -333,6 +343,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 snapshot.pending_approvals.into_iter().find(|item| item.request_id == request_id)
             }).ok_or_else(|| DriverError::conflict("DSH request is no longer pending for this session"))?;
             let outcome = approval_outcome(&pending, result, error.as_ref())?;
+            let auto_preset = if error.is_none()&&pending.payload["event"]=="approval/request"{result["decision"].as_str().or_else(||result["choiceId"].as_str()).and_then(|v|v.strip_prefix("allow_and_set:")).map(str::to_owned)}else{None};
             let mux = self.ensure_mux(&ep).await?;
             let client_id = mux.client_id.borrow().clone().ok_or_else(|| {
                 DriverError::unavailable("DSH mux $events clientId not ready")
@@ -345,9 +356,15 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             let reply = self.call_rpc(&ep, HOST_EVENTS_RESULT_ENDPOINT, json!({
                 "clientId": client_id, "eventId": event_id, "outcome": outcome
             })).await?;
-            let _commit = self.owner_commit.lock().unwrap_or_else(|e| e.into_inner());
+            {let _commit = self.owner_commit.lock().unwrap_or_else(|e| e.into_inner());
             if session_owner(&self.store, key).as_ref() == Some(&ep.owner) {
                 self.store.apply_delta(key, SessionDelta::ApprovalResolved { request_id: request_id.to_owned() });
+            }}
+            if let Some(preset)=auto_preset{
+                if session_owner(&self.store,key).as_ref()!=Some(&ep.owner){return Err(DriverError::conflict("DSH approval succeeded but preset owner changed"));}
+                self.check_endpoint_live(&ep).await?;
+                let observed=self.call_rpc(&ep,"permissionPresets/set",json!({"request":{"sessionId":key.conversation_id,"preset":preset}})).await?;
+                if observed["currentValue"].as_str()!=Some(preset.as_str()){return Err(DriverError::conflict("DSH approval succeeded but permission preset was not confirmed"));}
             }
             Ok(reply)
         })
@@ -748,6 +765,7 @@ fn project_controls(store: &SessionStore, key: &SessionKey, seq: u64, mut patch:
             clear_absent_fields(&previous[name], next);
         }
     }
+    if let Some(questions)=patch.get("userQuestions"){let requests=dsh_continued_requests(store,key,questions);patch.insert("interactionRequests".into(),requests);}
     patch.insert("dshControlSeq".into(), json!(seq));
     store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) });
 }
@@ -812,12 +830,70 @@ fn validate_selected_model(reply: &Value) -> Result<(), DriverError> {
     }
 }
 
+pub(super) fn dsh_question_presentation(native:&Value,request_id:&str,blocking:bool)->Option<Value>{
+    let mut rows=Vec::new();let mut ids=std::collections::HashSet::new();
+    let questions=native["questions"].as_array().filter(|q|!q.is_empty());
+    let fallback=vec![native.clone()];let source=questions.unwrap_or(&fallback);
+    for (idx,q) in source.iter().enumerate(){
+        let default_id=if questions.is_some(){format!("q-{idx}")}else{native["callId"].as_str().filter(|s|!s.is_empty()).unwrap_or(request_id).into()};
+        let id=q["id"].as_str().filter(|s|!s.is_empty()).unwrap_or(&default_id);
+        let prompt=q["question"].as_str().or_else(||q["prompt"].as_str()).or_else(||q["message"].as_str())?;
+        if !ids.insert(id.to_owned()){return None;}
+        let mut choices=Vec::new();for o in q["options"].as_array().into_iter().flatten(){let label=o.as_str().or_else(||o["label"].as_str()).or_else(||o["value"].as_str())?;choices.push(json!({"id":label,"label":label,"description":o["description"]}));}
+        let detail=[q["header"].as_str(),q["detail"].as_str()].into_iter().flatten().filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        rows.push(json!({"id":id,"question":prompt,"description":detail,"options":choices,"multiSelect":q["multiSelect"]==true,"allowCustomAnswer":true,"intent":q["intent"]}));
+    }
+    Some(json!({"kind":"question","questions":rows,"isBlocking":blocking,"allowCustomNote":true}))
+}
+pub(super) fn dsh_permission_options(store:&SessionStore,key:&SessionKey)->Vec<crate::session_runtime::types::ApprovalOption>{
+    use crate::session_runtime::types::ApprovalOption;
+    let mut options=vec![ApprovalOption{id:"allowed-once".into(),label:"Allow once".into(),kind:Some("allow_once".into())},ApprovalOption{id:"rejected".into(),label:"Reject".into(),kind:Some("reject_once".into())}];
+    if let Some(snap)=store.snapshot(key){let active=snap.native_ext["permissions"]["currentValue"].as_str();
+        if active.is_some_and(|a|!a.eq_ignore_ascii_case("auto")&&!a.eq_ignore_ascii_case("danger-full-access")){
+            let presets=snap.native_ext["dshApprovalPresets"].as_array();
+            if let Some(preset)=presets.and_then(|p|p.iter().find(|r|r["id"].as_str().is_some_and(|id|id.eq_ignore_ascii_case("auto"))).or_else(||p.iter().find(|r|r["id"].as_str().is_some_and(|id|id.eq_ignore_ascii_case("danger-full-access"))))){
+                let id=preset["id"].as_str().unwrap();options.push(ApprovalOption{id:format!("allow_and_set:{id}"),label:preset["label"].as_str().unwrap_or(id).into(),kind:Some("allow_always".into())});
+            }
+        }
+    }options
+}
+fn dsh_structured_answers(presentation:&Value,result:&Value)->Result<Value,DriverError>{
+    if result["answers"].is_array(){return Ok(result["answers"].clone())} // old native typed caller
+    let rows=presentation["questions"].as_array().ok_or_else(||DriverError::conflict("DSH native questions are unavailable"))?;
+    let responses=result["responses"].as_array().ok_or_else(||DriverError::bad_request("DSH request requires structured answers"))?;
+    if rows.len()!=responses.len(){return Err(DriverError::bad_request("DSH question count changed"));}
+    let mut out=Vec::new();for q in rows{
+        let id=q["id"].as_str().ok_or_else(||DriverError::conflict("DSH native question ID is unavailable"))?;
+        let matching:Vec<_>=responses.iter().filter(|r|r["questionId"]==id).collect();
+        if matching.len()!=1{return Err(DriverError::bad_request("DSH question ID changed"));}let r=matching[0];
+        let selected=r["selectedOptionIds"].as_array().filter(|a|a.iter().all(Value::is_string)).ok_or_else(||DriverError::bad_request("DSH selected options are invalid"))?;
+        let choices=q["options"].as_array().ok_or_else(||DriverError::conflict("DSH native choices unavailable"))?;
+        if (q["multiSelect"]!=true&&selected.len()>1)||selected.iter().any(|v|!choices.iter().any(|o|o["id"]==*v)){return Err(DriverError::bad_request("DSH selected option changed"));}
+        let mut answer=json!({"id":id,"selected":selected});if let Some(custom)=r["customText"].as_str().filter(|s|!s.trim().is_empty()){answer["custom"]=json!(custom);}out.push(answer);
+    }Ok(json!(out))
+}
+fn dsh_continued_requests(store:&SessionStore,key:&SessionKey,questions:&Value)->Value{
+    let pending=store.snapshot(key).map(|s|s.pending_approvals).unwrap_or_default();
+    let requests:Vec<_>=questions["active"].as_array().into_iter().flatten().filter_map(|row|{
+        let id=row["callId"].as_str().filter(|s|!s.is_empty())?;
+        if row["state"]!="continued"||pending.iter().any(|p|p.payload["payload"]["callId"]==id||p.payload["payload"]["wait"]["callId"]==id){return None}
+        let presentation=dsh_question_presentation(row,id,false)?;
+        Some(ApprovalItem{request_id:id.into(),kind:"dsh_continued_question".into(),title:presentation["questions"][0]["question"].as_str().unwrap_or("Question").into(),preview:None,options:vec![],payload:json!({"continued":true,"callId":id,"presentation":presentation})})
+    }).collect();json!(requests)
+}
+#[cfg(test)]
+mod unified_dsh_requests_tests {
+ use super::*;
+ #[test]fn dsh_question_keeps_exact_ids_and_custom_answers(){let view=dsh_question_presentation(&json!({"questions":[{"id":"native","question":"?","options":[{"label":"A"}]}]}),"r",true).unwrap();let answers=dsh_structured_answers(&view,&json!({"responses":[{"questionId":"native","selectedOptionIds":["A"],"customText":"note"}]})).unwrap();assert_eq!(answers,json!([{"id":"native","selected":["A"],"custom":"note"}]));assert!(dsh_structured_answers(&view,&json!({"responses":[{"questionId":"wrong","selectedOptionIds":[]}]})).is_err());}
+}
+
 fn approval_outcome(pending: &ApprovalItem, result: &Value, error: Option<&Value>) -> Result<Value, DriverError> {
-    let decision = result["decision"].as_str().or_else(|| result.as_str());
+    let decision = result["decision"].as_str().or_else(||result["choiceId"].as_str()).or_else(|| result.as_str());
     match pending.payload["event"].as_str() {
         Some("approval/request") => match (decision, error) {
             (_, Some(_)) => Ok(json!({ "kind": "result", "value": "rejected" })),
             (Some("next"), None) => Ok(json!({ "kind": "next" })),
+            (Some(choice),None) if choice.starts_with("allow_and_set:")&&pending.options.iter().any(|o|o.id==choice)=>Ok(json!({"kind":"result","value":"allowed-once"})),
             (Some(decision @ ("allowed-once" | "rejected" | "cancelled" | "unavailable")), None) =>
                 Ok(json!({ "kind": "result", "value": decision })),
             _ => Err(DriverError::bad_request("DSH approval requires an explicit native decision")),
@@ -832,10 +908,9 @@ fn approval_outcome(pending: &ApprovalItem, result: &Value, error: Option<&Value
             if decision == Some("next") {
                 return Ok(json!({ "kind": "next" }));
             }
-            if result["answers"].is_array() {
-                return Ok(json!({ "kind": "result", "value": { "answers": result["answers"] } }));
-            }
-            Err(DriverError::bad_request("DSH question requires structured answers"))
+            let presentation=pending.payload.get("presentation").filter(|v|v.is_object()).cloned().or_else(||dsh_question_presentation(&pending.payload["payload"],&pending.request_id,true)).unwrap_or(Value::Null);
+            let answers=dsh_structured_answers(&presentation,result)?;
+            Ok(json!({"kind":"result","value":{"answers":answers}}))
         }
         _ => Err(DriverError::conflict("DSH interaction was not observed on a native event stream")),
     }

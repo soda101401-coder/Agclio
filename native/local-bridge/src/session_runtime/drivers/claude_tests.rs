@@ -64,7 +64,7 @@ fn builds_plan_always_allow_and_ask_user_question_approval_frames() {
     let (resp, mode_req, mode) = build_approval_frames(
         Some(&plan_item),
         "req-plan",
-        Some(json!({ "nextMode": "acceptEdits" })),
+        Some(json!({ "choiceId": "plan:acceptEdits" })),
         None,
     )
     .unwrap();

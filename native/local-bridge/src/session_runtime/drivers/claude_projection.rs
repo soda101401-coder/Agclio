@@ -424,10 +424,19 @@ fn project_control_request(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &
         id: id.to_owned(), label: label.to_owned(), kind: Some(kind.to_owned()),
     };
     let mut options = Vec::new();
-    if kind == "can_use_tool" && title != "AskUserQuestion" {
+    if kind == "can_use_tool" && title == "ExitPlanMode" {
+        options.push(option("plan:acceptEdits", "Approve plan and accept edits", "allow_once"));
+        options.push(option("plan:default", "Approve plan and review edits", "allow_once"));
+        options.push(option("keep_planning", "Keep planning", "reject_once"));
+    } else if kind == "can_use_tool" && title != "AskUserQuestion" {
         options.push(option("allow", "Allow", "allow_once"));
-        if req["permission_suggestions"].as_array().is_some_and(|arr| !arr.is_empty()) {
-            options.push(option("alwaysAllow", "Always allow", "allow_always"));
+        if let Some(arr)=req["permission_suggestions"].as_array(){
+            for (idx,suggestion) in arr.iter().enumerate().filter(|(_,v)|v.is_object()){
+                // Preserve the original first-suggestion wire ID; expose every additional native suggestion separately.
+                let id=if idx==0 {"alwaysAllow".to_owned()} else {format!("suggestion:{idx}")};
+                let label=if idx==0 {"Always allow".to_owned()}else{suggestion["description"].as_str().map(str::to_owned).unwrap_or_else(||format!("Apply permission suggestion {}",idx+1))};
+                options.push(option(&id,&label,"allow_always"));
+            }
         }
         options.push(option("deny", "Deny", "reject_once"));
     } else if kind != "can_use_tool" {

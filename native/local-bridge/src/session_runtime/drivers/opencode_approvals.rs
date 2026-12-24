@@ -87,7 +87,7 @@ pub(super) fn pending_approval(ev_type: &str, props: &Value) -> Option<ApprovalI
                 title: form["title"].as_str().unwrap_or("Form").to_owned(),
                 preview,
                 options: Vec::new(),
-                payload: form.clone(),
+                payload: {let mut raw=form.clone();raw["presentation"]=serde_json::json!({"kind":"form","mode":"nativeForm","fields":form["fields"]});raw},
             })
         }
         _ => None,

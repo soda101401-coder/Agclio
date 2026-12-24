@@ -190,7 +190,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
      */
     val unifiedPendingRequests: StateFlow<Pair<String, List<ai.antigem.data.session.ApprovalItem>>?> = combine(
         composerControlRoute,
-        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingApprovals ?: flowOf(emptyList()) }) { values ->
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
             ProviderId.entries.zip(values.toList()).toMap()
         },
     ){route,pending->

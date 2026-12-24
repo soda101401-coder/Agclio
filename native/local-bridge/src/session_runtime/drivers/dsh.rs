@@ -385,8 +385,9 @@ fn handle_mux_frame(
                                     kind: kind.to_owned(),
                                     title,
                                     preview: payload["command"].as_str().or_else(|| payload["reason"].as_str()).map(str::to_owned),
-                                    options: Vec::new(),
-                                    payload: json!({ "event": name, "payload": payload, "ownerClientId": client_id, "nativeEventId": event_id }),
+                                    options: if is_question {vec![]} else {commands::dsh_permission_options(store,&key)},
+                                    payload: json!({ "event": name, "payload": payload, "ownerClientId": client_id, "nativeEventId": event_id,
+                                        "presentation": if is_question {commands::dsh_question_presentation(&payload,&commands::native_waterfall_key(&client_id,&event_id),true).unwrap_or_else(||json!({"kind":"unsupported","mode":"question"}))}else{Value::Null} }),
                                 },
                             },
                         );

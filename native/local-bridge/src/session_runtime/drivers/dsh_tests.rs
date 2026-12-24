@@ -48,7 +48,8 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                             let snap = json!({ "type": "item", "streamId": sid, "value": { "type": "snapshot",
                                 "projections": { "asOfSeq": 12, "values": { "title": "Mux Chat", "planMode": "active",
                                     "modelSelection": { "lastUsed": {"provider":"native","model":"used"}, "next": {"provider":"native","model":"opening","reasoningEffort":"high"} },
-                                    "permissions":{"currentValue":"read"} } }, "records": [] } });
+                                    "permissions":{"currentValue":"read"},
+                                    "userQuestions":{"active":[{"state":"continued","callId":"call-1","questions":[{"id":"question","question":"Pick options","multiSelect":true,"options":[{"label":"first"},{"label":"second"}]}]}]} } }, "records": [] } });
                             let delta = json!({ "type": "item", "streamId": sid, "value": { "type": "assistant-stream", "attemptId": "m1", "kind": "text", "delta": "Hello Mux" } });
                             let _ = socket.send(Message::Text(snap.to_string().into())).await;
                             let _ = socket.send(Message::Text(delta.to_string().into())).await;
@@ -178,8 +179,14 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert!(seen_rpcs.lock().unwrap().iter().all(|(ep, _)| ep != "$events/result"));
     driver.respond_approval(&ctx, &created.key, &request_id, Some(json!({ "decision": "allowed-once" })), None).await.unwrap();
     assert!(driver.respond_approval(&ctx, &created.key, &request_id, Some(json!({"decision":"allowed-once"})), None).await.is_err());
+    assert_eq!(snap.native_ext["interactionRequests"][0]["requestId"], "call-1");
+    assert_eq!(snap.native_ext["interactionRequests"][0]["payload"]["presentation"]["isBlocking"], false);
+    assert!(driver.respond_approval(&ctx, &created.key, "not-observed", Some(json!({
+        "continued":true,"callId":"not-observed","answers":[{"id":"question","selected":["first"]}]
+    })), None).await.is_err());
+    assert!(seen_rpcs.lock().unwrap().iter().all(|(ep,_)|ep!="userQuestions/answer"));
     assert!(driver.respond_approval(&ctx, &created.key, "call-1", Some(json!({
-        "continued": true, "callId": "call-1", "answers": [{"id":"question","selected":["first","second"]}]
+        "answers":{"question":["first","second"]}, "responses":[{"questionId":"question","selectedOptionIds":["first","second"]}]
     })), None).await.is_err());
     let selected = driver.set_config(&ctx, &created.key, json!({"model":"other:tag:child","reasoningEffort":"max"})).await.unwrap();
     assert_eq!(selected["selectedModel"]["selected"]["model"], "tag:child");

@@ -191,7 +191,7 @@ internal fun dshQuestionToQuestionnaire(res: Resources, request: DshUserQuestion
         title = if (hasPlanReview) res.getString(R.string.agclio_chat_dsh_plan_review) else res.getString(R.string.agclio_chat_dsh_reply_needed),
         questions = mappedQuestions,
         allowCustomNote = true,
-        isBlocking = true,
+        isBlocking = request.rawPayload["state"] != kotlinx.serialization.json.JsonPrimitive("continued"),
     )
 }
 
