@@ -612,6 +612,10 @@ fn native_session_config_patch(snapshot: &SessionSnapshot, patch: &Value) -> Res
         if !option.choices.iter().any(|v|v.as_str()==Some(choice)){return Err(DriverError::bad_request("Claude did not advertise fast mode"));}
         return Ok(json!({"fastMode":enabled}));
     }}
+    if id=="effort"&&patch.get("value").is_some_and(Value::is_null){
+        if snapshot.config_options.iter().find(|o|o.id==id).is_some_and(|o|o.choices.iter().any(|c|c.get("value").is_some_and(Value::is_null))){return Ok(json!({"effort":Value::Null}));}
+        return Err(DriverError::bad_request("Claude did not advertise default effort"));
+    }
     let value = patch["value"].as_str()
         .ok_or_else(|| DriverError::bad_request("Claude option value is required"))?;
     let option = snapshot.config_options.iter().find(|option| option.id == id)

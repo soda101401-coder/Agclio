@@ -164,78 +164,12 @@ impl AcpDriver {
         model_id: Option<&str>,
         config_entries: &[(String, Value)],
     ) -> Value {
-        let mut snap = self.store.snapshot_or_empty(key);
-        self.hydrate_panel_from_cache(&mut snap);
-        let mut pending = snap
-            .native_ext
-            .get("pendingConfig")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let mut opts = snap.config_options;
-        let mut ext_patch = serde_json::Map::new();
-
-        if let Some(mid) = mode_id {
-            pending.insert("modeId".to_owned(), Value::String(mid.to_owned()));
-            ext_patch.insert("currentMode".to_owned(), Value::String(mid.to_owned()));
-            if let Some(mut modes) = snap.native_ext.get("modes").cloned().filter(|v| v.is_object()) {
-                modes["currentModeId"] = Value::String(mid.to_owned());
-                ext_patch.insert("modes".to_owned(), modes);
-            }
-        }
-        if let Some(mid) = model_id {
-            pending.insert("modelId".to_owned(), Value::String(mid.to_owned()));
-            if let Some(opt) = opts.iter_mut().find(|o| o.category == "model" || o.id == "model") {
-                opt.value = Value::String(mid.to_owned());
-            } else {
-                opts.push(crate::session_runtime::types::ConfigOption {
-                    id: "model".to_owned(),
-                    category: "model".to_owned(),
-                    label: "Model".to_owned(),
-                    description: None,
-                    control_type: Some("select".to_owned()),
-                    value: Value::String(mid.to_owned()),
-                    choices: Vec::new(),
-                });
-            }
-            let mut models = snap
-                .native_ext
-                .get("models")
-                .cloned()
-                .filter(|v| v.is_object())
-                .unwrap_or_else(|| json!({}));
-            models["currentModelId"] = Value::String(mid.to_owned());
-            ext_patch.insert("models".to_owned(), models);
-        }
-        if !config_entries.is_empty() {
-            let mut staged_opts = pending
-                .get("configOptions")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            for (cid, val) in config_entries {
-                staged_opts.insert(cid.clone(), val.clone());
-                if let Some(opt) = opts.iter_mut().find(|o| o.id == *cid) {
-                    opt.value = val.clone();
-                } else {
-                    opts.push(crate::session_runtime::types::ConfigOption {
-                        id: cid.clone(),
-                        category: if cid == "model" { "model".to_owned() } else { "option".to_owned() },
-                        label: cid.clone(),
-                        description: None,
-                        control_type: Some(if val.is_boolean() { "boolean".to_owned() } else { "select".to_owned() }),
-                        value: val.clone(),
-                        choices: Vec::new(),
-                    });
-                }
-            }
-            pending.insert("configOptions".to_owned(), Value::Object(staged_opts));
-        }
-
-        let pending_val = Value::Object(pending);
-        ext_patch.insert("pendingConfig".to_owned(), pending_val.clone());
-        self.store.apply_delta(key, SessionDelta::ConfigUpdated { config_options: opts });
-        self.store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(ext_patch) });
+        let mut pending=self.store.snapshot_or_empty(key).native_ext.get("pendingConfig").and_then(Value::as_object).cloned().unwrap_or_default();
+        if let Some(mode)=mode_id{pending.insert("modeId".into(),json!(mode));}
+        if let Some(model)=model_id{pending.insert("modelId".into(),json!(model));}
+        if !config_entries.is_empty(){let mut staged=pending.get("configOptions").and_then(Value::as_object).cloned().unwrap_or_default();for (id,value) in config_entries{staged.insert(id.clone(),value.clone());}pending.insert("configOptions".into(),Value::Object(staged));}
+        let pending_val=Value::Object(pending);
+        self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"pendingConfig":pending_val})});
         pending_val
     }
 

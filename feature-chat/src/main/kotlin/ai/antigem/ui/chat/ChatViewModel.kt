@@ -174,56 +174,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
      * Unified composer controls across all 7 Rust providers (`ProviderControlCatalog` + live session snapshot).
      * Zero per-provider UI branches: emits whichever Rust backend owns the focused conversation.
      */
+    private val composerControlRoute = store.currentConversation.map { it?.let { ComposerControlRoute(it.toProviderId(), it.id) } }.distinctUntilChanged()
     val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
-        listOf(displayRoute) + ai.antigem.data.session.ProviderId.entries.map { pid ->
-            backendRegistry.rustBackend(pid)?.acpControls ?: flowOf(null)
-        }
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val route = values[0] as Triple<AgentBackendRegistry.Owner, AgentKind?, String?>
-        val id = route.third ?: return@combine null
-        val targetProvider = when (route.first) {
-            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
-            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
-            AgentBackendRegistry.Owner.NATIVE -> when (route.second) {
-                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
-                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
-                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
-                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
-                AgentKind.AGY, null -> ai.antigem.data.session.ProviderId.AGY
-            }
-        }
-        val controls = values[targetProvider.ordinal + 1] as? AgentChatControls
-        controls?.takeIf { it.conversationId == id && it.options.any { o -> o.choices.isNotEmpty() } }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        composerControlRoute,
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
+            ProviderId.entries.zip(values.toList()).toMap()
+        },
+    ) { route, catalogs -> selectUnifiedComposerControls(route, catalogs) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
 
     /**
      * Unified pending interactive requests (approvals, user questions, form/URL elicitations)
      * across all 7 Rust providers, keyed by focused conversation ID.
      */
     val unifiedPendingRequests: StateFlow<Pair<String, List<ai.antigem.data.session.ApprovalItem>>?> = combine(
-        listOf(displayRoute) + ai.antigem.data.session.ProviderId.entries.map { pid ->
-            backendRegistry.rustBackend(pid)?.pendingApprovals ?: flowOf(emptyList())
-        }
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val route = values[0] as Triple<AgentBackendRegistry.Owner, AgentKind?, String?>
-        val id = route.third ?: return@combine null
-        val targetProvider = when (route.first) {
-            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
-            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
-            AgentBackendRegistry.Owner.NATIVE -> when (route.second) {
-                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
-                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
-                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
-                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
-                AgentKind.AGY, null -> ai.antigem.data.session.ProviderId.AGY
-            }
-        }
-        @Suppress("UNCHECKED_CAST")
-        val items = (values[targetProvider.ordinal + 1] as? List<ai.antigem.data.session.ApprovalItem>).orEmpty()
-        if (items.isEmpty()) null else id to items
+        composerControlRoute,
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingApprovals ?: flowOf(emptyList()) }) { values ->
+            ProviderId.entries.zip(values.toList()).toMap()
+        },
+    ){route,pending->
+        val owner=route ?: return@combine null
+        val backend=backendRegistry.rustBackend(owner.provider) ?: return@combine null
+        val items=pending[owner.provider].orEmpty().filter { backend.ownsPendingApproval(owner.conversationId,it) }
+        if(items.isEmpty())null else owner.conversationId to items
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
 
     internal fun respondUnifiedChatRequest(
         conversationId: String,

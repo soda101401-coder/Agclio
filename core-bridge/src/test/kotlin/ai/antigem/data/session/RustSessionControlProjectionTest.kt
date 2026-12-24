@@ -135,4 +135,12 @@ class RustSessionControlProjectionTest {
         assertTrue(canonicalSteer.canSteer)
         assertEquals(0, canonicalSteer.queuedCount)
     }
+    @Test fun nativeComposerRetainsTypedChoiceValues(){
+        val nullValue=kotlinx.serialization.json.JsonNull
+        val boolValue=JsonPrimitive(false)
+        val objectValue=buildJsonObject{put("id",JsonPrimitive("native"))}
+        fun row(id:String,value:kotlinx.serialization.json.JsonElement)=buildJsonObject{put("id",JsonPrimitive(id));put("value",value)}
+        val option=ConfigOption(id="test",category="mode",label="Native",choices=listOf(row("default",nullValue),row("false",boolValue),row("full",objectValue)))
+        assertEquals(nullValue,option.nativeComposerChoiceValue("default"));assertEquals(boolValue,option.nativeComposerChoiceValue("false"));assertEquals(objectValue,option.nativeComposerChoiceValue("full"));org.junit.Assert.assertNull(option.nativeComposerChoiceValue("not-advertised"));assertEquals(boolValue,ConfigOption(id="bool",category="mode",label="Native",controlType="boolean").nativeComposerChoiceValue("false"))
+    }
 }

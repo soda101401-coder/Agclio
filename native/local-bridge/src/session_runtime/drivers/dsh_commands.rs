@@ -103,7 +103,7 @@ impl ProviderDriver for DshDriver {
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {Box::pin(async move {
 use crate::session_runtime::types::{ProviderControlCatalog,ConfigOption};
 let settings_key=SessionKey{profile:ctx.profile.clone(),provider:ProviderId::Dsh,conversation_id:"settings".into()}; let target=key.unwrap_or(&settings_key); let (models,perms,agents)=tokio::join!(self.native_action(ctx,target,"list_models",json!({})),self.native_action(ctx,target,"list_permission_presets",json!({})),self.native_action(ctx,target,"list_agent_presets",json!({}))); let models=models?; let mut diagnostics=Vec::new();
-let snap=key.and_then(|k|self.store.snapshot(k)); let ext=snap.as_ref().map(|s|&s.native_ext).unwrap_or(&Value::Null); let default=models.get("default").or_else(||models.get("defaultModel")).unwrap_or(&Value::Null); let current=ext["modelSelection"].get("next").filter(|v|!v.is_null()).unwrap_or(default); let current_id=current["provider"].as_str().zip(current["model"].as_str()).map(|(p,m)|format!("{p}:{m}"));
+let snap=key.and_then(|k|self.store.snapshot(k)); let ext=snap.as_ref().map(|s|&s.native_ext).unwrap_or(&Value::Null); let default=models.get("default").or_else(||models.get("defaultModel")).unwrap_or(&Value::Null); let current=if key.is_some(){ext["modelSelection"].get("next").filter(|v|!v.is_null()).unwrap_or(&Value::Null)}else{default}; let current_id=current["provider"].as_str().zip(current["model"].as_str()).map(|(p,m)|format!("{p}:{m}"));
 let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices}; let mut model_choices=Vec::new(); let mut effort_choices=Vec::new();
 for p in models.get("groups").or_else(||models.get("providers")).and_then(Value::as_array).into_iter().flatten(){ let Some(pid)=p["id"].as_str().or_else(||p["provider"].as_str())else{continue}; if p["available"]==false{continue} for m in p["models"].as_array().into_iter().flatten(){ let Some(id)=m["id"].as_str()else{continue};let target=format!("{pid}:{id}");let levels=m["reasoning"].get("efforts").or_else(||m["reasoning"].get("levels")).or_else(||m.get("reasoningEfforts")).or_else(||m.get("reasoning_efforts")).or_else(||m.get("thinkingLevels")).or_else(||m.get("effortLevels")).and_then(Value::as_array); let efforts:Vec<_>=levels.into_iter().flatten().filter_map(|v|v.as_str().or_else(||v["id"].as_str()).or_else(||v["value"].as_str()).or_else(||v["level"].as_str()).map(|id|json!({"id":id,"value":id,"label":v["label"].as_str().unwrap_or(id)}))).collect(); if current_id.as_deref()==Some(target.as_str()){effort_choices=efforts.clone();} let inputs=m.get("inputModalities").or_else(||m.get("input_modalities")).or_else(||m.get("input")).or_else(||m["capabilities"].get("inputModalities")).or_else(||m["modalities"].get("input")).and_then(Value::as_array); let images=m["supportsImages"].as_bool().or_else(||m["supports_images"].as_bool()).or_else(||m["imageInput"].as_bool()).or_else(||m["image_input"].as_bool()).or_else(||m["capabilities"]["image"].as_bool()).or_else(||m["capabilities"]["vision"].as_bool()).or_else(||m["capabilities"]["supportsImages"].as_bool()).or_else(||inputs.filter(|v|!v.is_empty()).map(|v|v.iter().any(|x|x.as_str().is_some_and(|s|s.trim().eq_ignore_ascii_case("image"))))); model_choices.push(json!({"id":target,"value":target,"label":m["name"].as_str().or_else(||m["displayName"].as_str()).or_else(||m["label"].as_str()).unwrap_or(id),"provider":pid,"providerLabel":p["name"].as_str().or_else(||p["displayName"].as_str()).unwrap_or(pid),"reasoningEfforts":efforts,"defaultReasoningEffort":m["reasoning"]["defaultEffort"].as_str().or_else(||m["reasoning"]["default_effort"].as_str()),"contextWindow":m["contextWindow"].as_i64().or_else(||m["context_window"].as_i64()),"modelId":id,"maxOutputTokens":m["maxOutputTokens"].as_i64().or_else(||m["max_output_tokens"].as_i64()).or_else(||m["maxTokens"].as_i64()),"supportsImages":images})); }}
 fn presets(v:&Value)->Vec<Value> {
@@ -378,24 +378,21 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 let applied = self.call_rpc(&ep, "permissionPresets/set", json!({
                     "request": { "sessionId": key.conversation_id, "preset": preset }
                 })).await?;
-                if applied["currentValue"].as_str().filter(|value| !value.is_empty()).is_none() {
-                    return Err(DriverError::internal("DSH permission result did not report its effective preset"));
-                }
+                if applied["currentValue"].as_str()!=Some(preset){return Err(DriverError::conflict("DSH did not confirm the requested permission preset"));}
                 results.insert("permissionPreset".into(), applied);
             }
             if let Some(mut selection) = selection {
                 selection["sessionId"] = json!(key.conversation_id);
                 let selected = self.call_rpc(&ep, "session/selectModel", json!({ "request": selection })).await?;
                 validate_selected_model(&selected)?;
+                if selected["selected"]["provider"]!=selection["provider"]||selected["selected"]["model"]!=selection["model"]||selection.get("reasoningEffort").is_some_and(|effort|selected["selected"]["reasoningEffort"]!=*effort){return Err(DriverError::conflict("DSH did not confirm the requested model or reasoning effort"));}
                 results.insert("selectedModel".into(), selected);
             }
             if let Some(preset_id) = patch["agentPreset"].as_str().filter(|s| !s.is_empty()) {
                 let res = self.call_rpc(&ep, "agentPresets/select", json!({
                     "agentId": key.conversation_id, "agentPreset": preset_id
                 })).await?;
-                if res.as_str().filter(|value| !value.is_empty()).is_none() {
-                    return Err(DriverError::internal("DSH did not report its effective Agent preset"));
-                }
+                if res.as_str()!=Some(preset_id){return Err(DriverError::conflict("DSH did not confirm the requested Agent preset"));}
                 results.insert("agentPreset".into(), res);
             }
             if let Some(value) = patch.get("planMode").or_else(|| patch.get("mode")) {

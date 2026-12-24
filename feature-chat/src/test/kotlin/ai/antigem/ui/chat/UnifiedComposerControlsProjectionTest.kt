@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.session.ProviderId
+import org.junit.Assert.assertNull
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlPlacement
@@ -22,7 +25,7 @@ class UnifiedComposerControlsProjectionTest {
         label = id,
         selectedId = "a",
         choices = listOf(AgentControlChoice("a", "A"), AgentControlChoice("b", "B")),
-        category = category,
+        category = category.name.lowercase().let { if (it == "reasoning") "thought_level" else it },
         type = type,
         placement = placement,
     )
@@ -54,4 +57,19 @@ class UnifiedComposerControlsProjectionTest {
         assertTrue(groups.first { it.id == "temp" }.advanced)
         assertTrue(groups.first { it.id == "extra" }.advanced)
     }
+    @Test
+    fun `all seven providers route same conversation id only to selected backend`() {
+        val catalogs = ProviderId.entries.associateWith { provider ->
+            AgentChatControls("same", modelId = provider.wire, options = listOf(control(provider.wire, AgentControlCategory.MODE)))
+        }
+        ProviderId.entries.forEach { provider ->
+            assertEquals(provider.wire, selectUnifiedComposerControls(ComposerControlRoute(provider, "same"), catalogs)?.modelId)
+        }
+        assertNull(selectUnifiedComposerControls(null, catalogs))
+        assertNull(selectUnifiedComposerControls(ComposerControlRoute(ProviderId.DSH, "different"), catalogs))
+        assertEquals(ComposerControlSource.UNAVAILABLE, composerControlSource(null, true, true, false, true))
+        assertEquals(ComposerControlSource.NATIVE_OPTIONS, composerControlSource(null, false, true, false, true))
+        assertEquals(ComposerControlSource.ROUTED, composerControlSource(catalogs[ProviderId.OPENCODE], true, true, false, true))
+    }
+
 }

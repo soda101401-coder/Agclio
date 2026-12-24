@@ -137,7 +137,7 @@ impl ProviderDriver for AgyDriver {
             let selected=value("model");
             let thinking=choices.iter().any(|m|m["id"]==selected && m["native"]["supportsThinking"]==true);
             let mut options=vec![option("model","model","Model",choices),option("planningMode","mode","Planning Mode",vec![json!(true),json!(false)]),option("autoExecutionPolicy","permission","Auto Execution Policy",["CASCADE_COMMANDS_AUTO_EXECUTION_OFF","CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","CASCADE_COMMANDS_AUTO_EXECUTION_EAGER","CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"].into_iter().map(|s|json!(s)).collect())];
-            if thinking || !value("thinking").is_null(){options.push(option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()}));}
+            if thinking || !value("thinking").is_null(){let mut control=option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()});if !thinking{control.control_type=Some("select".into());}options.push(control);}
             let current=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
             if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf || current.framed_header!=target.framed_header {return Err(DriverError::conflict("AGY catalog binding changed"));}
             Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Agy,config_options:options,native_ext:json!({"defaultModelId":models["defaultAgentModelId"],"models":projection,"configAppliesOnNextTurn":true})})
@@ -520,10 +520,15 @@ impl ProviderDriver for AgyDriver {
         Box::pin(async move {
             let patch=if let Some(id)=patch["configId"].as_str(){
                 let owner=self.persisted_binding(key).ok_or_else(||DriverError::conflict("Open the AGY session before changing controls"))?;
-                if ctx.profile!=key.profile || ctx.runtime_id.as_deref().is_some_and(|r|r!=owner.0){return Err(DriverError::conflict("AGY session runtime changed"));}
+                if ctx.profile!=key.profile || ctx.runtime_selection().is_some_and(|r|r!=owner.0){return Err(DriverError::conflict("AGY session runtime changed"));}
                 let value=patch.get("value").cloned().ok_or_else(||DriverError::bad_request("Configuration value is missing"))?;
                 let valid=match id{"model"|"autoExecutionPolicy"=>value.as_str().is_some_and(|s|!s.trim().is_empty()),"planningMode"|"thinking"=>value.is_boolean(),_=>false};
                 if !valid{return Err(DriverError::bad_request("Invalid AGY native control value"));}
+                if matches!(id,"model"|"thinking"){
+                    let catalog=self.control_catalog(ctx,Some(key),None).await?;
+                    if !catalog.config_options.iter().find(|o|o.id==id).is_some_and(|o|o.choices.iter().any(|c|c==&value || c.get("value")==Some(&value) || c.get("id")==Some(&value))){return Err(DriverError::bad_request("AGY did not advertise this native choice"));}
+                }
+                if self.persisted_binding(key).as_ref()!=Some(&owner){return Err(DriverError::conflict("AGY native owner changed during control validation"));}
                 json!({(id):value})
             }else{patch};
             let mut annotations_response = Value::Null;

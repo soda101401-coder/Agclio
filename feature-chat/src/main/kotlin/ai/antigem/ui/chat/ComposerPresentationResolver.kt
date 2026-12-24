@@ -15,6 +15,7 @@ import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.ui.components.AgentControlText
 import ai.antigem.domain.model.Conversation
+import ai.antigem.data.session.ProviderId
 import android.content.Context
 
 /**
@@ -23,6 +24,11 @@ import android.content.Context
  * Strictly preserves backend authority: never invents, mutates, or overrides native
  * `selectedId`, `confirmedWrite`, or pending confirmation state.
  */
+/** Exact provider and conversation, independent of the display route. */
+internal data class ComposerControlRoute(val provider: ProviderId, val conversationId: String)
+internal fun selectUnifiedComposerControls(route: ComposerControlRoute?, catalogs: Map<ProviderId, AgentChatControls?>): AgentChatControls? =
+    route?.let { owner -> catalogs[owner.provider]?.takeIf { it.conversationId == owner.conversationId && it.options.any { option -> option.isChatControl } } }
+
 internal data class ComposerAvailability(
     val isOnline: Boolean,
     val isAuth: Boolean,

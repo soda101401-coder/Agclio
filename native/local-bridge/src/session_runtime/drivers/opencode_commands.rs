@@ -2,6 +2,26 @@ use super::*;
 use super::super::opencode_approvals::{legacy_location, session_directory};
 
 impl OpenCodeDriver {
+    async fn read_observed_config(&self,key:&SessionKey,base:&str,auth:&OpenCodeAuth,client:&Client)->Result<OpenCodeSessionConfig,DriverError>{
+        let directory=self.store.inspect_snapshot(key,|snap|session_directory(snap).map(str::to_owned)).flatten();
+        let url=append_directory_query(&format!("{base}/session/{}",encode_seg(&key.conversation_id)),directory.as_deref());
+        let (status,body)=Self::request_json(client,Method::GET,url,auth,None,Duration::from_secs(15)).await?;
+        ensure_ok(status,&body,"read native session controls")?;
+        let info=unwrap_data(&body);
+        if info["id"].as_str()!=Some(key.conversation_id.as_str()){return Err(DriverError::conflict("OpenCode control read returned another session"))}
+        let agent=info["agent"].as_str().map(str::to_owned);
+        let mut model=info["model"]["providerID"].as_str().zip(info["model"]["id"].as_str()).map(|(p,m)|format!("{p}/{m}"));
+        if info["model"].get("variant").is_some_and(|v|!v.is_null()&&!v.is_string()){return Err(DriverError::internal("OpenCode returned invalid native model variant"));}
+        let mut variant=info["model"]["variant"].as_str().map(str::to_owned);
+        if model.is_none()&&!info["model"].is_null(){return Err(DriverError::internal("OpenCode returned invalid native model"));}
+        if model.is_none()&&info["model"].is_null(){
+            let default_url=append_directory_query(&format!("{base}/model/default"),directory.as_deref());
+            if let Ok((status,body))=Self::request_json(client,Method::GET,default_url,auth,None,Duration::from_secs(15)).await{if status.is_success(){let native=unwrap_data(&body);model=native["providerID"].as_str().zip(native["id"].as_str()).map(|(p,m)|format!("{p}/{m}"));if model.is_some(){if native.get("variant").is_some_and(|v|!v.is_null()&&!v.is_string()){return Err(DriverError::internal("OpenCode returned invalid native default variant"));}variant=native["variant"].as_str().map(str::to_owned);}}}
+        }
+        let rules=info.get("permissions").filter(|v|!v.is_null()).cloned().unwrap_or_else(||json!([]));
+        let permission_mode=opencode_perms::MODES.iter().find(|mode|json!(opencode_perms::session_rules(mode,agent.as_deref().unwrap_or("")).unwrap_or_default())==rules).map(|mode|(*mode).to_owned());
+        Ok(OpenCodeSessionConfig{model,variant,agent,permission_mode})
+    }
     fn stage_offline_config(
         &self,
         key: &SessionKey,
@@ -27,9 +47,7 @@ impl OpenCodeDriver {
             cfg.model = Some(model_id_str.clone());
             cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
             pending.insert("model".to_owned(), Value::String(model_id_str));
-            if let Some(v) = cfg.variant.as_deref() {
-                pending.insert("variant".to_owned(), Value::String(v.to_owned()));
-            }
+            if obj.contains_key("variant")||cfg.variant.is_some(){pending.insert("variant".into(),json!(cfg.variant));}
         } else if let Some(variant_val) = obj.get("variant") {
             handled_session_field = true;
             cfg.variant = variant_val
@@ -74,8 +92,6 @@ impl OpenCodeDriver {
         }
 
         let merged = Value::Object(pending);
-        self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
-        self.emit_config_options(key, &cfg);
         self.store.apply_delta(
             key,
             SessionDelta::NativeExtPatched {
@@ -102,15 +118,11 @@ impl OpenCodeDriver {
             return;
         };
         let sid = encode_seg(&key.conversation_id);
-        let mut cfg = self.stored_config(key).unwrap_or_default();
+        let Ok(mut cfg)=self.read_observed_config(key,base,password,client).await else{return};
         let mut all_ok = true;
 
         if let Some(model_val) = obj.get("model") {
-            let variant = obj
-                .get("variant")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .or_else(|| cfg.variant.clone());
+            let variant=match obj.get("variant"){Some(v)=>v.as_str().map(str::to_owned),None=>cfg.variant.clone()};
             if let Ok((model_ref, model_id_str)) = build_model_ref(model_val, variant.as_deref()) {
                 cfg.model = Some(model_id_str);
                 cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
@@ -127,7 +139,7 @@ impl OpenCodeDriver {
                     Ok((status, body)) if ensure_ok(status, &body, "set model").is_ok() => {}
                     _ => all_ok = false,
                 }
-            }
+            }else{all_ok=false;}
         } else if let Some(variant_val) = obj.get("variant") {
             cfg.variant = variant_val
                 .as_str()
@@ -148,8 +160,8 @@ impl OpenCodeDriver {
                         Ok((status, body)) if ensure_ok(status, &body, "set variant").is_ok() => {}
                         _ => all_ok = false,
                     }
-                }
-            }
+                }else{all_ok=false;}
+            }else{all_ok=false;}
         }
 
         if let Some(agent) = obj.get("agent").and_then(Value::as_str) {
@@ -218,8 +230,10 @@ impl OpenCodeDriver {
             }
         }
 
-        self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
-        self.emit_config_options(key, &cfg);
+        if let Ok(actual)=self.read_observed_config(key,base,password,client).await{
+            if (obj.contains_key("model")&&actual.model!=cfg.model)||(obj.contains_key("variant")&&actual.variant!=cfg.variant)||(obj.contains_key("agent")&&actual.agent!=cfg.agent)||(obj.contains_key("permissionMode")&&actual.permission_mode!=cfg.permission_mode){all_ok=false;}
+            self.configs.lock().unwrap().insert(key.clone(),actual.clone());self.emit_config_options(key,&actual);
+        }else{all_ok=false;}
         if all_ok {
             self.store.apply_delta(
                 key,
@@ -275,12 +289,12 @@ impl ProviderDriver for OpenCodeDriver {
 let prepared=self.resolved_context_with_host(ctx,key).await?;let (base,password,client)=self.upstream(&prepared,key)?; let snap=key.and_then(|k|self.store.snapshot(k)); let dir=snap.as_ref().and_then(session_directory).or(cwd);
 let get=|path:&str|{let url=append_directory_query(&format!("{base}/{path}"),dir);dispatch_simple(&client,Method::GET,url,&password,None,"controls")};
 let (models,default,agents,providers,integrations)=tokio::join!(get("model"),get("model/default"),get("agent"),get("provider"),get("integration")); let models=models?; let default=default.unwrap_or(Value::Null); let agents=agents.unwrap_or(Value::Null); let providers=providers.unwrap_or(Value::Null); let integrations=integrations.unwrap_or(Value::Null);
-let cfg=key.and_then(|k|self.stored_config(k)).unwrap_or_default(); let saved=|id:&str|snap.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).and_then(|o|o.value.as_str()).map(str::to_owned);
-let default_id=default["data"]["providerID"].as_str().zip(default["data"]["id"].as_str()).map(|(p,m)|format!("{p}/{m}")); let selected=cfg.model.clone().or_else(||saved("model")).or(default_id.clone()); let mut variants=vec![json!({"id":"default","label":"Default","value":null})]; let mut choices=Vec::new();
+let cfg=if let Some(k)=key{self.read_observed_config(k,&base,&password,&client).await?}else{OpenCodeSessionConfig::default()};
+let default_id=default["data"]["providerID"].as_str().zip(default["data"]["id"].as_str()).map(|(p,m)|format!("{p}/{m}")); let selected=cfg.model.clone().or(default_id.clone()); let mut variants=vec![json!({"id":"default","label":"Default","value":null,"nativeSelected":key.is_some()&&cfg.model.is_some()&&cfg.variant.is_none()})]; let mut choices=Vec::new();
 for m in models["data"].as_array().ok_or_else(||DriverError::internal("OpenCode model directory invalid"))? {if m["type"].as_str().unwrap_or("chat")!="chat"||m["enabled"]==false||m["status"]=="deprecated"{continue} let Some((p,id))=m["providerID"].as_str().zip(m["id"].as_str()) else{continue}; let composite=format!("{p}/{id}"); let name=m["name"].as_str().unwrap_or(id); let group=providers["data"].as_array().into_iter().flatten().find(|row|row["id"].as_str()==Some(p)).and_then(|row|row["name"].as_str()).unwrap_or(p); let variant_ids:Vec<_>=m["variants"].as_array().into_iter().flatten().filter_map(|v|v["id"].as_str()).collect();
 if selected.as_deref()==Some(composite.as_str()){for v in &variant_ids{variants.push(json!({"id":v,"value":v,"label":v}));}} choices.push(json!({"id":composite,"value":composite,"label":name,"provider":p,"providerLabel":group,"variants":variant_ids,"speedBase":m["experimental"]["speed"]["base"].as_str().map(|id|format!("{p}/{id}")),"supportsThinking":m["capabilities"]["reasoning"]==true||m["compatibility"]["reasoningField"].as_str().is_some(),"supportsImages":m["capabilities"]["input"].as_array().map(|a|a.iter().any(|v|v.as_str().is_some_and(|s|s.starts_with("image")))),"isDefault":default_id.as_deref()==Some(composite.as_str())})); }
 let agent_choices=agents["data"].as_array().into_iter().flatten().filter(|a|a["hidden"]!=true&&a["mode"]!="subagent").filter_map(|a|{let id=a["id"].as_str()?;Some(json!({"id":id,"value":id,"label":a["name"].as_str().unwrap_or(id),"description":a["description"]}))}).collect(); let connected:Vec<_>=integrations["data"].as_array().into_iter().flatten().filter(|i|i["connections"].as_array().is_some_and(|a|!a.is_empty())).filter_map(|i|i["name"].as_str().or_else(||i["id"].as_str())).collect();
-let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices}; let mut opts=vec![option("model","model","Model",json!(selected),choices),option("agent","mode","Agent",json!(cfg.agent.or_else(||saved("agent"))),agent_choices),option("permission","permission","Permission",json!(cfg.permission_mode.or_else(||saved("permission"))),opencode_perms::MODES.iter().map(|m|json!({"id":m,"value":m,"label":m})).collect())]; if variants.len()>1{opts.push(option("variant","thought_level","Variant",json!(cfg.variant.or_else(||saved("variant"))),variants));} Ok(ProviderControlCatalog{provider:ProviderId::Opencode,config_options:opts,native_ext:json!({"connectedProviders":connected})}) })
+let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices}; let mut opts=vec![option("model","model","Model",json!(selected),choices),option("agent","mode","Agent",json!(cfg.agent),agent_choices),option("permission","permission","Permission",json!(cfg.permission_mode),opencode_perms::MODES.iter().map(|m|json!({"id":m,"value":m,"label":m})).collect())]; if variants.len()>1{let variant=if key.is_none(){default["data"]["variant"].as_str().map(str::to_owned)}else{cfg.variant};opts.push(option("variant","thought_level","Variant",json!(variant),variants));} Ok(ProviderControlCatalog{provider:ProviderId::Opencode,config_options:opts,native_ext:json!({"connectedProviders":connected})}) })
     }
 
     fn list_sessions<'a>(
@@ -594,7 +608,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let patch=if let Some(id)=patch["configId"].as_str(){ let field=match id{"permission"=>"permissionMode", "model"|"variant"|"agent"=>id,_=>return Err(DriverError::bad_request("Unknown OpenCode config option"))}; let v=patch.get("value").ok_or_else(||DriverError::bad_request("Missing config option value"))?.clone(); Value::Object([(field.to_owned(),v)].into_iter().collect()) } else {patch};
+            let typed=patch["configId"].is_string();
+            let patch=if let Some(id)=patch["configId"].as_str(){ let field=match id{"permission"=>"permissionMode", "model"|"variant"|"agent"=>id,_=>return Err(DriverError::bad_request("Unknown OpenCode config option"))}; let v=patch.get("value").ok_or_else(||DriverError::bad_request("Missing config option value"))?.clone(); if !match field {"model"=>v.is_string()||v.is_object(),"variant"=>v.is_null()||v.as_str().is_some_and(|s|!s.is_empty()),"agent"|"permissionMode"=>v.as_str().is_some_and(|s|!s.is_empty()),_=>false}{return Err(DriverError::bad_request("Invalid native OpenCode control value"))} if field=="model"{json!({"model":v,"variant":null})}else{Value::Object([(field.to_owned(),v)].into_iter().collect())} } else {patch};
             let Some(obj) = patch.as_object() else {
                 return Err(DriverError::bad_request(
                     "OpenCode config patch must be a JSON object",
@@ -614,7 +629,8 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
                 Err(err) => return Err(err),
             };
             let sid = encode_seg(&key.conversation_id);
-            let mut cfg = self.stored_config(key).unwrap_or_default();
+            let mut cfg = if typed {self.read_observed_config(key,&base,&password,&client).await?}else{self.stored_config(key).unwrap_or_default()};
+            if typed&&obj.contains_key("variant")&&!obj.contains_key("model")&&cfg.model.is_none(){return Err(DriverError::conflict("OpenCode has no observed model for this reasoning change"));}
             let mut handled_session_field = false;
             let mut results = serde_json::Map::new();
 
@@ -745,6 +761,16 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
                 }
             }
 
+            if typed {
+                match self.read_observed_config(key,&base,&password,&client).await {
+                    Ok(actual)=>{
+                        self.configs.lock().unwrap().insert(key.clone(),actual.clone());
+                        self.emit_config_options(key,&actual);
+                        return Ok(json!({"ok":true,"results":results,"nativeReadback":true}));
+                    }
+                    Err(_)=>return Ok(json!({"ok":true,"results":results,"nativeReadback":false})),
+                }
+            }
             self.configs.lock().unwrap().insert(key.clone(), cfg.clone());
             self.emit_config_options(key, &cfg);
             Ok(json!({ "ok": true, "results": results }))

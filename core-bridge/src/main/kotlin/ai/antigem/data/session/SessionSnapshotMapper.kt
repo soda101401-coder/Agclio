@@ -28,6 +28,7 @@ import exa.language_server_pb.PersistSuggestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -346,7 +347,7 @@ fun SessionSummary.toConversation(): Conversation {
 fun ConfigOption.toAgentControl(): AgentControl {
     val primitiveValue = value as? JsonPrimitive
     val isBooleanControl = controlType.equals("boolean", ignoreCase = true) ||
-        (primitiveValue != null && !primitiveValue.isString && primitiveValue.booleanOrNull != null)
+        (controlType.isNullOrBlank() && primitiveValue != null && !primitiveValue.isString && primitiveValue.booleanOrNull != null)
     val selected = primitiveValue?.contentOrNull
     val flattenedChoices = choices.flatMap { elem ->
         val obj = elem as? JsonObject
@@ -389,7 +390,10 @@ fun ConfigOption.toAgentControl(): AgentControl {
     return AgentControl(
         id = id,
         label = label.ifBlank { id },
-        selectedId = selected,
+        selectedId = if(value==JsonNull){flattenedChoices.firstNotNullOfOrNull{(entry,_)->
+            val choice=entry as? JsonObject
+            choice?.takeIf{(it["nativeSelected"] as? JsonPrimitive)?.booleanOrNull==true&&it["value"]==JsonNull}?.str("id")
+        }}else mappedChoices.firstOrNull{nativeComposerChoiceValue(it.id)==value}?.id ?: selected,
         choices = mappedChoices,
         category = category.takeIf { it.isNotBlank() },
         type = if (isBooleanControl) AgentControlType.TOGGLE else AgentControlType.SELECT,

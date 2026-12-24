@@ -137,6 +137,9 @@ data class ProviderControlCatalogResponse(
     val catalog: ProviderControlCatalog,
     val source: String,
     val catalogError: String? = null,
+    val snapshotRevision:Long?=null,
+    val snapshotEpoch:Long?=null,
+    val snapshotValues:Map<String,JsonElement>?=null,
 )
 
 @Serializable

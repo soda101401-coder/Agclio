@@ -11,6 +11,8 @@ import ai.antigem.data.agent.isPaseoDraftId
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.toProviderId
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
@@ -119,11 +121,11 @@ internal fun ChatComposerQuickModelPopoverHost(
     )
 }
 
-private enum class ComposerControlSource {
+internal enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT
 }
 
-private fun composerControlSource(
+internal fun composerControlSource(
     activeControls: AgentChatControls?,
     hasBackendControls: Boolean,
     modelControlsReady: Boolean,
@@ -170,7 +172,6 @@ internal fun ChatComposerModelControls(
     val currentModel = state.currentModel
     val isPaseoChat = state.isPaseoChat
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
-    val modelControlsReady = resolveComposerAvailability(state, activeControls, hasBackendControls).controlsReady
     val primaryAgent = when {
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
@@ -181,24 +182,31 @@ internal fun ChatComposerModelControls(
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
     val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
-    val effectiveControls = activeControls ?: unifiedControls
-    val source = composerControlSource(
-        activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
-        nativeOptionsBackend != null
-    )
-    val baseSections = when (source) {
+    val rustSession = currentConv?.let { conversation ->
+        viewModel.backendRegistry.rustBackendFor(conversation)?.let { backend ->
+            !backend.isDraft(conversation.id) &&
+                (conversation.toProviderId() != ProviderId.DSH || viewModel.dshBackend.usesNativeChat())
+        }
+    } == true
+    val effectiveControls = (if(rustSession) unifiedControls ?: activeControls else activeControls)?.takeIf { it.conversationId == currentConv?.id }
+    val routedOwner = hasBackendControls || rustSession
+    val modelControlsReady = resolveComposerAvailability(state, effectiveControls, routedOwner).controlsReady
+    val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null)
+    val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
-        ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
+        ComposerControlSource.ROUTED -> {
+            val controls = checkNotNull(effectiveControls)
+            if (nativeOptionsBackend != null) {
+                val quota = nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
+                    selectedModelId, state.showModelQuota, includeControlGroups = false)
+                val surface = viewModel.routedControlSurface(controls)
+                quota.copy(controlGroups = if (surface != null) liveComposerControlGroups(viewModel, surface, controls.options) else emptyList())
+            } else routedComposerSections(viewModel, state, controls, chatControlQuota)
+        }
         ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(
             viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota
         )
     }
-    val unifiedGroups = if (source == ComposerControlSource.NATIVE_OPTIONS && unifiedControls != null) {
-        val unifiedSurface = viewModel.routedControlSurface(unifiedControls!!)
-        if (unifiedSurface != null) liveComposerControlGroups(viewModel, unifiedSurface, unifiedControls!!.options)
-        else emptyList()
-    } else emptyList()
-    val sections = if (unifiedGroups.isNotEmpty()) baseSections.copy(controlGroups = unifiedGroups) else baseSections
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
     val teamSwitchScope = rememberCoroutineScope()
@@ -422,6 +430,7 @@ private fun nativeComposerSections(
     currentModel: AiModel,
     selectedModelId: String,
     showQuota: Boolean,
+    includeControlGroups: Boolean = true,
 ): ComposerCardSections {
     LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
         if (!showQuota) return@LaunchedEffect
@@ -431,14 +440,6 @@ private fun nativeComposerSections(
         }
     }
     return key(backend, conversationId) {
-        val modelIdFlow = remember { MutableStateFlow(selectedModelId) }
-        SideEffect {
-            if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId
-        }
-        val optionsFlow = remember {
-            modelIdFlow.flatMapLatest { id -> backend.observeChatOptions(id) }
-        }
-        val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
         val windows = if (showQuota) {
             val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
             quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
@@ -447,8 +448,14 @@ private fun nativeComposerSections(
             val balanceFlow = remember(viewModel, backend) { viewModel.observeNativeComposerBalance(backend) }
             balanceFlow.collectAsStateWithLifecycle(initialValue = null).value
         } else null
-        val surface = viewModel.nativeControlSurface(backend, conversationId, selectedModelId)
-        val controlGroups = if (surface != null) liveComposerControlGroups(viewModel, surface, options) else emptyList()
+        val controlGroups = if (includeControlGroups) {
+            val modelIdFlow = remember { MutableStateFlow(selectedModelId) }
+            SideEffect { if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId }
+            val optionsFlow = remember { modelIdFlow.flatMapLatest { id -> backend.observeChatOptions(id) } }
+            val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+            val surface = viewModel.nativeControlSurface(backend, conversationId, selectedModelId)
+            if (surface != null) liveComposerControlGroups(viewModel, surface, options) else emptyList()
+        } else emptyList()
         ComposerCardSections(quotaWindows = windows, accountBalance = accountBalance, controlGroups = controlGroups)
     }
 }

@@ -502,13 +502,16 @@ async fn get_provider_controls(
         if before.as_ref().and_then(|s| s.canonical_meta.runtime_id.as_ref()) != snapshot.canonical_meta.runtime_id.as_ref() {
             return err_response(DriverError::conflict("Session runtime changed during catalog read"));
         }
+        if source=="native" && before.as_ref().is_some_and(|prior| prior.bridge_epoch!=snapshot.bridge_epoch || prior.config_options!=snapshot.config_options ||
+            ["modelSelection","permissions","agentPreset","agentPresetSelectable","provider","paseoProvider","codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId"].iter().any(|field| prior.native_ext[*field]!=snapshot.native_ext[*field]) ||
+            prior.native_ext["plan"]["active"]!=snapshot.native_ext["plan"]["active"]) {return err_response(DriverError::conflict("Session controls changed during native catalog read"));}
         for option in &snapshot.config_options {
-            if let Some(entry) = catalog.config_options.iter_mut().find(|candidate| candidate.id == option.id) {
-                entry.value = option.value.clone();
-            } else { catalog.config_options.push(option.clone()); }
+            if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
         }
     }
-    Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"catalogError":error})).into_response()
+    let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
+    Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"catalogError":error,
+        "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
 }
 
 async fn post_provider_auth_status(

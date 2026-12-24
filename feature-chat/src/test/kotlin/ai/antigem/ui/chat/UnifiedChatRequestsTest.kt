@@ -181,7 +181,7 @@ class UnifiedChatRequestsTest {
             qReq.questionnaire,
             listOf(
                 AskQuestionResponseItemDto(
-                    questionIndex = 0,
+                    question = "Choose tools",
                     selectedOptionIds = listOf("lint"),
                     writeInResponse = "format",
                 ),

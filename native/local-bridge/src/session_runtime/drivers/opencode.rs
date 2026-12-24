@@ -543,14 +543,14 @@ impl OpenCodeDriver {
                 choices: Vec::new(),
             });
         }
-        if let Some(variant) = &cfg.variant {
+        if cfg.model.is_some() {
             opts.push(ConfigOption {
                 id: "variant".to_owned(),
                 category: "thought_level".to_owned(),
                 label: "Variant".to_owned(),
                 description: None,
                 control_type: None,
-                value: json!(variant),
+                value: json!(cfg.variant),
                 choices: Vec::new(),
             });
         }

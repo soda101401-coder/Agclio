@@ -6,11 +6,29 @@ import ai.antigem.data.agent.AgentContextUsage
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.domain.model.AiModel
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+
+/** The choice ID is presentation identity; its value is the native wire JSON. */
+internal fun ConfigOption.nativeComposerChoiceValue(choiceId:String):JsonElement? {
+    val rows=choices.flatMap { entry->(entry as? JsonObject)?.get("options")?.let{it as? JsonArray}?.toList()?:listOf(entry) }
+    for(row in rows){
+        when(row){
+            is JsonObject->{
+                val id=(row["id"] as? JsonPrimitive)?.contentOrNull?: (row["value"] as? JsonPrimitive)?.contentOrNull
+                if(id==choiceId)return if(row.containsKey("value"))row["value"] else row["id"]
+            }
+            is JsonPrimitive->if(row.contentOrNull==choiceId)return row
+            else->Unit
+        }
+    }
+    val bool=controlType.equals("boolean",true)||(controlType.isNullOrBlank()&&(value as? JsonPrimitive)?.let{!it.isString&&it.booleanOrNull!=null}==true)
+    return if(rows.isEmpty()&&bool)when(choiceId){"true"->JsonPrimitive(true);"false"->JsonPrimitive(false);else->null}else null
+}
 
 internal fun SessionSnapshot.canSteerNow(
     capabilities: ProviderCapabilities? = null,

@@ -917,3 +917,18 @@ async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still
         "turnId": active.active_turn_id, "stopReason": "max_tokens",
     }));
 }
+
+#[tokio::test]
+async fn deferred_acp_options_keep_last_native_observation_until_applied(){
+    use crate::session_runtime::types::ConfigOption;
+    let store=SessionStore::new();let driver=AcpDriver::new(store.clone());
+    let key=SessionKey::validated("work",ProviderId::Acp,"prepared").unwrap();
+    store.apply_delta(&key,SessionDelta::ConfigUpdated{config_options:vec![ConfigOption{id:"thinking".into(),category:"reasoning".into(),label:"Thinking".into(),description:None,control_type:Some("boolean".into()),value:json!(false),choices:vec![]}]});
+    let ctx=DriverContext{profile:"work".into(),..Default::default()};
+    let response=driver.set_config(&ctx,&key,json!({"configId":"thinking","value":true})).await.unwrap();
+    assert_eq!(response["deferred"],true);
+    let mut snapshot=store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.config_options[0].value,false);
+    assert_eq!(snapshot.native_ext["pendingConfig"]["configOptions"]["thinking"],true);
+    driver.hydrate_offline_snapshot(&mut snapshot);assert_eq!(snapshot.config_options[0].value,false);
+}

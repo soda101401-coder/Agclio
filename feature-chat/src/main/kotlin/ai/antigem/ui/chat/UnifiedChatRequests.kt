@@ -125,7 +125,8 @@ object UnifiedChatRequestMapper {
 
         // 2. Form Elicitation (Zed / MCP JSON Schema form)
         if (paramsObj != null && (kind.contains("elicitation") || kind.contains("form") || paramsObj.containsKey("requestedSchema"))) {
-            AcpElicitationForm.parse(paramsObj)?.let { form ->
+            val formParams=if(paramsObj["mode"]==null&&paramsObj["requestedSchema"] is JsonObject)JsonObject(paramsObj+("mode" to JsonPrimitive("form")))else paramsObj
+            AcpElicitationForm.parse(formParams)?.let { form ->
                 return UnifiedChatRequest.ElicitationForm(
                     requestId = item.requestId,
                     raw = item,

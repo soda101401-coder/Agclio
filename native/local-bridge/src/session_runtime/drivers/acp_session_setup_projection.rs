@@ -126,8 +126,7 @@ impl AcpDriver {
     }
 
     /// Hydrates a cold/offline ACP snapshot with cached panel metadata (config options,
-    /// slash commands, modes, and models) and re-overlays any staged `pendingConfig`
-    /// so user selections made while sleeping always take precedence.
+    /// slash commands, modes, and models) without overlaying staged `pendingConfig` onto the native observation.
     pub(super) fn hydrate_panel_from_cache(&self, snapshot: &mut SessionSnapshot) {
         let Some(cache) = self.load_panel_cache(&snapshot.key.profile) else {
             return;
@@ -160,42 +159,6 @@ impl AcpDriver {
                 }
             }
         }
-        // Re-overlay any offline-staged pendingConfig onto hydrated panel options.
-        if let Some(pending) = snapshot
-            .native_ext
-            .get("pendingConfig")
-            .and_then(Value::as_object)
-            .cloned()
-        {
-            if let Some(mode_id) = pending.get("modeId").and_then(Value::as_str) {
-                if let Some(ext) = snapshot.native_ext.as_object_mut() {
-                    ext.insert("currentMode".into(), Value::String(mode_id.to_owned()));
-                    if let Some(modes) = ext.get_mut("modes").and_then(Value::as_object_mut) {
-                        modes.insert("currentModeId".into(), Value::String(mode_id.to_owned()));
-                    }
-                }
-            }
-            if let Some(model_id) = pending.get("modelId").and_then(Value::as_str) {
-                if let Some(opt) = snapshot
-                    .config_options
-                    .iter_mut()
-                    .find(|o| o.category == "model" || o.id == "model")
-                {
-                    opt.value = Value::String(model_id.to_owned());
-                }
-                if let Some(ext) = snapshot.native_ext.as_object_mut() {
-                    if let Some(models) = ext.get_mut("models").and_then(Value::as_object_mut) {
-                        models.insert("currentModelId".into(), Value::String(model_id.to_owned()));
-                    }
-                }
-            }
-            if let Some(opts_map) = pending.get("configOptions").and_then(Value::as_object) {
-                for (cid, val) in opts_map {
-                    if let Some(opt) = snapshot.config_options.iter_mut().find(|o| o.id == *cid) {
-                        opt.value = val.clone();
-                    }
-                }
-            }
-        }
+
     }
 }
