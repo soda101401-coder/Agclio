@@ -9,7 +9,6 @@ import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.theme.isJellyPopupMotionEnabled
-import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
@@ -73,7 +72,6 @@ internal data class ChatComposerUiState(
     val paseoPermission: PaseoPermission?,
     val paseoProviders: List<PaseoProvider>,
     val paseoSelection: PaseoSelectionState,
-    val paseoChatUsage: PaseoChatUsage?,
     val paseoTurnBehavior: String,
     val busyDeliveryMode: String = "followUp",
     val shouldFoldTools: Boolean,

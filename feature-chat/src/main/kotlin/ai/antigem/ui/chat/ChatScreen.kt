@@ -171,10 +171,6 @@ fun ChatScreen(
     }
     val paseoPermission by viewModel.focusedPaseoPermission.collectAsStateWithLifecycle()
     val paseoSelection = paseoConfig.selection
-    val paseoChatUsage = if (mode.isPaseo) {
-        val focusedUsage by viewModel.focusedPaseoUsage.collectAsStateWithLifecycle()
-        focusedUsage?.takeIf { it.first == currentConv?.id }?.second
-    } else null
     val paseoQuota by viewModel.focusedPaseoQuota.collectAsStateWithLifecycle()
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
@@ -439,7 +435,6 @@ fun ChatScreen(
         paseoPermission = paseoPermission,
         paseoProviders = paseoProviders,
         paseoSelection = paseoSelection,
-        paseoChatUsage = paseoChatUsage,
         paseoTurnBehavior = paseoTurnBehavior,
         busyDeliveryMode = busyDeliveryMode,
         shouldFoldTools = shouldFoldTools,

@@ -19,6 +19,8 @@ import ai.antigem.data.agent.paseo.PaseoSubmission
 import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.data.session.SessionSnapshot
+import ai.antigem.data.session.toProviderId
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -35,6 +37,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -43,12 +46,27 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
 
 /**
  * Unified UI-facing state projections owned by [ChatViewModel].
  * Keeps backend protocol subscriptions, message merging, quota refreshes, and slash-command
  * routing off Compose recomposition paths while preserving exact backend state parity.
  */
+
+/** Subscribe only to the selected Rust provider/session, not to independent provider status caches. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnapshot?> {
+    val target = store.currentConversation.map { conversation ->
+        conversation?.let { it.toProviderId() to it.id }
+    }.distinctUntilChanged()
+    return combine(target, endpointChanges) { selected, _ -> selected }
+        .flatMapLatest { selected ->
+            val backend = selected?.first?.let(backendRegistry::rustBackend)
+            if (selected == null || backend == null) flowOf(null)
+            else backend.observeFocusedSnapshot(selected.second)
+        }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+}
 
 internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = combine(
     store.currentConversation,

@@ -273,7 +273,9 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val activeMcpProgress by viewModel.activeMcpToolProgress.collectAsStateWithLifecycle()
+    val observedChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
+    val chrome = observedChrome.forSession(viewModel.chatSessionKeyFor(state.currentConv))
+    val activeMcpProgress = chrome.mcpProgress
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeMcpProgress != null) {
         activeMcpProgress?.let { msg ->
             DsHintBanner(
@@ -284,7 +286,7 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val activeQuotaExhausted by viewModel.activeQuotaExhausted.collectAsStateWithLifecycle()
+    val activeQuotaExhausted = chrome.quotaExhausted
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeQuotaExhausted) {
         DsHintBanner(
             text = stringResource(R.string.composer_live_quota_exhausted),
@@ -293,7 +295,7 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
-    val activeClaudeHook by viewModel.activeClaudeHook.collectAsStateWithLifecycle()
+    val activeClaudeHook = chrome.claudeHook
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeClaudeHook != null) {
         activeClaudeHook?.let { hook ->
             DsHintBanner(
@@ -304,7 +306,7 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val activeOpenCodeShell by viewModel.activeOpenCodeShell.collectAsStateWithLifecycle()
+    val activeOpenCodeShell = chrome.shellActive
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeShell) {
         DsHintBanner(
             text = stringResource(R.string.composer_opencode_shell_running),
@@ -313,7 +315,7 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
-    val activeOpenCodeRevertStaged by viewModel.activeOpenCodeRevertStaged.collectAsStateWithLifecycle()
+    val activeOpenCodeRevertStaged = chrome.revertStaged
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeRevertStaged) {
         DsHintBanner(
             text = stringResource(R.string.composer_opencode_revert_staged),
@@ -322,7 +324,7 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
-    val activeAcpNotice by viewModel.activeAcpNotice.collectAsStateWithLifecycle()
+    val activeAcpNotice = chrome.acpNotice
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeAcpNotice != null) {
         activeAcpNotice?.let { notice ->
             DsHintBanner(
@@ -333,7 +335,7 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val activePaseoWaitingOn by viewModel.activePaseoWaitingOn.collectAsStateWithLifecycle()
+    val activePaseoWaitingOn = chrome.waitingOn
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoWaitingOn != null) {
         activePaseoWaitingOn?.let { waiting ->
             DsHintBanner(
@@ -344,7 +346,7 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val activePaseoBgCount by viewModel.activePaseoBackgroundWorkCount.collectAsStateWithLifecycle()
+    val activePaseoBgCount = chrome.backgroundWorkCount
     DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoBgCount > 0) {
         DsHintBanner(
             text = stringResource(R.string.composer_paseo_background_work_count, activePaseoBgCount),
@@ -353,7 +355,7 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
-    val activePaseoDisposition by viewModel.activePaseoSendDisposition.collectAsStateWithLifecycle()
+    val activePaseoDisposition = chrome.sendDisposition
     val paseoDispositionRes = when (activePaseoDisposition?.lowercase()) {
         "queued" -> R.string.composer_paseo_disposition_queued
         "steered" -> R.string.composer_paseo_disposition_steered
@@ -370,7 +372,7 @@ internal fun ChatComposerLiveStrips(
         }
     }
 
-    val promptSuggestions by viewModel.activePromptSuggestions.collectAsStateWithLifecycle()
+    val promptSuggestions = chrome.promptSuggestions
     DsExpandableContent(
         expanded = !isReadOnlyChat && !collapseLightStrips && promptSuggestions.isNotEmpty() && onSelectPromptSuggestion != null
     ) {

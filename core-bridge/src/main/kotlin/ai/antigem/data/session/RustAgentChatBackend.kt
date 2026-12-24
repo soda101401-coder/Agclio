@@ -127,28 +127,8 @@ class RustAgentChatBackend(
     val plans: StateFlow<List<SessionPlan>> = _plans.asStateFlow()
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
-    private val _mcpToolProgress = MutableStateFlow<Map<String, McpToolProgress>>(emptyMap())
-    val mcpToolProgress: StateFlow<Map<String, McpToolProgress>> = _mcpToolProgress.asStateFlow()
-    private val _lastSendDisposition = MutableStateFlow<String?>(null)
-    val lastSendDisposition: StateFlow<String?> = _lastSendDisposition.asStateFlow()
     private val _lastSettledTurnId = MutableStateFlow<String?>(null)
     val lastSettledTurnId: StateFlow<String?> = _lastSettledTurnId.asStateFlow()
-    private val _paseoWaitingOn = MutableStateFlow<String?>(null)
-    val paseoWaitingOn: StateFlow<String?> = _paseoWaitingOn.asStateFlow()
-    private val _paseoBackgroundWorkCount = MutableStateFlow(0)
-    val paseoBackgroundWorkCount: StateFlow<Int> = _paseoBackgroundWorkCount.asStateFlow()
-    private val _quotaExhausted = MutableStateFlow(false)
-    val quotaExhausted: StateFlow<Boolean> = _quotaExhausted.asStateFlow()
-    private val _acpSessionNotice = MutableStateFlow<String?>(null)
-    val acpSessionNotice: StateFlow<String?> = _acpSessionNotice.asStateFlow()
-    private val _openCodeShellActive = MutableStateFlow(false)
-    val openCodeShellActive: StateFlow<Boolean> = _openCodeShellActive.asStateFlow()
-    private val _openCodeRevertStaged = MutableStateFlow(false)
-    val openCodeRevertStaged: StateFlow<Boolean> = _openCodeRevertStaged.asStateFlow()
-    private val _claudeActiveHookNotice = MutableStateFlow<String?>(null)
-    val claudeActiveHookNotice: StateFlow<String?> = _claudeActiveHookNotice.asStateFlow()
-    private val _acpPromptSuggestions = MutableStateFlow<List<String>>(emptyList())
-    val acpPromptSuggestions: StateFlow<List<String>> = _acpPromptSuggestions.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -195,7 +175,7 @@ class RustAgentChatBackend(
         if (!start) return dshHostId()?.let { headers + (AgclioSessionClient.INSTANCE_ID_HEADER to it) } ?: headers
         val effectiveConversationId = conversationId?.takeUnless(::isDraft)
         val agyOwner = effectiveConversationId?.let { id ->
-            agyHubRuntimeId(id) ?: lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == id }
+            agyHubRuntimeId(id) ?: lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == id }
                 ?.nativeExt?.let { dshText(dshObject(it, "agyHub"), "runtimeId") }
         }
         val runtimeId = preparePaseoSession?.invoke() ?: prepareDshSession?.invoke(dshHostId())
@@ -217,7 +197,11 @@ class RustAgentChatBackend(
         val current = _claudeDraftOptions.value
         _claudeDraftOptions.value = if (value == null) current - name else current + (name to value)
     }
-    private var lastSnapshot: SessionSnapshot? = null
+    private val lastSnapshot = MutableStateFlow<SessionSnapshot?>(null)
+
+    fun observeFocusedSnapshot(conversationId: String): Flow<SessionSnapshot?> = lastSnapshot.map { snapshot ->
+        snapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+    }
 
     fun dshFocusToken(id: String? = null): Any? = focus?.takeIf { provider == ProviderId.DSH && isCurrentFocus(it) && (id == null || it.key.conversationId == id) }
 
@@ -225,11 +209,11 @@ class RustAgentChatBackend(
         if (provider == ProviderId.DSH) store.conversationError.value = message
     }
 
-    private fun dshHostId(): String? = dshText(dshObject(lastSnapshot?.nativeExt, "dshOwner"), "runtimeId")
+    private fun dshHostId(): String? = dshText(dshObject(lastSnapshot.value?.nativeExt, "dshOwner"), "runtimeId")
 
     fun openCodeRuntimeId(conversationId: String): String? {
         if (provider != ProviderId.OPENCODE) return null
-        val snapshot = lastSnapshot?.takeIf { activeKey == it.key && it.key.conversationId == conversationId }
+        val snapshot = lastSnapshot.value?.takeIf { activeKey == it.key && it.key.conversationId == conversationId }
         return ((snapshot?.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive)
             ?.contentOrNull ?: conversationId.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
             ?.let(openCodeCatalogOwners::get)
@@ -238,10 +222,10 @@ class RustAgentChatBackend(
     fun agyHubRuntimeId(conversationId: String): String? {
         val owner = focus ?: return null
         if (provider != ProviderId.AGY || owner.key.conversationId != conversationId || !isCurrentFocus(owner)) return null
-        val snapshot = lastSnapshot?.takeIf { it.key == owner.key } ?: return null
+        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
         val native = (snapshot.nativeExt as? JsonObject)?.get("agyHub") as? JsonObject
         return (native?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
-            ?.takeIf { it.isNotBlank() && lastSnapshot === snapshot && isCurrentFocus(owner) }
+            ?.takeIf { it.isNotBlank() && lastSnapshot.value === snapshot && isCurrentFocus(owner) }
     }
 
     private fun capabilityRoute(): CapabilityRoute = currentRoute().let { route ->
@@ -340,7 +324,7 @@ class RustAgentChatBackend(
             return
         }
         if (provider == ProviderId.ACP) {
-            val options = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+            val options = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
                 ?.acpSessionOptions().orEmpty()
             options.firstOrNull { it.control.semantic == ai.antigem.data.agent.AgentControlCategory.MODEL }
                 ?.let { selectOption(conversationId, it.control.id, modelId) }
@@ -742,13 +726,13 @@ class RustAgentChatBackend(
         onAccepted: () -> Unit = {},
     ): Boolean {
         val owner = focus ?: return false
-        val epoch = expectedApproval?.let { lastSnapshot?.takeIf { it.key == owner.key }?.bridgeEpoch }
+        val epoch = expectedApproval?.let { lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch }
         fun responseScopeCurrent(): Boolean = isCurrentFocus(owner) &&
-            (epoch == null || lastSnapshot?.takeIf { it.key == owner.key }?.bridgeEpoch == epoch)
+            (epoch == null || lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch == epoch)
         fun stillCurrent(): Boolean = responseScopeCurrent() &&
             (expectedConversationId == null || owner.key.conversationId == expectedConversationId) &&
             (expectedApproval == null ||
-                lastSnapshot?.takeIf { it.key == owner.key }?.pendingApprovals?.any { it === expectedApproval } == true)
+                lastSnapshot.value?.takeIf { it.key == owner.key }?.pendingApprovals?.any { it === expectedApproval } == true)
         if (!stillCurrent()) return false
         scope.launch {
             if (!stillCurrent()) return@launch
@@ -772,7 +756,7 @@ class RustAgentChatBackend(
 
     fun ownsPendingApproval(conversationId: String, approval: ApprovalItem): Boolean =
         activeKey?.takeIf { it.conversationId == conversationId }?.let { key ->
-            lastSnapshot?.takeIf { it.key == key }?.pendingApprovals?.any { it === approval }
+            lastSnapshot.value?.takeIf { it.key == key }?.pendingApprovals?.any { it === approval }
         } == true
 
     fun configureClaude(ownerToken: Any, conversationId: String?, patch: JsonObject,
@@ -790,7 +774,7 @@ class RustAgentChatBackend(
         focus = null
         draftId = null
         if (provider == ProviderId.CLAUDE) _claudeDraftOptions.value = emptyMap()
-        lastSnapshot = null
+        lastSnapshot.value = null
         closeStream()
     }
 
@@ -845,7 +829,7 @@ class RustAgentChatBackend(
     // --- AgentChatControlBackend ---
 
     override fun controls(conversationId: String): AgentChatControls? {
-        val snap = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId } ?: return null
+        val snap = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId } ?: return null
         val connection = when {
             stream?.connected?.value == true -> AgentConnection.READY
             _isLoadingConversation.value -> AgentConnection.CONNECTING
@@ -878,7 +862,7 @@ class RustAgentChatBackend(
         }
         val owner = request.binding.owner as? Focus
         fun offered(): AcpSessionOption? = owner?.let {
-            lastSnapshot?.takeIf { snap -> snap.key == it.key }?.acpSessionOptions()
+            lastSnapshot.value?.takeIf { snap -> snap.key == it.key }?.acpSessionOptions()
                 ?.firstOrNull { native -> native.control.id == request.optionId }
         }
         val option = offered()
@@ -930,7 +914,7 @@ class RustAgentChatBackend(
 
     override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {
         if (provider == ProviderId.ACP) {
-            val approval = lastSnapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+            val approval = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
                 ?.pendingApprovals?.firstOrNull { it.requestId == requestId && it.kind == "acp_permission" }
                 ?: return
             val permission = approval.toAcpPermission() ?: return
@@ -1041,7 +1025,7 @@ class RustAgentChatBackend(
     }
 
     internal fun applySnapshot(incoming: SessionSnapshot) {
-        val previous = lastSnapshot
+        val previous = lastSnapshot.value
         val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
         if (sameApprovalScope && previous.revision > incoming.revision) return
         // Equal StateFlow values retain their published DTOs; reply admission tests identity.
@@ -1051,7 +1035,7 @@ class RustAgentChatBackend(
         } else {
             incoming
         }
-        lastSnapshot = snap
+        lastSnapshot.value = snap
         store.messages.value = snap.projectChatMessages()
         val run = snap.toAgentRunSnapshot()
         _runState.value = run
@@ -1065,17 +1049,7 @@ class RustAgentChatBackend(
         _configOptions.value = snap.configOptions
         _plans.value = snap.plans
         _nativeExt.value = snap.nativeExt
-        _mcpToolProgress.value = snap.mcpToolProgress()
-        _lastSendDisposition.value = snap.paseoLastSendDisposition()
         _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
-        _paseoWaitingOn.value = snap.paseoWaitingOn()
-        _paseoBackgroundWorkCount.value = snap.paseoBackgroundWorkCount()
-        _quotaExhausted.value = snap.openCodeQuotaExhausted()
-        _acpSessionNotice.value = snap.acpSessionNotice()
-        _openCodeShellActive.value = snap.openCodeShellActive()
-        _openCodeRevertStaged.value = snap.openCodeRevertStaged()
-        _claudeActiveHookNotice.value = snap.claudeActiveHookNotice()
-        _acpPromptSuggestions.value = snap.acpPromptSuggestions()
         snap.acpSessionTitle()?.let { updatedTitle ->
             val current = store.currentConversation.value
             if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
@@ -1089,7 +1063,7 @@ class RustAgentChatBackend(
         }
     }
     private fun clearProjection() {
-        lastSnapshot = null
+        lastSnapshot.value = null
         store.messages.value = emptyList()
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
@@ -1099,17 +1073,7 @@ class RustAgentChatBackend(
         _configOptions.value = emptyList()
         _plans.value = emptyList()
         _nativeExt.value = JsonNull
-        _mcpToolProgress.value = emptyMap()
-        _lastSendDisposition.value = null
         _lastSettledTurnId.value = null
-        _paseoWaitingOn.value = null
-        _paseoBackgroundWorkCount.value = 0
-        _quotaExhausted.value = false
-        _acpSessionNotice.value = null
-        _openCodeShellActive.value = false
-        _openCodeRevertStaged.value = false
-        _claudeActiveHookNotice.value = null
-        _acpPromptSuggestions.value = emptyList()
         if (provider == ProviderId.ACP) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""

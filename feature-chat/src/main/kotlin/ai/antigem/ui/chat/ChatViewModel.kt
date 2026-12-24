@@ -9,6 +9,11 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.toContextWindowState
+import ai.antigem.data.session.toProviderId
+import ai.antigem.data.session.toSessionUsageSummary
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -19,6 +24,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.ReportedTokenUsage
+import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
@@ -334,87 +342,63 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         },
     )
-    val focusedPaseoUsage = combine(
-        store.currentConversation.map { it?.takeIf { conversation -> conversation.paseo }?.id }.distinctUntilChanged(),
-        paseoBackend.usage
-    ) { id, usage ->
-        id?.let { it to usage[it] }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    internal fun chatSessionKeyFor(conversation: Conversation?): SessionKey? =
+        conversation?.let { SessionKey(chatStorageProfile(), it.toProviderId(), it.id) }
 
-    internal val rustPaseoBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO)
-    private val paseoContextState = combine(
-        rustPaseoBackend.contextState,
-        focusedPaseoUsage,
-    ) { rustCtx, focused ->
-        if (rustCtx != ai.antigem.domain.model.ContextWindowState.EMPTY) return@combine rustCtx
-        val value = focused?.second
-        fun metric(tokens: Long?): ai.antigem.domain.model.MetricValue<Int> =
-            tokens?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.let {
-                ai.antigem.domain.model.MetricValue.exact(it.toInt())
-            } ?: ai.antigem.domain.model.MetricValue.unknown()
-        ai.antigem.domain.model.ContextWindowState(
-            currentTokens = metric(value?.contextUsed),
-            maxContextTokens = metric(value?.contextMax)
-        )
-    }
-    val activeReportedUsage = combine(
-        rustPaseoBackend.sessionUsage,
-        focusedPaseoUsage,
-    ) { rustUsage, focused ->
-        when {
-            rustUsage.hasAnyData -> ai.antigem.domain.model.ReportedTokenUsage(
-                rustUsage.totalInputTokens.takeIf { it > 0L },
-                rustUsage.totalOutputTokens.takeIf { it > 0L },
-                rustUsage.totalCacheReadTokens.takeIf { it > 0L },
-            )
-            focused != null -> {
-                val (_, value) = focused
-                ai.antigem.domain.model.ReportedTokenUsage(value?.input, value?.output, value?.cacheRead)
-            }
-            else -> null
+    private val focusedRustSnapshots = observeFocusedRustSnapshots()
+    internal val focusedChatChrome = focusedRustSnapshots
+        .map { it.toChatSessionChrome() }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
+
+    internal val rustPaseoBackend get() = rustSessionHub.backend(ProviderId.PASEO)
+
+    // Some imported ACP sessions still open through the legacy transcript, not through Rust.
+    private val focusedLegacyAcp = combine(activeAcp, rustAcpBackend.conversations) { legacy, native ->
+        legacy?.takeUnless { session -> native.any { it.id == session.transcript.conversation.id } }
+    }.distinctUntilChanged()
+
+    val activeReportedUsage = focusedRustSnapshots.map { snapshot ->
+        snapshot?.takeIf { it.key.provider == ProviderId.PASEO }?.usage?.let { usage ->
+            val input = usage.inputTokens.takeIf { it > 0L }
+            val output = usage.outputTokens.takeIf { it > 0L }
+            val cached = usage.cachedInputTokens.takeIf { it > 0L }
+            if (input == null && output == null && cached == null) null
+            else ReportedTokenUsage(input, output, cached)
         }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), null)
 
-    val activeContextState = routed(
-        AgentChatBackend::contextState,
-        paseoContextState,
-        acpFallback = ai.antigem.domain.model.ContextWindowState.EMPTY,
-        acpRust = { id, rust ->
-            combine(rust.contextState, activeAcp) { rustCtx, legacy ->
-                if (rustCtx != ai.antigem.domain.model.ContextWindowState.EMPTY) rustCtx
-                else legacy?.takeIf { it.transcript.conversation.id == id }?.contextSnapshot()
-                    ?: ai.antigem.domain.model.ContextWindowState.EMPTY
-            }
-        },
-        started = SharingStarted.WhileSubscribed(5_000),
-    )
+    val activeContextState = combine(
+        focusedRustSnapshots,
+        store.currentConversation,
+        focusedLegacyAcp,
+    ) { snapshot, conversation, legacy ->
+        snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.toContextWindowState()
+            ?: legacy?.takeIf { conversation?.acpProvider != null && it.transcript.conversation.id == conversation.id }
+                ?.contextSnapshot()
+            ?: ContextWindowState.EMPTY
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ContextWindowState.EMPTY)
+
     internal val turnQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
     internal val sessionQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
     internal val sessionBaselineQuotas = java.util.concurrent.ConcurrentHashMap<String, List<QuotaWindowUi>>()
 
-    private val rawActiveSessionUsage = routed(
-        AgentChatBackend::sessionUsage,
-        rustPaseoBackend.sessionUsage,
-        acpFallback = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
-        acpRust = { id, rust ->
-            combine(rust.sessionUsage, activeAcp) { rustUsage, legacy ->
-                if (rustUsage.hasAnyData && (id == null || rustUsage.conversationId == id)) rustUsage
-                else legacy?.takeIf { it.transcript.conversation.id == id }?.sessionUsageSnapshot()
-                    ?: ai.antigem.domain.model.SessionUsageSummary.EMPTY
-            }
-        },
-        started = SharingStarted.WhileSubscribed(5_000),
-    )
-
-    val activeSessionUsage: StateFlow<ai.antigem.domain.model.SessionUsageSummary> = combine(
-        rawActiveSessionUsage,
-        store.currentConversation.map { it?.id }.distinctUntilChanged(),
-        sessionQuotaDeltas
-    ) { summary, convId, deltas ->
-        val delta = convId?.let(deltas::get)
+    val activeSessionUsage: StateFlow<SessionUsageSummary> = combine(
+        focusedRustSnapshots,
+        store.currentConversation,
+        focusedLegacyAcp,
+        sessionQuotaDeltas,
+    ) { snapshot, conversation, legacy, deltas ->
+        val summary = snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.let {
+            val fallbackModel = backendRegistry.rustBackend(it.key.provider)?.selectedModelId?.value.orEmpty()
+                .ifBlank { conversation?.modelId.orEmpty() }
+            it.toSessionUsageSummary(fallbackModel)
+        } ?: legacy?.takeIf { conversation?.acpProvider != null && it.transcript.conversation.id == conversation.id }
+            ?.sessionUsageSnapshot() ?: SessionUsageSummary.EMPTY
+        val delta = conversation?.id?.let(deltas::get)
         if (delta.isNullOrBlank() || summary.quotaDeltaLabel == delta) summary
         else summary.copy(quotaDeltaLabel = delta)
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ai.antigem.domain.model.SessionUsageSummary.EMPTY)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), SessionUsageSummary.EMPTY)
 
     internal val acpRunSnapshots = acpBackend.sessions.map { sessions ->
         sessions.mapValues { (_, session) -> session.runSnapshot() }
@@ -426,81 +410,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) { id, snapshots ->
         id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ai.antigem.domain.model.AgentRunSnapshot.IDLE)
-
-    val activeMcpToolProgress: StateFlow<String?> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX).mcpToolProgress,
-    ) { conv, progressMap ->
-        if (conv == null || conv.agent != AgentKind.CODEX || conv.paseo || conv.acpProvider != null) {
-            null
-        } else {
-            progressMap.values.lastOrNull()?.message?.trim()?.takeIf(String::isNotBlank)
-        }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val activePaseoWaitingOn: StateFlow<String?> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).paseoWaitingOn,
-    ) { conv, waiting ->
-        if (conv?.paseo == true) waiting else null
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val activePaseoBackgroundWorkCount: StateFlow<Int> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).paseoBackgroundWorkCount,
-    ) { conv, count ->
-        if (conv?.paseo == true) count else 0
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    val activePaseoSendDisposition: StateFlow<String?> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.PASEO).lastSendDisposition,
-    ) { conv, disposition ->
-        if (conv?.paseo == true) disposition else null
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val activeQuotaExhausted: StateFlow<Boolean> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).quotaExhausted,
-    ) { conv, exhausted ->
-        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && exhausted
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    val activeAcpNotice: StateFlow<String?> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP).acpSessionNotice,
-    ) { conv, notice ->
-        if (conv?.acpProvider != null) notice else null
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val activeOpenCodeShell: StateFlow<Boolean> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).openCodeShellActive,
-    ) { conv, active ->
-        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && active
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    val activeOpenCodeRevertStaged: StateFlow<Boolean> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE).openCodeRevertStaged,
-    ) { conv, staged ->
-        conv != null && conv.agent == AgentKind.OPENCODE && !conv.paseo && conv.acpProvider == null && staged
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    val activeClaudeHook: StateFlow<String?> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE).claudeActiveHookNotice,
-    ) { conv, hook ->
-        if (conv != null && conv.agent == AgentKind.CLAUDE && !conv.paseo && conv.acpProvider == null) hook else null
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val activePromptSuggestions: StateFlow<List<String>> = combine(
-        store.currentConversation,
-        rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP).acpPromptSuggestions,
-        isStreaming,
-    ) { conv, suggestions, streaming ->
-        if (conv?.acpProvider != null && !streaming) suggestions else emptyList()
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val busyDeliveryMode: StateFlow<String>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.busyDeliveryMode
