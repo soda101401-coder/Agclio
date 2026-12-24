@@ -166,8 +166,6 @@ internal fun AgyNativeConfigScreen(
                     DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_agy_native_no_mcp),
                         kind = DsEmptyStateKind.INLINE)
                 }
-                if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
-                    configuredServers = entries.orEmpty().map { it.name }.toSet())
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
                     val acpFullAccess by remember(context) { AcpPreferences.get(context).agyFullAccessState }.collectAsState()
                     val fields = remember(state) { runCatching {

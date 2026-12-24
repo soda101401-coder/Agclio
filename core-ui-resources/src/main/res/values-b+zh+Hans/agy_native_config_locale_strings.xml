@@ -71,18 +71,4 @@
     <string name="agclio_agy_native_mcp_cache_description_missing">未返回说明</string>
     <string name="agclio_agy_native_mcp_cache_schema_title">参数 Schema</string>
     <string name="agclio_agy_native_mcp_cache_schema_missing">未返回参数 Schema</string>
-    <string name="agclio_agy_native_mcp_observations_other">其他来源或归属未确认的 MCP 调用</string>
-    <string name="agclio_agy_native_mcp_observations_title">实际工具调用观测</string>
-    <string name="agclio_agy_native_mcp_observations_empty">暂无可确认的调用记录</string>
-    <string name="agclio_agy_native_mcp_call_pending">原生待执行</string>
-    <string name="agclio_agy_native_mcp_call_running">最近报告运行中</string>
-    <string name="agclio_agy_native_mcp_call_historical_running">历史运行记录 · 当前未知</string>
-    <string name="agclio_agy_native_mcp_call_completed">原生已完成</string>
-    <string name="agclio_agy_native_mcp_call_failed">原生失败</string>
-    <string name="agclio_agy_native_mcp_call_cancelled">原生取消</string>
-    <string name="agclio_agy_native_mcp_call_unknown">状态未知</string>
-    <string name="agclio_agy_native_mcp_call_session">原生会话：%1$s</string>
-    <string name="agclio_agy_native_mcp_call_step">步骤 %1$d</string>
-    <string name="agclio_agy_native_mcp_call_connected">所属 ACP 连接有效</string>
-    <string name="agclio_agy_native_mcp_call_disconnected">已断开 · 仅历史</string>
 </resources>

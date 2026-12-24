@@ -162,7 +162,6 @@ data class AcpSessionState(
     val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
     val nativeHookEvents: List<AgyNativeFeedbackLease.HookEvent> = emptyList(),
     val nativeHooksLive: Boolean = false,
-    val nativeMcpCalls: List<AgyNativeMcpCall> = emptyList(),
     val nativeRootTools: Map<String, String> = emptyMap(),
     val nativeActivityAtMs: Long = 0L,
     val openCodeRetry: JsonObject? = null,

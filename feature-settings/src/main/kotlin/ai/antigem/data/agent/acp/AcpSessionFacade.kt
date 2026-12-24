@@ -477,9 +477,4 @@ class AcpSessionFacade private constructor(
 
     suspend fun syncAgyNativeHistory(): AcpHistorySync = AcpHistorySync(0, 0, 0)
 
-
-    fun mcpUseObservations(
-        @Suppress("UNUSED_PARAMETER") runtimeId: String,
-        @Suppress("UNUSED_PARAMETER") workspace: String?,
-    ): List<AgyMcpUseObservation> = emptyList()
 }

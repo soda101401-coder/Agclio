@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -56,7 +55,6 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
             }
         }
     }
-    AgyNativeMcpUsePanel(snapshot, server)
     detail?.let { tool ->
         AgyMcpReadOnlyDialog(title = tool.name, onDismiss = { detail = null }) {
             SelectionContainer { Text(tool.description ?: stringResource(R.string.agclio_agy_native_mcp_cache_description_missing), style = MaterialTheme.typography.bodyMedium) }
@@ -76,66 +74,6 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
 @Composable
 private fun AgyMcpReadOnlyDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     SettingsSheet(title = title, onDismiss = onDismiss, content = content)
-}
-
-/** Reuse the native MCP page; these are bounded usage observations, never connection badges. */
-@Composable
-internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: String?,
-    configuredServers: Set<String> = emptySet()) {
-    val context = LocalContext.current
-    val backend = remember(context) { ai.antigem.data.agent.acp.AcpSessionFacade.get(context.applicationContext as android.app.Application) }
-    val sessions by backend.sessions.collectAsState()
-    val account by backend.agyAcpAccount.collectAsState()
-    val records = remember(sessions, account, snapshot, server, configuredServers) {
-        backend.mcpUseObservations(snapshot.runtimeId, snapshot.target.workspace).filter {
-            if (server == null) it.call.server !in configuredServers || it.call.tool == null
-            else it.call.server == server && it.call.tool != null
-        }.take(24)
-    }
-    DsSectionHeader(if (server == null) stringResource(R.string.agclio_agy_native_mcp_observations_other) else stringResource(R.string.agclio_agy_native_mcp_observations_title))
-    if (records.isEmpty()) {
-        DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_agy_native_mcp_observations_empty),
-            kind = DsEmptyStateKind.INLINE)
-        return
-    }
-    DsSettingsGroup(records.size) { index ->
-        val observation = records[index]
-        val call = observation.call
-        val status = when (call.status) {
-            "pending" -> stringResource(R.string.agclio_agy_native_mcp_call_pending)
-            "in_progress" -> if (observation.connected) stringResource(R.string.agclio_agy_native_mcp_call_running) else stringResource(R.string.agclio_agy_native_mcp_call_historical_running)
-            "completed" -> stringResource(R.string.agclio_agy_native_mcp_call_completed)
-            "failed" -> stringResource(R.string.agclio_agy_native_mcp_call_failed)
-            "cancelled", "canceled" -> stringResource(R.string.agclio_agy_native_mcp_call_cancelled)
-            else -> stringResource(R.string.agclio_agy_native_mcp_call_unknown)
-        }
-        key(observation.rootSessionId, call.nativeSessionId, call.toolId, call.stepIdx, call.nativeName,
-            call.observedAtMs.takeIf { call.toolId == null }, call.source) {
-            var expanded by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(title = if (server == null && call.server != null && call.tool != null)
-                    call.server + "/" + call.tool else call.tool ?: call.nativeName,
-                    subtitle = listOf(status, call.source).joinToString(" · "),
-                    expanded = expanded, onClick = { expanded = !expanded })
-                DsExpandableContent(expanded = expanded) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SelectionContainer {
-                            Text(listOfNotNull(observation.conversationTitle,
-                                stringResource(R.string.agclio_agy_native_mcp_call_session, call.nativeSessionId), call.toolId?.let { stringResource(R.string.agclio_agy_native_history_tool_id, it) },
-                                call.stepIdx?.let { stringResource(R.string.agclio_agy_native_mcp_call_step, it) },
-                                stringResource(R.string.agclio_agy_native_history_task_time, java.time.Instant.ofEpochMilli(call.observedAtMs).toString()),
-                                if (observation.connected) stringResource(R.string.agclio_agy_native_mcp_call_connected) else stringResource(R.string.agclio_agy_native_mcp_call_disconnected))
-                                .joinToString("\n"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        call.diagnostic?.let {
-                            DsHintBanner(text = it, tone = if (call.status == "failed") DsStatusTone.DANGER else DsStatusTone.NEUTRAL)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** The official CLI list includes plugin-provided MCP servers absent from the editable JSON file. */

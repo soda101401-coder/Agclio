@@ -71,18 +71,4 @@
     <string name="agclio_agy_native_mcp_cache_description_missing">No description returned</string>
     <string name="agclio_agy_native_mcp_cache_schema_title">Parameter schema</string>
     <string name="agclio_agy_native_mcp_cache_schema_missing">No parameter schema returned</string>
-    <string name="agclio_agy_native_mcp_observations_other">Other MCP calls or unknown source</string>
-    <string name="agclio_agy_native_mcp_observations_title">Observed tool calls</string>
-    <string name="agclio_agy_native_mcp_observations_empty">No confirmed tool calls</string>
-    <string name="agclio_agy_native_mcp_call_pending">Pending in the CLI</string>
-    <string name="agclio_agy_native_mcp_call_running">Last reported running</string>
-    <string name="agclio_agy_native_mcp_call_historical_running">Previously running · current status unknown</string>
-    <string name="agclio_agy_native_mcp_call_completed">Reported complete by the CLI</string>
-    <string name="agclio_agy_native_mcp_call_failed">Reported failed by the CLI</string>
-    <string name="agclio_agy_native_mcp_call_cancelled">Reported canceled by the CLI</string>
-    <string name="agclio_agy_native_mcp_call_unknown">Status unknown</string>
-    <string name="agclio_agy_native_mcp_call_session">Native session: %1$s</string>
-    <string name="agclio_agy_native_mcp_call_step">Step %1$d</string>
-    <string name="agclio_agy_native_mcp_call_connected">ACP connection active</string>
-    <string name="agclio_agy_native_mcp_call_disconnected">Disconnected · history only</string>
 </resources>
