@@ -190,17 +190,17 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         graphiteLiftAlpha = 0.16f,
         innerSheenTopAlpha = 0.04f,
         innerSheenBottomAlpha = 0.018f,
-        // Restrained ColorDodge chromatic pickup: tints on colorful backdrops without blowing out OLED black
-        chromaticRimWidth = 1.1.dp,
-        chromaticPrimaryAlpha = 0.28f,
-        chromaticMidAlpha = 0.06f,
-        chromaticSecondaryAlpha = 0.16f,
-        // Delicate smoky 45-degree specular highlight
-        specularRimWidth = 0.95.dp,
-        specularPrimaryAlpha = 0.20f,
-        specularShoulderAlpha = 0.07f,
-        specularMidAlpha = 0.025f,
-        specularSecondaryAlpha = 0.09f,
+        // Frosted mode uses tonal layering separation rather than liquid-glass chromatic/specular glare
+        chromaticRimWidth = 0.dp,
+        chromaticPrimaryAlpha = 0f,
+        chromaticMidAlpha = 0f,
+        chromaticSecondaryAlpha = 0f,
+        // Subtle uniform tonal edge contour for frosted depth hierarchy
+        specularRimWidth = 0.85.dp,
+        specularPrimaryAlpha = 0.14f,
+        specularShoulderAlpha = 0.10f,
+        specularMidAlpha = 0.07f,
+        specularSecondaryAlpha = 0.10f,
     )
 } else {
     DsFrostedOpticalSpec(
@@ -209,19 +209,19 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         backdropSaturation = 1.08f,
         veilAlphaScale = 0.96f,
         graphiteLiftAlpha = 0f,
-        innerSheenTopAlpha = 0.10f,
-        innerSheenBottomAlpha = 0.04f,
-        // Luminous single-layer light chromatic rim
-        chromaticRimWidth = 1.15.dp,
-        chromaticPrimaryAlpha = 0.68f,
-        chromaticMidAlpha = 0.34f,
-        chromaticSecondaryAlpha = 0.52f,
-        // Clean porcelain-white 45-degree specular outer ring
-        specularRimWidth = 1.0.dp,
-        specularPrimaryAlpha = 0.92f,
-        specularShoulderAlpha = 0.56f,
-        specularMidAlpha = 0.28f,
-        specularSecondaryAlpha = 0.62f,
+        innerSheenTopAlpha = 0.06f,
+        innerSheenBottomAlpha = 0.025f,
+        // Frosted mode uses tonal layering separation rather than liquid-glass chromatic/specular glare
+        chromaticRimWidth = 0.dp,
+        chromaticPrimaryAlpha = 0f,
+        chromaticMidAlpha = 0f,
+        chromaticSecondaryAlpha = 0f,
+        // Clean understated tonal contour for frosted depth hierarchy
+        specularRimWidth = 0.8.dp,
+        specularPrimaryAlpha = 0.10f,
+        specularShoulderAlpha = 0.07f,
+        specularMidAlpha = 0.055f,
+        specularSecondaryAlpha = 0.075f,
     )
 }
 
@@ -457,6 +457,7 @@ private fun Modifier.dsSingleLayerChromaticRim(
     specularShoulderAlpha: Float,
     specularMidAlpha: Float,
     specularSecondaryAlpha: Float,
+    specularTint: Color = Color.White,
 ): Modifier = drawWithCache {
     if (size.width <= 0f || size.height <= 0f) {
         onDrawWithContent { drawContent() }
@@ -465,21 +466,25 @@ private fun Modifier.dsSingleLayerChromaticRim(
         val clipOutlinePath = Path().apply { addOutline(outline) }
         val diagEnd = Offset(size.width, size.height)
 
-        val chromaticStroke = Stroke(width = (chromaticRimWidth * 2f).toPx())
-        val chromaticBrush = Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = chromaticPrimaryAlpha),
-            0.48f to Color.White.copy(alpha = chromaticMidAlpha),
-            1.00f to Color.White.copy(alpha = chromaticSecondaryAlpha),
-            start = Offset.Zero,
-            end = diagEnd,
-        )
+        val drawChromatic = chromaticRimWidth > 0.dp &&
+            (chromaticPrimaryAlpha > 0f || chromaticMidAlpha > 0f || chromaticSecondaryAlpha > 0f)
+        val chromaticStroke = if (drawChromatic) Stroke(width = (chromaticRimWidth * 2f).toPx()) else null
+        val chromaticBrush = if (drawChromatic) {
+            Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = chromaticPrimaryAlpha),
+                0.48f to Color.White.copy(alpha = chromaticMidAlpha),
+                1.00f to Color.White.copy(alpha = chromaticSecondaryAlpha),
+                start = Offset.Zero,
+                end = diagEnd,
+            )
+        } else null
 
         val specularStroke = Stroke(width = (specularRimWidth * 2f).toPx())
         val specularBrush = Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = specularPrimaryAlpha),
-            0.30f to Color.White.copy(alpha = specularShoulderAlpha),
-            0.54f to Color.White.copy(alpha = specularMidAlpha),
-            1.00f to Color.White.copy(alpha = specularSecondaryAlpha),
+            0.00f to specularTint.copy(alpha = specularPrimaryAlpha),
+            0.30f to specularTint.copy(alpha = specularShoulderAlpha),
+            0.54f to specularTint.copy(alpha = specularMidAlpha),
+            1.00f to specularTint.copy(alpha = specularSecondaryAlpha),
             start = Offset.Zero,
             end = diagEnd,
         )
@@ -487,12 +492,14 @@ private fun Modifier.dsSingleLayerChromaticRim(
         onDrawWithContent {
             drawContent()
             clipPath(clipOutlinePath) {
-                drawOutline(
-                    outline = outline,
-                    brush = chromaticBrush,
-                    style = chromaticStroke,
-                    blendMode = BlendMode.ColorDodge,
-                )
+                if (chromaticBrush != null && chromaticStroke != null) {
+                    drawOutline(
+                        outline = outline,
+                        brush = chromaticBrush,
+                        style = chromaticStroke,
+                        blendMode = BlendMode.ColorDodge,
+                    )
+                }
                 drawOutline(
                     outline = outline,
                     brush = specularBrush,
@@ -504,7 +511,7 @@ private fun Modifier.dsSingleLayerChromaticRim(
     }
 }
 
-/** Single-layer chromatic optical rim for frosted glass surfaces. */
+/** Tonal layering contour for frosted surfaces (without liquid-glass chromatic/specular glare). */
 internal fun Modifier.dsFrostedOpticalRim(
     shape: Shape,
     isDark: Boolean,
@@ -521,6 +528,7 @@ internal fun Modifier.dsFrostedOpticalRim(
         specularShoulderAlpha = spec.specularShoulderAlpha,
         specularMidAlpha = spec.specularMidAlpha,
         specularSecondaryAlpha = spec.specularSecondaryAlpha,
+        specularTint = if (isDark) Color.White else Color.Black,
     )
 }
 
