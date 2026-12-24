@@ -37,6 +37,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.chat.ChatViewModel.*
 
+/** Read native commands from the captured conversation, not a cached UI focus from another Agent. */
+private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<String> {
+    if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return emptyList()
+    val conv = store.currentConversation.value
+    val key = chatSessionKeyFor(conv)
+    val rust = key?.takeIf { it.conversationId == origin.conversationId && focusedRustSnapshots.replayCache.lastOrNull()?.key == it }
+        ?.let { UnifiedSlashCommands.fromFocusedControls(it.conversationId, backendRegistry.rustBackend(it.provider)?.controls(it.conversationId)) }
+        .orEmpty()
+    val legacy = if (origin.acpProvider != null || origin.paseo) emptyList() else when (origin.agent ?: newChatAgent.value) {
+        AgentKind.CODEX -> codexBackend.slashCommands.value
+        AgentKind.DSH -> dshBackend.slashCommands.value
+        AgentKind.CLAUDE -> claudeBackend.slashCommands.value
+        AgentKind.OPENCODE -> openCodeBackend.slashCommands.value
+        AgentKind.AGY -> emptyList()
+    }
+    return UnifiedSlashCommands.mergeBackendCommands(rust, legacy).map { it.command }
+}
+
 internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
     val conv = store.currentConversation.value
     val paseo = conv?.paseo == true
@@ -187,13 +205,14 @@ private fun ChatViewModel.submitPreparedMessage(
     // routes do not use the Kotlin catalogue and must not depend on its readiness.
     val needsShortcutCatalog = !origin.paseo && PromptExpansion.needsCatalog(content) && run {
         val leading = content.trimStart().takeWhile { !it.isWhitespace() }
-        val nativeShortcut = leading.startsWith("/") && when (origin.agent) {
-            AgentKind.CODEX -> leading.equals("/compact", ignoreCase = true) ||
-                codexBackend.slashCommands.value.any { leading.equals(it.command, ignoreCase = true) }
-            AgentKind.DSH -> dshBackend.slashCommands.value.any { leading.equals(it.command, ignoreCase = true) }
-            AgentKind.AGY -> leading.equals("/btw", ignoreCase = true) || leading.equals("/side", ignoreCase = true)
-            else -> false
-        }
+        val nativeShortcut = leading.startsWith("/") && (
+            nativeCommandsForOrigin(origin).any { leading.equals(it, ignoreCase = true) } ||
+                when (origin.agent) {
+                    AgentKind.CODEX -> leading.equals("/compact", ignoreCase = true)
+                    AgentKind.AGY -> leading.equals("/btw", ignoreCase = true) || leading.equals("/side", ignoreCase = true)
+                    else -> false
+                }
+            )
         !nativeShortcut
     }
     if (needsShortcutCatalog) {
@@ -433,11 +452,7 @@ internal fun ChatViewModel.sendNow(
     val chatId = origin.conversationId ?: currentConversation.value?.id
     // The native command catalog owns its argument text. App-defined
     // prompt shortcuts are expanded only outside this native namespace.
-    val nativeCommands = when (origin.agent) {
-        AgentKind.CODEX -> codexBackend.slashCommands.value.map { it.command }
-        AgentKind.DSH -> dshBackend.slashCommands.value.map { it.command }
-        else -> emptyList()
-    }
+    val nativeCommands = nativeCommandsForOrigin(origin)
     val agyCommands = if (origin.agent == AgentKind.AGY) {
         val conv = store.currentConversation.value
         ai.antigem.data.remote.SlashCommandsCache.getCachedSync(agyCommandScope(

@@ -9,6 +9,8 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.agyHasBackgroundActivity
@@ -661,15 +663,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)
+    private suspend fun readHistoryForOwner(
+        provider: ProviderId,
+        conversationId: String,
+        fallback: suspend () -> List<ChatMessage>,
+    ): List<ChatMessage> {
+        val scope = RustPublicServices.sharedBridgeScope()
+        val profile = chatStorageProfile()
+        fun sameOwner() = scope == RustPublicServices.sharedBridgeScope() && profile == chatStorageProfile()
+        val messages = backendRegistry.rustBackend(provider)?.readSessionMessages(conversationId).orEmpty()
+        if (!sameOwner()) return emptyList()
+        if (messages.isNotEmpty()) return messages
+        return fallback().takeIf { sameOwner() }.orEmpty()
+    }
+
     /** Sidebar export / share of a Claude chat that is not open. */
-    override suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage> = claudeBackend.loadMessages(conversationId)
+    override suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage> =
+        readHistoryForOwner(ProviderId.CLAUDE, conversationId) { claudeBackend.loadMessages(conversationId) }
 
     /** Sidebar export / share of an OpenCode chat that is not open. */
-    override suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage> = openCodeBackend.loadMessages(conversationId)
+    override suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage> =
+        readHistoryForOwner(ProviderId.OPENCODE, conversationId) { openCodeBackend.loadMessages(conversationId) }
 
     /** Sidebar export / share of a Codex chat that is not open. */
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
-        codexBackend.loadMessages(conversationId)
+        readHistoryForOwner(ProviderId.CODEX, conversationId) { codexBackend.loadMessages(conversationId) }
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
         rustPaseoBackend.readSessionMessages(conversationId)
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
@@ -696,7 +714,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
 
     /** Sidebar export / share of a DSH chat that is not open. */
-    suspend fun loadDshMessages(conversationId: String): List<ChatMessage> = dshBackend.loadMessages(conversationId)
+    suspend fun loadDshMessages(conversationId: String): List<ChatMessage> =
+        readHistoryForOwner(ProviderId.DSH, conversationId) { dshBackend.loadMessages(conversationId) }
 
     fun renameConversation(id: String, title: String) = renameConversationImpl(id, title)
     fun setConversationArchived(id: String, archived: Boolean) = setConversationArchivedImpl(id, archived)
@@ -918,7 +937,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val openCodeChildInteractions get() = openCodeBackend.childInteractions
     internal val openCodeNativeRevert get() = openCodeBackend.nativeRevert
     internal val openCodeNativeCompactionRequest get() = openCodeBackend.nativeCompactionRequest
-    internal val openCodeIsStreaming get() = openCodeBackend.isStreaming
+    internal val openCodeIsStreaming get() = backendRegistry.rustBackend(ProviderId.OPENCODE)?.isStreaming ?: openCodeBackend.isStreaming
     internal fun observeOpenCodeSpeedBaseIds() = openCodeBackend.observeSpeedBaseIds()
     internal fun replyOpenCodePermission(permissionId: String, reply: String) =
         openCodeBackend.replyPermission(permissionId, reply)

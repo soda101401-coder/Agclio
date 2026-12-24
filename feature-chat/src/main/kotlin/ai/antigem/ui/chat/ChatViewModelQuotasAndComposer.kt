@@ -368,6 +368,7 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
 }
 
 internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFeedback: Boolean = false) {
+    viewModelScope.launch { RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile()) }
     val conversation = store.currentConversation.value
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.refreshProviders()
