@@ -9,9 +9,7 @@ import ai.antigem.data.agent.paseo.PaseoOptionControl
 import ai.antigem.data.agent.paseo.PaseoSelectionState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentCapabilitySettings
-import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
@@ -50,59 +48,6 @@ import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-
-/**
- * Version choices for the local Paseo service: few short labels, so it uses the shared
- * short-option menu instead of a page-sized picker.
- */
-@Composable
-internal fun PaseoVersionMenu(
-    expanded: Boolean,
-    current: String?,
-    runtimeId: String?,
-    compatible: String,
-    installReady: Boolean,
-    backend: PaseoV2Controller,
-    onDismiss: () -> Unit,
-) {
-    var attempts by remember { mutableStateOf(0) }
-    val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
-        value = null
-        value = runCatching { backend.localServiceVersions() }
-    }
-    var installed by remember(backend, runtimeId) { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(backend, runtimeId, expanded, attempts) {
-        if (expanded) {
-            installed = runCatching { backend.installedLocalServiceVersions() }.getOrElse { failure ->
-                if (failure is CancellationException) throw failure
-                emptyList()
-            }
-        }
-    }
-    val result = choices
-    val releases = remember(result, installed, compatible) {
-        (result?.getOrNull().orEmpty() + installed + compatible).distinct()
-    }
-    DsAnchoredChoiceMenu(
-        expanded = expanded,
-        options = releases.map { release ->
-            DsChoiceMenuOption(
-                id = release,
-                label = release,
-                subtitle = if (release in installed) stringResource(R.string.shared_tools_online_installed) else null,
-                enabled = installReady,
-            )
-        },
-        selectedId = current,
-        onSelect = { release -> backend.installLocalService(release) },
-        onDismissRequest = onDismiss,
-        loading = result == null,
-        loadingLabel = stringResource(R.string.shared_tools_loading),
-        errorText = result?.exceptionOrNull()?.message,
-        retryLabel = stringResource(R.string.shared_tools_retry),
-        onRetry = { attempts++ },
-    )
-}
 
 @Composable
 internal fun PaseoLocalConnectionEditor(

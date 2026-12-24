@@ -73,9 +73,6 @@ class PaseoV2Controller(
 
     private val _consoleUrl = MutableStateFlow<String?>(null)
 
-    private val _localService = MutableStateFlow(PaseoLocalServiceStatus(runtimeId = RuntimeEnvironments.current(app).id))
-    val localService: StateFlow<PaseoLocalServiceStatus> = _localService.asStateFlow()
-
     private val _teamDirectoryReady = MutableStateFlow(true)
     val teamDirectoryReady: StateFlow<Boolean> = _teamDirectoryReady.asStateFlow()
 
@@ -394,10 +391,6 @@ class PaseoV2Controller(
         )
     }
 
-    fun refreshLocalService() = Unit
-    suspend fun localServiceVersions(): List<String> = emptyList()
-    suspend fun installedLocalServiceVersions(): List<String> = emptyList()
-    fun installLocalService(@Suppress("UNUSED_PARAMETER") requestedVersion: String = "") = Unit
     fun refreshHosts() {
         scope.launch { refreshDirectory() }
     }

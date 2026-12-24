@@ -230,15 +230,3 @@ data class PaseoDiagnostic(
 )
 
 enum class PaseoStartupPhase { IDLE, STARTING, CONNECTING, INITIALIZING, READY, FAILED }
-
-data class PaseoLocalServiceStatus(
-    val version: String? = null,
-    val legacyInstalled: Boolean = false,
-    val prerequisitesReady: Boolean = false,
-    val installing: Boolean = false,
-    val progress: String = "",
-    val error: String? = null,
-    val runtimeId: String? = null,
-) {
-    val compatibleVersion: String get() = "0.2.35"
-}

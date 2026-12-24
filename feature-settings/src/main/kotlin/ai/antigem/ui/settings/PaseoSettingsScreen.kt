@@ -74,9 +74,6 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 @Composable
 fun PaseoSettingsScreen(backend: PaseoV2Controller) {
     val saved by backend.connectionConfig.collectAsState()
-    val localService by backend.localService.collectAsState()
-    var showVersions by remember { mutableStateOf(false) }
-    LaunchedEffect(backend, localService.runtimeId) { backend.refreshLocalService() }
     val diagnostic by backend.diagnostic.collectAsState()
     val connectionTest by backend.connectionTest.collectAsState()
     val connected by backend.connected.collectAsState()
@@ -171,9 +168,8 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
         } else {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.settings_group_service))
-        val showLocalServiceRow = saved.mode == PaseoConnectionMode.AUTO
         val showReconnectRow = !connected || connectionUnavailable
-        val serviceRowCount = 1 + (if (showLocalServiceRow) 1 else 0) + (if (showReconnectRow) 1 else 0)
+        val serviceRowCount = if (showReconnectRow) 2 else 1
         val consoleUrl = backend.consoleWebUrl()
         DsSettingsGroup(serviceRowCount) { index ->
             when (index) {
@@ -185,56 +181,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
                     showChevron = true,
                     onClick = { openAgentSignInBrowser(paseoScreenContext, consoleUrl) }
                 )
-                1 -> if (showLocalServiceRow) {
-                    val version = localService.version
-                    Column(Modifier.fillMaxWidth()) {
-                        Box {
-                            DsSettingsRow(
-                                title = stringResource(when {
-                                    localService.installing -> R.string.paseo_local_service_installing
-                                    version != null -> R.string.paseo_local_service_installed
-                                    else -> R.string.paseo_local_service_install
-                                }),
-                                subtitle = when {
-                                    localService.installing -> null
-                                    version != null -> version
-                                    !localService.prerequisitesReady -> stringResource(R.string.paseo_local_service_prerequisites)
-                                    localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
-                                    else -> localService.compatibleVersion
-                                },
-                                icon = DsRoundedIcons.Download,
-                                enabled = localService.prerequisitesReady && !localService.installing,
-                                showChevron = !localService.installing,
-                                onClick = { showVersions = true }
-                            )
-                            PaseoVersionMenu(
-                                expanded = showVersions,
-                                current = localService.version,
-                                runtimeId = localService.runtimeId,
-                                compatible = localService.compatibleVersion,
-                                installReady = localService.prerequisitesReady && !localService.installing,
-                                backend = backend,
-                                onDismiss = { showVersions = false },
-                            )
-                        }
-                        if (localService.installing) {
-                            ComponentTransferProgress(
-                                label = stringResource(R.string.paseo_local_service_installing),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = AgclioDesign.spacing.lg)
-                                    .padding(bottom = AgclioDesign.spacing.md),
-                                processingLabel = localService.progress.takeIf { it.isNotBlank() },
-                            )
-                        }
-                    }
-                } else {
-                    DsSettingsRow(
-                        title = stringResource(if (connectionUnavailable) R.string.agclio_connection_retry else R.string.agclio_paseo_reconnect),
-                        icon = DsRoundedIcons.Refresh,
-                        onClick = backend::reconnect
-                    )
-                }
                 else -> DsSettingsRow(
                     title = stringResource(if (connectionUnavailable) R.string.agclio_connection_retry else R.string.agclio_paseo_reconnect),
                     icon = DsRoundedIcons.Refresh,
@@ -243,7 +189,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
             }
         }
         }
-        localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
