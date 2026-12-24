@@ -858,6 +858,22 @@ class RustAgentChatBackend(
         onAccepted = onAccepted,
     )
 
+    fun respondUnifiedRequest(
+        conversationId: String,
+        approval: ApprovalItem,
+        result: JsonElement? = null,
+        error: JsonElement? = null,
+        onAccepted: () -> Unit = {},
+        onFailure: (String) -> Unit = { store.conversationError.value = it },
+    ): Boolean = respondCurrentApproval(
+        conversationId = conversationId,
+        approval = approval,
+        result = result,
+        error = error,
+        onAccepted = onAccepted,
+        onFailure = onFailure,
+    )
+
     fun respondApproval(requestId: String, result: JsonElement? = null, error: JsonElement? = null,
         expectedConversationId: String? = null, onFailure: (String) -> Unit = {},
     ): Boolean = respondApproval(requestId, result, error, expectedConversationId, onFailure, null)
@@ -1141,7 +1157,6 @@ class RustAgentChatBackend(
             respondCurrentApproval(conversationId, approval, result, onFailure = { store.conversationError.value = it })
             return
         }
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         val result = choiceId?.let {
             buildJsonObject {
                 put("choiceId", it)
@@ -1151,6 +1166,19 @@ class RustAgentChatBackend(
         val error = if (choiceId == null) {
             buildJsonObject { put("cancelled", true) }
         } else null
+        val pending = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+            ?.pendingApprovals?.firstOrNull { it.requestId == requestId }
+        if (pending != null) {
+            respondCurrentApproval(
+                conversationId = conversationId,
+                approval = pending,
+                result = result,
+                error = error,
+                onFailure = { store.conversationError.value = it },
+            )
+            return
+        }
+        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         scope.launch {
             client.respondApproval(
                 key = key,
@@ -1158,7 +1186,12 @@ class RustAgentChatBackend(
                 result = result,
                 error = error,
                 extraHeaders = headersForSession(key),
-            )
+            ).onFailure { err ->
+                if (err is CancellationException) throw err
+                if (activeKey?.conversationId == conversationId) {
+                    store.conversationError.value = err.message ?: "Failed to respond to approval"
+                }
+            }
         }
     }
 
@@ -1196,7 +1229,7 @@ class RustAgentChatBackend(
         collectorJob = null
         stream?.close()
         stream = null
-        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) refreshAcpControls()
+        refreshAcpControls()
     }
 
     internal fun attachStream(owner: Focus) {

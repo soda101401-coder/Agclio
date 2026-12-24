@@ -197,6 +197,65 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         controls?.takeIf { it.conversationId == id && it.options.any { o -> o.choices.isNotEmpty() } }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * Unified pending interactive requests (approvals, user questions, form/URL elicitations)
+     * across all 7 Rust providers, keyed by focused conversation ID.
+     */
+    val unifiedPendingRequests: StateFlow<Pair<String, List<ai.antigem.data.session.ApprovalItem>>?> = combine(
+        listOf(displayRoute) + ai.antigem.data.session.ProviderId.entries.map { pid ->
+            backendRegistry.rustBackend(pid)?.pendingApprovals ?: flowOf(emptyList())
+        }
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val route = values[0] as Triple<AgentBackendRegistry.Owner, AgentKind?, String?>
+        val id = route.third ?: return@combine null
+        val targetProvider = when (route.first) {
+            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
+            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
+            AgentBackendRegistry.Owner.NATIVE -> when (route.second) {
+                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
+                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
+                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
+                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
+                AgentKind.AGY, null -> ai.antigem.data.session.ProviderId.AGY
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val items = (values[targetProvider.ordinal + 1] as? List<ai.antigem.data.session.ApprovalItem>).orEmpty()
+        if (items.isEmpty()) null else id to items
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    internal fun respondUnifiedChatRequest(
+        conversationId: String,
+        approval: ai.antigem.data.session.ApprovalItem,
+        result: kotlinx.serialization.json.JsonElement? = null,
+        error: kotlinx.serialization.json.JsonElement? = null,
+        onAccepted: () -> Unit = {},
+        onFailure: (String) -> Unit = { agentUiHooks.onErrorMessage(it) },
+    ): Boolean {
+        val current = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return false
+        val targetProvider = when (backendRegistry.ownerOf(current)) {
+            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
+            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
+            AgentBackendRegistry.Owner.NATIVE -> when (current.agent) {
+                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
+                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
+                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
+                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
+                AgentKind.AGY -> ai.antigem.data.session.ProviderId.AGY
+            }
+        }
+        val backend = backendRegistry.rustBackend(targetProvider) ?: return false
+        return backend.respondUnifiedRequest(
+            conversationId = conversationId,
+            approval = approval,
+            result = result,
+            error = error,
+            onAccepted = onAccepted,
+            onFailure = onFailure,
+        )
+    }
+
     internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */

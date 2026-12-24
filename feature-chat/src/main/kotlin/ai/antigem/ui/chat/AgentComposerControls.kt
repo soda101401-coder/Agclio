@@ -616,9 +616,90 @@ internal fun AgentComposerRequests(
         }
 
     }
+    val unifiedPending by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
+    val hasLegacyRequests = approvalItems.isNotEmpty() ||
+        nativeClaudeQuestion != null ||
+        dockedQuestion != null ||
+        openCodeForm != null ||
+        dshQuestion != null ||
+        paseoQuestion != null ||
+        codexElicitation != null
+    val unifiedRequests = remember(state.isReadOnlyChat, hasLegacyRequests, unifiedPending, currentConv?.id) {
+        val convId = currentConv?.id
+        if (state.isReadOnlyChat || hasLegacyRequests || convId == null || unifiedPending?.first != convId) {
+            emptyList()
+        } else {
+            unifiedPending?.second.orEmpty().map(UnifiedChatRequestMapper::classify)
+        }
+    }
+    var unifiedSubmitting by remember(state.activeConversationKey) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(unifiedRequests) {
+        unifiedSubmitting = unifiedSubmitting.intersect(unifiedRequests.map { it.requestId }.toSet())
+    }
+    fun submitUnified(
+        req: UnifiedChatRequest,
+        result: kotlinx.serialization.json.JsonElement? = null,
+        error: kotlinx.serialization.json.JsonElement? = null,
+    ): Boolean {
+        val convId = currentConv?.id ?: return false
+        if (req.requestId in unifiedSubmitting) return false
+        unifiedSubmitting += req.requestId
+        return viewModel.respondUnifiedChatRequest(
+            conversationId = convId,
+            approval = req.raw,
+            result = result,
+            error = error,
+            onFailure = { err ->
+                unifiedSubmitting -= req.requestId
+                viewModel.agentUiHooks.onErrorMessage(err)
+            },
+        ).also { accepted ->
+            if (!accepted) unifiedSubmitting -= req.requestId
+        }
+    }
+    if (unifiedRequests.isNotEmpty()) {
+        UnifiedChatRequestDock(
+            requests = unifiedRequests,
+            agent = currentConv?.agent ?: AgentKind.AGY,
+            submittingIds = unifiedSubmitting,
+            onRespondApproval = { req, choiceId ->
+                if (choiceId != null) {
+                    submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(choiceId))
+                } else {
+                    submitUnified(req, error = UnifiedChatRequestPayloads.approvalCancelError())
+                }
+            },
+            onRespondQuestion = { req, responses ->
+                if (responses != null) {
+                    submitUnified(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
+                } else {
+                    submitUnified(req, error = UnifiedChatRequestPayloads.questionCancelError())
+                }
+            },
+            onRespondElicitation = { req, action, content ->
+                submitUnified(req, result = UnifiedChatRequestPayloads.elicitationResult(action, content))
+            },
+            onAllowAllApprovals = { list ->
+                list.forEach { req ->
+                    val allowId = req.approval.choices.firstOrNull { it.id != req.approval.denyId }?.id ?: return@forEach
+                    submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(allowId))
+                }
+            },
+            onDenyAllApprovals = { list ->
+                list.forEach { req ->
+                    val denyId = req.approval.denyId
+                    if (denyId != null) {
+                        submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(denyId))
+                    } else {
+                        submitUnified(req, error = UnifiedChatRequestPayloads.approvalCancelError())
+                    }
+                }
+            },
+        )
+    }
     return when {
-        approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        approvalItems.isNotEmpty() || unifiedRequests.any { it is UnifiedChatRequest.Approval } -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
+        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || paseoQuestion != null || codexElicitation != null || unifiedRequests.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }
