@@ -226,16 +226,16 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
 
     return combine(
         acpIdsFlow,
-        openCodeBackend.focusedEventStreamConnected,
         openCodeBackend.childInteractions,
         dshBackend.connected,
         paseoBackend.connected,
-    ) { (connectedAcpIds, acpSessionIds), openCodeConnected, openCodeChildren, dshConnected, paseoConnected ->
+    ) { (connectedAcpIds, acpSessionIds), openCodeChildren, dshConnected, paseoConnected ->
         val unavailableNativeAgents = buildSet {
-            if (!openCodeConnected) add(AgentKind.OPENCODE)
             if (!dshConnected) add(AgentKind.DSH)
         }
-        val openCodeChildWaits = if (!openCodeConnected) emptyMap() else buildMap {
+        // A focused WebSocket is not the connectivity state of every OpenCode session.
+        // The scoped Rust directory itself supplies the child waiting rows.
+        val openCodeChildWaits = buildMap {
             for (child in openCodeChildren) {
                 if (child.needsApproval) put(child.sessionId, AgentRunPhase.WAITING_APPROVAL)
                 else if (child.needsInput) put(child.sessionId, AgentRunPhase.WAITING_INPUT)

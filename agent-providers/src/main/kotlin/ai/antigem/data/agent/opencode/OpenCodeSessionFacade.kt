@@ -221,8 +221,9 @@ class OpenCodeSessionFacade(
         }
     }
 
-    private val _childInteractions = MutableStateFlow<List<ChildInteraction>>(emptyList())
-    val childInteractions: StateFlow<List<ChildInteraction>> = _childInteractions.asStateFlow()
+    val childInteractions: StateFlow<List<ChildInteraction>> = conversations
+        .map { it.openCodeChildInteractions() }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val queuedMessages: StateFlow<List<QueuedMessage>> = combine(openCodeSessionId, rustBackend.nativeExt) { id, native ->
         if (id == null) emptyList()
@@ -235,9 +236,6 @@ class OpenCodeSessionFacade(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val isLoadingConversation: StateFlow<Boolean> = rustBackend.isLoadingConversation
-
-    private val _focusedEventStreamConnected = MutableStateFlow(true)
-    val focusedEventStreamConnected: StateFlow<Boolean> = _focusedEventStreamConnected.asStateFlow()
 
     private val _chatModelsError = MutableStateFlow<String?>(null)
     val chatModelsError: StateFlow<String?> = _chatModelsError.asStateFlow()

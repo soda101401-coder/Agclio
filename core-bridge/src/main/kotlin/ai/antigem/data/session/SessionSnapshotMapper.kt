@@ -296,7 +296,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
 fun SessionSummary.toConversation(): Conversation {
     val ext = nativeExt.objOrNull()
     val runPhase = phase.toAgentRunPhase()
-    val pendingApprovals = (ext?.int("pendingApprovalCount") ?: 0).coerceAtLeast(0)
+    val pendingApprovals = maxOf(pendingApprovalCount, ext?.int("pendingApprovalCount") ?: 0, 0)
     val awaitingApproval = runPhase == AgentRunPhase.WAITING_APPROVAL || pendingApprovals > 0
     val waitingStepCount = when {
         pendingApprovals > 0 -> pendingApprovals
@@ -316,6 +316,9 @@ fun SessionSummary.toConversation(): Conversation {
         waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
         archived = ext?.bool("archived") == true,
+        parentConversationId = if (key.provider == ProviderId.OPENCODE) {
+            ext?.str("parentID")?.takeUnless { it == key.conversationId }
+        } else null,
         paseo = isPaseo,
         paseoParentAgentId = if (isPaseo) ext?.str("paseoParentAgentId") else null,
         paseoWorkspaceId = if (isPaseo) ext?.str("paseoWorkspaceId") ?: ext?.str("workspaceId") else null,

@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.session.ApprovalItem
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.Conversation
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -8,6 +11,22 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+/** Child interaction rows are a read-only projection of the Rust session directory. */
+internal fun List<Conversation>.openCodeChildInteractions(): List<OpenCodeSessionFacade.ChildInteraction> =
+    mapNotNull { child ->
+        val parentId = child.parentConversationId?.takeIf { it.isNotBlank() && it != child.id }
+            ?: return@mapNotNull null
+        if (child.agent != AgentKind.OPENCODE || child.paseo || child.acpProvider != null || child.isCloud ||
+            child.readOnly || child.archived || child.hideFromConversationList) return@mapNotNull null
+        val waitingInput = child.runPhase == AgentRunPhase.WAITING_INPUT
+        // Rust's generic session summary may only report waitingApproval; the exact
+        // permission/form/question remains in the session's native approval payload.
+        val waitingApproval = !waitingInput && (child.runPhase == AgentRunPhase.WAITING_APPROVAL ||
+            child.awaitingApproval || child.waitingStepCount > 0)
+        if (!waitingInput && !waitingApproval) return@mapNotNull null
+        OpenCodeSessionFacade.ChildInteraction(parentId, child.id, child.title, waitingApproval, waitingInput)
+    }
 
 internal fun ApprovalItem.openCodePermission(sessionId: String): OpenCodeTranscript.Permission? {
     if (kind != "permission.asked" && kind != "permission.updated") return null
