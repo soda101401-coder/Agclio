@@ -11,11 +11,7 @@ import ai.antigem.data.session.PaseoV2Status
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.QueuedMessage
-import ai.antigem.data.remote.SlashCommandItem
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -115,22 +111,6 @@ class PaseoV2Controller(
         projectedPermissions.map { entries -> entries.mapValues { it.value.first } }
             .stateIn(scope, SharingStarted.Eagerly, emptyMap())
     }
-
-    private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
-
-    private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
-    val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
-
-    private val _emptyConversations = MutableStateFlow<List<Conversation>>(emptyList())
-    val conversations: StateFlow<List<Conversation>>
-        get() = rustBackendProvider()?.conversations ?: _emptyConversations
-
-    private val _notStreaming = MutableStateFlow(false)
-    val isStreaming: StateFlow<Boolean>
-        get() = rustBackendProvider()?.isStreaming ?: _notStreaming
-
-    var onDraftPromoted: ((draftId: String, formalId: String) -> Unit)? = null
 
     fun consoleWebUrl(): String =
         _consoleUrl.value?.takeIf { it.isNotBlank() } ?: _connectionConfig.value.endpoint
@@ -332,28 +312,11 @@ class PaseoV2Controller(
 
     fun selectConversation(id: String) { rustBackendProvider()?.selectConversation(id) }
     fun detach() { rustBackendProvider()?.detach() }
-    fun stopAgent(@Suppress("UNUSED_PARAMETER") id: String) { rustBackendProvider()?.stopStreaming() }
 
     fun setDraftProject(path: String) {
         val rust = rustBackendProvider() ?: return
         val currentId = rust.currentConversation.value?.id ?: return
         rust.selectDraftWorkspace(currentId, path)
-    }
-
-    fun sendMessage(
-        text: String,
-        activeTurnBehavior: String? = null,
-        attachments: List<ChatAttachment> = emptyList(),
-        @Suppress("UNUSED_PARAMETER") prepareContext: ((serverId: String, conversationId: String) -> Pair<String, (String) -> Unit>)? = null,
-    ): Boolean {
-        val rust = rustBackendProvider() ?: return false
-        val id = rust.currentConversation.value?.id ?: return false
-        return rust.sendMessageWithAttachments(
-            content = text,
-            attachments = attachments,
-            conversationId = id.takeUnless(rust::isDraft),
-            paseoTurnBehavior = activeTurnBehavior,
-        )
     }
 
     fun answerPermission(displayed: PaseoPermission, action: PaseoPermissionAction) {
@@ -379,9 +342,6 @@ class PaseoV2Controller(
             onFailure = { _error.value = it },
         )
     }
-
-    suspend fun loadMessages(conversationId: String): List<ChatMessage> =
-        rustBackendProvider()?.messages?.value?.filter { it.conversationId == conversationId }.orEmpty()
 
     suspend fun createAgent(
         title: String,

@@ -519,11 +519,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         authPreferences.userEmail.collect { _userEmail.value = it }
     }
 
-    paseoBackend.onDraftPromoted = { draftId, formalId ->
-        draftStore.promote(draftId, formalId)
-        _conversationAttachments.remove(draftId)?.let { _conversationAttachments[formalId] = it }
-    }
-
 }
 
 

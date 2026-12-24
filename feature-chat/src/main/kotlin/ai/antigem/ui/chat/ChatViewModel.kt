@@ -334,7 +334,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val isStreaming = routed(
         AgentChatBackend::isStreaming,
-        combine(rustPaseoBackend.isStreaming, paseoBackend.isStreaming) { rust, legacy -> rust || legacy },
+        rustPaseoBackend.isStreaming,
         acpFallback = false,
         acpRust = { id, rust ->
             combine(rust.isStreaming, activeAcp) { streaming, legacy ->
@@ -543,7 +543,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.childInteractions.map { list -> list.any { it.needsApproval || it.needsInput } }.distinctUntilChanged(),
         codexBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         rustPaseoBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
-        paseoBackend.permissions.map { it.isNotEmpty() }.distinctUntilChanged(),
         rustAcpBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         acpBackend.sessions.map { sessions ->
             sessions.values.any { it.approvals.isNotEmpty() || it.elicitations.isNotEmpty() }
@@ -558,14 +557,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.isCurrentChatActivelyRunning,
         codexBackend.isCurrentChatActivelyRunning,
         dshBackend.isStreaming,
-        paseoBackend.isStreaming,
         dshBackend.conversations.hasRunningChat(),
         claudeBackend.conversations.hasRunningChat(),
         openCodeBackend.conversations.hasRunningChat(),
         codexBackend.conversations.hasRunningChat(),
         rustPaseoBackend.isStreaming,
         rustPaseoBackend.conversations.hasRunningChat(),
-        paseoBackend.conversations.hasRunningChat(),
         rustAcpBackend.isStreaming,
         rustAcpBackend.conversations.hasRunningChat(),
         acpBackend.sessions.map { sessions -> sessions.values.any { it.busy || it.generating } }.distinctUntilChanged(),
@@ -581,7 +578,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH -> backend.isStreaming
             }
         },
-        combine(rustPaseoBackend.isStreaming, paseoBackend.isStreaming) { rust, legacy -> rust || legacy },
+        rustPaseoBackend.isStreaming,
         acpFallback = false,
         acpRust = { id, rust ->
             combine(rust.isStreaming, activeAcp) { streaming, legacy ->
@@ -729,7 +726,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
         codexBackend.loadMessages(conversationId)
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
-        rustPaseoBackend.readSessionMessages(conversationId).ifEmpty { paseoBackend.loadMessages(conversationId) }
+        rustPaseoBackend.readSessionMessages(conversationId)
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
         rustAcpBackend.readSessionMessages(conversationId).ifEmpty { acpBackend.sessions.value[conversationId]?.transcript?.messages.orEmpty() }
     override fun ownsLegacyConversationHistory(conversation: Conversation): Boolean {
@@ -776,7 +773,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.DSH -> dshBackend.queuedMessages
         AgentKind.OPENCODE -> openCodeBackend.queuedMessages
         AgentKind.CODEX -> codexBackend.queuedMessages
-    } }, paseoBackend.queuedMessages, acpFallback = emptyList(), started = SharingStarted.WhileSubscribed(5_000))
+    } }, acpFallback = emptyList(), started = SharingStarted.WhileSubscribed(5_000))
     fun sendQueuedNow(conversationId: String?, id: String) = sendQueuedNowImpl(conversationId, id)
     fun deleteQueued(conversationId: String?, id: String) = deleteQueuedImpl(conversationId, id)
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) = refreshQuotasImpl(force, showToastFeedback)
@@ -803,14 +800,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         providerConversations,
         rustPaseoBackend.conversations,
         rustAcpBackend.conversations,
-        paseoBackend.conversations,
         acpConversationSummaries,
-    ) { providers, rustPaseo, rustAcp, legacyPaseo, legacyAcp ->
-        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size + legacyPaseo.size + legacyAcp.size).apply {
+    ) { providers, rustPaseo, rustAcp, legacyAcp ->
+        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size + legacyAcp.size).apply {
             addAll(providers)
             addAll(rustPaseo)
             addAll(rustAcp)
-            addAll(legacyPaseo)
             addAll(legacyAcp)
             sortByDescending { it.updatedAt }
             val seen = HashSet<String>()
@@ -922,7 +917,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .map { AiModel(id = it.id, displayName = it.displayName) }
     internal suspend fun loadConversationMessages(id: String) = when {
         rustAcpBackend.conversations.value.any { it.id == id } || acpBackend.sessions.value.containsKey(id) -> loadAcpMessages(id)
-        rustPaseoBackend.conversations.value.any { it.id == id } || paseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
+        rustPaseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
         openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
         codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)
         dshBackend.conversations.value.any { it.id == id } -> loadDshMessages(id)

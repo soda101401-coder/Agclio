@@ -430,53 +430,20 @@ internal fun ChatViewModel.sendNow(
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
             return SendMessageResult.REJECTED
         }
-        val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO)?.takeIf { rust ->
-            conv?.id?.startsWith("paseo-new-") == true || rust.conversations.value.any { it.id == conv?.id }
-        }
-        if (rustPaseo != null) {
-            val prompt = withTurnContext(content, nativeCommand = content.trimStart().startsWith("/"))
-            consumeStagedThreadContexts()
-            val dispatched = runCatching {
-                rustPaseo.sendMessageWithAttachments(
-                    content = prompt,
-                    attachments = batchAttachments,
-                    paseoTurnBehavior = paseoTurnBehavior,
-                    deliveryMode = deliveryMode,
-                    onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
-                    onAccepted = { acceptedId -> armMemory(acceptedId) },
-                )
-            }.getOrDefault(false)
-            if (!dispatched) return SendMessageResult.REJECTED
-            return finishDirectSubmission(origin.attachmentIds)
-        }
-        val hasEarlier = messages.value.any { it.role == MessageRole.USER }
+        val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO) ?: return SendMessageResult.REJECTED
+        val prompt = withTurnContext(content, nativeCommand = content.trimStart().startsWith("/"))
         val dispatched = runCatching {
-            paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments) { server, id ->
-                val gc = ai.antigem.data.context.GlobalContext
-                val ctxAgent = origin.agent?.name
-                val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
-                val ctxWorkspace = currentConversation.value?.workspaceUri
-                val paseoMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-                val (basePrompt, fp) = if (voiceTurn != null || isDotMode) content to null else gc.prepare(
-                    "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
-                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
-                    includeMemoryWrite = paseoMemoryWrite,
-                )
-                val prompt = withTurnContext(basePrompt, nativeCommand = content.trimStart().startsWith("/"))
-                consumeStagedThreadContexts()
-                prompt to { acceptedId: String ->
-                    armMemory(acceptedId)
-                    fp?.let {
-                        gc.markAccepted(
-                            "paseo:$server:$acceptedId", it, includeBuiltIn = false,
-                            agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
-                            includeMemoryWrite = paseoMemoryWrite,
-                        )
-                    }
-                }
-            }
+            rustPaseo.sendMessageWithAttachments(
+                content = prompt,
+                attachments = batchAttachments,
+                paseoTurnBehavior = paseoTurnBehavior,
+                deliveryMode = deliveryMode,
+                onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
+                onAccepted = { acceptedId -> armMemory(acceptedId) },
+            )
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
+        consumeStagedThreadContexts()
         return finishDirectSubmission(origin.attachmentIds)
     }
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)

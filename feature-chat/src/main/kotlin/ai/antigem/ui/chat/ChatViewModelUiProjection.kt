@@ -168,7 +168,6 @@ internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<Lis
     }
 }.distinctUntilChanged().flatMapLatest { kind ->
     when (kind) {
-        "paseo" -> paseoBackend.slashCommands
         "claude" -> claudeBackend.slashCommands
         "codex" -> codexBackend.slashCommands
         "opencode" -> openCodeBackend.slashCommands
@@ -388,7 +387,7 @@ internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> 
         workspaces = paseoBackend.workspaces.value,
         providers = paseoBackend.providers.value,
         profiles = paseoBackend.profiles.value,
-        conversations = paseoBackend.conversations.value,
+        conversations = rustPaseoBackend.conversations.value,
         teamDirectoryReady = paseoBackend.teamDirectoryReady.value,
         error = paseoBackend.error.value,
     )
@@ -397,7 +396,7 @@ internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> 
         paseoBackend.workspaces,
         paseoBackend.providers,
         paseoBackend.profiles,
-        paseoBackend.conversations,
+        rustPaseoBackend.conversations,
     ) { base, workspaces, providers, profiles, conversations ->
         base.copy(
             workspaces = workspaces,
