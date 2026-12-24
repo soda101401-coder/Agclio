@@ -19,11 +19,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.data.session.AgyConfigUpdateV2Request
-import ai.antigem.data.session.AuthLoginRequest
-import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.ProviderAuthStatus
@@ -160,6 +157,11 @@ fun UnifiedProviderSettingsScreen(
                 onRefresh = { refreshTick++ },
             )
         }
+
+        DsHintBanner(
+            text = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_unified_auth_native_settings_required),
+            tone = DsStatusTone.NEUTRAL,
+        )
 
         if (authStatus != null && (authStatus.quotas.isNotEmpty() || (authStatus.balance != null && authStatus.balance !is JsonNull))) {
             UnifiedQuotaCard(authStatus)
@@ -310,7 +312,6 @@ private fun UnifiedGenericAuthCard(
     onRefresh: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     var busy by remember(provider) { mutableStateOf(false) }
     var actionError by remember(provider) { mutableStateOf<String?>(null) }
     val phase = status?.phase ?: AuthPhase.UNKNOWN
@@ -378,46 +379,7 @@ private fun UnifiedGenericAuthCard(
                         }
                     },
                 )
-                if (phase == AuthPhase.SIGNED_IN) {
-                    DsButton(
-                        text = "Sign out",
-                        kind = DsButtonKind.OUTLINE,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !busy,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                actionError = null
-                                RustBridgeControlStore.logoutAuth(AuthLogoutRequest(provider = provider))
-                                    .onFailure { actionError = it.message }
-                                busy = false
-                                onRefresh()
-                            }
-                        },
-                    )
-                } else {
-                    DsButton(
-                        text = "Sign in",
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !busy && phase != AuthPhase.SIGNING_IN,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                actionError = null
-                                RustBridgeControlStore.startAuthLogin(AuthLoginRequest(provider = provider))
-                                    .onSuccess { updated ->
-                                        updated.loginUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                            runCatching { uriHandler.openUri(url) }
-                                        }
-                                    }
-                                    .onFailure { actionError = it.message }
-                                busy = false
-                                onRefresh()
-                            }
-                        },
-                    )
-                }
+
             }
         }
     }

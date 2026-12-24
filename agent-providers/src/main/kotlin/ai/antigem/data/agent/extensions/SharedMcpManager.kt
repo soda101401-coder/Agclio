@@ -26,6 +26,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 
 @Serializable
+data class SharedMcpTargetScope(val profile:String,val runtimeId:String,val provider:String,val workspace:String?=null,val enabled:Boolean=true)
+data class SharedMcpTarget(val provider:String,val workspace:String?=null)
+data class SharedMcpScope(val profile:String,val runtimeId:String,val runtimeLabel:String,val targets:List<SharedMcpTarget>,val defaultTargets:List<SharedMcpTarget>)
+data class SharedMcpTargetReceipt(val provider:String,val workspace:String?,val state:String,val enabled:Boolean?,val error:String?)
+data class SharedMcpBatchResult(val results:List<SharedMcpTargetReceipt>)
+
+@Serializable
 data class SharedMcpDefinition(
     val name: String,
     val url: String = "",
@@ -33,7 +40,8 @@ data class SharedMcpDefinition(
     val command: List<String> = emptyList(),
     val env: Map<String, String> = emptyMap(),
     val id: String = UUID.randomUUID().toString().replace("-", ""),
-    val assignments: Set<String> = emptySet()
+    val assignments: Set<String> = emptySet(),
+    val targetScopes: List<SharedMcpTargetScope> = emptyList()
 ) {
     val remote: Boolean get() = url.isNotBlank()
     /** Native MCP name shared by every provider; DSH accepts at most 32 characters. */
@@ -96,6 +104,80 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
         if(scope!=null)checkScope(scope);val agyRows=defs.associate{it.id to byAgent[AgentKind.AGY]?.get(it.id)}
         SharedMcpSnapshot(defs,defs.associate{def->def.id to AgentKind.entries.associateWith{agent->byAgent[agent]?.get(def.id)?.optString("state")?.let{runCatching{SharedMcpState.valueOf(it)}.getOrNull()}?:SharedMcpState.UNAVAILABLE}},
             nativeAgyEnabled=agyRows.mapValues{(_,v)->v?.takeUnless{it.isNull("enabled")}?.optBoolean("enabled")},editable=defs.filter{it.assignments.isEmpty()||(scope!=null&&agyAcpSelected()&&nativeOnlyInScope(it,scope))}.map{it.id}.toSet(),nativeAgyScope=agyRows.values.any{it?.optBoolean("nativeScope")==true},acpAssigned=if(scope==null)emptySet()else defs.filter{genericAcpAssigned(it,scope,ai.antigem.data.local.AgentPersistentStorage.activeProfile(app))}.map{it.id}.toSet(),acpAvailable=scope!=null)
+    }}
+    /** The visible selection is pinned, and native preparation is always revalidated by Rust. */
+    fun activationScope(agyWorkspace:String?=null,remote:Boolean=true):SharedMcpScope {
+        val runtime=RuntimeEnvironments.current(app)
+        val profile=SharedMcpCatalogStore.currentProfile(app)
+        val label=RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id.substringAfterLast(':')
+        val native=if(!AuthPreferences.isRemoteEndpoint()&&runtime.isInstalled&&(remote||runtime.supportsStdio)) {
+            AgentKind.entries.filter{it in enabledAgents}.filter{agent->when(agent){
+                AgentKind.AGY -> !agyOtherAcpSelected()
+                AgentKind.CLAUDE -> claude!=null
+                AgentKind.CODEX -> codex!=null
+                AgentKind.OPENCODE -> openCode!=null
+                AgentKind.DSH -> dsh!=null
+            }}.map{agent->SharedMcpTarget(agent.name.lowercase(java.util.Locale.ROOT),agyWorkspace.takeIf{agent==AgentKind.AGY&&agyAcpSelected()})}
+        } else emptyList()
+        // A generic ACP grant is not a connection or a native provider assignment. Its actual
+        // capabilities are negotiated at session start, so do not preselect it on the user's behalf.
+        val acp=if(!AuthPreferences.isRemoteEndpoint()&&runtime.isInstalled&&runtime.supportsStdio)listOf(SharedMcpTarget("acp"))else emptyList()
+        return SharedMcpScope(profile,runtime.id,label,native+acp,native)
+    }
+    private fun remembered(definition:SharedMcpDefinition,scope:SharedMcpScope,activeOnly:Boolean):List<SharedMcpTarget> =
+        definition.targetScopes.filter{it.profile==scope.profile&&it.runtimeId==scope.runtimeId&&(!activeOnly||it.enabled)}.map{SharedMcpTarget(it.provider,it.workspace)}
+    private fun actualTargets(definition:SharedMcpDefinition,scope:SharedMcpScope):List<SharedMcpTarget> {
+        val prefix=if(scope.profile=="default")scope.runtimeId else "profile:${scope.profile}@${scope.runtimeId}"
+        return buildList {
+            for(agent in AgentKind.entries){
+                val provider=agent.name.lowercase(java.util.Locale.ROOT)
+                val key="$prefix|${agent.name}"
+                if(key in definition.assignments)add(SharedMcpTarget(provider))
+                if(agent==AgentKind.AGY){
+                    val nativePrefix="$key|native|"
+                    definition.assignments.filter{it.startsWith(nativePrefix)}.forEach{assignment->
+                        val path=assignment.removePrefix(nativePrefix)
+                        val workspace=if(path.startsWith('/')&&path.endsWith("/.agents/mcp_config.json"))path.removeSuffix("/.agents/mcp_config.json") else null
+                        if(workspace!=null||path.startsWith('/')&&path.endsWith("/.gemini/config/mcp_config.json"))add(SharedMcpTarget(provider,workspace))
+                    }
+                    // Legacy generic AGY ACP grant remains visible but never widened. Native
+                    // attach/detach still requires the actual original owner/readback in Rust.
+                    if(scope.profile=="default"&&"${scope.runtimeId}|AGY|acp" in definition.assignments)add(SharedMcpTarget(provider))
+                }
+            }
+            if(genericAcpAssigned(definition,scope.runtimeId,scope.profile))add(SharedMcpTarget("acp"))
+        }.distinct()
+    }
+    fun ownedTargets(definition:SharedMcpDefinition,scope:SharedMcpScope):List<SharedMcpTarget> =
+        (remembered(definition,scope,false)+actualTargets(definition,scope)).distinct()
+    fun activeTargets(definition:SharedMcpDefinition,scope:SharedMcpScope):List<SharedMcpTarget> =
+        (remembered(definition,scope,true)+actualTargets(definition,scope)).distinct()
+    private fun requireActivationScope(scope:SharedMcpScope){
+        check(!AuthPreferences.isRemoteEndpoint()&&RuntimeEnvironments.current(app).id==scope.runtimeId&&SharedMcpCatalogStore.currentProfile(app)==scope.profile){"MCP scope changed; reopen settings"}
+    }
+    private fun decodeBatch(result:org.json.JSONObject):SharedMcpBatchResult {
+        val rows=result.getJSONArray("results")
+        return SharedMcpBatchResult((0 until rows.length()).map{index->
+            val row=rows.getJSONObject(index)
+            SharedMcpTargetReceipt(row.getString("provider"),row.optString("workspace").takeUnless{row.isNull("workspace")||it.isBlank()},row.getString("state"),
+                row.optBoolean("enabled").takeUnless{row.isNull("enabled")},row.optString("error").takeUnless{row.isNull("error")||it.isBlank()})
+        })
+    }
+    private fun targetsJson(targets:List<SharedMcpTarget>):org.json.JSONArray=org.json.JSONArray().also{array->
+        targets.forEach{target->array.put(org.json.JSONObject().put("provider",target.provider).put("workspace",target.workspace?:org.json.JSONObject.NULL))}
+    }
+    suspend fun addAndEnable(definition:SharedMcpDefinition,scope:SharedMcpScope,targets:List<SharedMcpTarget>):SharedMcpBatchResult=withContext(Dispatchers.IO){mutex.withLock{
+        requireActivationScope(scope);definition.validate();check(definition.assignments.isEmpty()&&definition.targetScopes.isEmpty())
+        check(targets.distinct().size==targets.size&&targets.all{it in scope.targets}){"MCP targets changed; reopen settings"}
+        val snapshot=SharedMcpCatalogStore.read(app);requireActivationScope(scope)
+        decodeBatch(SharedMcpCatalogStore.manage(app,snapshot,scope.profile,scope.runtimeId,"add",definition.id,targetsJson(targets),org.json.JSONObject(json.encodeToString(definition))))
+    }}
+    suspend fun setEnabledForScope(id:String,scope:SharedMcpScope,enabled:Boolean,targets:List<SharedMcpTarget>):SharedMcpBatchResult=withContext(Dispatchers.IO){mutex.withLock{
+        requireActivationScope(scope);val snapshot=SharedMcpCatalogStore.read(app);requireActivationScope(scope)
+        val definition=decodeCatalog(snapshot.content).single{it.id==id}
+        val known=ownedTargets(definition,scope)
+        check(targets.isNotEmpty()&&targets.distinct().size==targets.size&&targets.all{it in known||(enabled&&it in scope.targets)}){"MCP targets changed; reopen settings"}
+        decodeBatch(SharedMcpCatalogStore.manage(app,snapshot,scope.profile,scope.runtimeId,if(enabled)"enable"else"disable",id,targetsJson(targets)))
     }}
     suspend fun add(definition:SharedMcpDefinition)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);SharedMcpCatalogStore.change(app,snap,"register",definition.id,org.json.JSONObject(json.encodeToString(definition)));Unit}}
     suspend fun replace(definition:SharedMcpDefinition)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);val old=decodeCatalog(snap.content).single{it.id==definition.id};val payload=org.json.JSONObject(json.encodeToString(definition));if(old.assignments.isEmpty())SharedMcpCatalogStore.change(app,snap,"replaceUnassigned",definition.id,payload)else{val scope=scopeId();checkScope(scope);SharedMcpCatalogStore.native(app,snap,"replace",definition.id,"agy",scope,replacement=payload)};Unit}}

@@ -62,71 +62,22 @@ internal fun PlazaFilterBar(
     onSelectOfficialDirectory: () -> Unit,
     onSelectPluginAgent: (AgentKind?) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DsAdaptiveSlidingSelector(
-            options = listOf(
-                DsSegmentOption(PlazaExtensionType.MCP, stringResource(R.string.ext_plaza_type_mcp)),
-                DsSegmentOption(PlazaExtensionType.SKILLS, stringResource(R.string.ext_plaza_type_skill)),
-                DsSegmentOption(PlazaExtensionType.PLUGINS, stringResource(R.string.ext_plaza_type_plugin)),
-            ),
-            selected = activeType,
-            onSelect = { next ->
-                onSelectType(next)
-                onSourceMenuOpenChange(false)
-            },
-            size = DsSlidingSelectorSize.Compact,
-            modifier = Modifier.weight(1f),
-        )
-
-        Box {
-            val triggerShape = RoundedCornerShape(AgclioDesign.radii.pill)
-            Surface(
-                shape = triggerShape,
-                color = dsGroupedCardColor(),
-                modifier = Modifier
-                    .clip(triggerShape)
-                    .dsSurfaceInnerRim(shape = triggerShape, tier = DsSurfaceRimTier.TACTILE)
-                    .clickable(role = Role.Button) { onSourceMenuOpenChange(!sourceMenuOpen) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (hasActiveFilter) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                    Text(
-                        text = triggerLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = DsRoundedIcons.Down,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-
+    Box(modifier=Modifier.fillMaxWidth()){
+        ai.antigem.ui.designsystem.DsSettingsGroup(1){
+            ai.antigem.ui.designsystem.DsSettingsRow(title=stringResource(R.string.shared_mcp_browse_more),
+                subtitle=triggerLabel,showChevron=true,onClick={onSourceMenuOpenChange(!sourceMenuOpen)})
+        }
             DsAnchoredPopup(
                 expanded = sourceMenuOpen,
                 onDismissRequest = { onSourceMenuOpenChange(false) },
                 maxMenuWidth = 256.dp,
                 belowAnchor = true,
             ) {
+                PlazaPopupSectionLabel(stringResource(R.string.shared_mcp_browse_more))
+                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_mcp), activeType==PlazaExtensionType.MCP){onSelectType(PlazaExtensionType.MCP);onSourceMenuOpenChange(false)}
+                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_skill), activeType==PlazaExtensionType.SKILLS){onSelectType(PlazaExtensionType.SKILLS);onSourceMenuOpenChange(false)}
+                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_plugin), activeType==PlazaExtensionType.PLUGINS){onSelectType(PlazaExtensionType.PLUGINS);onSourceMenuOpenChange(false)}
+                DsHairlineDivider()
                 when (activeType) {
                     PlazaExtensionType.MCP -> {
                         PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))
@@ -243,7 +194,6 @@ internal fun PlazaFilterBar(
                     }
                 }
             }
-        }
     }
 }
 

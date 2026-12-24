@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_unified_auth_native_settings_required">此处仅查看账户状态。登录或退出请前往对应 Agent 的原生账户设置。</string>
+</resources>

@@ -89,6 +89,9 @@ internal fun SharedMcpContent(
     var removing by remember { mutableStateOf<SharedMcpDefinition?>(null) }
     var selectedDefId by remember { mutableStateOf<String?>(null) }
     var showPresets by remember { mutableStateOf(false) }
+    var showAdvanced by remember(selectedDefId) { mutableStateOf(false) }
+    var enableSelection by remember { mutableStateOf<SharedMcpDefinition?>(null) }
+    var lastReceipt by remember(manager,agyWorkspace) { mutableStateOf<ai.antigem.data.agent.extensions.SharedMcpBatchResult?>(null) }
 
     suspend fun refresh() { snapshot = manager.snapshot(agyWorkspace) }
     fun perform(onSkipped: () -> Unit = {}, action: suspend () -> Unit) {
@@ -98,6 +101,7 @@ internal fun SharedMcpContent(
         }
         busy = true
         failed = false
+        lastReceipt = null
         scope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -119,22 +123,6 @@ internal fun SharedMcpContent(
         finally { busy = false }
     }
 
-    if (nativeAgy) {
-        SettingsSection(
-            footer = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
-            else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。"
-        ) {
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(false, "AGY 全局"),
-                    DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)
-                ),
-                selected = workspaceScope,
-                onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
-                enabled = !busy
-            )
-        }
-    }
     val addCardDraft = draft?.takeIf { editing == null }
     AgentMcpAddCard(
         expanded = addCardDraft != null,
@@ -142,7 +130,9 @@ internal fun SharedMcpContent(
         serverHint = stringResource(R.string.shared_mcp_scope),
         sharedNames = if (addCardDraft == McpDraft()) snapshot?.definitions?.map { it.name } else null,
         onDismiss = { draft = null },
-        onSave = { saved, done ->
+        sharedManager = manager,
+        sharedWorkspace = agyWorkspace,
+        onSaveShared = { saved, activation, done ->
             val def = SharedMcpDefinition(
                 name = saved.name.trim(),
                 url = if (saved.remote) saved.url.trim() else "",
@@ -154,9 +144,11 @@ internal fun SharedMcpContent(
                     failed = true; done(); return@AgentMcpAddCard
                 }
             )
+            val captured = activation.scope ?: run { done(); return@AgentMcpAddCard }
+            val targets = activation.selected.toList()
             perform(onSkipped = done) {
                 try {
-                    manager.add(def)
+                    lastReceipt=manager.addAndEnable(def,captured,targets)
                     draft = null
                 } finally { done() }
             }
@@ -225,6 +217,10 @@ internal fun SharedMcpContent(
     }
     if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
     if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
+    lastReceipt?.let { receipt ->
+        val text=receipt.receiptSummary(context)
+        if(text.isNotBlank())DsHintBanner(text, tone=if(receipt.hasUnconfirmedTargets())DsStatusTone.WARNING else DsStatusTone.NEUTRAL)
+    }
     val list = snapshot?.definitions.orEmpty().filterNot {
         AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
             it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
@@ -245,7 +241,7 @@ internal fun SharedMcpContent(
                     }
                 }
                 if (snapshot?.acpAvailable == true && def.id in snapshot?.acpAssigned.orEmpty()) {
-                    add("ACP")
+                    add(stringResource(R.string.shared_mcp_next_session,"ACP"))
                 }
             }
             val summary = listOfNotNull(
@@ -254,15 +250,33 @@ internal fun SharedMcpContent(
                 else assignedLabels.joinToString(", ")
             ).joinToString(" · ")
 
+            val currentScope=runCatching{manager.activationScope(agyWorkspace,def.remote)}.getOrNull()
+            val active=currentScope?.let{manager.activeTargets(def,it)}.orEmpty()
+            val remembered=currentScope?.let{manager.ownedTargets(def,it)}.orEmpty()
+            val on=active.isNotEmpty()
             DsSettingsRow(
                 title = def.name,
                 subtitle = summary,
-                showChevron = true,
+                icon = DsRoundedIcons.Mcp,
+                trailing={DsSwitch(checked=on,enabled=!busy&&currentScope!=null,onCheckedChange={checked->
+                    val captured=currentScope?:return@DsSwitch
+                    if(checked&&(remembered.isEmpty()||remembered.any{it !in captured.targets})) enableSelection=def
+                    else{
+                        val targets=if(checked)remembered else active
+                        if(targets.isNotEmpty())perform{lastReceipt=manager.setEnabledForScope(def.id,captured,checked,targets)}
+                    }
+                })},
                 onClick = { selectedDefId = def.id }
             )
         }
     }
     SettingsSectionFooter(stringResource(R.string.shared_mcp_scope))
+    enableSelection?.let{definition -> SharedMcpActivationSheet(manager,definition,agyWorkspace,existing=true,
+        onDismiss={enableSelection=null},onComplete={result->
+            enableSelection=null
+            lastReceipt=result
+            scope.launch{try{refresh()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true}}
+        })}
 
     val activeDef = selectedDefId?.let { id -> list.firstOrNull { it.id == id } }
     if (activeDef != null) {
@@ -330,6 +344,30 @@ internal fun SharedMcpContent(
                     )
                 }
 
+                fun setAdvancedTarget(provider:String, enabled:Boolean){
+                    val targetScope=runCatching{manager.activationScope(agyWorkspace,activeDef.remote)}.getOrNull()?:return
+                    val candidates=(targetScope.targets+manager.ownedTargets(activeDef,targetScope)).distinct()
+                    val target=candidates.firstOrNull{it.provider==provider && (provider!="agy"||it.workspace==agyWorkspace)}?:return
+                    perform{lastReceipt=manager.setEnabledForScope(activeDef.id,targetScope,enabled,listOf(target))}
+                }
+                DsSettingsGroup(1){DsSettingsRow(title=stringResource(R.string.shared_mcp_advanced),expanded=showAdvanced,onClick={showAdvanced=!showAdvanced})}
+                DsExpandableContent(expanded=showAdvanced){
+    if (nativeAgy) {
+        SettingsSection(
+            footer = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
+            else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。"
+        ) {
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(false, "AGY 全局"),
+                    DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)
+                ),
+                selected = workspaceScope,
+                onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
+                enabled = !busy
+            )
+        }
+    }
                 val assignmentRows = buildList<@Composable () -> Unit> {
                     AgentKind.entries.forEach { agent ->
                         val state = states[agent] ?: SharedMcpState.UNAVAILABLE
@@ -351,12 +389,12 @@ internal fun SharedMcpContent(
                                         checked = checked,
                                         enabled = rowEnabled,
                                         onCheckedChange = {
-                                            if (action != null) perform { manager.assign(activeDef.id, agent, action, agyWorkspace) }
+                                            if (action != null) setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), action)
                                         }
                                     )
                                 },
                                 onClick = {
-                                    if (action != null) perform { manager.assign(activeDef.id, agent, action, agyWorkspace) }
+                                    if (action != null) setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), action)
                                 }
                             )
                         }
@@ -374,15 +412,16 @@ internal fun SharedMcpContent(
                                     DsSwitch(
                                         checked = acpChecked,
                                         enabled = acpEnabled,
-                                        onCheckedChange = { perform { manager.assignGenericAcp(activeDef.id, !acpChecked) } }
+                                        onCheckedChange = { setAdvancedTarget("acp", !acpChecked) }
                                     )
                                 },
-                                onClick = { perform { manager.assignGenericAcp(activeDef.id, !acpChecked) } }
+                                onClick = { setAdvancedTarget("acp", !acpChecked) }
                             )
                         }
                     }
                 }
                 DsSettingsGroup(assignmentRows.size) { index -> assignmentRows[index]() }
+                }
 
                 val sheetActions = buildList<@Composable () -> Unit> {
                     AgentKind.entries.filter { states[it] == SharedMcpState.MISSING }.forEach { agent ->
@@ -391,7 +430,7 @@ internal fun SharedMcpContent(
                                 title = stringResource(R.string.shared_mcp_clear_pending, agentName(agent)),
                                 icon = DsRoundedIcons.Delete,
                                 enabled = !busy,
-                                onClick = { perform { manager.assign(activeDef.id, agent, false, agyWorkspace) } }
+                                onClick = { setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), false) }
                             )
                         }
                     }
@@ -455,7 +494,7 @@ internal fun SharedMcpContent(
             onDismiss = { draft = null; editing = null },
             sharedNames = null
         ) { saved, done ->
-            val old = editing
+            val old = editing ?: run{done();return@AgentMcpServerEditor}
             val def = SharedMcpDefinition(
                 name = saved.name.trim(),
                 url = if (saved.remote) saved.url.trim() else "",
@@ -469,7 +508,7 @@ internal fun SharedMcpContent(
             )
             perform(onSkipped = done) {
                 try {
-                    if (old == null) manager.add(def) else manager.replace(def.copy(id = old.id))
+                    manager.replace(def.copy(id = old.id,targetScopes=old.targetScopes))
                     draft = null
                     editing = null
                 } finally { done() }

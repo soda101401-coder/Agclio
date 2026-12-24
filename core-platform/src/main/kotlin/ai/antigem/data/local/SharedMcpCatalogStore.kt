@@ -39,6 +39,21 @@ object SharedMcpCatalogStore {
         val result=snapshot.binding.session.call("/api/local/shared-mcp/change",payload,headers=mapOf("x-agclio-persistence-environment" to snapshot.profile));verify(app,snapshot)
         val raw=result.getJSONArray("catalog");Snapshot(SharedMcpCredentials.reveal(raw).toString(),snapshot.binding,snapshot.profile,result.getString("revision"),SharedMcpCredentials.encrypted(raw))
     }}
+    /** Capture exact profile before the UI asks the user to confirm the scope. */
+    fun currentProfile(context:Context):String=AgentPersistentStorage.configuredProfile(context.applicationContext)
+    suspend fun manage(context:Context,snapshot:Snapshot,expectedProfile:String,expectedRuntimeId:String,
+        operation:String,id:String,targets:JSONArray,definition:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){gate.withLock{
+        val app=context.applicationContext
+        fun verifyScope(){verify(app,snapshot);check(snapshot.profile==expectedProfile&&RuntimeEnvironments.current(app).id==expectedRuntimeId&&!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()){ "MCP scope changed; reopen settings" }}
+        verifyScope()
+        val payload=JSONObject().put("revision",snapshot.revision).put("profile",expectedProfile)
+            .put("runtimeId",expectedRuntimeId).put("operation",operation).put("id",id).put("targets",targets)
+        if(definition!=null)payload.put("definition",SharedMcpCredentials.protect(JSONArray().put(definition),snapshot.encrypted).getJSONObject(0))
+        // One Rust transaction can contact several separate native providers. The UI coroutine
+        // remains cancellable, but it never blindly retries an uncertain native operation.
+        snapshot.binding.session.call("/api/local/shared-mcp/manage",payload,1800L,
+            headers=mapOf("x-agclio-persistence-environment" to expectedProfile)).also{verifyScope()}
+    }}
     suspend fun native(context:Context,snapshot:Snapshot,operation:String,id:String,provider:String,runtimeId:String,enabled:Boolean=false,workspace:String?=null,replacement:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
         val app=context.applicationContext;verify(app,snapshot)
         val payload=JSONObject().put("profile",snapshot.profile).put("revision",snapshot.revision).put("operation",operation).put("id",id).put("provider",provider).put("runtimeId",runtimeId).put("enabled",enabled).put("workspace",workspace?:JSONObject.NULL)

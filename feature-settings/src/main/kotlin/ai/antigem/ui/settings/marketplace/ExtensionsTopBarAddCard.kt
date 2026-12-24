@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.ui.settings.rememberSharedMcpActivation
+import ai.antigem.ui.settings.SharedMcpScopePicker
+import ai.antigem.ui.settings.requiresExplicitDeviceTargets
+import ai.antigem.ui.settings.receiptSummary
+import ai.antigem.ui.settings.hasUnconfirmedTargets
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
@@ -85,6 +91,8 @@ internal fun ExternalExtensionAddCard(
     var targetInput by remember { mutableStateOf("") }
     var keyInput by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
+    val activation=if(visible&&addType==0)rememberSharedMcpActivation(mcpManager,true,reset=visible,
+        explicitDevice=requiresExplicitDeviceTargets(targetInput))else null
 
     DsTopBarExpandCard(
         expanded = visible,
@@ -203,9 +211,10 @@ internal fun ExternalExtensionAddCard(
             }
         }
 
+        activation?.let{SharedMcpScopePicker(it,!submitting)}
         val targetTrimmed = targetInput.trim()
         val canSubmit = !submitting && when (addType) {
-            0 -> targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://")
+            0 -> activation?.ready==true && (targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://"))
             2 -> targetTrimmed.isNotEmpty() && selectedAgent != null
             else -> targetTrimmed.isNotEmpty()
         }
@@ -215,6 +224,7 @@ internal fun ExternalExtensionAddCard(
             primaryLabel = stringResource(when {
                 addType == 2 && selectedAgent == AgentKind.CODEX -> R.string.ext_plaza_open_in_codex
                 addType == 2 -> R.string.ext_plaza_plugins_add_source
+                addType == 0 -> R.string.shared_mcp_add_enable
                 else -> R.string.ext_plaza_add_to_library
             }),
             onSecondary = onDismiss,
@@ -225,6 +235,10 @@ internal fun ExternalExtensionAddCard(
                 if (!canSubmit) return@submit
                 when (addType) {
                     0 -> {
+                        val selected=activation?:return@submit
+                        val captured=selected.scope?:return@submit
+                        val targets=selected.selected.toList()
+                        if(targets.isEmpty())return@submit
                         submitting = true
                         scope.launch {
                             try {
@@ -243,8 +257,8 @@ internal fun ExternalExtensionAddCard(
                                     url = targetTrimmed,
                                     headers = headers
                                 )
-                                mcpManager.add(def)
-                                plazaToast(context.getString(R.string.ext_plaza_mcp_added_toast, slug), ok = true)
+                                val result=mcpManager.addAndEnable(def,captured,targets)
+                                plazaToast(result.receiptSummary(context),ok=!result.hasUnconfirmedTargets())
                                 nameInput = ""
                                 targetInput = ""
                                 keyInput = ""

@@ -16,12 +16,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.core.resources.R
-import ai.antigem.data.session.AuthLoginRequest
-import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
@@ -53,7 +50,6 @@ fun RustProviderAuthControlsCard(
     runtimeId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val authStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
     val preflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val refreshing by RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
@@ -149,52 +145,7 @@ fun RustProviderAuthControlsCard(
                         }
                     },
                 )
-                if (effectivePhase == AuthPhase.SIGNED_IN) {
-                    DsButton(
-                        text = "Sign out",
-                        kind = DsButtonKind.OUTLINE,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !probing && !refreshing,
-                        onClick = {
-                            scope.launch {
-                                probing = true
-                                probeError = null
-                                val res = RustBridgeControlStore.logoutAuth(
-                                    AuthLogoutRequest(provider = providerId)
-                                )
-                                res.onSuccess { observedStatus = it }
-                                res.onFailure { err -> probeError = err.message }
-                                probing = false
-                                onAfterSync?.invoke()
-                            }
-                        },
-                    )
-                } else {
-                    DsButton(
-                        text = "Sign in",
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !probing && !refreshing && effectivePhase != AuthPhase.SIGNING_IN,
-                        onClick = {
-                            scope.launch {
-                                probing = true
-                                probeError = null
-                                val res = RustBridgeControlStore.startAuthLogin(
-                                    AuthLoginRequest(provider = providerId)
-                                )
-                                res.onSuccess { updated ->
-                                    observedStatus = updated
-                                    updated.loginUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                        runCatching { uriHandler.openUri(url) }
-                                    }
-                                }
-                                res.onFailure { err -> probeError = err.message }
-                                probing = false
-                                onAfterSync?.invoke()
-                            }
-                        },
-                    )
-                }
+
             }
         }
     }

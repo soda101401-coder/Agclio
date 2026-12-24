@@ -45,6 +45,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(broker:Option<crate::sess
         .route("/api/local/shared-mcp/catalog", get(read).post(write))
         .route("/api/local/shared-mcp/change",post(ops::change))
         .route("/api/local/shared-mcp/native",post(ops::native_assignment))
+        .route("/api/local/shared-mcp/manage",post(ops::manage))
         .with_state(Catalog { path, lock:Arc::new(tokio::sync::Mutex::new(())),broker })
 }
 
@@ -60,7 +61,7 @@ fn revision(bytes: &[u8]) -> String {
 // projected after validation; do not accept invalid catalog data at the host boundary.
 fn valid_transport(item: &Value) -> bool {
     let Some(fields) = item.as_object() else { return false; };
-    if fields.keys().any(|k| !matches!(k.as_str(), "id" | "name" | "url" | "headers" | "command" | "env" | "assignments" | "credential_v1")) {
+    if fields.keys().any(|k| !matches!(k.as_str(), "id" | "name" | "url" | "headers" | "command" | "env" | "assignments" | "credential_v1" | "targetScopes")) {
         return false;
     }
     let url = match fields.get("url") {
@@ -126,7 +127,7 @@ fn validate(value: &Value) -> io::Result<()> {
         {
             return Err(invalid());
         }
-        if item.get("assignments").is_some_and(|a| !a.is_array()) || !valid_transport(item) {
+        if item.get("assignments").is_some_and(|a| !a.is_array()) || !valid_transport(item) || !ops::valid_target_scopes(item) {
             return Err(invalid());
         }
     }

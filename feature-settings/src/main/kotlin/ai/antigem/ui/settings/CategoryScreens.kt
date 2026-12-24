@@ -413,15 +413,9 @@ internal fun ExtensionsMenuScreen(
                     skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)
                 }
             )
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(0, stringResource(R.string.ext_plaza_tab_title)),
-                    DsSegmentOption(1, stringResource(R.string.ext_plaza_installed_tab_title))
-                ),
-                selected = selectedTab,
-                onSelect = { selectedTab = it },
-                style = DsSlidingSelectorStyle.HighContrast
-            )
+            if(selectedTab==1)DsSettingsGroup(1){
+                DsSettingsRow(title=stringResource(R.string.ext_plaza_tab_title),showChevron=true,onClick={selectedTab=0})
+            }
             DsSegmentedContent(
                 selected = selectedTab,
                 indexOf = { it },

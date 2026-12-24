@@ -1,5 +1,10 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.data.agent.extensions.SharedMcpDefinition
+import ai.antigem.ui.settings.SharedMcpActivationSheet
+import ai.antigem.ui.settings.receiptSummary
+import ai.antigem.ui.settings.hasUnconfirmedTargets
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
@@ -36,6 +41,8 @@ import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -110,9 +117,11 @@ internal fun UnifiedExtensionsPlaza(
     val catalogAgent = if (officialDirectory) AgentKind.CLAUDE else pluginAgent
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var activeDetail by remember { mutableStateOf<PlazaItemDetailSpec?>(null) }
+    var pendingMcp by remember(mcpManager,skillsTarget){mutableStateOf<SharedMcpDefinition?>(null)}
 
     var mcpSnapshot by remember { mutableStateOf<SharedMcpSnapshot?>(null) }
     var installedSkillIds by remember(skillsTarget) { mutableStateOf<Set<String>>(emptySet()) }
+    var installedSkillsLoaded by remember(skillsTarget) { mutableStateOf(false) }
     val savedKeyGroups = remember { mutableStateMapOf<String, String>() }
     var openKeyCardId by remember { mutableStateOf<String?>(null) }
     val busyKeys = remember { mutableStateMapOf<String, Boolean>() }
@@ -165,6 +174,7 @@ internal fun UnifiedExtensionsPlaza(
         runCatching { mcpManager.snapshot() }.onSuccess { mcpSnapshot = it }
         AgentSkillsClient.list(null, skillsTarget).onSuccess { res ->
             installedSkillIds = res.skills.map { it.id.lowercase() }.toSet()
+            installedSkillsLoaded=true
         }
     }
 
@@ -310,58 +320,28 @@ internal fun UnifiedExtensionsPlaza(
         mcpSnapshot?.definitions?.map { it.name.lowercase() }?.toSet().orEmpty()
     }
 
-    fun installMcpPreset(preset: McpPlazaPreset, apiKey: String?) {
-        val opKey = "mcp:${preset.id}"
-        if (busyKeys[opKey] == true) return
-        busyKeys[opKey] = true
-        scope.launch {
-            try {
-                if (!apiKey.isNullOrBlank() && preset.sharedKeyGroup.isNotBlank()) {
-                    savedKeyGroups[preset.sharedKeyGroup] = apiKey.trim()
-                }
-                checkPlazaOrigin(context, skillsTarget)
-                val def = McpPlazaCatalog.buildDefinition(preset, apiKey)
-                mcpManager.add(def)
-                onNavigateToInstalled()
-                openKeyCardId = null
-                activeDetail = null
-                plazaToast(context.getString(R.string.ext_plaza_mcp_added_toast, preset.name), ok = true)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-            } finally {
-                busyKeys.remove(opKey)
-            }
-        }
+    fun requestMcpActivation(definition:SharedMcpDefinition){
+        activeDetail=null
+        pendingMcp=definition
     }
-
+    fun installMcpPreset(preset: McpPlazaPreset, apiKey: String?) {
+        if(pendingMcp!=null)return
+        try{
+            checkPlazaOrigin(context,skillsTarget)
+            val definition=McpPlazaCatalog.buildDefinition(preset,apiKey)
+            if(!apiKey.isNullOrBlank()&&preset.sharedKeyGroup.isNotBlank())savedKeyGroups[preset.sharedKeyGroup]=apiKey.trim()
+            requestMcpActivation(definition)
+        }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){plazaToast(context.getString(R.string.ext_plaza_action_failed),ok=false)}
+    }
     fun installRegistryRemote(entry: McpRegistryEntry, urlOverride: String?, headerValues: Map<String, String>) {
-        val opKey = "reg:${entry.id}"
-        if (busyKeys[opKey] == true) return
-        busyKeys[opKey] = true
-        scope.launch {
-            try {
-                val baseRemote = entry.preferredRemote
-                val finalUrl = (urlOverride ?: baseRemote?.url).orEmpty().trim()
-                val remote = baseRemote?.copy(url = finalUrl) ?: McpRegistryRemote("streamable-http", finalUrl)
-                val def = McpPlazaCatalog.buildDefinitionFromRemote(entry.name, remote, headerValues)
-                mcpManager.add(def)
-                onNavigateToInstalled()
-                openKeyCardId = null
-                activeDetail = null
-                plazaToast(
-                    context.getString(R.string.ext_plaza_mcp_added_toast, entry.title.ifBlank { entry.name }),
-                    ok = true
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-            } finally {
-                busyKeys.remove(opKey)
-            }
-        }
+        if(pendingMcp!=null)return
+        try{
+            checkPlazaOrigin(context,skillsTarget)
+            val baseRemote=entry.preferredRemote
+            val finalUrl=(urlOverride?:baseRemote?.url).orEmpty().trim()
+            val remote=baseRemote?.copy(url=finalUrl)?:McpRegistryRemote("streamable-http",finalUrl)
+            requestMcpActivation(McpPlazaCatalog.buildDefinitionFromRemote(entry.name,remote,headerValues))
+        }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){plazaToast(context.getString(R.string.ext_plaza_action_failed),ok=false)}
     }
 
     fun addPluginSource(preset: PluginMarketplaceSourcePreset, target: AgentKind) {
@@ -446,6 +426,14 @@ internal fun UnifiedExtensionsPlaza(
         }
     }
 
+    pendingMcp?.let{definition ->
+        SharedMcpActivationSheet(mcpManager,definition,onDismiss={pendingMcp=null},onComplete={result->
+            pendingMcp=null;openKeyCardId=null;activeDetail=null
+            plazaToast(result.receiptSummary(context),ok=!result.hasUnconfirmedTargets())
+            onNavigateToInstalled()
+            scope.launch{refreshLocalState()}
+        })
+    }
     activeDetail?.let { spec ->
         PlazaItemDetailBottomSheet(
             spec = spec,
@@ -454,11 +442,7 @@ internal fun UnifiedExtensionsPlaza(
         )
     }
 
-    val searchPlaceholder = when (activeType) {
-        PlazaExtensionType.MCP -> stringResource(R.string.ext_plaza_mcp_search_hint)
-        PlazaExtensionType.SKILLS -> stringResource(R.string.ext_plaza_skills_search_hint)
-        PlazaExtensionType.PLUGINS -> stringResource(R.string.ext_plaza_plugins_search_hint)
-    }
+    val searchPlaceholder = stringResource(R.string.shared_mcp_search_extensions)
 
     val triggerLabel = when (activeType) {
         PlazaExtensionType.MCP -> when (mcpSource) {
@@ -497,6 +481,15 @@ internal fun UnifiedExtensionsPlaza(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
+        val installed=mcpSnapshot?.definitions
+        DsSettingsGroup(1){
+            DsSettingsRow(title=stringResource(R.string.ext_plaza_installed_tab_title),
+                subtitle=if(installed!=null&&installedSkillsLoaded)stringResource(R.string.shared_mcp_installed_summary,installed.size,installedSkillIds.size)else null,
+                leading={Row(horizontalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.xs)){
+                    if(installed.isNullOrEmpty()) androidx.compose.material3.Icon(DsRoundedIcons.Mcp,null)
+                    else installed.take(3).forEach{def->PlazaBrandIcon(def.name,"mcp",size=AgclioDesign.iconSizes.lg)}
+                }},showChevron=true,onClick=onNavigateToInstalled)
+        }
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -514,69 +507,6 @@ internal fun UnifiedExtensionsPlaza(
                 }
             }
         )
-
-        PlazaFilterBar(
-            activeType = activeType,
-            onSelectType = { activeType = it },
-            triggerLabel = triggerLabel,
-            hasActiveFilter = activeFilterParts.isNotEmpty(),
-            sourceMenuOpen = sourceMenuOpen,
-            onSourceMenuOpenChange = { sourceMenuOpen = it },
-            mcpSource = mcpSource,
-            onSelectMcpSource = { mcpSource = it },
-            mcpAttr = mcpAttr,
-            onSelectMcpAttr = { mcpAttr = it },
-            mcpCategory = mcpCategory,
-            availableMcpCategories = availableMcpCategories,
-            onSelectMcpCategory = { mcpCategory = it },
-            skillsSource = skillsSource,
-            onSelectSkillsSource = { skillsSource = it },
-            skillsRegion = skillsRegion,
-            onSelectSkillsRegion = { skillsRegion = it },
-            officialDirectory = officialDirectory,
-            pluginAgent = pluginAgent,
-            activePluginAgents = activePluginAgents,
-            onSelectOfficialDirectory = {
-                officialDirectory = true
-                pluginAgentName = null
-            },
-            onSelectPluginAgent = { agent ->
-                officialDirectory = false
-                pluginAgentName = agent?.name
-            },
-        )
-        if (activeFilterParts.isNotEmpty()) {
-            DsGroupedCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.ext_plaza_active_filter, activeFilterParts.joinToString(" · ")),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsButton(
-                        text = stringResource(R.string.ext_plaza_reset_filter),
-                        onClick = {
-                            mcpAttr = McpAttrFilter.ALL
-                            mcpCategory = null
-                            skillsRegion = SkillsRegionFilter.ALL
-                        },
-                        kind = DsButtonKind.TEXT,
-                        size = DsButtonSize.COMPACT
-                    )
-                }
-            }
-        }
 
         val q = query.trim().lowercase()
 
@@ -766,5 +696,68 @@ internal fun UnifiedExtensionsPlaza(
                 onOpenPlugins = onOpenPlugins
             )
         }
+        PlazaFilterBar(
+            activeType = activeType,
+            onSelectType = { activeType = it },
+            triggerLabel = triggerLabel,
+            hasActiveFilter = activeFilterParts.isNotEmpty(),
+            sourceMenuOpen = sourceMenuOpen,
+            onSourceMenuOpenChange = { sourceMenuOpen = it },
+            mcpSource = mcpSource,
+            onSelectMcpSource = { mcpSource = it },
+            mcpAttr = mcpAttr,
+            onSelectMcpAttr = { mcpAttr = it },
+            mcpCategory = mcpCategory,
+            availableMcpCategories = availableMcpCategories,
+            onSelectMcpCategory = { mcpCategory = it },
+            skillsSource = skillsSource,
+            onSelectSkillsSource = { skillsSource = it },
+            skillsRegion = skillsRegion,
+            onSelectSkillsRegion = { skillsRegion = it },
+            officialDirectory = officialDirectory,
+            pluginAgent = pluginAgent,
+            activePluginAgents = activePluginAgents,
+            onSelectOfficialDirectory = {
+                officialDirectory = true
+                pluginAgentName = null
+            },
+            onSelectPluginAgent = { agent ->
+                officialDirectory = false
+                pluginAgentName = agent?.name
+            },
+        )
+        if (activeFilterParts.isNotEmpty()) {
+            DsGroupedCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.ext_plaza_active_filter, activeFilterParts.joinToString(" · ")),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsButton(
+                        text = stringResource(R.string.ext_plaza_reset_filter),
+                        onClick = {
+                            mcpAttr = McpAttrFilter.ALL
+                            mcpCategory = null
+                            skillsRegion = SkillsRegionFilter.ALL
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT
+                    )
+                }
+            }
+        }
+
     }
 }

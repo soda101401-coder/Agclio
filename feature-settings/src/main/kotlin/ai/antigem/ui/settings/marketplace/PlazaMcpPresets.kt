@@ -14,6 +14,13 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,6 +41,7 @@ internal fun PlazaMcpPresets(
     onNavigateToInstalled: () -> Unit
 ) {
     val context = LocalContext.current
+    var expandedGroups by remember(q,mcpCategory){mutableStateOf(emptySet<String>())}
     val matchedMcps = McpPlazaCatalog.allPresets.map { item ->
         when (item.id) {
             "astro-docs" -> item.copy(description = stringResource(R.string.ext_plaza_astro))
@@ -62,11 +70,15 @@ internal fun PlazaMcpPresets(
             mapOf("" to matchedMcps)
         }
         grouped.forEach { (catTitle, presets) ->
+            val expand=catTitle in expandedGroups||q.isNotBlank()||mcpCategory!=null
             if (catTitle.isNotBlank()) {
-                DsSectionHeader(title = catTitle)
+                DsSectionHeader(title=catTitle,trailingAction=if(presets.size>4&&q.isBlank()&&mcpCategory==null){{
+                    DsButton(text=stringResource(if(expand)R.string.shared_mcp_show_less else R.string.shared_mcp_show_all),
+                        kind=DsButtonKind.TEXT,size=DsButtonSize.COMPACT,onClick={expandedGroups=if(expand)expandedGroups-catTitle else expandedGroups+catTitle})
+                }}else null)
             }
             DsGroupedCard(Modifier.fillMaxWidth()) {
-                presets.forEachIndexed { idx, preset ->
+                (if(expand)presets else presets.take(4)).forEachIndexed { idx, preset ->
                     if (idx > 0) DsHairlineDivider()
                     val normalizedUrl = preset.url.trim().trimEnd('/')
                     val installed = normalizedUrl in existingUrls || preset.slug.lowercase() in existingNames

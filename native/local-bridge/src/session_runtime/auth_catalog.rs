@@ -675,6 +675,9 @@ mod tests {
     #[tokio::test]
     async fn http_routes_enforce_profile_isolation_and_lifecycle() {
         let catalog = AuthCatalog::new();
+        catalog.apply_update_for_runtime("team-a", Some("runtime-a"), update_from(json!({
+            "provider": "opencode", "phase": "signedIn", "accountLabel": "Native scoped account"
+        })));
         let app: Router = catalog.routes();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -692,6 +695,8 @@ mod tests {
             }))
             .send().await.unwrap().json().await.unwrap();
         assert_eq!(login_res["success"], true);
+        assert_eq!(login_res["executionMode"], "catalogOnly");
+        assert_eq!(login_res["backendManaged"], false);
         assert_eq!(login_res["profile"], "team-a");
         assert_eq!(login_res["status"]["phase"], "signingIn");
         assert_eq!(login_res["status"]["nativeExt"]["userCode"], "43D3-E418");
@@ -709,6 +714,11 @@ mod tests {
             .json(&json!({ "provider": "opencode" }))
             .send().await.unwrap().json().await.unwrap();
         assert_eq!(logout_res["status"]["phase"], "signedOut");
+        assert_eq!(logout_res["executionMode"], "catalogOnly");
+        assert_eq!(logout_res["backendManaged"], false);
+        let scoped = catalog.get_for_runtime("team-a", ProviderId::Opencode, Some("runtime-a")).unwrap();
+        assert_eq!(scoped.phase, AuthPhase::SignedIn);
+        assert_eq!(scoped.account_label.as_deref(), Some("Native scoped account"));
 
         server.abort();
     }

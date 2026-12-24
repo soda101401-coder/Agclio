@@ -103,7 +103,10 @@ internal fun AgentMcpAddCard(
     onDismiss: () -> Unit,
     sharedNames: List<String>? = null,
     subtitle: String? = null,
-    onSave: (McpDraft, () -> Unit) -> Unit
+    sharedManager: ai.antigem.data.agent.extensions.SharedMcpManager? = null,
+    sharedWorkspace: String? = null,
+    onSaveShared: ((McpDraft, SharedMcpActivation, () -> Unit) -> Unit)? = null,
+    onSave: ((McpDraft, () -> Unit) -> Unit)? = null
 ) {
     var d by remember(expanded, initial) { mutableStateOf(initial) }
     var saving by remember(expanded, initial) { mutableStateOf(false) }
@@ -123,6 +126,8 @@ internal fun AgentMcpAddCard(
         add(DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command)))
         if (sharedNames != null) add(DsSegmentOption(McpInput.JSON, "JSON"))
     }
+    val activation=if(sharedManager!=null&&expanded)rememberSharedMcpActivation(sharedManager,mode!=McpInput.LOCAL,sharedWorkspace,initial,
+        explicitDevice=requiresExplicitDeviceTargets(candidate?.url.orEmpty()))else null
     DsTopBarExpandCard(
         expanded = expanded,
         title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
@@ -147,17 +152,20 @@ internal fun AgentMcpAddCard(
             saving = saving,
             serverHint = serverHint
         )
+        activation?.let { SharedMcpScopePicker(it,!saving) }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.claude_providers_page_save),
+            primaryLabel = stringResource(if(sharedManager==null)R.string.claude_providers_page_save else R.string.shared_mcp_add_enable),
             secondaryEnabled = !saving,
-            primaryEnabled = candidate != null && !saving,
+            primaryEnabled = candidate != null && !saving && (sharedManager==null || activation?.ready==true),
             primaryLoading = saving,
             onSecondary = { if (!saving) onDismiss() },
             onPrimary = {
                 if (candidate != null && !saving) {
                     saving = true
-                    onSave(candidate) { saving = false }
+                    if(activation!=null&&activation.ready&&onSaveShared!=null)onSaveShared(candidate,activation){saving=false}
+                    else if(sharedManager==null&&onSave!=null)onSave(candidate){saving=false}
+                    else saving=false
                 }
             }
         )

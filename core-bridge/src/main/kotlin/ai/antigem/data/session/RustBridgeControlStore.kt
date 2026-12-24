@@ -256,19 +256,8 @@ object RustBridgeControlStore {
         return result
     }
 
-    suspend fun startAuthLogin(request: AuthLoginRequest): Result<ProviderAuthStatus> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return client.startAuthLogin(request).onSuccess { status ->
-            updateSingleAuth(status)
-        }
-    }
-
-    suspend fun logoutAuth(request: AuthLogoutRequest): Result<ProviderAuthStatus> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return client.logoutAuth(request).onSuccess { status ->
-            updateSingleAuth(status)
-        }
-    }
+    // Native login/logout remain provider-specific. The catalog-only V2 API is
+    // not an executable account operation and must not be exposed as one here.
 
     // ---- AGY Global Config (/api/v2/agy/config) ----
 
