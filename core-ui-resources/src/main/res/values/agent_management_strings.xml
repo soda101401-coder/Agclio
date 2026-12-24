@@ -8,4 +8,16 @@
     <string name="agent_management_local_runtime">Local environment</string>
     <string name="agent_management_runtime_details">Environment details</string>
     <string name="agent_management_state_unknown">State not confirmed</string>
+    <string name="agent_management_native_extensions">Native extensions</string>
+    <string name="agent_management_global_planning">Default planning mode</string>
+    <string name="agent_management_global_planning_detail">Applies to native Hub defaults; individual conversations retain their own mode.</string>
+    <string name="agent_management_cli_default">CLI default</string>
+    <string name="agent_management_quota_title">Usage &amp; quotas</string>
+    <string name="agent_management_quota_balance">Balance</string>
+    <string name="agent_management_quota_days">%1$d day window</string>
+    <string name="agent_management_quota_hours">%1$d hour window</string>
+    <string name="agent_management_quota_minutes">%1$d minute window</string>
+    <string name="agent_management_quota_resets">Resets in %1$s</string>
+    <string name="agent_management_quota_remaining">%1$d%% left</string>
+    <string name="agent_management_quota_used">%1$d%% used</string>
 </resources>

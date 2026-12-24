@@ -99,6 +99,18 @@ fun AgentsSettingsPage(
         config.mode.name == "MANUAL" && host.isNotBlank() && !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
     } == true
     val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
+    val authStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val preflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    LaunchedEffect(runtimeReady, rustHostStatus, bridgeScope) {
+        if (runtimeReady && (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+                rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running)) {
+            ai.antigem.data.session.RustBridgeControlStore.refreshAll()
+        }
+    }
+    val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
+    val signingInLabel = stringResource(R.string.agclio_acp_dialog_checking)
+    val signedOutLabel = stringResource(R.string.settings_signed_out)
 
     val builtInRows = listOf(
         Triple(AgentKind.AGY, SettingsSection.ANTIGRAVITY, "Antigravity"),
@@ -129,9 +141,21 @@ fun AgentsSettingsPage(
                 val modeSubtitle = if (actual && AcpPreferences.builtIn(kind) != null) {
                     if (acpPreferences.selection(kind) == "acp") "ACP" else nativeLabel
                 } else null
+                val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
+                val auth = authStatuses[provider]
+                val phase = auth?.phase?.takeUnless { it == ai.antigem.data.session.AuthPhase.UNKNOWN }
+                    ?: preflight?.providers?.firstOrNull { it.provider.equals(provider.wire, ignoreCase = true) }?.authPhase
+                val account = if (!actual) null else when (phase) {
+                    ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
+                    ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
+                    ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
+                    ai.antigem.data.session.AuthPhase.ERROR, ai.antigem.data.session.AuthPhase.EXPIRED ->
+                        stringResource(R.string.agy_cloud_ui_not_ready)
+                    else -> null
+                }
                 DsSettingsRow(
                     title = title,
-                    subtitle = modeSubtitle,
+                    subtitle = listOfNotNull(modeSubtitle, account).joinToString(" · ").ifBlank { null },
                     leading = {
                         AgentBrandLogo(
                             agent = kind,

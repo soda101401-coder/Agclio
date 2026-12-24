@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentedContent
 
@@ -202,16 +201,11 @@ internal fun linuxExecutorShortLabel(choice: LinuxExecutorPreference): String = 
     LinuxExecutorPreference.ROOT -> "Root"
 }
 
-/**
- * Reusable Linux executor selector supporting both:
- * - [compact] = true: single-card sliding selector embedded directly on the L1 Runtime screen (2-tap switch)
- * - [compact] = false: full 4-row radio group inside [IndependentLinuxDetail]
- */
+/** Executor changes belong to the selected distribution's own detail page. */
 @Composable
-internal fun LinuxExecutorQuickSection(
+internal fun LinuxExecutorSection(
     selected: LinuxTerminalRuntime,
     cardBg: Color,
-    compact: Boolean = false,
     busy: Boolean = false,
     refreshKey: Int = 0,
     onStateChanged: (LinuxExecutorPreference, LinuxExecPolicy?, Boolean) -> Unit = { _, _, _ -> },
@@ -305,45 +299,8 @@ internal fun LinuxExecutorQuickSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-    DsSectionHeader(
-        if (compact) "${stringResource(R.string.linux_executor_title)} · ${selected.title}"
-        else stringResource(R.string.linux_executor_title)
-    )
-    if (compact) {
-        val options = LinuxExecutorPreference.entries.map { choice ->
-            DsSegmentOption(choice, linuxExecutorShortLabel(choice))
-        }
-        val statusText = when {
-            preference == LinuxExecutorPreference.AUTO && openPolicy != null ->
-                stringResource(
-                    R.string.linux_executor_auto_resolved,
-                    when (openPolicy) {
-                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
-                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
-                        LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
-                        else -> "Crest"
-                    }
-                )
-            preference == LinuxExecutorPreference.AUTO -> stringResource(R.string.linux_executor_auto_description)
-            preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
-            preference == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
-            else -> stringResource(R.string.linux_executor_explicit_description)
-        }
-        DsGroupedCard(containerColor = cardBg) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                DsOptionRow(
-                    title = stringResource(R.string.linux_executor_title),
-                    subtitle = statusText,
-                    options = options,
-                    selected = preference,
-                    onSelect = { requestSwitch(it) },
-                    enabled = !busy && !savingExecutor
-                )
-            }
-        }
-    } else {
+        DsSectionHeader(stringResource(R.string.linux_executor_title))
         val choiceOptions = LinuxExecutorPreference.entries.map { choice ->
-            val packaged = LinuxEnvironmentManager.canExecute(context, choice)
             val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
             val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
             val title = when (choice) {
@@ -401,7 +358,6 @@ internal fun LinuxExecutorQuickSection(
                 )
             }
         }
-    }
     }
     if (savingExecutor || checkingPolicy) {
         val label = when {
@@ -669,10 +625,9 @@ private fun IndependentLinuxDetail(
                     },
                 )
             }
-            LinuxExecutorQuickSection(
+            LinuxExecutorSection(
                 selected = selected,
                 cardBg = cardBg,
-                compact = false,
                 busy = busy,
                 refreshKey = refresh,
                 onStateChanged = { pref, policy, saving ->

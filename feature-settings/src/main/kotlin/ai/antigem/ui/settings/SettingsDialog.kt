@@ -103,8 +103,7 @@ enum class SettingsSection(
     ANTIGRAVITY("Antigravity", "Account & CLI, MCP servers, skills & plugins, commands & permissions", R.string.settings_section_antigravity_title, R.string.settings_section_antigravity_subtitle),
     AGY_CLI("Account & CLI", "Google sign-in, agy version and install, on this device or the server", R.string.settings_section_agy_cli_title, R.string.settings_section_agy_cli_subtitle),
     AGY_CLI_SETTINGS("CLI Settings", "Edit native antigravity-cli settings.json and per-tool options", R.string.settings_section_agy_cli_settings_title, R.string.settings_section_agy_cli_settings_subtitle),
-    AGY_HOOKS_RULES("Hooks & Rules", "Manage hooks.json, rules, skills manifests and native plugins", R.string.settings_section_agy_hooks_rules_title, R.string.settings_section_agy_hooks_rules_subtitle),
-    AGY_AGENTS("Agent Definitions", "View and edit custom subagent definitions", R.string.settings_section_agy_agents_title, R.string.settings_section_agy_agents_subtitle),
+    AGY_HOOKS_RULES("Native extensions", "Native customizations, plugins and Agent definitions", R.string.agent_management_native_extensions, R.string.settings_section_agy_hooks_rules_subtitle),
     CLAUDE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
     /** One Claude Code page (which one: the dialog's claudePage). */
     CLAUDE_PAGE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
@@ -120,9 +119,7 @@ enum class SettingsSection(
     DSH_ACCOUNT_SERVER("Engine & connection", "Configure the DSH engine for sign-in", R.string.agclio_settings_dsh_page_server, R.string.settings_section_dsh_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agent Management", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    UNIFIED_PROVIDERS("Unified Providers", "Schema-driven settings for all CLI runtimes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENT_TEAM("Agent Team", "Manage team roles, sync status, and standalone Markdown job descriptions", R.string.settings_section_agent_team_title, R.string.settings_section_agent_team_subtitle),
-    APP_RUNTIME_STRATEGY("App runtime strategy", "Manage local agent startup and idle retention", R.string.settings_app_runtime_strategy, R.string.settings_app_runtime_strategy_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory", "Built-in Memory MCP, native agent memory, knowledge distribution & shared memories", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Preserved legacy chats", "View, edit or remove preserved legacy chat copies (separate from native sessions)", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
@@ -136,7 +133,8 @@ enum class SettingsSection(
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
         AGY_CLI, COMMANDS, AGY_CLI_SETTINGS -> ANTIGRAVITY
-        MCP, SKILLS_PLUGINS, AGY_HOOKS_RULES, AGY_AGENTS -> ANTIGRAVITY
+        MCP, SKILLS_PLUGINS, AGY_HOOKS_RULES -> ANTIGRAVITY
+        ANTIGRAVITY, CLAUDE, CODEX, OPENCODE, DSH, PASEO -> AGENTS
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
@@ -219,8 +217,15 @@ fun SettingsDialog(
         initialClaudePage != null && claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents -> SettingsSection.CLAUDE_PAGE
         else -> SettingsSection.MAIN
     }
-    var currentSection by rememberSaveable { mutableStateOf(entrySection) }
-    var shortcutSources by rememberSaveable { mutableStateOf(emptyList<SettingsSection>()) }
+    // Retired routes are not restored as hidden settings pages after an app upgrade.
+    val sectionState = androidx.compose.runtime.key("settings-owner-tree-v3") {
+        rememberSaveable { mutableStateOf(entrySection) }
+    }
+    val shortcutState = androidx.compose.runtime.key("settings-owner-shortcuts-v3") {
+        rememberSaveable { mutableStateOf(emptyList<SettingsSection>()) }
+    }
+    var currentSection by sectionState
+    var shortcutSources by shortcutState
     var runtimeBackRequest by remember { mutableStateOf(0) }
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
@@ -281,7 +286,13 @@ fun SettingsDialog(
     }
     fun openShortcut(source: SettingsSection, target: SettingsSection) {
         if (!isActive || currentSection != source) return
-        shortcutSources = shortcutSources + source
+        val targetIndex = sectionStack.indexOf(target)
+        if (targetIndex >= 0) {
+            val previousAncestors = sectionStack.take(targetIndex).toSet()
+            shortcutSources = shortcutSources.filter { it in previousAncestors }
+        } else if (target.parent != source) {
+            shortcutSources = shortcutSources + source
+        }
         currentSection = target
     }
     fun navigateBackFrom(section: SettingsSection) {
@@ -351,14 +362,13 @@ fun SettingsDialog(
                                 R.string.token_stats_all_engines
                         }
                     )
-                    section == SettingsSection.UNIFIED_PROVIDERS -> section.title
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
                     section == SettingsSection.GITHUB
                 val brandAgent = when (section) {
                     SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
-                    SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES, SettingsSection.AGY_AGENTS,
+                    SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES,
                     SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
                         ai.antigem.domain.model.AgentKind.AGY
                     SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
@@ -490,10 +500,11 @@ fun SettingsDialog(
                         SettingsSection.SKILLS_PLUGINS -> SkillsAndPluginsSettingsScreen(
                             pluginsManager = pluginsManager,
                             cardBg = cardBg,
-                            cardBorder = cardBorder
+                            cardBorder = cardBorder,
+                            useNativeSettings = agySettingsUseAcp
                         )
 
-                        SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES, SettingsSection.AGY_AGENTS ->
+                        SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES ->
                             if (providerReady(ai.antigem.domain.model.AgentKind.AGY)) {
                                 when (section) {
                                     SettingsSection.AGY_CLI_SETTINGS -> AgyNativeConfigScreen(
@@ -501,8 +512,7 @@ fun SettingsDialog(
                                         showAcpControls = usesNativeAgySettings(),
                                         targetRuntimeId = agyConfigRuntimeId,
                                     )
-                                    SettingsSection.AGY_HOOKS_RULES -> AgyNativeExtensionsScreen(initialTab = 0)
-                                    else -> AgyNativeExtensionsScreen(initialTab = 2)
+                                    else -> AgyNativeExtensionsScreen()
                                 }
                             } else ai.antigem.ui.agents.AgentManagementLink(
                                 onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
@@ -553,123 +563,10 @@ fun SettingsDialog(
                             paseo = paseo
                         )
 
-                        SettingsSection.UNIFIED_PROVIDERS -> if (agentRuntimeReady) ai.antigem.ui.unified.UnifiedProviderSettingsScreen(
-                            onOpenLegacyProviderPage = { provider ->
-                                val target = when (provider) {
-                                    ai.antigem.data.session.ProviderId.CLAUDE -> SettingsSection.CLAUDE
-                                    ai.antigem.data.session.ProviderId.CODEX -> SettingsSection.CODEX
-                                    ai.antigem.data.session.ProviderId.OPENCODE -> SettingsSection.OPENCODE
-                                    ai.antigem.data.session.ProviderId.DSH -> SettingsSection.DSH
-                                    ai.antigem.data.session.ProviderId.AGY -> SettingsSection.ANTIGRAVITY
-                                    ai.antigem.data.session.ProviderId.PASEO -> SettingsSection.PASEO
-                                    ai.antigem.data.session.ProviderId.ACP -> SettingsSection.AGENTS
-                                }
-                                openShortcut(section, target)
-                            },
-                            onOpenCapabilityAction = { provider, category ->
-                                when (category) {
-                                    ai.antigem.ui.unified.UnifiedActionCategory.MCP -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
-                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
-                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.CODEX -> {
-                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.MCP
-                                            openShortcut(section, SettingsSection.CODEX_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
-                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP
-                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.DSH -> {
-                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
-                                            openShortcut(section, SettingsSection.DSH_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.MCP)
-                                        ai.antigem.data.session.ProviderId.PASEO -> openShortcut(section, SettingsSection.PASEO)
-                                        ai.antigem.data.session.ProviderId.ACP -> openShortcut(section, SettingsSection.EXTENSIONS)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.HOOKS -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
-                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.HOOKS
-                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.CODEX -> {
-                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.HOOKS
-                                            openShortcut(section, SettingsSection.CODEX_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.AGY_HOOKS_RULES)
-                                        else -> openShortcut(section, SettingsSection.EXTENSIONS)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.RULES -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.CODEX -> {
-                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.RULES
-                                            openShortcut(section, SettingsSection.CODEX_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
-                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS
-                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.AGY -> openShortcut(section, SettingsSection.AGY_HOOKS_RULES)
-                                        else -> openShortcut(section, SettingsSection.COMMANDS)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.MEMORY -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
-                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
-                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.CODEX -> {
-                                            codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
-                                            openShortcut(section, SettingsSection.CODEX_PAGE)
-                                        }
-                                        else -> openShortcut(section, SettingsSection.AGENT_MEMORY)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.INSTRUCTIONS -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
-                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.INSTRUCTIONS
-                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.DSH -> {
-                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.INSTRUCTIONS
-                                            openShortcut(section, SettingsSection.DSH_PAGE)
-                                        }
-                                        else -> openShortcut(section, SettingsSection.GLOBAL_CONTEXT)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.SCHEDULES -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.DSH -> {
-                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.SCHEDULES
-                                            openShortcut(section, SettingsSection.DSH_PAGE)
-                                        }
-                                        else -> openShortcut(section, SettingsSection.LOCAL_AUTOMATIONS)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.CUSTOM_PROVIDERS -> when (provider) {
-                                        ai.antigem.data.session.ProviderId.CLAUDE -> {
-                                            claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.PROVIDERS
-                                            openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.OPENCODE -> {
-                                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
-                                            openShortcut(section, SettingsSection.OPENCODE_PAGE)
-                                        }
-                                        ai.antigem.data.session.ProviderId.DSH -> {
-                                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MODELS
-                                            openShortcut(section, SettingsSection.DSH_PAGE)
-                                        }
-                                        else -> openShortcut(section, SettingsSection.AGENTS)
-                                    }
-                                    ai.antigem.ui.unified.UnifiedActionCategory.WEB_CONSOLE -> openShortcut(section, SettingsSection.WEB_PREVIEW)
-                                }
-                            },
-                        ) else ai.antigem.ui.agents.AgentManagementLink(
-                            onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
-                            onOpenRuntime = { openShortcut(section, SettingsSection.SERVERS) }
-                        )
-
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(
                             teamModelCatalog = teamModelCatalog,
                         )
 
-                        SettingsSection.APP_RUNTIME_STRATEGY -> AppRuntimeStrategySettings()
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({

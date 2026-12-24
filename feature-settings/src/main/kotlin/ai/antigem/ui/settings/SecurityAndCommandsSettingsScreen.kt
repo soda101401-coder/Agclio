@@ -101,6 +101,7 @@ internal fun CommandsSettingsScreen(
         isProjectsLoading = isProjectsLoading,
         cardBg = cardBg,
         cardBorder = cardBorder,
+        onSetGlobalPlanningMode = { mode, done -> securityManager.updateGlobalPlanningMode(mode, done) },
         onSetGlobalArtifactReviewMode = { securityManager.updateGlobalArtifactReviewMode(it) },
         onSetGlobalSecurityPreset = { presetId -> securityManager.applySecurityPreset(null, presetId) },
         onSetGlobalCustomTerminalPolicy = { securityManager.updateGlobalCustomTerminalPolicy(it) },
@@ -291,6 +292,7 @@ private fun CommandsSubScreen(
     isProjectsLoading: Boolean,
     cardBg: Color,
     cardBorder: BorderStroke?,
+    onSetGlobalPlanningMode: (String, (Boolean) -> Unit) -> Unit,
     onSetGlobalArtifactReviewMode: (String) -> Unit,
     onSetGlobalSecurityPreset: (presetId: String) -> Unit,
     onSetGlobalCustomTerminalPolicy: (String) -> Unit,
@@ -411,6 +413,26 @@ private fun CommandsSubScreen(
             DsSectionHeader(title = "执行与审阅")
 
             DsGroupedCard(containerColor = cardBg) {
+                var savingPlanningMode by remember(hubUrl) { mutableStateOf(false) }
+                val observedPlanningMode = globalSecuritySettings.planningMode
+                DsOptionRow(
+                    title = stringResource(R.string.agent_management_global_planning),
+                    subtitle = stringResource(R.string.agent_management_global_planning_detail),
+                    options = listOf(
+                        DsSegmentOption("PLANNING_MODE_UNSPECIFIED", stringResource(R.string.agent_management_cli_default)),
+                        DsSegmentOption("PLANNING_MODE_ON", stringResource(R.string.chat_plan_mode_label)),
+                        DsSegmentOption("PLANNING_MODE_OFF", stringResource(R.string.settings_off))
+                    ),
+                    selected = observedPlanningMode,
+                    enabled = !savingPlanningMode,
+                    onSelect = { mode ->
+                        if (mode != observedPlanningMode && !savingPlanningMode) {
+                            savingPlanningMode = true
+                            onSetGlobalPlanningMode(mode) { savingPlanningMode = false }
+                        }
+                    }
+                )
+                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                 DsOptionRow(
                     title = stringResource(R.string.settings_dialog_artifact_review_policy),
                     subtitle = when (activeArtifactReview) {

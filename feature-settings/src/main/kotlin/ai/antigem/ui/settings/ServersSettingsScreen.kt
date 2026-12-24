@@ -415,14 +415,6 @@ internal fun ServersSubScreen(
         }
         }
         if (!remote) {
-            if (activeLocalDistro != null && activeLocalDistro in installedDistros) {
-                LinuxExecutorQuickSection(
-                    selected = activeLocalDistro,
-                    cardBg = cardBg,
-                    compact = true,
-                    busy = applying
-                )
-            }
             IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal,
                 selectedDistro = activeLocalDistro, selectionEnabled = !applying,
                 onSelect = { distro -> selectPhone(); phoneLinux = distro })
@@ -433,6 +425,7 @@ internal fun ServersSubScreen(
         val servicePages = buildList {
             if (!remote) {
                 add(RuntimePage.CONNECTION)
+                add(RuntimePage.STRATEGY)
                 if (devDebug) add(RuntimePage.HOST_TASKS)
                 if (phoneLinux == null && devDebug) add(RuntimePage.PATHS)
             } else {
@@ -675,6 +668,7 @@ internal fun ServersSubScreen(
         ) {
             when (page) {
                 RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
+                RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
                 RuntimePage.CONNECTION -> {
                     if (!remote) {
                         Unit // Local Rust host has its own read-only configuration page above.

@@ -211,7 +211,7 @@ internal fun AgyCliSettingsRoute(
 
 /**
  * The main settings page: grouped rows with concise self-explanatory subtitles.
- * Antigravity and Claude Code are one row each that open their own page.
+ * Agent Management opens the one provider directory; native details remain linked there.
  */
 @Composable
 private fun MainSettingsMenu(
@@ -241,43 +241,6 @@ private fun MainSettingsMenu(
         valueColor = valueColor,
         glyphTone = glyphTone
     ) { onNavigate(section) }
-
-    val agentRowTint = MaterialTheme.colorScheme.primary
-    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
-    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val rustPreflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
-    LaunchedEffect(rustHostStatus, AuthPreferences.currentRemoteMode, AuthPreferences.currentBridgeHttpUrl) {
-        if (AuthPreferences.isRemoteEndpoint() || rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running) {
-            ai.antigem.data.session.RustBridgeControlStore.refreshAll()
-        }
-    }
-    val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
-    val signingInLabel = stringResource(R.string.agclio_acp_dialog_checking)
-    val errorColor = MaterialTheme.colorScheme.error
-    fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
-        val providerId = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
-        val rustAuth = rustAuthStatuses[providerId]
-        val preflightProvider = rustPreflight?.providers?.firstOrNull { it.provider.equals(providerId.wire, ignoreCase = true) }
-        val phase = rustAuth?.phase?.takeUnless { it == ai.antigem.data.session.AuthPhase.UNKNOWN }
-            ?: preflightProvider?.authPhase
-        val (valueText, valueTint) = when (phase) {
-            ai.antigem.data.session.AuthPhase.SIGNED_IN ->
-                (rustAuth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel) to QuotaGreen
-            ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel to null
-            ai.antigem.data.session.AuthPhase.EXPIRED,
-            ai.antigem.data.session.AuthPhase.ERROR -> "!" to errorColor
-            else -> null to null
-        }
-        return SettingsRowItem(
-            icon = DsIconKind.Agent.vector,
-            tint = agentRowTint,
-            title = resources.getString(section.titleRes),
-            value = valueText,
-            valueColor = valueTint,
-            glyphTone = SettingsGlyphTone.CONNECTION,
-            leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
-        ) { onNavigate(section) }
-    }
 
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) {
@@ -329,14 +292,9 @@ private fun MainSettingsMenu(
 
     val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
-    var fallbackPaseoEnabled by remember(context) { mutableStateOf(false) }
-    LaunchedEffect(context, paseo) {
-        if (paseo == null) {
-            val stamp=ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
-            runCatching { ai.antigem.data.agent.paseo.readNativePaseoConfig(context,ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(),stamp) }.onSuccess{if(ai.antigem.data.local.RustPublicServices.sharedBridgeScope()==stamp)fallbackPaseoEnabled=it.enabled}
-        } else paseo.refreshIfInUse()
-    }
-    val paseoEnabled = paseoConfigState?.value?.enabled ?: fallbackPaseoEnabled
+    val paseoKnown = paseo?.observedConfigScope?.collectAsStateWithLifecycle()?.value ==
+        ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
+    val paseoEnabled = paseoKnown && paseoConfigState?.value?.enabled == true
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsStateWithLifecycle()
     LaunchedEffect(context) { ai.antigem.data.preferences.WebPreviewPrefs.ensureInit(context) }
     val webPreviewSettings by ai.antigem.data.preferences.WebPreviewPrefs.settings.collectAsStateWithLifecycle()
@@ -369,44 +327,13 @@ private fun MainSettingsMenu(
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
 
-    // Only show currently enabled agents in main menu; all agents & ACP toggles live unified inside SettingsSection.AGENTS
-    val builtInAgentPairs = listOf(
-        ai.antigem.domain.model.AgentKind.AGY to SettingsSection.ANTIGRAVITY,
-        ai.antigem.domain.model.AgentKind.CLAUDE to SettingsSection.CLAUDE,
-        ai.antigem.domain.model.AgentKind.CODEX to SettingsSection.CODEX,
-        ai.antigem.domain.model.AgentKind.OPENCODE to SettingsSection.OPENCODE,
-        ai.antigem.domain.model.AgentKind.DSH to SettingsSection.DSH
-    )
     val activeAgentRows = buildList {
-        builtInAgentPairs.forEach { (kind, section) ->
-            if (kind in enabledAgents) add(agentRow(kind, section))
-        }
-        if (paseoEnabled) {
-            add(
-                SettingsRowItem(
-                    icon = DsRoundedIcons.Hub,
-                    tint = c.info,
-                    title = "Paseo",
-                    glyphTone = SettingsGlyphTone.CONNECTION,
-                    leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
-                ) { onNavigate(SettingsSection.PASEO) }
-            )
-        }
         val manageSummary = buildList {
             add(resources.getString(R.string.settings_active_count, enabledAgents.size + if (paseoEnabled) 1 else 0))
             if (acpProviders.isNotEmpty()) {
                 add(resources.getQuantityString(R.plurals.agclio_settings_acp_provider_count, acpProviders.size, acpProviders.size))
             }
         }.joinToString(" · ")
-        add(
-            SettingsRowItem(
-                DsRoundedIcons.Settings,
-                MaterialTheme.colorScheme.primary,
-                SettingsSection.UNIFIED_PROVIDERS.title,
-                "All 7 CLIs · Schema UI",
-                glyphTone = SettingsGlyphTone.CONNECTION
-            ) { onNavigate(SettingsSection.UNIFIED_PROVIDERS) }
-        )
         add(
             SettingsRowItem(
                 DsRoundedIcons.Hub,
@@ -463,7 +390,7 @@ private fun MainSettingsMenu(
                     valueColor = if (renderEnabledCount > 0) QuotaGreen else null
                 )
             ),
-            // 2. Agents: active agents + unified Agent & ACP management hub
+            // 2. Agent management and team settings
             activeAgentRows,
             // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
@@ -491,7 +418,6 @@ private fun MainSettingsMenu(
             // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub
             listOfNotNull(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel),
-                row(SettingsSection.APP_RUNTIME_STRATEGY, DsIconKind.Runtime.vector, c.accentAlt, SettingsGlyphTone.SYSTEM),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,
@@ -654,11 +580,6 @@ internal fun AntigravitySettingsMenu(
                     SettingsRowItem(DsRoundedIcons.Code, c.accentTeal, stringResource(SettingsSection.AGY_HOOKS_RULES.titleRes),
                         glyphTone = SettingsGlyphTone.SYSTEM
                     ) { onNavigate(SettingsSection.AGY_HOOKS_RULES) }
-                } else null,
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !nativeSettings) {
-                    SettingsRowItem(DsRoundedIcons.Account, c.accentAlt, stringResource(SettingsSection.AGY_AGENTS.titleRes),
-                        glyphTone = SettingsGlyphTone.SETTINGS
-                    ) { onNavigate(SettingsSection.AGY_AGENTS) }
                 } else null,
             )
         ),

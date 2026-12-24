@@ -6,7 +6,6 @@ import ai.antigem.domain.AppRuntimeStrategy
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsSubPage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -27,20 +26,18 @@ internal fun AppRuntimeStrategySettings() {
         }
     )
     val protected = stringResource(R.string.settings_app_runtime_strategy_protected)
-    DsSettingsSubPage {
-        SettingsSection(footer = "$detail\n\n$protected") {
-            DsSettingsGroup(count = 1) {
-                DsOptionRow(
-                    title = stringResource(R.string.settings_app_runtime_strategy),
-                    options = listOf(
-                        AppRuntimeStrategy.MEMORY to stringResource(R.string.settings_app_runtime_strategy_memory),
-                        AppRuntimeStrategy.BALANCED to stringResource(R.string.settings_app_runtime_strategy_balanced),
-                        AppRuntimeStrategy.FAST to stringResource(R.string.settings_app_runtime_strategy_fast),
-                    ).map { (v, l) -> DsSegmentOption(v, l) },
-                    selected = selected,
-                    onSelect = { AppRuntimeStrategyPreferences.setStrategy(context, it) },
-                )
-            }
+    SettingsSection(footer = "$detail\n\n$protected") {
+        DsSettingsGroup(count = 1) {
+            DsOptionRow(
+                title = stringResource(R.string.settings_app_runtime_strategy),
+                options = listOf(
+                    AppRuntimeStrategy.MEMORY to stringResource(R.string.settings_app_runtime_strategy_memory),
+                    AppRuntimeStrategy.BALANCED to stringResource(R.string.settings_app_runtime_strategy_balanced),
+                    AppRuntimeStrategy.FAST to stringResource(R.string.settings_app_runtime_strategy_fast),
+                ).map { (v, l) -> DsSegmentOption(v, l) },
+                selected = selected,
+                onSelect = { AppRuntimeStrategyPreferences.setStrategy(context, it) },
+            )
         }
     }
 }

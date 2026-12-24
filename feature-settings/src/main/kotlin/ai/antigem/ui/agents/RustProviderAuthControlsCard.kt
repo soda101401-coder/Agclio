@@ -38,6 +38,14 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlin.math.roundToInt
 
 /**
  * Thin Kotlin settings card backed exclusively by [RustBridgeControlStore].
@@ -145,6 +153,108 @@ fun RustProviderAuthControlsCard(
                 },
                 size=DsButtonSize.COMPACT,
             )
+        }
+    }
+    // Codex has a native Usage page and Claude has its native Plan Usage on this
+    // account page. Neither gets a second quota display. Other providers retain
+    // actual observations from the retired dashboard, without a second owner.
+    status?.takeUnless { kind == AgentKind.CODEX || kind == AgentKind.CLAUDE }?.let { observed ->
+        val quotaStatus = if (kind == AgentKind.DSH) observed.copy(balance = null) else observed
+        if (quotaStatus.quotas.isNotEmpty() || formatProviderBalance(quotaStatus.balance) != null)
+            ProviderQuotaCard(quotaStatus)
+    }
+}
+
+private fun formatProviderBalance(balance: kotlinx.serialization.json.JsonElement?): String? = when (balance) {
+    null, is JsonNull -> null
+    is JsonPrimitive -> balance.contentOrNull?.takeIf { it.isNotBlank() }
+    is JsonObject -> {
+        val amount = (balance["formatted"] ?: balance["display"] ?: balance["amount"] ?: balance["balance"])
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val currency = (balance["currency"] as? JsonPrimitive)?.contentOrNull
+        when {
+            !amount.isNullOrBlank() && !currency.isNullOrBlank() && !amount.contains(currency, ignoreCase = true) -> "$amount $currency"
+            !amount.isNullOrBlank() -> amount
+            else -> null
+        }
+    }
+    else -> null
+}
+
+@Composable
+private fun formatQuotaWindowSubtitle(windowDurationMins: Long?, resetsAtMs: Long?): String? {
+    val parts = buildList {
+        windowDurationMins?.takeIf { it > 0L }?.let { mins ->
+            val label = when {
+                mins % (60L * 24L) == 0L -> stringResource(R.string.agent_management_quota_days, mins / (60L * 24L))
+                mins % 60L == 0L -> stringResource(R.string.agent_management_quota_hours, mins / 60L)
+                else -> stringResource(R.string.agent_management_quota_minutes, mins)
+            }
+            add(label)
+        }
+        resetsAtMs?.takeIf { it > 0L }?.let { resetAt ->
+            val diffMs = resetAt - System.currentTimeMillis()
+            if (diffMs > 0L) {
+                val totalMins = (diffMs / 60_000L).coerceAtLeast(1L)
+                val hours = totalMins / 60L
+                val mins = totalMins % 60L
+                val days = hours / 24L
+                val remHours = hours % 24L
+                val rel = when {
+                    days > 0L -> if (remHours > 0L) "${days}d ${remHours}h" else "${days}d"
+                    hours > 0L -> if (mins > 0L) "${hours}h ${mins}m" else "${hours}h"
+                    else -> "${mins}m"
+                }
+                add(stringResource(R.string.agent_management_quota_resets, rel))
+            }
+        }
+    }
+    return parts.joinToString(" · ").ifBlank { null }
+}
+
+@Composable
+private fun ProviderQuotaCard(status: ProviderAuthStatus) {
+    val balanceText = remember(status.balance) { formatProviderBalance(status.balance) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        DsSectionHeader(title = stringResource(R.string.agent_management_quota_title))
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+            var rowCount = 0
+            if (balanceText != null) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_management_quota_balance),
+                    trailing = { DsStatusPill(label = balanceText, tone = DsStatusTone.NEUTRAL, numeric = true) },
+                )
+                rowCount++
+            }
+            status.quotas.forEach { q ->
+                if (rowCount > 0) {
+                    DsHairlineDivider(
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
+                    )
+                }
+                val rem = q.remainingPercent?.takeIf { it.isFinite() }
+                val used = q.usedPercent?.takeIf { it.isFinite() }
+                val percentText = when {
+                    rem != null -> stringResource(R.string.agent_management_quota_remaining, rem.roundToInt())
+                    used != null -> stringResource(R.string.agent_management_quota_used, used.roundToInt())
+                    else -> "—"
+                }
+                val tone = when {
+                    rem == null -> DsStatusTone.NEUTRAL
+                    rem <= 10.0 -> DsStatusTone.DANGER
+                    rem <= 25.0 -> DsStatusTone.WARNING
+                    else -> DsStatusTone.SUCCESS
+                }
+                DsSettingsRow(
+                    title = q.label?.takeIf { it.isNotBlank() } ?: q.id,
+                    subtitle = formatQuotaWindowSubtitle(q.windowDurationMins, q.resetsAtMs),
+                    trailing = { DsStatusPill(label = percentText, tone = tone, numeric = true) },
+                )
+                rowCount++
+            }
         }
     }
 }

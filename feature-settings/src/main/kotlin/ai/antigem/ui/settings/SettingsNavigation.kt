@@ -8,20 +8,23 @@ internal fun settingsNavigationPath(
     entryRoot: SettingsSection,
     shortcutSources: List<SettingsSection> = emptyList()
 ): List<SettingsSection> {
-    var next = shortcutSources.lastIndex
-    return generateSequence(current) { page ->
-        val source = shortcutSources.getOrNull(next)
-        when {
-            page == entryRoot || page == SettingsSection.MAIN -> null
-            source == null -> page.parent
-            // Agents opens a hub first, unlike direct memory and plugin shortcuts.
-            source == SettingsSection.AGENTS && page.parent != SettingsSection.MAIN -> page.parent
-            else -> {
-                next--
-                source
-            }
+    fun declaredPath(page: SettingsSection): List<SettingsSection> =
+        generateSequence(page) { if (it == SettingsSection.MAIN) null else it.parent }
+            .toList().asReversed()
+
+    val path = mutableListOf<SettingsSection>(entryRoot)
+    (shortcutSources + current).forEach { target ->
+        val existing = path.indexOf(target)
+        if (existing >= 0) {
+            while (path.lastIndex > existing) path.removeAt(path.lastIndex)
+        } else {
+            val declared = declaredPath(target)
+            val ancestor = declared.indexOf(path.last())
+            if (ancestor >= 0) path.addAll(declared.drop(ancestor + 1))
+            else path.add(target) // Explicit shortcut from another context, including direct chat entry.
         }
-    }.toList().asReversed()
+    }
+    return path
 }
 
 fun providerLoginRouteFor(agent: ai.antigem.domain.model.AgentKind): SettingsSection = when (agent) {

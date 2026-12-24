@@ -20,7 +20,12 @@ class SettingsNavigationTest {
             SettingsSection.GLOBAL_CONTEXT to SettingsSection.MAIN,
             SettingsSection.SLASH_COMMANDS to SettingsSection.MAIN,
             SettingsSection.STEM_RENDERING to SettingsSection.MAIN,
-            SettingsSection.DSH to SettingsSection.MAIN,
+            SettingsSection.DSH to SettingsSection.AGENTS,
+            SettingsSection.ANTIGRAVITY to SettingsSection.AGENTS,
+            SettingsSection.CLAUDE to SettingsSection.AGENTS,
+            SettingsSection.CODEX to SettingsSection.AGENTS,
+            SettingsSection.OPENCODE to SettingsSection.AGENTS,
+            SettingsSection.PASEO to SettingsSection.AGENTS,
             SettingsSection.DSH_PAGE to SettingsSection.DSH
         ).forEach { (page, parent) -> assertEquals(page.name, parent, page.parent) }
     }
@@ -36,7 +41,7 @@ class SettingsNavigationTest {
             SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE
         ).forEach { page ->
             assertEquals(listOf(page), settingsNavigationPath(page, page))
-            assertEquals(listOf(main, page.parent, page), settingsNavigationPath(page, main))
+            assertEquals(listOf(main, agents, page.parent, page), settingsNavigationPath(page, main))
             assertEquals(listOf(main, agents, page.parent, page), settingsNavigationPath(page, main, listOf(agents)))
             assertEquals(listOf(main, agents, page.parent), settingsNavigationPath(page.parent, main, listOf(agents)))
         }
@@ -59,13 +64,13 @@ class SettingsNavigationTest {
         val hub = SettingsSection.DSH
         val account = SettingsSection.DSH_PAGE
         val serverFromAccount = SettingsSection.DSH_ACCOUNT_SERVER
-        assertEquals(listOf(main, hub, account, serverFromAccount), settingsNavigationPath(serverFromAccount, main))
+        assertEquals(listOf(main, agents, hub, account, serverFromAccount), settingsNavigationPath(serverFromAccount, main))
         assertEquals(listOf(account, serverFromAccount), settingsNavigationPath(serverFromAccount, account))
         assertEquals(
             listOf(main, agents, hub, account, serverFromAccount),
             settingsNavigationPath(serverFromAccount, main, listOf(agents))
         )
-        assertEquals(listOf(main, hub, account), settingsNavigationPath(account, main))
+        assertEquals(listOf(main, agents, hub, account), settingsNavigationPath(account, main))
         assertEquals(listOf(account), settingsNavigationPath(account, account))
     }
 
@@ -87,5 +92,21 @@ class SettingsNavigationTest {
         assertEquals(listOf(main, phone, plaza, plugin), full)
         assertEquals(full.dropLast(1), settingsNavigationPath(plaza, main, sources.dropLast(1)))
         assertEquals(full.drop(1), settingsNavigationPath(plugin, phone, sources))
+    }
+    @Test
+    fun providerBackPathHasOneAgentDirectoryAndNeverCycles() {
+        val main = SettingsSection.MAIN
+        val agents = SettingsSection.AGENTS
+        val codex = SettingsSection.CODEX
+        assertEquals(listOf(main, agents, codex), settingsNavigationPath(codex, main))
+        assertEquals(listOf(main, agents), settingsNavigationPath(agents, main, listOf(codex)))
+        assertEquals(listOf(codex, agents), settingsNavigationPath(agents, codex, listOf(codex)))
+        SettingsSection.entries.forEach { source ->
+            SettingsSection.entries.forEach { target ->
+                val path = settingsNavigationPath(target, main, listOf(source))
+                assertEquals("No duplicate $source -> $target", path.distinct(), path)
+                assertEquals(target, path.last())
+            }
+        }
     }
 }

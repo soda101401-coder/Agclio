@@ -8,4 +8,16 @@
     <string name="agent_management_local_runtime">本机环境</string>
     <string name="agent_management_runtime_details">环境详情</string>
     <string name="agent_management_state_unknown">状态尚未确认</string>
+    <string name="agent_management_native_extensions">原生扩展</string>
+    <string name="agent_management_global_planning">默认规划模式</string>
+    <string name="agent_management_global_planning_detail">仅设置原生 Hub 默认值；会话仍可独立选择模式。</string>
+    <string name="agent_management_cli_default">CLI 默认</string>
+    <string name="agent_management_quota_title">用量与额度</string>
+    <string name="agent_management_quota_balance">余额</string>
+    <string name="agent_management_quota_days">%1$d 天窗口</string>
+    <string name="agent_management_quota_hours">%1$d 小时窗口</string>
+    <string name="agent_management_quota_minutes">%1$d 分钟窗口</string>
+    <string name="agent_management_quota_resets">%1$s 后重置</string>
+    <string name="agent_management_quota_remaining">剩余 %1$d%%</string>
+    <string name="agent_management_quota_used">已用 %1$d%%</string>
 </resources>

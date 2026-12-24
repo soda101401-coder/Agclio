@@ -494,11 +494,13 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenSessionChanges = onOpenNativeReview,
         onOpenAgyHooksRules = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
             (mode.isAgy || statuses.isAgyAcpChat)) {
-            { commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.AGY_HOOKS_RULES) }
+            { commands.openAgyConfig(statuses.isAgyAcpChat, if (statuses.isAgyAcpChat)
+                ai.antigem.ui.settings.SettingsSection.SKILLS_PLUGINS else ai.antigem.ui.settings.SettingsSection.AGY_HOOKS_RULES) }
         } else null,
         onOpenAgyCliSettings = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
             (mode.isAgy || statuses.isAgyAcpChat)) {
-            { commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.AGY_CLI_SETTINGS) }
+            { commands.openAgyConfig(statuses.isAgyAcpChat, if (statuses.isAgyAcpChat)
+                ai.antigem.ui.settings.SettingsSection.COMMANDS else ai.antigem.ui.settings.SettingsSection.AGY_CLI_SETTINGS) }
         } else null,
         onOpenClaudeMemory = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
             { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Memory) }

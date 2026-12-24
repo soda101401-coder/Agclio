@@ -114,7 +114,8 @@ internal fun ChatSettingsOverlay(
             agySettingsUseAcp = active.agyUseAcp.takeIf {
                 active.section == ai.antigem.ui.settings.SettingsSection.AGY_CLI ||
                     active.section == ai.antigem.ui.settings.SettingsSection.COMMANDS ||
-                    active.section == ai.antigem.ui.settings.SettingsSection.MCP
+                    active.section == ai.antigem.ui.settings.SettingsSection.MCP ||
+                    active.section == ai.antigem.ui.settings.SettingsSection.SKILLS_PLUGINS
             },
             agyConfigRuntimeId = active.agyConfigRuntimeId,
             agyConfigWorkspace = active.agyConfigWorkspace,
