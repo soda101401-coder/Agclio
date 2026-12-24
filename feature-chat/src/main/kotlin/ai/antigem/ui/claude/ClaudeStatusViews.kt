@@ -4,14 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,25 +45,4 @@ fun ClaudeStatusBanner(
             vertical = AgclioDesign.spacing.xs
         )
     )
-}
-
-/** Frameless in-place status above the input while a sent message waits for Claude to boot. */
-@Composable
-fun ClaudeStartupNotice(text: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = AgclioDesign.spacing.lg,
-                vertical = AgclioDesign.spacing.xs
-            ),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-    ) {
-        DsLoadingRow(label = text)
-        Text(
-            text = stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
 }

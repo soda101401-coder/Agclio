@@ -11,12 +11,6 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"目前无法使用计划。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
-    <string name="claude_chat_controls_switch_provider_in_this_chat">"在此聊天中切换提供商？"</string>
-    <string name="claude_chat_controls_this_chat_runs_on_moving_it_to">"此聊天在 %1$s 上运行。将其移至 %2$s 并不是一个好主意："</string>
-    <string name="claude_chat_controls_claude_code_is_stopped_and_started_again">"• Claude Code 已停止并再次启动此聊天。"</string>
-    <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• 思考、努力和自动模式可能不会延续，新的提供者可能会拒绝或误读之前的回复。"</string>
-    <string name="claude_chat_controls_starting_a_new_chat_is_usually_the">"开始新的聊天通常是更好的选择。"</string>
-    <string name="claude_chat_controls_start_a_new_chat_with_it">"与其开始新的聊天"</string>
     <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_1_agent">"1智能体"</string>
@@ -257,7 +251,6 @@
     <string name="claude_settings_screen_delete">"删除 %1$s 吗？"</string>
     <string name="claude_settings_screen_claude_forgets_what_this_note_says">"Claude 会忘记这条备注的内容。"</string>
     <string name="claude_settings_screen_validate_save">"验证并保存"</string>
-    <string name="claude_status_views_the_first_message_of_a_chat_starts">"聊天的第一条消息以 Claude Code 开头，这在电话上可能需要一些时间。"</string>
     <string name="claude_permission_panel_review_plan">"审核计划"</string>
     <string name="claude_permission_panel_plan_mode">"计划模式"</string>
     <string name="claude_permission_panel_empty_plan">"_(空计划)_"</string>

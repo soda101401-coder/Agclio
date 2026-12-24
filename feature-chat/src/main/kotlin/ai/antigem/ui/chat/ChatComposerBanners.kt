@@ -125,13 +125,8 @@ internal fun ChatComposerAgentBanners(
         }
     }
 
-    // Claude startup/status and live subagent navigation; model options live in the shared popover.
+    // Claude account status and live subagent navigation; model options live in the shared popover.
     if (isClaudeChat) {
-        DsExpandableContent(
-            expanded = state.claudeStartup != null
-        ) {
-            ai.antigem.ui.claude.ClaudeStartupNotice(state.claudeStartup ?: "")
-        }
         if (messages.isNotEmpty() && !state.serverRestarting && setup == null) {
             ai.antigem.ui.claude.ClaudeStatusBanner(
                 state = claudeChatState,

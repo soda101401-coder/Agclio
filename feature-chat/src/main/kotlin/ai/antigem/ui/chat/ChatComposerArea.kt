@@ -63,7 +63,6 @@ internal data class ChatComposerUiState(
     val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
     val openCodePending: List<ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission>,
     val codexPending: List<ai.antigem.data.session.ApprovalItem>,
-    val claudeStartup: String?,
     val claudeChatState: ai.antigem.data.agent.claude.ClaudeStatus,
     val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
     val openCodeState: ai.antigem.data.agent.opencode.OpenCodeState,

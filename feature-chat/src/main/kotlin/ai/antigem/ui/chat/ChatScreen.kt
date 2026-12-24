@@ -419,7 +419,6 @@ fun ChatScreen(
         claudePending = statuses.claudePending,
         openCodePending = statuses.openCodePending,
         codexPending = statuses.codexPending,
-        claudeStartup = statuses.claudeStartup,
         claudeChatState = statuses.claudeChatState,
         claudeState = statuses.claudeState,
         openCodeState = statuses.openCodeChatState,

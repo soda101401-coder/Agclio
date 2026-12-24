@@ -124,7 +124,6 @@ internal data class ChatAgentStatuses(
     val dshPendingApprovals: List<ai.antigem.protocol.dsh.DshApprovalRequest> = emptyList(),
     val dshPendingQuestions: List<ai.antigem.protocol.dsh.DshUserQuestionRequest> = emptyList(),
     val agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
-    val claudeStartup: String?,
     val claudeModelsFailed: Boolean,
     val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
     val claudeOwnerState: ai.antigem.data.agent.claude.ClaudeStatus,
@@ -251,7 +250,6 @@ internal fun rememberChatAgentStatuses(
 
     val claudePending = if (mode.isClaude) viewModel.claudePendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val claudeStatus by viewModel.claudeAccountStatus.collectAsStateWithLifecycle()
-    val claudeStartup by viewModel.claudeStartupStatus.collectAsStateWithLifecycle()
     val claudeModelsError = if (mode.isClaude) viewModel.claudeModelsError.collectAsStateWithLifecycle().value else null
     val claudeState by viewModel.claudeAccountState.collectAsStateWithLifecycle()
     val claudeNativeAccount = if (mode.isClaude) viewModel.claudeSessionAccount.collectAsStateWithLifecycle().value else null
@@ -595,7 +593,6 @@ internal fun rememberChatAgentStatuses(
         dshPendingApprovals = dshPendingApprovals,
         dshPendingQuestions = dshPendingQuestions,
         agentEntries = agentEntries,
-        claudeStartup = claudeStartup,
         claudeModelsFailed = claudeModelsError != null,
         claudeState = claudeState,
         claudeOwnerState = claudeOwnerState,

@@ -1118,7 +1118,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         codexBackend.nativeChildHistory(parentId, childId)
 
     internal val claudePendingPermissions get() = claudeBackend.pendingPermissions
-    internal val claudeStartupStatus get() = claudeBackend.startupStatus
     internal val claudeModelsError get() = claudeBackend.modelsError
     internal val claudeAccountStatus get() = claudeAccount.status
     internal val claudeAccountState get() = claudeAccount.state

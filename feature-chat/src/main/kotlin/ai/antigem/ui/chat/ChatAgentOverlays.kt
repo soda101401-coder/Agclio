@@ -244,8 +244,6 @@ internal fun ChatModelSheetsHost(
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     onDismissModelSelector: () -> Unit
 ) {
-    if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
-
     if (showModelSelector && currentConv?.acpProvider != null) {
         val id = currentConv.id
         // Observe optional draft results only inside the existing full model picker.

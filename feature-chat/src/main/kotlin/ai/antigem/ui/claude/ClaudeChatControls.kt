@@ -48,9 +48,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
@@ -74,17 +71,10 @@ import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.claude.contextLabel
 import ai.antigem.data.agent.claude.thinkingLabel
 import ai.antigem.data.agent.claude.ClaudeQuotaGroups
-import ai.antigem.theme.QuotaRed
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.QuotaAgent
 import kotlinx.coroutines.delay
-
-private fun compactTokens(n: Long): String = when {
-    n >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
-    n >= 1000 -> "${n / 1000}k"
-    else -> n.toString()
-}
 
 /** Model picker for Claude chats: CLI models, provider models and plan quota groups. */
 @Composable
@@ -269,7 +259,9 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     }
     val nativeGroups by backend.liveQuotaGroups.collectAsState()
     val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
-    val cost by backend.sessionCost.collectAsState()
+    val sessionUsage by backend.rustBackend.sessionUsage.collectAsState()
+    val cost = sessionUsage.takeIf { id != null && it.conversationId == id && it.costCurrency.equals("USD", ignoreCase = true) }
+        ?.totalCostUsd
     val selected by backend.selectedModelId.collectAsState()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
     if (ClaudeSessionFacade.providerOf(selected).isNotEmpty()) {
@@ -344,7 +336,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
             DsHairlineDivider()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.claude_chat_controls_this_chat), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
-                Text(if (cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (cost != null && cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
                 stringResource(R.string.claude_chat_controls_cost_is_what_this_chat_would_cost),
@@ -352,52 +344,6 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
             }
-        }
-    }
-}
-
-/**
- * Asked before a chat with messages moves to another provider: the process restarts and the whole conversation is
- * sent again without cache. A new chat is the recommended way; switching anyway unlocks after a short delay.
- */
-@Composable
-fun ClaudeProviderSwitchDialog(backend: ClaudeSessionFacade) {
-    val sw by backend.pendingProviderSwitch.collectAsState()
-    val pending = sw ?: return
-    val running by backend.isCurrentChatActivelyRunning.collectAsState()
-    var wait by remember(pending) { mutableStateOf(3) }
-    LaunchedEffect(pending) {
-        while (wait > 0) {
-            delay(1_000)
-            wait--
-        }
-    }
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-    DsConfirmDialog(
-        title = stringResource(R.string.claude_chat_controls_switch_provider_in_this_chat),
-        confirmLabel = stringResource(R.string.claude_chat_controls_start_a_new_chat_with_it),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { backend.startNewChatWithPendingModel() },
-        onDismiss = { backend.cancelProviderSwitch() }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.claude_chat_controls_this_chat_runs_on_moving_it_to, pending.fromLabel.toString(), pending.toLabel.toString()), fontSize = 13.5.sp)
-            Text(stringResource(R.string.claude_chat_controls_claude_code_is_stopped_and_started_again), fontSize = 13.sp, color = muted)
-            Text(
-                "• The whole conversation" + (pending.resendTokens?.let { " (about ${compactTokens(it)} tokens)" } ?: "") +
-                    " is sent to the new provider again, without cache, so the next reply costs far more than usual.",
-                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QuotaRed
-            )
-            Text(stringResource(R.string.claude_chat_controls_thinking_effort_and_auto_mode_may_not), fontSize = 13.sp, color = muted)
-            Text(stringResource(R.string.claude_chat_controls_starting_a_new_chat_is_usually_the), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            DsButton(
-                text = (if (running) "这条回复后切换" else "仍要切换") + if (wait > 0) " ($wait)" else "",
-                onClick = { backend.confirmProviderSwitch() },
-                kind = DsButtonKind.TEXT,
-                enabled = wait == 0,
-                contentColor = QuotaRed,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

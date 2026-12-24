@@ -60,13 +60,6 @@ class ClaudeSessionFacade(
     val client: ClaudeBridgeClient = ClaudeBridgeClient(context = application),
     private val v2Services: AgclioV2ServicesClient = AgclioV2ServicesClient.forSharedBridge(),
 ) : AgentChatOptionsBackend {
-    data class ProviderSwitch(
-        val modelId: String,
-        val fromLabel: String,
-        val toLabel: String,
-        val resendTokens: Long?,
-    )
-
     companion object {
         private const val TAG = "ClaudeSessionFacade"
         fun providerOf(modelId: String): String =
@@ -81,9 +74,6 @@ class ClaudeSessionFacade(
     val selectedModelId: StateFlow<String> = rustBackend.selectedModelId
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
 
-    private val _startupStatus = MutableStateFlow<String?>(null)
-    val startupStatus: StateFlow<String?> = _startupStatus.asStateFlow()
-
     private val _modelInfos = MutableStateFlow<List<ClaudeModelInfo>>(emptyList())
     val modelInfos: StateFlow<List<ClaudeModelInfo>> = _modelInfos.asStateFlow()
     private val modelInfoOrigin = MutableStateFlow<String?>(null)
@@ -93,9 +83,6 @@ class ClaudeSessionFacade(
 
     private val _isRefreshingModels = MutableStateFlow(false)
     val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
-
-    private val _activeModel = MutableStateFlow<String?>(null)
-    val activeModel: StateFlow<String?> = _activeModel.asStateFlow()
 
     val permissionMode: StateFlow<String> = combine(
         currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions,
@@ -115,9 +102,6 @@ class ClaudeSessionFacade(
 
     private val _settingsConflicts = MutableStateFlow<List<String>>(emptyList())
     val settingsConflicts: StateFlow<List<String>> = _settingsConflicts.asStateFlow()
-
-    private val _pendingProviderSwitch = MutableStateFlow<ProviderSwitch?>(null)
-    val pendingProviderSwitch: StateFlow<ProviderSwitch?> = _pendingProviderSwitch.asStateFlow()
 
     private val _v2QuotaGroups = MutableStateFlow<List<ai.antigem.domain.model.QuotaGroup>?>(null)
 
@@ -159,12 +143,6 @@ class ClaudeSessionFacade(
         })
     }
 
-    private val _sessionCost = MutableStateFlow(0.0)
-    val sessionCost: StateFlow<Double> = _sessionCost.asStateFlow()
-
-    private val _needsLogin = MutableStateFlow(false)
-    val needsLogin: StateFlow<Boolean> = _needsLogin.asStateFlow()
-
     val pendingPermissions: StateFlow<List<ClaudePendingPermission>> = combine(
         currentConversation, rustBackend.pendingApprovals,
     ) { conversation, approvals ->
@@ -194,14 +172,11 @@ class ClaudeSessionFacade(
     private val _controlMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val controlMessages: SharedFlow<String> = _controlMessages.asSharedFlow()
 
-    var onTurnFinished: (() -> Unit)? = null
-
     fun start() {
         refreshInfo(force = false)
         scope.launch { refreshProviders() }
     }
 
-    fun stop() = Unit
     fun retryConnections() = rustBackend.retryConnections()
     fun onAppForegrounded() {
         rustBackend.onAppForegrounded()
@@ -455,15 +430,6 @@ class ClaudeSessionFacade(
             if (err == null) refreshProviders()
             withContext(Dispatchers.Main) { onDone(err) }
         }
-    }
-
-    fun confirmProviderSwitch() { _pendingProviderSwitch.value = null }
-    fun cancelProviderSwitch() { _pendingProviderSwitch.value = null }
-    fun startNewChatWithPendingModel() {
-        val pending = _pendingProviderSwitch.value ?: return
-        _pendingProviderSwitch.value = null
-        rustBackend.startNewChat()
-        rustBackend.selectModel(pending.modelId)
     }
 
     private fun currentPermission(toolCall: ToolCall): ClaudePendingPermission? =

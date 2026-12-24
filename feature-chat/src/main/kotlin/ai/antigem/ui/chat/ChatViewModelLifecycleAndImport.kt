@@ -62,8 +62,6 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     if (AgentKind.CLAUDE in agents) {
         claudeBackend.start()
         claudeAccount.refreshStatus()
-    } else {
-        claudeBackend.stop()
     }
     if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
     if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
@@ -381,7 +379,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         claudeBackend.refreshInfo(force = true)
         viewModelScope.launch { claudeBackend.refreshSessions() }
     }
-    claudeBackend.onTurnFinished = { refreshClaudeChatAccount() }
     claudeAccount.onFreshUsage = { sessionId, runtimeId, usage ->
         val id = focusedClaudeId(store.currentConversation.value)
         if (id != null) {
@@ -494,12 +491,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 claudeAccount.refreshStatus()
                 launch(Dispatchers.IO) { claudeBackend.refreshSessions() }
             }
-        }
-    }
-    // a chat hit "not logged in": the cached status is stale
-    viewModelScope.launch {
-        claudeBackend.needsLogin.filter { it }.collect {
-            if (isClaudeEnabled) refreshClaudeChatAccount()
         }
     }
     viewModelScope.launch {

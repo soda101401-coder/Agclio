@@ -11,12 +11,6 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"Plan usage is not available right now."</string>
     <string name="claude_chat_controls_this_chat">"This chat"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"Cost is what this chat would cost at API prices; on a subscription it counts toward the limits above."</string>
-    <string name="claude_chat_controls_switch_provider_in_this_chat">"Switch provider in this chat?"</string>
-    <string name="claude_chat_controls_this_chat_runs_on_moving_it_to">"This chat runs on %1$s. Moving it to %2$s is not a good idea:"</string>
-    <string name="claude_chat_controls_claude_code_is_stopped_and_started_again">"• Claude Code is stopped and started again for this chat."</string>
-    <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• Thinking, effort and Auto mode may not carry over, and the new provider may reject or misread earlier replies."</string>
-    <string name="claude_chat_controls_starting_a_new_chat_is_usually_the">"Starting a new chat is usually the better choice."</string>
-    <string name="claude_chat_controls_start_a_new_chat_with_it">"Start a new chat with it"</string>
     <string name="claude_chat_controls_read_only_subagent">"Subagent · Read-only. Continue in the parent chat."</string>
     <string name="claude_chat_controls_read_only_subagent_named">"%1$s subagent · Read-only. Continue in the parent chat."</string>
     <string name="claude_chat_controls_1_agent">"1 agent"</string>
@@ -257,7 +251,6 @@
     <string name="claude_settings_screen_delete">"Delete %1$s?"</string>
     <string name="claude_settings_screen_claude_forgets_what_this_note_says">"Claude forgets what this note says."</string>
     <string name="claude_settings_screen_validate_save">"Validate &amp; save"</string>
-    <string name="claude_status_views_the_first_message_of_a_chat_starts">"The first message of a chat starts Claude Code, which can take a little while on a phone."</string>
     <string name="claude_permission_panel_review_plan">"Review the plan"</string>
     <string name="claude_permission_panel_plan_mode">"Plan mode"</string>
     <string name="claude_permission_panel_empty_plan">"_(empty plan)_"</string>
