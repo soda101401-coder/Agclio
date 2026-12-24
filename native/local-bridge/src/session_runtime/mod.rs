@@ -6,6 +6,7 @@ pub mod driver;
 pub mod drivers;
 pub mod host_requests;
 pub(crate) mod provider_capabilities;
+mod provider_selection;
 pub mod screen_view;
 mod queue_projection;
 pub mod store;
@@ -263,6 +264,7 @@ impl SessionRuntime {
             .route("/api/v2/auth/status", post(post_provider_auth_status))
             .route("/api/v2/auth/action", post(post_provider_auth_action))
             .route("/api/v2/auth/stream", get(provider_auth_stream))
+            .route("/api/v2/providers/stream", get(provider_auth_stream))
             .route("/api/v2/preflight", get(get_preflight))
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
@@ -290,8 +292,10 @@ impl SessionRuntime {
                     }),
             )
             .merge(auth.routes())
+            .merge(provider_selection::routes(self.store.provider_selection_path(),self.host_requests.clone()))
             .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
-            .merge(self.voice.routes(self.host_requests.clone()));
+            .merge(self.voice.routes(self.host_requests.clone()))
+            .merge(crate::services::agy_extras::native_extension_routes(self.host_requests.clone()));
         if let Some(broker)=self.host_requests.as_ref(){routes.merge(broker.routes())}else{routes}
     }
 }
@@ -566,12 +570,19 @@ async fn post_provider_auth_action(State(runtime):State<SessionRuntime>,headers:
     }
 }
 #[derive(Deserialize)] #[serde(rename_all="camelCase")]
-struct NativeAuthStreamQuery { profile:Option<String>,runtime_id:Option<String>,provider:ProviderId,action:String }
-async fn provider_auth_stream(headers:HeaderMap,Query(query):Query<NativeAuthStreamQuery>,ws:axum::extract::ws::WebSocketUpgrade)->Response {
-    let ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(ctx)=>ctx,Err(err)=>return err_response(err)};
+struct NativeAuthStreamQuery { profile:Option<String>,runtime_id:Option<String>,provider:ProviderId,action:String,generation:Option<u64> }
+async fn provider_auth_stream(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<NativeAuthStreamQuery>,ws:axum::extract::ws::WebSocketUpgrade)->Response {
+    let mut ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(ctx)=>ctx,Err(err)=>return err_response(err)};
+    ctx.host_requests=runtime.host_requests.clone();
+    if query.provider==ProviderId::Codex {
+        if let Some(generation)=query.generation {
+            if ctx.codex_generation.is_some_and(|header|header!=generation){return err_response(DriverError::conflict("Conflicting Codex authentication generation"));}
+            ctx.codex_generation=Some(generation);
+        }
+    }
     match query.provider {
-        ProviderId::Agy=>crate::agy_hub_host::session_auth_stream(&ctx.profile,ctx.runtime_id.as_deref(),&query.action,ws).await,
-        _=>err_response(DriverError::not_implemented("Provider has no native interactive auth stream")),
+        ProviderId::Agy=>crate::agy_hub_host::session_auth_stream(&ctx.profile,ctx.runtime_id.as_deref(),&query.action,query.generation,ws).await,
+        provider=>match runtime.driver(provider){Ok(driver)=>driver.native_auth_stream(ctx,query.action,ws).await,Err(err)=>err_response(err)},
     }
 }
 

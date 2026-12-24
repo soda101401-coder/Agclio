@@ -266,14 +266,43 @@ impl ProviderDriver for CodexDriver {
 
     fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{
         Box::pin(async move{
-            let native=match action{"login"|"loginStart"|"login-start"|"login_start"=>"account/login/start","loginCancel"|"login-cancel"|"login_cancel"=>"account/login/cancel","logout"=>"account/logout","loginStatus"|"login-state"|"login_state"|"status"=>"account/read",_=>return Err(DriverError::not_implemented("Unsupported native Codex auth action"))};
+            let mut ctx=ctx.clone();let mut params=params;
+            if let Some(generation)=params.get("generation"){let generation=generation.as_u64().ok_or_else(||DriverError::bad_request("Invalid Codex generation"))?;if ctx.codex_generation.is_some_and(|current|current!=generation){return Err(DriverError::conflict("Codex auth generation changed"));}ctx.codex_generation=Some(generation);if let Some(obj)=params.as_object_mut(){obj.remove("generation");}}
+            let ctx=&ctx;
+            if action=="login_transaction"{let scope=self.ready_provider_context(ctx,false).await?;let native=self.resolve_codex(&scope)?;if ctx.codex_generation.is_some_and(|g|g!=native.generation()){return Err(DriverError::conflict("Codex auth generation changed"));}return Ok(native.login_transaction().await)}
+            let native=match action{"login"|"loginStart"|"login-start"|"login_start"=>"account/login/start","loginCancel"|"login-cancel"|"login_cancel"=>"account/login/cancel","logout"=>"account/logout","loginStatus"|"login-state"|"login_state"|"status"=>"account/read","rate_limits"=>"account/rateLimits/read",_=>return Err(DriverError::not_implemented("Unsupported native Codex auth action"))};
             let scope=self.ready_provider_context(ctx,native!="account/login/cancel").await?;
+            let live=self.resolve_codex(&scope).ok();
+            if ctx.codex_generation.is_some_and(|g|live.as_ref().is_some_and(|native|native.generation()!=g)){return Err(DriverError::conflict("Codex auth generation changed"));}
             let(method,wire,timeout)=resolve_codex_native_action(native,"provider-auth",params)?;
             let receipt=self.rpc(&scope,method,wire,timeout).await?;
             let result=extract_rpc_result(&receipt)?.clone();
-            Ok(json!({"success":true,"runtimeId":scope.runtime_id,"result":result}))
+            let transaction=if let Some(native)=live{native.login_transaction().await}else{Value::Null};
+            Ok(json!({"success":true,"runtimeId":scope.runtime_id,"result":result,"transaction":transaction}))
         })
     }
+
+    fn native_auth_stream(self:Arc<Self>,ctx:DriverContext,action:String,ws:axum::extract::ws::WebSocketUpgrade)->BoxFuture<'static,axum::response::Response>{Box::pin(async move{
+        use axum::extract::ws::Message;
+        if action!="login-watch"{return crate::session_runtime::err_response(DriverError::not_implemented("Unsupported Codex auth stream"))}
+        let scope=match self.ready_provider_context(&ctx,false).await{Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
+        let native=match self.resolve_codex(&scope){Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
+        if ctx.codex_generation.is_some_and(|g|g!=native.generation()){return crate::session_runtime::err_response(DriverError::conflict("Codex auth owner changed"))}
+        let mut events=native.subscribe_events();let first=native.login_transaction().await;
+        ws.on_upgrade(move|mut socket|async move{
+            let mut timer=tokio::time::interval(Duration::from_secs(2));let mut last=first.clone();
+            if socket.send(Message::Text(json!({"type":"transaction","transaction":first}).to_string().into())).await.is_err(){return}
+            loop{tokio::select!{
+                _=timer.tick()=>{if !native.is_running_fast(){break}},
+                inbound=socket.recv()=>{if matches!(inbound,None|Some(Err(_))|Some(Ok(Message::Close(_)))){break}},
+                event=events.recv()=>{let changed=match event{Ok(frame)=>{let Ok(frame)=serde_json::from_str::<Value>(frame.as_str())else{continue};matches!(frame["data"]["method"].as_str(),Some("account/updated"|"mcpServer/oauthLogin/completed"))},Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>true,Err(_)=>break};
+                    let transaction=native.login_transaction().await;
+                    if transaction==last&&!changed{continue}last=transaction.clone();
+                    if socket.send(Message::Text(json!({"type":"transaction","transaction":transaction,"accountChanged":changed}).to_string().into())).await.is_err(){break}
+                }
+            }}
+        })
+    })}
 
     fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, _cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {

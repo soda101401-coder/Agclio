@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RustOpenCodeRuntime
 import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
@@ -476,84 +477,53 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     // ---- provider sign-in
 
-    /** The service that owns a provider list and all writes originating from it. */
-    suspend fun providerLocation(): McpLocation = catalogLocation()
-
-    suspend fun integrations(location: McpLocation? = null): Result<List<OpenCodeAuth.Integration>> =
-        get("/integration", location).mapCatching {
-            OpenCodeAuth.integrations(it.obj().a("data") ?: error("OpenCode 未返回 Provider 列表"))
-        }
-
-    /** Starts an OAuth sign-in ([answer]: the method's form). */
-    suspend fun startOAuth(integrationId: String, methodId: String, answer: Map<String, JsonElement>,
-        location: McpLocation? = null): Result<OpenCodeAuth.Attempt> =
-        post("/integration/${segment(integrationId)}/connect/oauth", kotlinx.serialization.json.buildJsonObject {
-            put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
-            if (answer.isNotEmpty()) put("answer", JsonObject(answer))
-            put("label", kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))
-        }, location).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
-
-    suspend fun oauthStatus(integrationId: String, attemptId: String, location: McpLocation? = null): Result<OpenCodeAuth.AttemptStatus> =
-        api("GET", "/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}",
-            location = location, waitForOAuth = true).mapCatching { OpenCodeAuth.status(it.obj()) }
-
-    /** Finishes a sign-in that gave a code to paste. */
-    suspend fun completeOAuth(integrationId: String, attemptId: String, code: String, location: McpLocation? = null): Result<Unit> =
-        post("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}/complete", kotlinx.serialization.json.buildJsonObject {
-            put("code", kotlinx.serialization.json.JsonPrimitive(code))
-        }, location).map { }
-
-    suspend fun cancelOAuth(integrationId: String, attemptId: String, location: McpLocation? = null): Result<Unit> =
-        api("DELETE", "/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location = location).map { }
-
-    /** Uses credentials already on the server (Claude Code's login, an AWS profile, gcloud). */
-    suspend fun connectExternal(integrationId: String, methodId: String, answer: Map<String, JsonElement>, location: McpLocation? = null): Result<Unit> =
-        post("/integration/${segment(integrationId)}/connect/external", kotlinx.serialization.json.buildJsonObject {
-            put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
-            if (answer.isNotEmpty()) put("answer", JsonObject(answer))
-            put("label", kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))
-        }, location).map { }
-
-    suspend fun connectKey(integrationId: String, key: String, answer: Map<String, JsonElement> = emptyMap(), label: String = "Added from Agclio",
-        location: McpLocation? = null): Result<Unit> =
-        post("/integration/${segment(integrationId)}/connect/key", kotlinx.serialization.json.buildJsonObject {
-            put("key", kotlinx.serialization.json.JsonPrimitive(key))
-            if (answer.isNotEmpty()) put("answer", JsonObject(answer))
-            put("label", kotlinx.serialization.json.JsonPrimitive(label))
-        }, location).map { }
-
-    /** Rust returns the native account metadata without exposing credential values. */
-    suspend fun credentials(location: McpLocation? = null): Result<List<OpenCodeAuth.Credential>> = runCatching {
-        val target = location ?: mcpLocation(null)
-        checkRequestLocation(target)
-        val endpoint = "${target.base}/api/opencode/credentials"
-        val o = OpenCodeJson.parseToJsonElement(execute(
-            Request.Builder().url(endpoint).get().build(), binding = target.connection,
-            scopedNative = target.native
-        )).obj()
-        checkLocation(target, requireRunning = true)
-        if (o.bool("success") != true) error(o.str("error") ?: "无法读取 OpenCode 账户列表")
-        OpenCodeAuth.credentials(o.a("credentials") ?: error("OpenCode 未返回账户列表"))
+    /** One confirmed provider location; route through the Rust native-auth contract on managed servers. */
+    suspend fun providerLocation():McpLocation=catalogLocation()
+    private suspend fun nativeAuthOr(action:String,location:McpLocation?,params:JsonObject,fallback:suspend()->Result<JsonElement>):Result<JsonElement>{
+        if(!usesRustRuntime()&&!managedRemote())return fallback()
+        return try{
+            val target=location?:providerLocation();checkLocation(target,true)
+            val route=ai.antigem.data.local.RustPublicServices.sharedBridgeScope();val binding=target.connection
+            val profile=if(target.native)ai.antigem.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))else "default"
+            fun current()=route==ai.antigem.data.local.RustPublicServices.sharedBridgeScope()&&target.native==!AuthPreferences.isRemoteEndpoint()&&(if(target.native)binding!=null&&binding.host.generation==ai.antigem.data.local.LocalServerManager.rustHostConnection().generation&&profile==ai.antigem.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))else target.base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+            val args=kotlinx.serialization.json.buildJsonObject{params.forEach{(k,v)->put(k,v)};target.directory?.let{put("directory",kotlinx.serialization.json.JsonPrimitive(it))}}
+            val headers=binding?.let{mapOf("X-Agclio-OpenCode-Generation" to it.generation)}.orEmpty()
+            val result=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ai.antigem.data.session.ProviderId.OPENCODE,action,args,profile,target.runtimeId,headers,::current).getOrThrow()
+            checkLocation(target,true);check(current()){ "OpenCode authentication owner changed" };Result.success(result)
+        }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
     }
-
-    suspend fun activateCredential(id: String, location: McpLocation? = null): Result<Unit> =
-        post("/credential/${segment(id)}/activate", location = location).map { }
-    suspend fun removeCredential(id: String, location: McpLocation? = null): Result<Unit> =
-        api("DELETE", "/credential/${segment(id)}", location = location).map { }
-
-    /** Deliver the browser callback to the same native service that issued the authorization. */
-    suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {
-        val target = location ?: providerLocation()
-        checkRequestLocation(target)
-        val body = OpenCodeJson.encodeToString(JsonElement.serializer(), kotlinx.serialization.json.buildJsonObject {
-            put("url", kotlinx.serialization.json.JsonPrimitive(callbackUrl))
-        }).toRequestBody(jsonType)
-        val request = Request.Builder().url("${target.base}/api/opencode/oauth-callback").post(body).build()
-        val o = OpenCodeJson.parseToJsonElement(execute(request, binding = target.connection,
-            scopedNative = target.native)).obj()
-        checkLocation(target, requireRunning = true)
-        if (o.bool("success") != true) error(o.str("error") ?: "登录回调失败")
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun integrations(location:McpLocation?=null):Result<List<OpenCodeAuth.Integration>> = nativeAuthOr("integrations",location,kotlinx.serialization.json.buildJsonObject{}){get("/integration",location)}.mapCatching{OpenCodeAuth.integrations(it.obj().a("data")?:error("OpenCode 未返回 Provider 列表"))}
+    private fun integrationArgs(integrationId:String,methodId:String,answer:Map<String,JsonElement>)=kotlinx.serialization.json.buildJsonObject{
+        put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("methodId",kotlinx.serialization.json.JsonPrimitive(methodId));if(answer.isNotEmpty())put("answer",JsonObject(answer))
+    }
+    private fun attemptArgs(integrationId:String,attemptId:String,code:String?=null)=kotlinx.serialization.json.buildJsonObject{put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("attemptId",kotlinx.serialization.json.JsonPrimitive(attemptId));code?.let{put("code",kotlinx.serialization.json.JsonPrimitive(it))}}
+    suspend fun startOAuth(integrationId:String,methodId:String,answer:Map<String,JsonElement>,location:McpLocation?=null):Result<OpenCodeAuth.Attempt> = nativeAuthOr("oauth_start",location,integrationArgs(integrationId,methodId,answer)){
+        post("/integration/${segment(integrationId)}/connect/oauth",kotlinx.serialization.json.buildJsonObject{put("methodID",kotlinx.serialization.json.JsonPrimitive(methodId));if(answer.isNotEmpty())put("answer",JsonObject(answer));put("label",kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))},location)
+    }.mapCatching{OpenCodeAuth.attempt(it.obj())?:error("OpenCode 没有开始登录")}
+    suspend fun oauthStatus(integrationId:String,attemptId:String,location:McpLocation?=null):Result<OpenCodeAuth.AttemptStatus> = nativeAuthOr("oauth_status",location,attemptArgs(integrationId,attemptId)){
+        api("GET","/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}",location=location,waitForOAuth=true)
+    }.mapCatching{OpenCodeAuth.status(it.obj())}
+    suspend fun completeOAuth(integrationId:String,attemptId:String,code:String,location:McpLocation?=null):Result<Unit> = nativeAuthOr("oauth_complete",location,attemptArgs(integrationId,attemptId,code)){
+        post("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}/complete",kotlinx.serialization.json.buildJsonObject{put("code",kotlinx.serialization.json.JsonPrimitive(code))},location)
+    }.map{}
+    suspend fun cancelOAuth(integrationId:String,attemptId:String,location:McpLocation?=null):Result<Unit> = nativeAuthOr("oauth_cancel",location,attemptArgs(integrationId,attemptId)){
+        api("DELETE","/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}",location=location)
+    }.map{}
+    suspend fun connectExternal(integrationId:String,methodId:String,answer:Map<String,JsonElement>,location:McpLocation?=null):Result<Unit> = nativeAuthOr("connect_external",location,integrationArgs(integrationId,methodId,answer)){
+        post("/integration/${segment(integrationId)}/connect/external",kotlinx.serialization.json.buildJsonObject{put("methodID",kotlinx.serialization.json.JsonPrimitive(methodId));if(answer.isNotEmpty())put("answer",JsonObject(answer));put("label",kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))},location)
+    }.map{}
+    suspend fun connectKey(integrationId:String,key:String,answer:Map<String,JsonElement> = emptyMap(),label:String="Added from Agclio",location:McpLocation?=null):Result<Unit> = nativeAuthOr("connect_key",location,kotlinx.serialization.json.buildJsonObject{put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("key",kotlinx.serialization.json.JsonPrimitive(key));put("label",kotlinx.serialization.json.JsonPrimitive(label));if(answer.isNotEmpty())put("answer",JsonObject(answer))}){
+        post("/integration/${segment(integrationId)}/connect/key",kotlinx.serialization.json.buildJsonObject{put("key",kotlinx.serialization.json.JsonPrimitive(key));if(answer.isNotEmpty())put("answer",JsonObject(answer));put("label",kotlinx.serialization.json.JsonPrimitive(label))},location)
+    }.map{}
+    suspend fun credentials(location:McpLocation?=null):Result<List<OpenCodeAuth.Credential>> = nativeAuthOr("credentials",location,kotlinx.serialization.json.buildJsonObject{}){
+        runCatching{val target=location?:mcpLocation(null);checkRequestLocation(target);val raw=OpenCodeJson.parseToJsonElement(execute(Request.Builder().url("${target.base}/api/opencode/credentials").get().build(),binding=target.connection,scopedNative=target.native));checkLocation(target,true);raw}.onFailure{if(it is CancellationException)throw it}
+    }.mapCatching{val o=it.obj();check(o.bool("success")==true){o.str("error")?:"无法读取 OpenCode 账户列表"};OpenCodeAuth.credentials(o.a("credentials")?:error("OpenCode 未返回账户列表"))}
+    private fun credentialArgs(id:String)=kotlinx.serialization.json.buildJsonObject{put("credentialId",kotlinx.serialization.json.JsonPrimitive(id))}
+    suspend fun activateCredential(id:String,location:McpLocation?=null):Result<Unit> = nativeAuthOr("activate_credential",location,credentialArgs(id)){post("/credential/${segment(id)}/activate",location=location)}.map{}
+    suspend fun removeCredential(id:String,location:McpLocation?=null):Result<Unit> = nativeAuthOr("remove_credential",location,credentialArgs(id)){api("DELETE","/credential/${segment(id)}",location=location)}.map{}
+    suspend fun forwardOAuthCallback(callbackUrl:String,location:McpLocation?=null):Result<Unit> = nativeAuthOr("oauth_callback",location,kotlinx.serialization.json.buildJsonObject{put("url",kotlinx.serialization.json.JsonPrimitive(callbackUrl))}){
+        runCatching{val target=location?:providerLocation();checkRequestLocation(target);val body=OpenCodeJson.encodeToString(JsonElement.serializer(),kotlinx.serialization.json.buildJsonObject{put("url",kotlinx.serialization.json.JsonPrimitive(callbackUrl))}).toRequestBody(jsonType);val raw=OpenCodeJson.parseToJsonElement(execute(Request.Builder().url("${target.base}/api/opencode/oauth-callback").post(body).build(),binding=target.connection,scopedNative=target.native));checkLocation(target,true);check(raw.obj().bool("success")==true){raw.obj().str("error")?:"登录回调失败"};raw}.onFailure{if(it is CancellationException)throw it}
+    }.map{}
 
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
     data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,

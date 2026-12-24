@@ -118,6 +118,7 @@ class CodexBridgeClient(
     }
 
     internal fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
+    internal fun usesNativeAuth():Boolean=usesRustRuntime()||context?.let(RemoteServerManager::usesManagedRustCodex)==true
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null

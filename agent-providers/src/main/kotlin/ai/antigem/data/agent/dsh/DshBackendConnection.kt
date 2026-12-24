@@ -531,7 +531,11 @@ private fun DshBackendService.publishConnection(
     connectedLocalSessionKey = localKey
     _connected.value = true
 
-    accountManager.attach(rpcClient, callbackOrigin)
+    if(settingsOwner(localBridgeOnly=false)==null)accountManager.attach(rpcClient,callbackOrigin)
+    else scope.launch {
+        try{val owner=nativeSettingsOwner?.accountAccess(false);if(rpc===rpcClient&&owner!=null&&owner.current())accountManager.attachNative(owner)}
+        catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){/* native owner readiness remains unknown */}
+    }
     observeHostEvents(muxClient)
     _currentConversation.value?.id?.takeIf { it.isNotBlank() }?.let { activeSessionId ->
     }

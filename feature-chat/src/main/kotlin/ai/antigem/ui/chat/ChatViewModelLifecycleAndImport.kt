@@ -45,14 +45,28 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
             return
         }
     }
+    if(!AuthPreferences.isRemoteEndpoint()&&(!firstChoice||ai.antigem.data.local.LocalServerManager.rustHostConnection().generation!=null)){
+        if(_isApplyingAgents.value)return
+        viewModelScope.launch{
+            _isApplyingAgents.value=true
+            try{check(ai.antigem.data.local.LocalServerManager.commitProviderSelection(app,agents)){"Provider selection saved; host reconciliation pending"};applyAgentSelectionToView(agents,before,firstChoice,true)}
+            catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}catch(failure:Exception){agentUiHooks.onErrorMessage(failure.message?:"Provider selection failed")}
+            finally{_isApplyingAgents.value=false}
+        }
+        return
+    }
+    applyAgentSelectionToView(agents,before,firstChoice,false)
+}
+private fun ChatViewModel.applyAgentSelectionToView(agents:Set<AgentKind>,before:Set<AgentKind>,firstChoice:Boolean,authoritative:Boolean){
+    val app=getApplication<Application>()
     val independentAgents = buildSet {
         if (ai.antigem.data.local.RustCodexRuntime.managesLocal(app)) add(AgentKind.CODEX)
         if (ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(app)) add(AgentKind.OPENCODE)
     }
     val onlyIndependentAgentsChanged = !firstChoice &&
         (before - independentAgents) == (agents - independentAgents)
-    agentPrefs.setEnabled(agents)
-    if (!AuthPreferences.isRemoteEndpoint()) {
+    if(!authoritative)agentPrefs.setEnabled(agents)
+    if (!authoritative&&!AuthPreferences.isRemoteEndpoint()) {
         for (agent in agents - before) {
             ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, RuntimeEnvironments.current(app).id)
         }
@@ -75,6 +89,7 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     // Local Agent selection is applied to the individual native backends
     // above. Only the Hub needs the shared manager to reconcile its selection.
     // Never stop the Rust host or restart Android for a local Agent toggle.
+    if (authoritative)return
     if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
         val server = ai.antigem.data.local.LocalServerManager
         if (firstChoice) {

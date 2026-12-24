@@ -107,8 +107,8 @@ class DshBackendService(
         onSignedIn = {
             _accountAlert.value = null
             scope.launch {
-                refreshCatalogAndSessions()
-                refreshSlashCommandsAndSkills()
+                val native=settingsOwner(false)
+                if(native!=null)native.refresh()else{refreshCatalogAndSessions();refreshSlashCommandsAndSkills()}
                 refreshSchedules()
                 refreshAccountNotifications()
             }
@@ -176,6 +176,7 @@ class DshBackendService(
     internal val _runtimeSkills = MutableStateFlow<List<DshSkillInfo>>(emptyList())
     val runtimeSkills: StateFlow<List<DshSkillInfo>> = _runtimeSkills.asStateFlow()
 
+    @Volatile internal var pluginCancelOwner:Pair<String,DshSettingsCall>?=null
     internal val _pluginInstallRequestId = MutableStateFlow<String?>(null)
     /** In-flight native plugin installation for progress, independent of the settings screen. */
     val pluginInstallRequestId: StateFlow<String?> = _pluginInstallRequestId.asStateFlow()

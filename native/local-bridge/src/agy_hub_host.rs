@@ -917,7 +917,7 @@ async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, w
     upgrade_auth(host,query,ws)
 }
 
-pub(crate) async fn session_auth_stream(profile:&str,runtime_id:Option<&str>,action:&str,ws:WebSocketUpgrade)->Response{
+pub(crate) async fn session_auth_stream(profile:&str,runtime_id:Option<&str>,action:&str,expected_generation:Option<u64>,ws:WebSocketUpgrade)->Response{
     let action=match action{"login"=>AuthAction::Login,"logout"=>AuthAction::Logout,_=>return failure(StatusCode::BAD_REQUEST,"Invalid AGY authentication operation")};
     let hosts=ACTIVE_HOSTS.get().and_then(|slot|slot.read().ok().map(|g|g.clone())).unwrap_or_default();
     let mut selected=None;
@@ -929,6 +929,7 @@ pub(crate) async fn session_auth_stream(profile:&str,runtime_id:Option<&str>,act
         }
     }
     let Some((host,generation))=selected else{return failure(StatusCode::SERVICE_UNAVAILABLE,"AGY authentication runtime unavailable")};
+    if expected_generation.is_some_and(|expected|expected!=generation){return failure(StatusCode::CONFLICT,"AGY authentication generation changed")};
     upgrade_auth(host,AuthQuery{generation,action},ws)
 }
 

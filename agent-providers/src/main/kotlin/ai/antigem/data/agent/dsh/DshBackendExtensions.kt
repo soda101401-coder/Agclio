@@ -45,119 +45,57 @@ import ai.antigem.data.agent.dsh.DshBackendService.Companion.MCP_MANAGER_NAMESPA
 
 // Plugins, marketplace, settings, providers, credentials, MCP servers, slash commands/skills, goals, jobs, connectors, and schedules.
 
-internal suspend fun DshBackendService.listPluginBundlesImpl(): Result<List<DshPluginBundle>> = withRpc { it.listPluginBundles() }
-
-internal suspend fun DshBackendService.listPluginEntriesImpl(): Result<List<DshPluginEntry>> = withRpc { it.listPluginEntries() }
-
-internal suspend fun DshBackendService.setPluginEntryEnabledImpl(entryId: String, enabled: Boolean): Result<DshPluginOperationResult> = withPluginMutation { client ->
-    val res = client.setPluginEntryEnabled(entryId, enabled)
-    refreshSlashCommandsAndSkills()
-    res
+private fun extensionWire(action:String,args:JsonObject):Pair<String,JsonObject> = (when(action){
+    "plugin_bundles"->"pluginManager/listBundles";"plugin_entries"->"pluginManager/listPlugins"
+    "plugin_set_enabled"->if(args.containsKey("id"))"pluginManager/setPluginEnabled" else "pluginManager/setBundleEnabled"
+    "plugin_install"->"pluginManager/installBundle";"plugin_cancel_install"->"pluginManager/cancelInstall"
+    "plugin_remove"->"pluginManager/removeBundle";"plugin_update"->"pluginManager/updateBundle"
+    "plugin_registries"->"pluginManager/registries";"plugin_market_indexes"->"pluginMarket/listIndexes";"plugin_market_search"->"pluginMarket/search"
+    "connector_start"->"connectorAccounts/start";"connector_cancel"->"connectorAccounts/cancel"
+    else->error("Unknown DSH extension operation")
+}) to args
+private suspend fun <T>DshBackendService.withExtensions(write:Boolean=false,block:suspend(DshSettingsCall)->T):Result<T> =
+    withSettingsCall("extensions",write,::extensionWire,block=block).recoverCatching{failure->
+        if(failure is CancellationException)throw failure
+        val bridge=failure as? ai.antigem.data.session.BridgeApiException
+        if(write&&((bridge!=null&&bridge.outcome!="notDispatched")||(bridge==null&&(failure is IOException||failure is DshProtocolException||failure is SerializationException))))throw IllegalStateException(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed),failure)
+        throw failure
+    }
+private suspend fun DshBackendService.refreshExtensionCommands(){
+    val native=settingsOwner(false)
+    if(native!=null)native.refresh()else refreshSlashCommandsAndSkills()
 }
-
-internal suspend fun DshBackendService.setPluginBundleEnabledImpl(name: String, enabled: Boolean): Result<DshPluginOperationResult> = withPluginMutation { client ->
-    val res = client.setPluginBundleEnabled(name, enabled)
-    refreshSlashCommandsAndSkills()
-    res
+internal suspend fun DshBackendService.listPluginBundlesImpl():Result<List<DshPluginBundle>> = withExtensions {DshExtensionsProtocol.decodePluginBundles(it("plugin_bundles",buildJsonObject{}))}
+internal suspend fun DshBackendService.listPluginEntriesImpl():Result<List<DshPluginEntry>> = withExtensions {DshExtensionsProtocol.decodePluginEntries(it("plugin_entries",buildJsonObject{}))}
+private suspend fun DshBackendService.mutatePlugin(action:String,args:JsonObject):Result<DshPluginOperationResult> = withExtensions(true){call->
+    val receipt=DshExtensionsProtocol.decodePluginOperationResult(call(action,args));if(receipt.applied)refreshExtensionCommands();receipt
 }
-
-internal suspend fun DshBackendService.installPluginBundleImpl(
-    spec: String,
-    enabled: Boolean = true,
-    registry: String? = null
-): Result<DshPluginOperationResult> = withOwnedPluginDownload { client ->
-    val requestId = java.util.UUID.randomUUID().toString()
-    _pluginInstallRequestId.value = requestId
-    try {
-        client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
-    } finally {
-        _pluginInstallRequestId.compareAndSet(requestId, null)
+internal suspend fun DshBackendService.setPluginEntryEnabledImpl(entryId:String,enabled:Boolean)=mutatePlugin("plugin_set_enabled",buildJsonObject{put("id",entryId);put("enabled",enabled)})
+internal suspend fun DshBackendService.setPluginBundleEnabledImpl(name:String,enabled:Boolean)=mutatePlugin("plugin_set_enabled",buildJsonObject{put("name",name);put("enabled",enabled)})
+internal suspend fun DshBackendService.removePluginBundleImpl(name:String)=mutatePlugin("plugin_remove",buildJsonObject{put("name",name)})
+internal suspend fun DshBackendService.installPluginBundleImpl(spec:String,enabled:Boolean=true,registry:String?=null):Result<DshPluginOperationResult> = withOwnedPluginDownload {call->
+    val id=java.util.UUID.randomUUID().toString();val owner=id to call
+    pluginCancelOwner=owner;_pluginInstallRequestId.value=id
+    try{DshExtensionsProtocol.decodePluginOperationResult(call("plugin_install",buildJsonObject{put("spec",spec.trim());put("options",buildJsonObject{put("enabled",enabled);put("requestId",id);registry?.takeIf{it.isNotBlank()}?.let{put("registry",it)}})}))}
+    finally{if(pluginCancelOwner===owner)pluginCancelOwner=null;_pluginInstallRequestId.compareAndSet(id,null)}
+}
+private suspend fun <T>DshBackendService.withOwnedPluginDownload(block:suspend(DshSettingsCall)->T):Result<T> = withExtensions(true){call->
+    ComponentTasks.awaitOwned("dsh:plugin-install",context.getString(R.string.shared_tools_working)){
+        _pluginDownloadActive.value=true
+        try{val result=block(call);refreshExtensionCommands();result}finally{_pluginDownloadActive.value=false}
     }
 }
-
-private suspend fun <T> DshBackendService.withOwnedPluginDownload(
-    block: suspend (DshRpcClient) -> T
-): Result<T> {
-    val target = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-    val origin = currentCacheOrigin()
-    val generation = connectionTransitions.generation
-    val host = preferences.remoteHostHeader.value
-    val account = accountState.value.let { it.phase to it.profile?.id }
-    fun sameTarget() = rpc === target && connected.value && connectionTransitions.isCurrent(generation) &&
-        currentCacheOrigin() == origin && preferences.remoteHostHeader.value == host &&
-        accountState.value.let { (it.phase to it.profile?.id) == account }
-    return try {
-        ComponentTasks.awaitOwned("dsh:plugin-install", context.getString(R.string.shared_tools_working)) {
-            check(sameTarget()) { context.getString(R.string.agclio_dsh_plugins_write_unconfirmed) }
-            _pluginDownloadActive.value = true
-            try {
-                withPluginMutation { client ->
-                    check(client === target && sameTarget()) { context.getString(R.string.agclio_dsh_plugins_write_unconfirmed) }
-                    val result = block(client)
-                    if (sameTarget()) refreshSlashCommandsAndSkills()
-                    result
-                }
-            } finally {
-                _pluginDownloadActive.value = false
-            }
-        }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Result.failure(failure)
-    }
+internal suspend fun DshBackendService.cancelPluginInstallImpl():Result<Unit>{
+    val owner=pluginCancelOwner?:return Result.failure(IllegalStateException(context.getString(R.string.agclio_dsh_plugins_cancel_not_running)))
+    return try{
+        val status=(owner.second("plugin_cancel_install",buildJsonObject{put("requestId",owner.first)}) as? JsonObject)?.get("status") as? JsonPrimitive
+        when(status?.content){"cancelled"->Unit;"too-late"->error(context.getString(R.string.agclio_dsh_plugins_cancel_too_late));"not-running"->error(context.getString(R.string.agclio_dsh_plugins_cancel_not_running));else->error(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed))};Result.success(Unit)
+    }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
 }
-
-internal suspend fun DshBackendService.cancelPluginInstallImpl(): Result<Unit> {
-    val requestId = _pluginInstallRequestId.value
-        ?: return Result.failure(IllegalStateException(context.getString(R.string.agclio_dsh_plugins_cancel_not_running)))
-    return withPluginMutation { client ->
-        when (client.cancelPluginInstall(requestId)) {
-            "cancelled" -> Unit
-            "too-late" -> error(context.getString(R.string.agclio_dsh_plugins_cancel_too_late))
-            "not-running" -> error(context.getString(R.string.agclio_dsh_plugins_cancel_not_running))
-            else -> error(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed))
-        }
-    }
-}
-
-internal suspend fun DshBackendService.removePluginBundleImpl(name: String): Result<DshPluginOperationResult> = withPluginMutation { client ->
-    val res = client.removePluginBundle(name)
-    refreshSlashCommandsAndSkills()
-    res
-}
-
-internal suspend fun DshBackendService.updatePluginBundleImpl(name: String, version: String): Result<DshPluginOperationResult> = withOwnedPluginDownload { client ->
-    client.updatePluginBundle(name, version)
-}
-
-// The host may have already changed the profile when the response is lost.
-private suspend fun <T> DshBackendService.withPluginMutation(
-    block: suspend (DshRpcClient) -> T
-): Result<T> = withRpc(replaySafe = false) { client ->
-    try {
-        block(client)
-    } catch (failure: Exception) {
-        val unconfirmed = when (failure) {
-            is DshConnection.HttpStatusException -> failure.statusCode == 408 || failure.statusCode >= 500
-            is IOException, is DshProtocolException, is SerializationException -> true
-            else -> false
-        }
-        if (!unconfirmed) throw failure
-        throw IllegalStateException(context.getString(R.string.agclio_dsh_plugins_write_unconfirmed), failure)
-    }
-}
-
-internal suspend fun DshBackendService.pluginRegistriesImpl(): Result<DshPluginRegistries> = withRpc { it.pluginRegistries() }
-
-internal suspend fun DshBackendService.listMarketIndexesImpl(): Result<List<DshMarketIndexSummary>> = withRpc { it.listMarketIndexes() }
-
-internal suspend fun DshBackendService.searchMarketImpl(
-    url: String,
-    text: String = "",
-    offset: Int = 0,
-    limit: Int = 50
-): Result<List<DshMarketPlugin>> = withRpc { it.searchMarket(url, text, offset, limit) }
+internal suspend fun DshBackendService.updatePluginBundleImpl(name:String,version:String):Result<DshPluginOperationResult> = withOwnedPluginDownload { DshExtensionsProtocol.decodePluginOperationResult(it("plugin_update",buildJsonObject{put("name",name);put("version",version)})) }
+internal suspend fun DshBackendService.pluginRegistriesImpl():Result<DshPluginRegistries> = withExtensions {DshExtensionsProtocol.decodePluginRegistries(it("plugin_registries",buildJsonObject{}))}
+internal suspend fun DshBackendService.listMarketIndexesImpl():Result<List<DshMarketIndexSummary>> = withExtensions {DshExtensionsProtocol.decodeMarketIndexes(it("plugin_market_indexes",buildJsonObject{}))}
+internal suspend fun DshBackendService.searchMarketImpl(url:String,text:String="",offset:Int=0,limit:Int=50):Result<List<DshMarketPlugin>> = withExtensions {DshExtensionsProtocol.decodeMarketSearchResults(it("plugin_market_search",buildJsonObject{put("url",url);put("query",buildJsonObject{if(text.isNotBlank())put("text",text.trim());put("offset",offset);put("limit",limit)})}))}
 
 internal suspend fun DshBackendService.describeSettingsImpl(): Result<List<DshSettingsNamespace>> =
     withModelSettings { DshExtensionsProtocol.decodeSettingsNamespaces(it("settings_describe", buildJsonObject {})) }
@@ -322,15 +260,18 @@ internal suspend fun DshBackendService.killJobImpl(jobId: String): Result<String
     client.killJob(sid, jobId)
 }
 
-internal fun DshBackendService.watchConnectorAccountsImpl(): Flow<List<DshConnectorAccount>>? = rpc?.watchConnectorAccounts()
+internal fun DshBackendService.watchConnectorAccountsImpl(): Flow<List<DshConnectorAccount>>? = settingsOwner(false)?.connectorAccounts() ?: rpc?.watchConnectorAccounts()
 
 internal suspend fun DshBackendService.startConnectorOperationImpl(key: String, operation: String): Result<String> =
-    withRpc { it.startConnectorOperation(key, operation) }
+    withExtensions(true){val response=it("connector_start",buildJsonObject{put("key",key);put("operation",operation)});(response as? JsonPrimitive)?.content?:(response as? JsonObject)?.get("id")?.let{(it as? JsonPrimitive)?.content}?:error("DSH connector did not confirm an operation ID")}
 
 internal suspend fun DshBackendService.cancelConnectorOperationImpl(key: String, id: String): Result<Unit> =
-    withRpc { it.cancelConnectorOperation(key, id) }
+    withExtensions(true){it("connector_cancel",buildJsonObject{put("key",key);put("id",id)});Unit}
 
-internal suspend fun DshBackendService.configuredMcpServersImpl(): Result<Map<String, JsonObject>> = withRpc { client ->
+internal suspend fun DshBackendService.configuredMcpServersImpl(): Result<Map<String, JsonObject>> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+    val servers=call("mcp_configured",buildJsonObject{}) as? JsonObject?:error(context.getString(R.string.agclio_dsh_mcp_read_failed))
+    servers.mapNotNull{(name,value)->(value as? JsonObject)?.let{name to it}}.toMap()
+} ?: withRpc { client ->
     val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
     val serversObj = ns?.value?.get("servers") as? JsonObject ?: return@withRpc emptyMap()
     serversObj.entries.mapNotNull { (k, v) ->
@@ -342,7 +283,10 @@ internal suspend fun DshBackendService.upsertMcpServerImpl(
     name: String,
     config: JsonObject,
     replaceExisting: Boolean,
-): Result<Unit> = withRpc(replaySafe = false) { client ->
+): Result<Unit> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+        val receipt=call("mcp_upsert",buildJsonObject{put("name",name);put("config",config);put("replaceExisting",replaceExisting)}) as? JsonObject
+        check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)}
+    } ?: withRpc(replaySafe = false) { client ->
     val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
     val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
     val revision = before.revision ?: error(readFailed)
@@ -367,7 +311,10 @@ internal suspend fun DshBackendService.renameMcpServerImpl(
     previousName: String,
     name: String,
     config: JsonObject,
-): Result<Unit> = withRpc(replaySafe = false) { client ->
+): Result<Unit> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+        val receipt=call("mcp_rename",buildJsonObject{put("previousName",previousName);put("name",name);put("config",config)}) as? JsonObject
+        check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)}
+    } ?: withRpc(replaySafe = false) { client ->
     val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
         ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
     val revision = before.revision ?: error(context.getString(R.string.agclio_dsh_mcp_read_failed))
@@ -391,7 +338,10 @@ internal suspend fun DshBackendService.renameMcpServerImpl(
     }
 }
 
-internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result<Unit> = withRpc(replaySafe = false) { client ->
+internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result<Unit> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+        val receipt=call("mcp_remove",buildJsonObject{put("name",name)}) as? JsonObject
+        check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)}
+    } ?: withRpc(replaySafe = false) { client ->
     val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
     val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
     val servers = before.value["servers"] as? JsonObject ?: error(readFailed)
@@ -411,7 +361,10 @@ internal suspend fun DshBackendService.removeMcpServerImpl(name: String): Result
 }
 
 internal suspend fun DshBackendService.setMcpServerEnabledImpl(name: String, enabled: Boolean): Result<Unit> =
-    withRpc(replaySafe = false) { client ->
+    settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+        val receipt=call("mcp_enabled",buildJsonObject{put("name",name);put("enabled",enabled)}) as? JsonObject
+        check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){context.getString(R.string.agclio_dsh_settings_readback_unconfirmed)}
+    } ?: withRpc(replaySafe = false) { client ->
         val readFailed = context.getString(R.string.agclio_dsh_mcp_read_failed)
         val before = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error(readFailed)
         val revision = before.revision ?: error(readFailed)
@@ -439,6 +392,13 @@ internal suspend fun DshBackendService.ensureMemoryMcpAttachedImpl(force: Boolea
         return if (force) Result.failure(IllegalStateException("远程模式下不可挂载本机共享记忆 MCP"))
         else Result.success(false)
     }
+    settingsOwner(false)?.let{owner->return owner.withSettingsOwner("extensions",false){call->
+        val ns=DshExtensionsProtocol.decodeSettingsNamespaces(call("settings_describe",buildJsonObject{})).firstOrNull{it.ns==MCP_MANAGER_NAMESPACE}?:error("DSH MCP settings unavailable")
+        val name=ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME;val existing=(ns.value["servers"] as? JsonObject)?.get(name) as? JsonObject
+        suspend fun update(config:JsonObject){val receipt=call("mcp_upsert",buildJsonObject{put("name",name);put("config",config);put("replaceExisting",existing!=null);put("expectedRevision",checkNotNull(ns.revision))}) as? JsonObject;check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){"DSH MCP settings readback unconfirmed"}}
+        ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(context=context,agent=AgentKind.DSH,runtimeId = DshLocalRuntime.currentSession()?.runtimeId,force=force,onMissingEndpoint=if(force)({throw IllegalStateException("本地共享记忆 MCP 服务当前不可用")})else null,existingPresent=existing!=null,existingConfig=existing,isExistingEnabled=(existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull?:true,
+            onRemove={current->update(JsonObject(current+("enabled" to JsonPrimitive(false))))},onUpsert={endpoint,_->update(JsonObject(ai.antigem.data.agent.extensions.memoryMcpConfig(endpoint,AgentKind.DSH)+("enabled" to JsonPrimitive(true))))})
+    }}
     return withRpc { client ->
         val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
             ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
@@ -492,6 +452,13 @@ internal suspend fun DshBackendService.ensureWebPreviewMcpAttachedImpl(): Result
     if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(context)) {
         return Result.success(false)
     }
+    settingsOwner(false)?.let{owner->return owner.withSettingsOwner("extensions",false){call->
+        val ns=DshExtensionsProtocol.decodeSettingsNamespaces(call("settings_describe",buildJsonObject{})).firstOrNull{it.ns==MCP_MANAGER_NAMESPACE}?:error("DSH MCP settings unavailable")
+        val name=ai.antigem.data.agent.extensions.WEB_PREVIEW_MCP_NAME;val existing=(ns.value["servers"] as? JsonObject)?.get(name) as? JsonObject
+        suspend fun update(config:JsonObject){val receipt=call("mcp_upsert",buildJsonObject{put("name",name);put("config",config);put("replaceExisting",existing!=null);put("expectedRevision",checkNotNull(ns.revision))}) as? JsonObject;check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull==true){"DSH MCP settings readback unconfirmed"}}
+        ai.antigem.data.agent.extensions.reconcileLocalWebPreviewMcp(context=context,agent=AgentKind.DSH,existingPresent=existing!=null,existingConfig=existing,isExistingEnabled=(existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull?:true,
+            onRemove={current->update(JsonObject(current+("enabled" to JsonPrimitive(false))))},onUpsert={endpoint,_->update(JsonObject(ai.antigem.data.agent.extensions.webPreviewMcpConfig(endpoint,AgentKind.DSH)+("enabled" to JsonPrimitive(true))))})
+    }}
     return withRpc { client ->
         val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
             ?: return@withRpc false
@@ -537,7 +504,10 @@ internal suspend fun DshBackendService.ensureWebPreviewMcpAttachedImpl(): Result
     }
 }
 
-internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<DshMcpProbeResult> = withRpc { client ->
+internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<DshMcpProbeResult> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+    if(name==ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME&&!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()&&!DshLocalRuntime.usesRemoteEndpoint(context))ensureMemoryMcpAttached(false).onFailure{if(it is CancellationException)throw it}
+    DshExtensionsProtocol.decodeMcpProbeResult(call("mcp_probe",buildJsonObject{put("name",name)}))
+} ?: withRpc { client ->
     if (name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
         !DshLocalRuntime.usesRemoteEndpoint(context)
@@ -547,7 +517,10 @@ internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<
     client.probeMcpServer(name)
 }
 
-internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Result<Unit> = withRpc(replaySafe = false) { client ->
+internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Result<Unit> = settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+    if(name==ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME&&!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()&&!DshLocalRuntime.usesRemoteEndpoint(context))ensureMemoryMcpAttached(false).onFailure{if(it is CancellationException)throw it}
+    call("mcp_restart",buildJsonObject{put("name",name)});Unit
+} ?: withRpc(replaySafe = false) { client ->
     if (name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
         !DshLocalRuntime.usesRemoteEndpoint(context)
@@ -651,8 +624,10 @@ internal fun DshBackendService.dismissAccountNotificationImpl(id: String) {
     _accountNotifications.value = _accountNotifications.value.filterNot { it.id == id }
 }
 
-internal suspend fun DshBackendService.refreshAccountNotificationsImpl(): Result<List<DshAccountNotification>> = withRpc { client ->
+internal suspend fun DshBackendService.refreshAccountNotificationsImpl(): Result<List<DshAccountNotification>> = (settingsOwner(false)?.withSettingsOwner("extensions",false){call->
+    val list=DshExtensionsProtocol.decodeAccountNotifications(call("account_notifications",buildJsonObject{})).filterNot{it.id in dismissedNotificationIds};_accountNotifications.value=list;list
+} ?: withRpc { client ->
     val list = client.getAccountNotifications().filterNot { it.id in dismissedNotificationIds }
     _accountNotifications.value = list
     list
-}.onFailure { Log.w(TAG, "account/getNotifications failed: ${it.message}") }
+}).onFailure { Log.w(TAG, "account/getNotifications failed: ${it.message}") }

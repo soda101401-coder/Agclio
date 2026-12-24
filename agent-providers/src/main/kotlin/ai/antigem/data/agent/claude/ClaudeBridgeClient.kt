@@ -190,16 +190,18 @@ class ClaudeBridgeClient(
         rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId) ?: get(if (refresh) "/usage?refresh=1" else "/usage")
 
     // ---- login
-    private data class LoginOrigin(val scope: String, val runtimeId: String?)
+    private data class LoginOrigin(val scope:String,val runtimeId:String?,val hostGeneration:String?)
     private val loginOrigins = java.util.concurrent.ConcurrentHashMap<String, LoginOrigin>()
 
     suspend fun startLogin(method: String, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeLoginResponse> {
-        val origin = LoginOrigin(settingsScope(), targetRuntimeId)
+        val originalScope=settingsScope()
         if (targetRuntimeId != null && AuthPreferences.isRemoteEndpoint())
             return Result.failure(IllegalStateException("Claude 登录目标已切换。"))
         val result = nativeManage<ClaudeLoginResponse>("login-start", args = org.json.JSONObject().put("method", method), targetRuntimeId = targetRuntimeId)
             ?: post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
-        result.getOrNull()?.login?.login_id?.let { loginOrigins[it] = origin }
+        if(originalScope!=settingsScope())return Result.failure(IllegalStateException("Claude 登录连接已变化，请重新登录。"))
+        val generation=if(AuthPreferences.isRemoteEndpoint())null else ai.antigem.data.local.LocalServerManager.rustHostConnection().generation
+        result.getOrNull()?.login?.login_id?.let { loginOrigins[it] = LoginOrigin(originalScope,targetRuntimeId,generation) }
         return result
     }
 
@@ -207,9 +209,10 @@ class ClaudeBridgeClient(
     // callback to a different backend after runtime/host selection changes.
     private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
         val origin = loginOrigins[id] ?: return Result.failure(IllegalStateException("Claude 登录事务归属无法确认，请重新登录。"))
-        if (origin.runtimeId == null && origin.scope != settingsScope() || origin.runtimeId != null && AuthPreferences.isRemoteEndpoint())
+        if(origin.scope!=settingsScope()||origin.runtimeId!=null&&AuthPreferences.isRemoteEndpoint()||origin.hostGeneration!=null&&origin.hostGeneration!=ai.antigem.data.local.LocalServerManager.rustHostConnection().generation)
             return Result.failure(IllegalStateException("Claude 登录连接已变化，请重新登录。"))
         if (AuthPreferences.isRemoteEndpoint()) {
+            if(managedRemote() && id.toLongOrNull()!=null)return nativeManage<T>(operation,args=JSONObject().put("id",id).apply{if(code!=null)put("code",code)}) ?: Result.failure(IllegalStateException("Claude native auth unavailable"))
             if (managedRemote() && id.toLongOrNull() == null)
                 return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
             if (!managedRemote() && id.toLongOrNull() != null)
@@ -332,6 +335,19 @@ class ClaudeBridgeClient(
     private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject(), targetRuntimeId: String? = null): Result<T>? {
         return try {
             check(targetRuntimeId == null || !AuthPreferences.isRemoteEndpoint()) { "Claude 操作目标运行环境已切换。" }
+            val authOperation=operation in setOf("login-start","login-state","login-code","login-cancel","logout")
+            if(authOperation&&(!AuthPreferences.isRemoteEndpoint()||managedRemote())){
+                val scope=settingsScope();val app=context
+                val profile=if(AuthPreferences.isRemoteEndpoint())"default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))
+                val runtimeId=if(AuthPreferences.isRemoteEndpoint())null else targetRuntimeId?:settingsRuntimeId()
+                if(!AuthPreferences.isRemoteEndpoint())ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(checkNotNull(app))
+                val generation=if(AuthPreferences.isRemoteEndpoint())null else ai.antigem.data.local.LocalServerManager.rustHostConnection().generation
+                val current:()->Boolean={scope==settingsScope()&&(generation==null||generation==ai.antigem.data.local.LocalServerManager.rustHostConnection().generation)}
+                check(current()){"Claude authentication owner changed"}
+                val data=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ai.antigem.data.session.ProviderId.CLAUDE,operation,
+                    ai.antigem.data.session.SessionRuntimeJson.parseToJsonElement(args.toString()).jsonObject,profile,runtimeId,mayDispatch=current).getOrThrow()
+                return Result.success(ClaudeJson.decodeFromString<T>(data.toString()))
+            }
             val raw = if (targetRuntimeId == null && managedRemote()) remoteManage(operation, cwd, args) ?: return null
                 else if (targetRuntimeId == null && AuthPreferences.isRemoteEndpoint()) return null
                 else RustClaudeRuntime.manage(operation, cwd, args, targetRuntimeId) ?: error("Claude 目标运行环境不可用。")

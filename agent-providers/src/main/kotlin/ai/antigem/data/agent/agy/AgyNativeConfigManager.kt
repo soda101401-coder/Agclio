@@ -110,11 +110,50 @@ class AgyNativeConfigSnapshot internal constructor(
     val text: String,
     val exists: Boolean,
     internal val fingerprint: String,
-    val target: AgyNativeConfigTarget
+    val target: AgyNativeConfigTarget,
+    val profile: String
 )
 
 class AgyNativeConfigManager(context: Context) {
     private val app = context.applicationContext
+    private fun profile()=AgentPersistentStorage.activeProfile(app)
+    private suspend fun request(runtime:RuntimeEnvironment,profile:String,intent:JsonObject,requireSelection:Boolean=false):JsonObject {
+        verify(runtime,requireSelection);check(this.profile()==profile)
+        ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+        verify(runtime,requireSelection);check(this.profile()==profile)
+        val receipt=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds=150)
+            .agyNativeConfig(runtime.id,profile,intent).getOrThrow()
+        verify(runtime,requireSelection);check(this.profile()==profile && receipt["profile"]?.jsonPrimitive?.contentOrNull==profile)
+        return receipt
+    }
+    private fun targetIntent(operation:String,target:AgyNativeConfigTarget)=buildJsonObject {
+        put("operation",operation);put("kind",target.kind.name);target.name?.let{put("name",it)};target.workspace?.let{put("workspace",it)}
+    }
+    private fun snapshot(runtime:RuntimeEnvironment,profile:String,target:AgyNativeConfigTarget,receipt:JsonObject)=AgyNativeConfigSnapshot(
+        runtime.id,target.kind,checkNotNull(receipt["path"]?.jsonPrimitive?.contentOrNull),checkNotNull(receipt["text"]?.jsonPrimitive?.contentOrNull),
+        checkNotNull(receipt["exists"]?.jsonPrimitive?.booleanOrNull),checkNotNull(receipt["fingerprint"]?.jsonPrimitive?.contentOrNull),target,profile)
+    /** Actual guest filesystem/CLI capability invoked only by the trusted Android host. */
+    suspend fun executeHostConfig(runtime:RuntimeEnvironment,profile:String,intent:org.json.JSONObject,current:()->Boolean):org.json.JSONObject {
+        check(current() && this.profile()==profile)
+        fun field(name:String)=intent.optString(name).takeUnless{intent.isNull(name)||it.isBlank()}
+        fun projected(value:AgyNativeConfigSnapshot)=org.json.JSONObject().put("profile",profile).put("path",value.path).put("text",value.text).put("exists",value.exists).put("fingerprint",value.fingerprint)
+        val operation=intent.getString("configOperation")
+        val result=when(operation) {
+            "listAgentDefinitions" -> org.json.JSONObject().put("profile",profile).put("output",listAgentDefinitionsHost(runtime,field("workspace")))
+            "listNames" -> org.json.JSONObject().put("profile",profile).put("names",org.json.JSONArray(gate.withLock { listNamesUnlocked(runtime,AgyNativeConfigKind.valueOf(intent.getString("kind")),field("workspace")) }))
+            "inspect","save" -> {
+                val target=AgyNativeConfigTarget(AgyNativeConfigKind.valueOf(intent.getString("kind")),field("name"),field("workspace"))
+                val before=inspectHost(target,runtime.id)
+                if(operation=="inspect")projected(before) else {
+                    check(before.profile==profile && before.fingerprint==intent.getString("fingerprint")) { "Native config revision changed" }
+                    projected(saveHost(before,intent.getString("text"),runtime.id))
+                }
+            }
+            else -> error("Unsupported native config operation")
+        }
+        check(current() && this.profile()==profile)
+        return result
+    }
     private fun runtime(): RuntimeEnvironment =
         RuntimeEnvironments.current(app).also {
             check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) {
@@ -245,11 +284,13 @@ class AgyNativeConfigManager(context: Context) {
     private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget,
         requireSelection: Boolean = true): AgyNativeConfigSnapshot {
         verify(runtime, requireSelection)
+        val readProfile=profile()
         val kind = target.kind
         val path = targetPath(runtime, target)
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
         verify(runtime, requireSelection)
+        check(profile()==readProfile)
         check(result.exitCode == 0) { "无法读取 CLI 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
         if (result.output == "MISSING") return AgyNativeConfigSnapshot(runtime.id, kind, path,
             when {
@@ -257,28 +298,32 @@ class AgyNativeConfigManager(context: Context) {
                 kind == AgyNativeConfigKind.SKILLS_MANIFEST || kind == AgyNativeConfigKind.RULES_MANIFEST -> "{\n  \"entries\": []\n}\n"
                 kind.markdown -> ""
                 else -> "{}\n"
-            }, false, "MISSING", target)
+            }, false, "MISSING", target,readProfile)
         check(result.output.startsWith("FILE:")) { "AGY 配置读取结果无效。" }
         val bytes = Base64.decode(result.output.removePrefix("FILE:"), Base64.DEFAULT)
         check(bytes.size <= MAX_BYTES) { "配置文件过大，请使用终端。" }
         val text = bytes.toString(Charsets.UTF_8)
         check(text.toByteArray(Charsets.UTF_8).contentEquals(bytes)) { "配置不是 UTF-8，请使用终端。" }
-        return AgyNativeConfigSnapshot(runtime.id, kind, path, text, true, fingerprint(bytes), target)
+        return AgyNativeConfigSnapshot(runtime.id, kind, path, text, true, fingerprint(bytes), target,readProfile)
     }
 
     /** Official definition inventory, not a list of currently running subagents. */
     suspend fun listAgentDefinitions(workspace: String? = null): String = withContext(Dispatchers.IO) {
+        val runtime=runtime();val profile=profile()
+        val receipt=request(runtime,profile,buildJsonObject {put("operation","listAgentDefinitions");workspace?.let{put("workspace",it)}},true)
+        checkNotNull(receipt["output"]?.jsonPrimitive?.contentOrNull)
+    }
+    private suspend fun listAgentDefinitionsHost(runtime:RuntimeEnvironment,workspace:String?):String = withContext(Dispatchers.IO) {
         gate.withLock {
-            val runtime = runtime()
             val cwd = if (workspace == null) runtime.homePath else
                 targetPath(runtime, AgyNativeConfigTarget(AgyNativeConfigKind.AGENTS_MD,
                     workspace = workspace)).removeSuffix("/AGENTS.md")
-            verify(runtime)
+            verify(runtime,false)
             val executable = runtime.resolveExecutable("agy", cwd, emptyMap())
             val result = runtime.executeCommand(
                 "'" + executable.replace("'", "'\\''") + "' agents",
                 timeoutSeconds = 20, workingDir = cwd)
-            verify(runtime)
+            verify(runtime,false)
             check(result.exitCode == 0) { "AGY Agent 定义查询失败（退出码 ${result.exitCode}）。请在原生终端检查。" }
             check(result.output.length <= 128 * 1024) { "Agent 定义列表过大，请使用原生终端。" }
             result.output
@@ -293,14 +338,18 @@ class AgyNativeConfigManager(context: Context) {
     suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = inspect(AgyNativeConfigTarget(kind))
 
     suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
-        gate.withLock { read(runtime(), target) }
+        val runtime=runtime();val profile=profile();snapshot(runtime,profile,target,request(runtime,profile,targetIntent("inspect",target),true))
     }
 
     /** Inspect a verified session's environment without changing the global selection. */
     suspend fun inspectForRuntime(kind: AgyNativeConfigKind, runtimeId: String): AgyNativeConfigSnapshot =
         inspectForRuntime(AgyNativeConfigTarget(kind), runtimeId)
 
-    suspend fun inspectForRuntime(target: AgyNativeConfigTarget, runtimeId: String): AgyNativeConfigSnapshot =
+    suspend fun inspectForRuntime(target: AgyNativeConfigTarget, runtimeId: String): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
+        val runtime=boundRuntime(runtimeId);val profile=profile();snapshot(runtime,profile,target,request(runtime,profile,targetIntent("inspect",target)))
+    }
+    internal suspend fun inspectHost(kind:AgyNativeConfigKind,runtimeId:String)=inspectHost(AgyNativeConfigTarget(kind),runtimeId)
+    internal suspend fun inspectHost(target:AgyNativeConfigTarget,runtimeId:String):AgyNativeConfigSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 val runtime = boundRuntime(runtimeId)
@@ -332,7 +381,7 @@ class AgyNativeConfigManager(context: Context) {
         })
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", LIST, "agy-customizations", base, mode), timeoutSeconds = 15)
-        verify(runtime)
+        verify(runtime,false)
         check(result.exitCode == 0) { "无法读取原生目录（退出码 ${result.exitCode}）。" }
         return result.output.lineSequence().filter { it.isNotEmpty() }.map { line ->
             check(line.startsWith("NAME:")) { "原生目录返回无效记录。" }
@@ -343,22 +392,31 @@ class AgyNativeConfigManager(context: Context) {
     /** Discover standard direct child files only. Manifests and inherited paths
      * are interpreted by the CLI, not by an alternative discovery engine. */
     suspend fun listNames(kind: AgyNativeConfigKind, workspace: String? = null): List<String> = withContext(Dispatchers.IO) {
-        gate.withLock { listNamesUnlocked(runtime(), kind, workspace) }
+        val runtime=runtime();val profile=profile()
+        val receipt=request(runtime,profile,buildJsonObject {put("operation","listNames");put("kind",kind.name);workspace?.let{put("workspace",it)}},true)
+        checkNotNull(receipt["names"] as? JsonArray).map { it.jsonPrimitive.content }
     }
 
-    suspend fun save(expected: AgyNativeConfigSnapshot, text: String,
+    suspend fun save(expected:AgyNativeConfigSnapshot,text:String,targetRuntimeId:String?=null):AgyNativeConfigSnapshot=withContext(Dispatchers.IO) {
+        val runtime=targetRuntimeId?.let(::boundRuntime)?:runtime();check(runtime.id==expected.runtimeId && profile()==expected.profile)
+        val intent=JsonObject(targetIntent("save",expected.target)+mapOf("fingerprint" to JsonPrimitive(expected.fingerprint),"text" to JsonPrimitive(text)))
+        snapshot(runtime,expected.profile,expected.target,request(runtime,expected.profile,intent,targetRuntimeId==null))
+    }
+    internal suspend fun patchHost(expected:AgyNativeConfigSnapshot,path:List<String>,value:JsonElement?,runtimeId:String)=
+        saveHost(expected,AgyConfigPatch.change(expected.kind,expected.text,path,value),runtimeId)
+    internal suspend fun saveHost(expected: AgyNativeConfigSnapshot, text: String,
         targetRuntimeId: String? = null): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock {
             val runtime = targetRuntimeId?.let(::boundRuntime) ?: runtime()
             val requireSelection = targetRuntimeId == null
-            check(runtime.id == expected.runtimeId && expected.path == targetPath(runtime, expected.target)) {
+            check(profile()==expected.profile && runtime.id == expected.runtimeId && expected.path == targetPath(runtime, expected.target)) {
                 "运行环境已切换，请刷新配置。"
             }
             val bytes = text.toByteArray(Charsets.UTF_8)
             require(bytes.size <= MAX_BYTES) { "配置文件超过 128 KiB，请使用终端。" }
             if (!expected.kind.markdown) validateNativeAgyConfig(expected.kind, text)
             val before = read(runtime, expected.target, requireSelection)
-            check(before.path == expected.path && before.fingerprint == expected.fingerprint) {
+            check(before.profile==expected.profile && profile()==expected.profile && before.path == expected.path && before.fingerprint == expected.fingerprint) {
                 "原生配置路径或内容已变化，请重新读取。"
             }
             if (before.exists && before.text == text) return@withLock before
@@ -384,7 +442,7 @@ class AgyNativeConfigManager(context: Context) {
             }
             verify(runtime, requireSelection)
             val after = read(runtime, expected.target, requireSelection)
-            check(after.path == expected.path && after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
+            check(after.profile==expected.profile && profile()==expected.profile && after.path == expected.path && after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
             after
         }
     }

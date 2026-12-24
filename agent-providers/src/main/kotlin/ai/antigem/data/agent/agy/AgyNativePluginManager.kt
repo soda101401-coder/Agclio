@@ -45,7 +45,7 @@ data class AgyNativePlugin(
             ?: name
 }
 
-data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>)
+data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>, val profile: String)
 
 /** The two marketplaces documented by Google; no arbitrary source injection. */
 enum class AgyPluginMarketplace(val source: String) {
@@ -68,7 +68,43 @@ data class AgyMarketplacePlugin(
 /** Official CLI administration only. No prompt, custom agent or injected MCP. */
 class AgyNativePluginManager(context: Context) {
     private val app = context.applicationContext
-    private val marketplaceService by lazy { AgclioV2ServicesClient.forSharedBridge() }
+    private fun profile()=ai.antigem.data.local.AgentPersistentStorage.activeProfile(app)
+    private suspend fun platformService():AgclioV2ServicesClient { ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app);return AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds=150) }
+    /** Host-only actual guest execution; Rust owns public request, scope and receipt. */
+    suspend fun executeHostNative(runtime:RuntimeEnvironment, profile:String, intent:org.json.JSONObject, current:()->Boolean):org.json.JSONObject {
+        check(current() && this.profile()==profile)
+        suspend fun execute(args:List<String>,timeout:Long=90):String {
+            check(current() && this.profile()==profile)
+            return run(args,runtime.id,timeout,sessionRuntime=runtime).second.also { check(current() && this.profile()==profile) }
+        }
+        suspend fun plugins():org.json.JSONArray {
+            val actual=parseNativePlugins(execute(listOf("plugin","list","--json"),30))
+            val projected=actual.map { ai.antigem.data.session.AgyNativePluginV2(it.name,it.version,it.enabled,it.source,it.components,it.path,it.disabledByAdmin,it.killSwitched,it.disabledReason) }
+            return org.json.JSONArray(ai.antigem.data.session.SessionRuntimeJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(ai.antigem.data.session.AgyNativePluginV2.serializer()),projected))
+        }
+        val result=org.json.JSONObject()
+        when(intent.getString("operation")) {
+            "pluginList" -> result.put("plugins",plugins())
+            "pluginChange" -> {
+                val target=intent.getString("target");val action=intent.getString("action")
+                require(validQualifiedIdentifier(target) && action in setOf("install","enable","disable","uninstall"))
+                val before=parseNativePlugins(execute(listOf("plugin","list","--json"),20))
+                val (name,market)=checkNotNull(parseQualifiedIdentifier(target))
+                val matches=before.filter { it.name==name && (market==null || it.source==market) }
+                if(action!="install") check(matches.size==1) { "Native plugin target is absent or ambiguous" }
+                if(action=="enable") check(!matches.single().isBlocked) { "Native plugin is disabled by policy" }
+                result.put("output",execute(listOf("plugin",action,target),80)).put("plugins",plugins())
+            }
+            "mcpList" -> result.put("output",execute(listOf("mcp","list"),30))
+            "mcpChange" -> {
+                val name=intent.getString("name");require(validName(name))
+                execute(listOf("mcp",if(intent.getBoolean("enabled")) "enable" else "disable",name))
+                result.put("output",execute(listOf("mcp","list"),30))
+            }
+            else -> error("Unsupported native AGY extension operation")
+        }
+        return result
+    }
     private fun runtime() = RuntimeEnvironments.current(app).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
@@ -113,21 +149,12 @@ class AgyNativePluginManager(context: Context) {
         disabledReason = disabledReason,
     )
 
-    private fun canUseRustAgyPlugins(): Boolean =
-        !AuthPreferences.currentRemoteMode &&
-            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
-
-    private suspend fun list(expectedRuntime: String? = null, sessionRuntime: RuntimeEnvironment? = null): AgyNativePluginSnapshot {
-        if (sessionRuntime == null && canUseRustAgyPlugins()) {
-            val targetId = expectedRuntime ?: RuntimeEnvironments.current(app).id
-            val rustPlugins = marketplaceService.agyPlugins(runtimeId = targetId).getOrNull()
-            if (rustPlugins != null) {
-                return AgyNativePluginSnapshot(targetId, rustPlugins.map { it.toNativePlugin() })
-            }
-        }
-        val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime,
-            timeoutSeconds = if (sessionRuntime == null) 120 else 30, sessionRuntime = sessionRuntime)
-        return AgyNativePluginSnapshot(id, parseNativePlugins(output))
+    private suspend fun list(expectedRuntime: String? = null): AgyNativePluginSnapshot {
+        val target=runtime();val profile=profile()
+        check(expectedRuntime==null || target.id==expectedRuntime) { "运行环境已变化，请刷新后重试。" }
+        val plugins=platformService().agyPlugins(runtimeId=target.id,extraHeaders=mapOf(AgclioV2ServicesClient.PROFILE_HEADER to profile)).getOrThrow()
+        check(profile()==profile && runtime().identity==target.identity)
+        return AgyNativePluginSnapshot(target.id,plugins.map { it.toNativePlugin() },profile)
     }
     suspend fun inspect(): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { list() }
@@ -135,15 +162,14 @@ class AgyNativePluginManager(context: Context) {
 
     /** Human-readable native list includes MCP servers supplied by plugins. No guessed JSON schema. */
     suspend fun inspectMcp(expectedRuntime: String): String = withContext(Dispatchers.IO) {
-        gate.withLock { run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second }
+        gate.withLock { val target=runtime(); val profile=profile(); check(target.id==expectedRuntime); platformService().agyNativeMcp(expectedRuntime,profile).getOrThrow().also{ check(runtime().identity==target.identity && profile()==profile) } }
     }
 
     suspend fun setMcpEnabled(expectedRuntime: String, name: String, enabled: Boolean): String =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 require(validName(name)) { "请输入原生列表返回的 MCP 名称。" }
-                run(listOf("mcp", if (enabled) "enable" else "disable", name), expectedRuntime)
-                run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second
+                val target=runtime();val profile=profile();check(target.id==expectedRuntime);platformService().agyNativeMcp(expectedRuntime,profile,name,enabled).getOrThrow().also{check(runtime().identity==target.identity && profile()==profile)}
             }
         }
 
@@ -175,23 +201,10 @@ class AgyNativePluginManager(context: Context) {
                         targetPlugin.qualifiedId
                     else -> baseName
                 }
-                val rustAfter = if (canUseRustAgyPlugins()) {
-                    marketplaceService.mutateAgyPlugin(
-                        ai.antigem.data.session.AgyPluginActionV2Request(
-                            action = action,
-                            target = cliTarget,
-                            marketplace = marketplace,
-                            runtimeId = snapshot.runtimeId,
-                        )
-                    ).getOrNull()?.takeIf { it.success }?.let { resp ->
-                        if (resp.plugins.isNotEmpty()) AgyNativePluginSnapshot(snapshot.runtimeId, resp.plugins.map { it.toNativePlugin() })
-                        else list(snapshot.runtimeId)
-                    }
-                } else null
-                val after = rustAfter ?: run {
-                    run(listOf("plugin", action, cliTarget), snapshot.runtimeId)
-                    list(snapshot.runtimeId)
-                }
+                check(profile()==snapshot.profile && runtime().id==snapshot.runtimeId) { "配置作用域已变化，请刷新。" }
+                val response=platformService().mutateAgyPlugin(ai.antigem.data.session.AgyPluginActionV2Request(action,cliTarget,marketplace,snapshot.runtimeId),extraHeaders=mapOf(AgclioV2ServicesClient.PROFILE_HEADER to snapshot.profile)).getOrThrow()
+                check(profile()==snapshot.profile && runtime().id==snapshot.runtimeId)
+                val after=AgyNativePluginSnapshot(snapshot.runtimeId,response.plugins.map { it.toNativePlugin() },snapshot.profile)
                 val actual = after.plugins.singleOrNull { plugin ->
                     plugin.name == baseName && (marketplace == null || plugin.source == marketplace)
                 }
@@ -238,7 +251,7 @@ class AgyNativePluginManager(context: Context) {
         withOwnedInstall(snapshot.runtimeId) {
             gate.withLock {
                 val runtime = runtime()
-                check(runtime.id == snapshot.runtimeId && runtime.identity.type == RuntimeEnvironmentType.TERMUX) {
+                check(profile()==snapshot.profile && runtime.id == snapshot.runtimeId && runtime.identity.type == RuntimeEnvironmentType.TERMUX) {
                     "当前仅支持本机 Termux 的原生反馈。"
                 }
                 val name = AgyNativeFeedbackLease.PLUGIN_NAME
@@ -280,10 +293,12 @@ class AgyNativePluginManager(context: Context) {
 
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
-        installOfficial(snapshot.runtimeId, name, marketplace)
+        installOfficial(snapshot.runtimeId, name, marketplace, snapshot.profile)
 
     suspend fun installOfficial(runtimeId: String, name: String,
-        marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
+        marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE,
+        expectedProfile:String=profile(),
+    ): AgyNativePluginSnapshot =
         withOwnedInstall(runtimeId) {
             gate.withLock {
                 val parsed = parseQualifiedIdentifier(name)
@@ -298,15 +313,11 @@ class AgyNativePluginManager(context: Context) {
                     marketplace.source
                 }
                 val target = "$pluginName@$targetSource"
-                run(listOf("plugin", "install", target), runtimeId)
-                val unconfirmed = "AGY 安装结果未确认（$target）。请先核对官方插件列表，不要直接重试。"
-                val after = try {
-                    list(runtimeId)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    throw IllegalStateException(unconfirmed, failure)
-                }
+                check(profile()==expectedProfile && runtime().id==runtimeId)
+                val reply=platformService().mutateAgyPlugin(ai.antigem.data.session.AgyPluginActionV2Request("install",target,targetSource,runtimeId),extraHeaders=mapOf(AgclioV2ServicesClient.PROFILE_HEADER to expectedProfile)).getOrThrow()
+                check(profile()==expectedProfile && runtime().id==runtimeId)
+                val after=AgyNativePluginSnapshot(runtimeId,reply.plugins.map { it.toNativePlugin() },expectedProfile)
+                val unconfirmed="AGY 安装结果未确认（$target）。请先核对官方插件列表，不要直接重试。"
                 check(after.plugins.any { it.qualifiedId == target }) { unconfirmed }
                 val installedVersion = after.plugins.firstOrNull { it.qualifiedId == target }?.version
                 runCatching {
@@ -350,10 +361,11 @@ class AgyNativePluginManager(context: Context) {
 
     private suspend fun <T> withOwnedInstall(runtimeId: String, operation: suspend () -> T): T {
         val target = runtime()
+        val profile=profile()
         check(target.id == runtimeId) { "运行环境已变化，请刷新后重试。" }
         return ComponentTasks.awaitOwned("agy:plugin-install:$runtimeId", app.getString(R.string.shared_tools_working)) {
-            check(runtime().identity == target.identity) { "运行环境已变化，请刷新后重试。" }
-            operation()
+            check(runtime().identity == target.identity && profile()==profile) { "运行环境已变化，请刷新后重试。" }
+            operation().also { check(runtime().identity==target.identity && profile()==profile) }
         }
     }
 

@@ -341,6 +341,7 @@ object RustLocalBridge {
             val env = mapOf(
                 "HOME" to home.absolutePath,
                 "AGCLIO_HOST_CONTROL_FILE" to hostControlFile.absolutePath,
+                "AGCLIO_PROVIDER_SELECTION_SEED" to JSONObject().put("chosen",ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)).put("enabled",org.json.JSONArray(ai.antigem.data.agent.AgentPreferences.enabledSync(app).map{it.name.lowercase(java.util.Locale.ROOT)})).put("selectable",org.json.JSONArray(ai.antigem.domain.model.AgentKind.entries.map{it.name.lowercase(java.util.Locale.ROOT)})).toString(),
                 "AGCLIO_COMPONENTS_DIR" to components.absolutePath,
                 "AGCLIO_PROJECTS_DIR" to projects.absolutePath,
                 "PATH" to "/system/bin",

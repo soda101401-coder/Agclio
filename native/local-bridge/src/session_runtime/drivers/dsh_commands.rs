@@ -65,6 +65,7 @@ impl ProviderDriver for DshDriver {
                 "describe_credentials".to_owned(),
                 "set_api_key".to_owned(),
                 "clear_api_key".to_owned(),
+                "account_snapshot".to_owned(),
                 "account_state".to_owned(),
                 "account_profile".to_owned(),
                 "account_balance".to_owned(),
@@ -83,6 +84,8 @@ impl ProviderDriver for DshDriver {
                 "goal_resume".to_owned(),
                 "goal_clear".to_owned(),
                 "job_kill".to_owned(),
+                "settings_owner".to_owned(), "plugin_bundles".to_owned(), "plugin_entries".to_owned(), "plugin_registries".to_owned(),"plugin_market_indexes".to_owned(),"plugin_market_search".to_owned(),"plugin_cancel_install".to_owned(),"connector_start".to_owned(),"connector_cancel".to_owned(),
+                "mcp_configured".to_owned(),"mcp_upsert".to_owned(),"mcp_rename".to_owned(),"mcp_remove".to_owned(),"mcp_enabled".to_owned(),"mcp_probe".to_owned(),"mcp_restart".to_owned(),
                 "plugins_list".to_owned(),
                 "plugin_set_enabled".to_owned(),
                 "plugin_install".to_owned(),
@@ -111,10 +114,46 @@ impl ProviderDriver for DshDriver {
     }
 
     fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
-      let native=match action{"sign_in"|"account_start_sign_in"=>"account_start_sign_in","cancel_sign_in"|"account_cancel_sign_in"=>"account_cancel_sign_in","sign_out"|"account_sign_out"=>"account_sign_out","set_api_key"=>"set_api_key","clear_api_key"=>"clear_api_key","describe_credentials"=>"describe_credentials",_=>return Err(DriverError::not_implemented("Unsupported DSH authentication operation"))};
+      let native=match action{"account_snapshot"=>"account_snapshot","status"|"account_state"=>"account_state","account_profile"=>"account_profile","account_balance"=>"account_balance","account_notifications"=>"account_notifications","initialize_default_model"=>"initialize_default_model","sign_in"|"account_start_sign_in"=>"account_start_sign_in","cancel_sign_in"|"account_cancel_sign_in"=>"account_cancel_sign_in","sign_out"|"account_sign_out"=>"account_sign_out","set_api_key"=>"set_api_key","clear_api_key"=>"clear_api_key","describe_credentials"=>"describe_credentials",_=>return Err(DriverError::not_implemented("Unsupported DSH authentication operation"))};
       let key=SessionKey::validated(&ctx.profile,ProviderId::Dsh,"settings").map_err(DriverError::bad_request)?;
       self.native_action(ctx,&key,native,params).await
     })}
+    fn native_auth_stream(self:Arc<Self>,mut ctx:DriverContext,action:String,ws:axum::extract::ws::WebSocketUpgrade)->BoxFuture<'static,axum::response::Response>{
+        Box::pin(async move{
+            use axum::{extract::ws::Message, response::IntoResponse};
+            let (path,frame_type)=match action.as_str(){"account-watch"=>("account/watch","account"),"connector-watch"=>("connectorAccounts/watch","connector"),"mcp-watch"=>("mcpManager/watch","mcp"),_=>return crate::session_runtime::err_response(DriverError::not_implemented("Unsupported DSH authentication stream"))};
+            ctx.host_requests=None;
+            let ep=match self.resolve_endpoint(&ctx,None).await{Ok(ep)=>ep,Err(e)=>return crate::session_runtime::err_response(e)};
+            let initial=if path=="account/watch"{match self.call_rpc(&ep,"account/getState",json!({})).await{Ok(v)=>Some(v),Err(e)=>return crate::session_runtime::err_response(e)}}else{None};
+            let mux=match self.ensure_mux(&ep).await{Ok(m)=>m,Err(e)=>return crate::session_runtime::err_response(e)};
+            let id=next_id("native-watch");let frame=match encode_mux_open(&id,path,json!({})){Ok(v)=>v,Err(_)=>return crate::session_runtime::err_response(DriverError::internal("Bad DSH watch request"))};
+            let (tx,mut rx)=mpsc::channel(32);
+            mux.native_watchers.lock().unwrap_or_else(|e|e.into_inner()).insert(id.clone(),tx);
+            struct WatchDrop{mux:Arc<MuxHandle>,id:String}
+            impl Drop for WatchDrop{fn drop(&mut self){self.mux.native_watchers.lock().unwrap_or_else(|e|e.into_inner()).remove(&self.id);let _=self.mux.tx.send(encode_mux_cancel(&self.id));}}
+            let guard=WatchDrop{mux:mux.clone(),id};
+            if mux.tx.send(frame).is_err(){return crate::session_runtime::err_response(DriverError::unavailable("DSH account stream closed"))}
+            ws.on_upgrade(move|mut socket|async move{
+                let _guard=guard;
+                let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation.clone()};
+                if self.check_endpoint_live(&ep).await.is_err(){return}
+                if let Some(initial)=initial{if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":initial}).to_string().into())).await.is_err(){return}}
+                let mut heartbeat=tokio::time::interval(Duration::from_secs(2));
+                loop{tokio::select!{
+                    _=heartbeat.tick()=>{if self.check_endpoint_live(&ep).await.is_err(){break}},
+                    message=socket.recv()=>{match message{None|Some(Err(_))|Some(Ok(Message::Close(_)))=>break,_=>{}}},
+                    event=rx.recv()=>{
+                        if self.check_endpoint_live(&ep).await.is_err(){break}
+                        match event{
+                            Some(DshMuxFrame::Item{value,..})=>{if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":value}).to_string().into())).await.is_err(){break}},
+                            Some(DshMuxFrame::Error{code,message,..})=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":code,"message":message}).to_string().into())).await;break},
+                            Some(DshMuxFrame::End{..})|None=>break,
+                        }
+                    }
+                }}
+            }).into_response()
+        })
+    }
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>> {Box::pin(async move {
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
         let ep=self.resolve_endpoint(ctx,None).await?; let state=self.call_rpc(&ep,"account/getState",json!({})).await?; let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Dsh); out.runtime_id=ctx.runtime_id.clone();
@@ -546,7 +585,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             // name a conversation always require its owner; a bound chat keeps using
             // that same owner for its account/catalog calls as well.
             let scoped_team=matches!(action,"team_scope_probe"|"team_scope_attach"|"team_close");
-            let mut pinned=ctx.clone();if scoped_team{pinned.host_requests=None;}let ctx=&pinned;
+            let mut pinned=ctx.clone();if scoped_team||params.get("generation").is_some(){pinned.host_requests=None;}let ctx=&pinned;
             let session_action = matches!(action, "team_scope_attach"|"team_close"|"action_card" | "update_queue" | "goal_get" | "goal_edit" |
                 "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "list_commands" | "execute_command" | "list_skills" |
                 "fork_edit_message" | "regenerate_message");
@@ -557,6 +596,10 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             } else {
                 self.resolve_endpoint(ctx, Some(&params)).await?
             };
+            if let Some(expected)=params.get("generation") {
+                let actual=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};
+                if expected.as_str()!=Some(actual.as_str()){return Err(DriverError::conflict("DSH native owner changed"));}
+            }
             let client_meta = json!({ "version": "1.0.0", "locale": params["locale"].as_str().unwrap_or("zh-CN"), "timezoneOffsetSeconds": 28800 });
             match action {
                 "fork_edit_message" | "regenerate_message" => {
@@ -569,6 +612,12 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                         .ok_or_else(|| DriverError::bad_request("login_launch_token requires token"))?;
                     let cookie = self.exchange_launch_token(&ep, tok).await?;
                     Ok(json!({ "authenticated": true, "cookieName": cookie.split('=').next().unwrap_or("") }))
+                }
+                "account_snapshot" => {
+                    let view=self.call_rpc(&ep,"account/getState",json!({})).await?;
+                    self.check_endpoint_live(&ep).await?;
+                    let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};
+                    Ok(json!({"generation":generation,"view":view}))
                 }
                 "account_state" => self.call_rpc(&ep, "account/getState", json!({})).await,
                 "account_start_sign_in" => {
@@ -584,7 +633,8 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 "account_notifications" => self.call_rpc(&ep, "account/getNotifications", json!({ "client": client_meta })).await,
                 "initialize_default_model" => match self.call_rpc(&ep, "models/initializeDefaultModel", json!({})).await {
                     Ok(v) => Ok(v),
-                    Err(_) => self.call_rpc(&ep, "session/initializeDefaultModel", json!({})).await,
+                    Err(e) if e.message.starts_with("[gateway/invocation-unavailable]") || e.message.starts_with("DSH models/initializeDefaultModel HTTP 404:") => self.call_rpc(&ep, "session/initializeDefaultModel", json!({})).await,
+                    Err(e)=>Err(e),
                 },
                 "set_api_key" => {
                     let key_val = params["apiKey"].as_str().map(str::trim).filter(|s| !s.is_empty())
@@ -620,6 +670,15 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 "goal_resume" => self.call_rpc(&ep, "goals/resume", json!({ "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] } })).await,
                 "goal_clear" => self.call_rpc(&ep, "goals/clear", json!({ "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] } })).await,
                 "job_kill" => self.call_rpc(&ep, "job/kill", json!({ "request": { "sessionId": key.conversation_id, "jobId": params["jobId"] } })).await,
+                "settings_owner" => { self.check_endpoint_live(&ep).await?;let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};Ok(json!({"generation":generation})) },
+                "plugin_bundles" => self.call_rpc(&ep,"pluginManager/listBundles",json!({})).await,
+                "plugin_entries" => self.call_rpc(&ep,"pluginManager/listPlugins",json!({})).await,
+                "plugin_registries" => self.call_rpc(&ep,"pluginManager/registries",json!({})).await,
+                "plugin_market_indexes" => self.call_rpc(&ep,"pluginMarket/listIndexes",json!({})).await,
+                "plugin_market_search" => self.call_rpc(&ep,"pluginMarket/search",json!({"url":params["url"],"query":params["query"]})).await,
+                "plugin_cancel_install" => self.call_rpc(&ep,"pluginManager/cancelInstall",json!({"requestId":params["requestId"]})).await,
+                "connector_start" => self.call_rpc(&ep,"connectorAccounts/start",json!({"key":params["key"],"operation":params["operation"]})).await,
+                "connector_cancel" => self.call_rpc(&ep,"connectorAccounts/cancel",json!({"key":params["key"],"id":params["id"]})).await,
                 "plugins_list" => {
                     let bundles = self.call_rpc(&ep, "pluginManager/listBundles", json!({})).await?;
                     let plugins = self.call_rpc(&ep, "pluginManager/listPlugins", json!({})).await?;
@@ -627,9 +686,10 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 }
                 "plugin_set_enabled" => {
                     let endpoint = if params.get("id").is_some() { "pluginManager/setPluginEnabled" } else { "pluginManager/setBundleEnabled" };
-                    self.call_rpc(&ep, endpoint, params).await
+                    let args=if params.get("id").is_some(){json!({"id":params["id"],"enabled":params["enabled"]})}else{json!({"name":params["name"],"enabled":params["enabled"]})};
+                    self.call_rpc(&ep, endpoint, args).await
                 }
-                "plugin_install" => self.call_rpc(&ep, "pluginManager/installBundle", params).await,
+                "plugin_install" => self.call_rpc(&ep, "pluginManager/installBundle", json!({"spec":params["spec"],"options":params["options"]})).await,
                 "plugin_remove" => self.call_rpc(&ep, "pluginManager/removeBundle", json!({ "name": params["name"] })).await,
                 "plugin_update" => self.call_rpc(&ep, "pluginManager/updateBundle", json!({ "name": params["name"], "version": params["version"] })).await,
                 "schedules_list" => self.call_rpc(&ep, "schedule/catalog", json!({})).await,
@@ -684,6 +744,22 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     self.call_rpc(&ep,"workspace/archiveSession",json!({"request":{"sessionId":key.conversation_id,"stopActivity":true}})).await?;
                     Ok(json!({"confirmed":true}))
                 }
+                "mcp_configured"|"mcp_upsert"|"mcp_rename"|"mcp_remove"|"mcp_enabled"=>{
+                    let ns="mcp-manager";let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await?;
+                    let before=dsh_namespace(&catalog,ns).ok_or_else(||DriverError::unavailable("DSH MCP settings unavailable"))?;
+                    if action=="mcp_configured"{return before["value"]["servers"].as_object().map(|v|Value::Object(v.clone())).ok_or_else(||DriverError::unavailable("DSH MCP catalog unavailable"));}
+                    if catalog["writable"]==false||before["writable"]==false{return Err(DriverError::conflict("DSH MCP settings are read-only"));}
+                    let revision=before["revision"].as_i64().ok_or_else(||DriverError::conflict("DSH settings revision unavailable"))?;
+                    if params.get("expectedRevision").is_some_and(|value|value.as_i64()!=Some(revision)){return Err(DriverError::conflict("DSH MCP revision changed"));}
+                    let ops=prepare_dsh_mcp_edit(before,action,&params)?;
+                    if ops.is_empty(){return Ok(json!({"confirmed":true}));}
+                    let receipt=self.call_rpc(&ep,"settings/mutate",json!({"ns":ns,"ops":ops,"expectedRevision":revision})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings update was not confirmed"))?;
+                    let after=if confirmed_dsh_namespace(&receipt,ns){receipt}else{let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings readback failed"))?;dsh_namespace(&catalog,ns).cloned().ok_or_else(||DriverError::internal("DSH MCP settings readback unavailable"))?};
+                    if !confirmed_dsh_mcp_edit(&after,action,&params){return Err(DriverError::internal("DSH MCP settings readback unconfirmed"));}
+                    Ok(json!({"confirmed":true,"revision":after["revision"]}))
+                },
+                "mcp_probe"=>self.call_rpc(&ep,"mcpManager/probe",json!({"name":params["name"]})).await,
+                "mcp_restart"=>self.call_rpc(&ep,"mcpManager/restart",json!({"name":params["name"]})).await,
                 "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await,
                 "settings_mutate" => {
                     let ns = params["ns"].as_str().filter(|ns| !ns.is_empty())
@@ -719,6 +795,32 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
     }
 }
 
+fn dsh_namespace<'a>(catalog:&'a Value,ns:&str)->Option<&'a Value>{catalog["namespaces"].as_array().or_else(||catalog["items"].as_array()).or_else(||catalog.as_array())?.iter().find(|row|confirmed_dsh_namespace(row,ns))}
+fn prepare_dsh_mcp_edit(before:&Value,action:&str,params:&Value)->Result<Vec<Value>,DriverError>{
+    let servers=before["value"]["servers"].as_object().ok_or_else(||DriverError::unavailable("DSH MCP catalog unavailable"))?;
+    let name=params["name"].as_str().filter(|x|!x.is_empty()).ok_or_else(||DriverError::bad_request("DSH MCP name required"))?;
+    let present=servers.get(name).is_some_and(Value::is_object);
+    let inherited=|key:&str|->Result<bool,DriverError>{let base=before["base"].as_object().ok_or_else(||DriverError::conflict("DSH MCP inheritance unknown"))?;Ok(base.get("servers").and_then(Value::as_object).is_some_and(|rows|rows.contains_key(key)))};
+    let config=||params["config"].as_object().map(|v|Value::Object(v.clone())).ok_or_else(||DriverError::bad_request("DSH MCP configuration required"));
+    let set=|key:&str,value:Value|json!({"op":"set","path":["servers",key],"value":value});
+    let unset=|key:&str|json!({"op":"unset","path":["servers",key]});
+    Ok(match action{
+        "mcp_upsert"=>{let replace=params["replaceExisting"].as_bool().ok_or_else(||DriverError::bad_request("DSH MCP replace intent required"))?;if (replace&&!present)||(!replace&&servers.contains_key(name)){return Err(DriverError::conflict("DSH MCP name changed"));}vec![set(name,config()?)]},
+        "mcp_rename"=>{let old=params["previousName"].as_str().ok_or_else(||DriverError::bad_request("DSH MCP source required"))?;if !servers.get(old).is_some_and(Value::is_object)||servers.contains_key(name)||inherited(old)?{return Err(DriverError::conflict("DSH MCP rename conflict or inherited source"));}vec![set(name,config()?),unset(old)]},
+        "mcp_remove"=>{if !servers.contains_key(name){vec![]}else{if inherited(name)?{return Err(DriverError::conflict("Cannot remove inherited DSH MCP; disable it instead"));}vec![unset(name)]}},
+        "mcp_enabled"=>{if !present{return Err(DriverError::conflict("DSH MCP source missing"));}let enabled=params["enabled"].as_bool().ok_or_else(||DriverError::bad_request("DSH MCP enabled required"))?;vec![json!({"op":"set","path":["servers",name,"enabled"],"value":enabled})]},
+        _=>return Err(DriverError::bad_request("Unsupported DSH MCP operation")),
+    })
+}
+fn confirmed_dsh_mcp_edit(after:&Value,action:&str,params:&Value)->bool{
+    let Some(servers)=after["value"]["servers"].as_object()else{return false};let Some(name)=params["name"].as_str()else{return false};
+    let effective=servers.get(name).and_then(Value::as_object);let saved=after["user"]["servers"].get(name).and_then(Value::as_object).or(effective);
+    match action{
+        "mcp_upsert"|"mcp_rename"=>effective.is_some()&&saved.zip(params["config"].as_object()).is_some_and(|(saved,requested)|requested.iter().all(|(k,v)|saved.get(k)==Some(v)))&&(action!="mcp_rename"||params["previousName"].as_str().is_some_and(|old|!servers.contains_key(old))),
+        "mcp_remove"=>!servers.contains_key(name),"mcp_enabled"=>effective.and_then(|row|row.get("enabled"))==params.get("enabled"),_=>false,
+    }
+}
+#[cfg(test)]mod dsh_mcp_management_tests{use super::*;#[test]fn exact_revision_edit_preserves_inheritance_and_name_conflicts(){let before=json!({"ns":"mcp-manager","revision":4,"value":{"servers":{"base":{"enabled":true},"user":{"enabled":true}}},"base":{"servers":{"base":{"enabled":true}}}});assert!(prepare_dsh_mcp_edit(&before,"mcp_remove",&json!({"name":"base"})).is_err());assert!(prepare_dsh_mcp_edit(&before,"mcp_upsert",&json!({"name":"user","replaceExisting":false,"config":{}})).is_err());assert_eq!(prepare_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})).unwrap(),vec![json!({"op":"set","path":["servers","base","enabled"],"value":false})]);assert!(!confirmed_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})));}}
 fn confirmed_dsh_namespace(receipt: &Value, ns: &str) -> bool {
     ["ns", "namespace", "id"].iter().find_map(|name| receipt[*name].as_str()) == Some(ns)
         && receipt["revision"].as_i64().is_some_and(|rev| i32::try_from(rev).is_ok())

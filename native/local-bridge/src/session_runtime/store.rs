@@ -143,6 +143,7 @@ impl Default for SessionStore {
 }
 
 impl SessionStore {
+    pub(super) fn provider_selection_path(&self)->Option<PathBuf>{self.persist_dir.as_ref()?.parent().map(|p|p.join("provider-selection.json"))}
     pub fn new() -> Self {
         Self {
             inner: Arc::new(RwLock::new(HashMap::new())),

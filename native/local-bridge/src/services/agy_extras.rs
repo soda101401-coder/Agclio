@@ -28,7 +28,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::process::Command;
+use crate::session_runtime::{host_requests::{HostRequest,HostRequests},types::ProviderId};
 
 #[path = "agy_extras/account.rs"]
 mod account;
@@ -51,8 +51,6 @@ const POLICY_UNSPECIFIED: &str = "AGENT_SETTING_POLICY_UNSPECIFIED";
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(8);
-const CLI_TIMEOUT: Duration = Duration::from_secs(120);
-const CLI_LIST_TIMEOUT: Duration = Duration::from_secs(30);
 
 const OFFICIAL_MARKETPLACES: &[&str] = &[
     "antigravity-plugins-official",
@@ -76,7 +74,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
         .route("/api/v2/agy/account", get(account::get_account))
         .route("/api/v2/agy/btw", post(post_btw))
         .route("/api/v2/agy/config", get(get_config).post(post_config))
-        .route("/api/v2/agy/plugins", get(get_plugins).post(post_plugins))
         .route("/api/v2/agy/cloud/projects", get(get_cloud_projects))
         .with_state(state)
 }
@@ -922,78 +919,66 @@ fn parse_plugins_json(raw: &str) -> Vec<AgyNativePluginDto> {
         .collect()
 }
 
-async fn run_agy_cli(args: &[&str], timeout: Duration) -> Result<String, String> {
-    let bin = std::env::var("AGY_BIN").unwrap_or_else(|_| "agy".to_owned());
-    let fut = Command::new(&bin).args(args).output();
-    let out = tokio::time::timeout(timeout, fut)
-        .await
-        .map_err(|_| format!("`{bin} {}` timed out", args.join(" ")))?
-        .map_err(|err| format!("failed to spawn `{bin}`: {err}"))?;
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    if !out.status.success() {
-        let msg = if !stderr.trim().is_empty() {
-            stderr.trim().to_owned()
-        } else if !stdout.trim().is_empty() {
-            stdout.trim().to_owned()
-        } else {
-            format!("`{bin} {}` exited with {}", args.join(" "), out.status)
-        };
-        return Err(msg);
-    }
-    Ok(stdout)
+#[derive(Clone)]
+struct NativeExtensionsState { broker:Option<HostRequests>, locks:ProfileLocks }
+pub(crate) fn native_extension_routes<S:Clone+Send+Sync+'static>(broker:Option<HostRequests>)->Router<S>{
+    Router::new().route("/api/v2/agy/plugins",get(get_plugins).post(post_plugins))
+        .route("/api/v2/agy/native-mcp",get(get_native_mcp).post(post_native_mcp))
+        .route("/api/v2/agy/native-config",post(native_config))
+        .with_state(NativeExtensionsState{broker,locks:ProfileLocks::new()})
 }
-
-async fn get_plugins(Query(query): Query<HubQuery>) -> Response {
-    let runtime_id = query.runtime_id.unwrap_or_else(|| "local".to_owned());
-    match run_agy_cli(&["plugin", "list", "--json"], CLI_LIST_TIMEOUT).await {
-        Ok(stdout) => {
-            let plugins = parse_plugins_json(&stdout);
-            reply_ok(&AgyPluginsResponse {
-                success: true,
-                runtime_id,
-                plugins,
-            })
+async fn host_extension(state:&NativeExtensionsState,headers:&HeaderMap,runtime:Option<String>,intent:Value)->Result<Value,Response>{
+    let profile=resolve_profile(headers).map_err(reply_err)?;
+    let runtime=runtime.filter(|v|!v.trim().is_empty()).ok_or_else(||reply_msg(StatusCode::BAD_REQUEST,"Explicit AGY extension runtime required"))?;
+    let broker=state.broker.as_ref().ok_or_else(||reply_msg(StatusCode::SERVICE_UNAVAILABLE,"AGY trusted OS host unavailable"))?;
+    let lock=state.locks.for_profile(&profile); let _guard=lock.write().await;
+    let receipt=broker.request(HostRequest{provider:ProviderId::Agy,profile,runtime_id:Some(runtime.clone()),conversation_id:None,kind:"agyNativeExtensions".into(),intent}).await.map_err(crate::session_runtime::err_response)?;
+    if receipt["runtimeId"].as_str()!=Some(runtime.as_str()) {return Err(reply_msg(StatusCode::CONFLICT,"AGY extension owner changed"));}
+    Ok(receipt)
+}
+fn confirmed_plugin_list(receipt:&Value)->Result<Vec<AgyNativePluginDto>,Response>{
+    serde_json::from_value(receipt["plugins"].clone()).map_err(|_|reply_msg(StatusCode::BAD_GATEWAY,"Native AGY plugin list not confirmed"))
+}
+async fn get_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Query(q):Query<HubQuery>)->Response {
+    let receipt=match host_extension(&state,&headers,q.runtime_id,json!({"operation":"pluginList"})).await{Ok(v)=>v,Err(e)=>return e};
+    let plugins=match confirmed_plugin_list(&receipt){Ok(v)=>v,Err(e)=>return e};
+    reply_ok(&AgyPluginsResponse{success:true,runtime_id:receipt["runtimeId"].as_str().unwrap_or_default().to_owned(),plugins})
+}
+async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<AgyPluginActionRequest>)->Response {
+    let action=req.action.trim().to_ascii_lowercase();
+    if !matches!(action.as_str(),"install"|"enable"|"disable"|"uninstall"){return reply_msg(StatusCode::BAD_REQUEST,"Unsupported native plugin action");}
+    let target=match resolve_plugin_target(&action,&req.target,req.marketplace.as_deref()){Ok(v)=>v,Err(e)=>return reply_msg(StatusCode::BAD_REQUEST,e)};
+    let receipt=match host_extension(&state,&headers,req.runtime_id,json!({"operation":"pluginChange","action":action,"target":target})).await{Ok(v)=>v,Err(e)=>return e};
+    let plugins=match confirmed_plugin_list(&receipt){Ok(v)=>v,Err(e)=>return e};
+    let (name,source)=target.split_once('@').map(|(n,m)|(n,Some(m))).unwrap_or((&target,None));
+    let matching:Vec<_>=plugins.iter().filter(|p|p.name==name && source.is_none_or(|s|p.source.as_deref()==Some(s))).collect();
+    let confirmed=match action.as_str(){"uninstall"=>matching.is_empty(),"install"=>matching.len()==1,"enable"=>matching.len()==1 && matching[0].enabled==Some(true)&&!matching[0].disabled_by_admin&&!matching[0].kill_switched,"disable"=>matching.len()==1&&matching[0].enabled==Some(false),_=>false};
+    if !confirmed{return reply_msg(StatusCode::CONFLICT,"AGY plugin result unconfirmed; refresh native list before retrying");}
+    reply_ok(&AgyPluginActionResponse{success:true,action,target,output:receipt["output"].as_str().unwrap_or_default().to_owned(),plugins})
+}
+#[derive(Deserialize)]#[serde(rename_all="camelCase")]
+struct NativeConfigRequest { runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
+async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeConfigRequest>)->Response {
+    if !matches!(req.operation.as_str(),"inspect"|"save"|"listNames"|"listAgentDefinitions") || (req.operation!="listAgentDefinitions" && req.kind.as_deref().is_none_or(str::is_empty)) {
+        return reply_msg(StatusCode::BAD_REQUEST,"Invalid native configuration operation");
+    }
+    if req.operation=="save" {
+        if req.text.as_ref().is_none_or(|v|v.len()>128*1024) || req.fingerprint.as_deref().is_none_or(|v|v!="MISSING"&&(v.len()!=64||!v.bytes().all(|c|c.is_ascii_hexdigit()))) {
+            return reply_msg(StatusCode::BAD_REQUEST,"Native configuration revision/content required");
         }
-        Err(err) => reply_msg(StatusCode::BAD_GATEWAY, err),
-    }
+    } else if req.text.is_some()||req.fingerprint.is_some(){return reply_msg(StatusCode::BAD_REQUEST,"Unexpected config mutation fields");}
+    let receipt=match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"nativeConfig","configOperation":req.operation,"kind":req.kind,"name":req.name,"workspace":req.workspace,"fingerprint":req.fingerprint,"text":req.text})).await{Ok(v)=>v,Err(e)=>return e};
+    let Some(observation)=receipt.get("observation").filter(|v|v.is_object())else{return reply_msg(StatusCode::BAD_GATEWAY,"Native configuration receipt absent")};
+    reply_ok(&json!({"success":true,"runtimeId":receipt["runtimeId"],"observation":observation}))
 }
-
-async fn post_plugins(Json(req): Json<AgyPluginActionRequest>) -> Response {
-    let action = req.action.trim().to_ascii_lowercase();
-    if !matches!(action.as_str(), "install" | "enable" | "disable" | "uninstall") {
-        return reply_msg(
-            StatusCode::BAD_REQUEST,
-            format!("unsupported plugin action: {}", req.action),
-        );
-    }
-    let resolved_target = match resolve_plugin_target(
-        action.as_str(),
-        &req.target,
-        req.marketplace.as_deref(),
-    ) {
-        Ok(t) => t,
-        Err(msg) => return reply_msg(StatusCode::BAD_REQUEST, msg),
-    };
-
-    let output = match run_agy_cli(&["plugin", action.as_str(), &resolved_target], CLI_TIMEOUT).await
-    {
-        Ok(o) => o,
-        Err(err) => return reply_msg(StatusCode::BAD_GATEWAY, err),
-    };
-
-    let plugins = run_agy_cli(&["plugin", "list", "--json"], CLI_LIST_TIMEOUT)
-        .await
-        .map(|raw| parse_plugins_json(&raw))
-        .unwrap_or_default();
-
-    reply_ok(&AgyPluginActionResponse {
-        success: true,
-        action,
-        target: resolved_target,
-        output: output.trim().to_owned(),
-        plugins,
-    })
+#[derive(Deserialize)]#[serde(rename_all="camelCase")]
+struct NativeMcpChange {runtime_id:String,name:String,enabled:bool}
+async fn get_native_mcp(State(state):State<NativeExtensionsState>,headers:HeaderMap,Query(q):Query<HubQuery>)->Response{
+    match host_extension(&state,&headers,q.runtime_id,json!({"operation":"mcpList"})).await{Ok(v)=>reply_ok(&json!({"success":true,"runtimeId":v["runtimeId"],"output":v["output"]})),Err(e)=>e}
+}
+async fn post_native_mcp(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeMcpChange>)->Response{
+    if !is_valid_plugin_identifier(&req.name){return reply_msg(StatusCode::BAD_REQUEST,"Invalid native MCP name");}
+    match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"mcpChange","name":req.name,"enabled":req.enabled})).await{Ok(v)=>reply_ok(&json!({"success":true,"runtimeId":v["runtimeId"],"output":v["output"]})),Err(e)=>e}
 }
 
 // ============================================================================

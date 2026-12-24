@@ -887,6 +887,10 @@ async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
 }
 
 impl Codex {
+    pub(crate) async fn login_transaction(&self)->Value{
+        let session=self.inner.lock().await;
+        json!({"generation":self.generation(),"loginStart":session.login_start,"loginCompletion":session.login_completion,"running":session.running})
+    }
     pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<Utf8Bytes> {
         self.events.subscribe()
     }

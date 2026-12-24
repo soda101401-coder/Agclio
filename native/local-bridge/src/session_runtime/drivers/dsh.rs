@@ -68,6 +68,7 @@ struct MuxHandle {
     client_id: watch::Receiver<Option<String>>,
     stop: watch::Sender<bool>,
     streams: Arc<Mutex<HashMap<String, FollowStream>>>,
+    native_watchers: Arc<Mutex<HashMap<String,mpsc::Sender<DshMuxFrame>>>>,
 }
 
 pub struct DshDriver {
@@ -209,6 +210,7 @@ impl DshDriver {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let text = resp.text().await.unwrap_or_default();
+        self.check_endpoint_live(ep).await?;
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
             if let Some(sent) = cookie.as_deref() {
                 let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());

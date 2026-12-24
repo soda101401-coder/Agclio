@@ -13,6 +13,10 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.nativeAuthMessages
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionKey
@@ -57,8 +61,6 @@ class DshNativeChat(
     val modelCatalog: StateFlow<DshModelCatalog> = catalog.asStateFlow()
     val permissionPresets = permissions.asStateFlow()
     val agentPresets = agents.asStateFlow()
-    private val _account = MutableStateFlow(DshAccountManager.State())
-    val account = _account.asStateFlow()
     val activePermission = backend.nativeExt.map { it.obj("permissions").str("currentValue").orEmpty() }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     val activeAgent = backend.nativeExt.map { (it as? JsonObject).str("agentPreset").orEmpty() }
@@ -145,17 +147,81 @@ class DshNativeChat(
             LocalServerManager.rustHostConnection().generation == generation &&
             RustPublicServices.sharedBridgeScope() == initialBridge
         check(current()) { "DSH settings connection changed" }
+        val nativeGeneration=if(settingsKey=="extensions"){
+            val receipt=client.nativeAction(SessionKey(boundProfile,ProviderId.DSH,settingsKey),"settings_owner",buildJsonObject{},extraHeaders=header(instance),mayDispatch=::current).getOrThrow() as JsonObject
+            checkNotNull(receipt.str("generation"))
+        }else null
         run { action, params ->
             check(current()) { "DSH settings connection changed" }
             val result = client.nativeAction(
                 SessionKey(boundProfile, ProviderId.DSH, settingsKey),
-                action, params, extraHeaders = header(instance), mayDispatch = ::current,
+                action, nativeGeneration?.let{JsonObject(params+("generation" to JsonPrimitive(it)))}?:params, extraHeaders = header(instance), mayDispatch = ::current,
             ).getOrThrow()
             check(current()) { "DSH settings connection changed" }
             result
         }
     }.onFailure { it.rethrowCancellation() }
 
+    internal suspend fun accountAccess(allowWake:Boolean):DshAccountAccess? {
+        val boundProfile=profile();val selected=runtime();val direct=remoteRoute?.identity()?.first
+        if(!allowWake){
+            if(direct!=null){if(remoteRoute?.instance()==null)return null}
+            else if(!DshLocalRuntime.status.value.isRunning||DshLocalRuntime.status.value.runtimeId!=selected)return null
+        }
+        val initialRoute=RustPublicServices.sharedBridgeScope()
+        val instance=if(direct!=null)checkNotNull(remoteRoute).ensure(retireLegacyConnection=false) else warm(selected,allowWake)
+        check(initialRoute==RustPublicServices.sharedBridgeScope()){ "DSH account connection changed" }
+        check(profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&(direct!=null||runtime()==selected)){"DSH account owner changed"}
+        val route=RustPublicServices.sharedBridgeScope();val hostGeneration=LocalServerManager.rustHostConnection().generation
+        val bridge=AgclioV2ServicesClient.forPinnedSharedBridge();val headers=header(instance)
+        val runtimeId=selected.takeIf{direct==null};val boundBase=DshLocalRuntime.status.value.baseUrl
+        fun ownerCurrent()=profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&route==RustPublicServices.sharedBridgeScope()&&hostGeneration==LocalServerManager.rustHostConnection().generation&&
+            (if(direct==null)runtime()==selected&&DshLocalRuntime.status.value.let{it.isRunning&&it.runtimeId==selected&&it.baseUrl==boundBase} else remoteRoute?.instance()==instance)
+        val snapshot=bridge.providerAuthAction(ProviderId.DSH,"account_snapshot",profile=boundProfile,runtimeId=runtimeId,extraHeaders=headers,mayDispatch=::ownerCurrent).getOrThrow() as JsonObject
+        val generation=checkNotNull(snapshot.str("generation"));check(ownerCurrent()){"DSH account owner changed"}
+        val invalidated=java.util.concurrent.atomic.AtomicBoolean(false)
+        return object:DshAccountAccess {
+            override val identity=listOf(boundProfile,runtimeId.orEmpty(),instance.orEmpty(),generation,hostGeneration.toString()).joinToString("|")
+            override fun current()= !invalidated.get()&&ownerCurrent()
+            private suspend fun native(action:String,params:JsonObject=JsonObject(emptyMap())):JsonElement {
+                check(current()){"DSH account owner changed"}
+                return bridge.providerAuthAction(ProviderId.DSH,action,JsonObject(params+("generation" to JsonPrimitive(generation))),boundProfile,runtimeId,headers,{current()}).onFailure{ if((it as? ai.antigem.data.session.BridgeApiException)?.httpStatus==409)invalidated.set(true) }.getOrThrow()
+            }
+            override suspend fun getAccountState()=DshProtocol.decodeAccountView(native("account_state"))
+            override fun watchAccount()=nativeAuthMessages(ProviderId.DSH,"account-watch",boundProfile,runtimeId,extraHeaders=headers,mayDispatch=::ownerCurrent).map{frame->
+                if(frame.str("generation")!=generation) invalidated.set(true)
+                check(current()){"DSH account owner changed"}
+                if(frame.str("type")=="error")throw DshRemoteException(frame.str("code").orEmpty(),frame.str("message").orEmpty())
+                check(frame.str("type")=="account");DshProtocol.decodeAccountView(checkNotNull(frame["view"]))
+            }
+            override suspend fun startSignIn(callbackOrigin:String,loginSource:String)=DshProtocol.decodeAccountView(native("account_start_sign_in",buildJsonObject{put("loginSource",loginSource)}))
+            override suspend fun cancelSignIn(id:String)=DshProtocol.decodeAccountView(native("account_cancel_sign_in",buildJsonObject{put("attemptId",id)}))
+            override suspend fun signOut()=DshProtocol.decodeAccountView(native("account_sign_out"))
+            override suspend fun getAccountProfile()=DshProtocol.decodeAccountProfile(native("account_profile"))
+            override suspend fun getAccountBalance()=DshProtocol.decodeAccountBalance(native("account_balance"))
+            override suspend fun setProviderKey(apiKey:String,ref:String){native("set_api_key",buildJsonObject{put("apiKey",apiKey);put("ref",ref)})}
+            override suspend fun clearProviderKey(ref:String){native("clear_api_key",buildJsonObject{put("ref",ref)})}
+            override suspend fun initializeDefaultModel(){native("initialize_default_model")}
+        }
+    }
+    internal fun connectorAccounts():Flow<List<ai.antigem.protocol.dsh.DshConnectorAccount>> = nativeSettingsEvents("connector-watch","connector").map(DshExtensionsProtocol::decodeConnectorAccounts)
+    internal fun mcpEvents():Flow<List<ai.antigem.protocol.dsh.DshMcpServerView>> = nativeSettingsEvents("mcp-watch","mcp").map(DshExtensionsProtocol::decodeMcpServerViews)
+    private fun nativeSettingsEvents(action:String,frameType:String):Flow<JsonElement> = flow {
+        val boundProfile=profile();val selected=runtime();val direct=remoteRoute?.identity()?.first
+        val initialRoute=RustPublicServices.sharedBridgeScope()
+        withSettingsOwner("extensions",false){call->
+            val generation=checkNotNull((call("settings_owner",buildJsonObject{}) as? JsonObject).str("generation"))
+            val instance=if(direct!=null)remoteRoute?.instance() else selected
+            val bridgeGeneration=LocalServerManager.rustHostConnection().generation
+            fun current()=boundProfile==profile()&&direct==remoteRoute?.identity()?.first&&initialRoute==RustPublicServices.sharedBridgeScope()&&bridgeGeneration==LocalServerManager.rustHostConnection().generation&&(if(direct==null)selected==runtime() else instance!=null&&instance==remoteRoute?.instance())
+            check(current()){"DSH connector owner changed"}
+            nativeAuthMessages(ProviderId.DSH,action,boundProfile,selected.takeIf{direct==null},extraHeaders=header(instance),mayDispatch=::current,providerEvents=action=="mcp-watch").collect{frame->
+                check(current()&&frame.str("generation")==generation){"DSH connector owner changed"}
+                if(frame.str("type")=="error")throw DshRemoteException(frame.str("code").orEmpty(),frame.str("message").orEmpty())
+                check(frame.str("type")==frameType);emit(checkNotNull(frame["view"]))
+            }
+        }.getOrThrow()
+    }
     suspend fun warmChat() { warm(runtime(), false) }
     fun retry() { currentId()?.let(backend::selectConversation) ?: refresh() }
 
@@ -170,10 +236,8 @@ class DshNativeChat(
             val target = warm(selected, userInitiated)
             if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
                 (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
-            val settings = key("settings")
             coroutineScope {
                 val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
-                val accountReply=async { client.nativeAction(settings,"account_state",extraHeaders=header(target)) }
                 val controls=controlReply.await().mapCatching{check(it.source=="native"){it.catalogError?:"DSH native controls unavailable"};it.catalog.configOptions.associateBy{option->option.id}}
                 val nextCatalog=controls.mapCatching { opts ->
                     val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
@@ -184,22 +248,8 @@ class DshNativeChat(
                 }
                 val nextPermissions=controls.mapCatching{ opts -> checkNotNull(opts["permissionPreset"]) { "DSH permission directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshPermissionPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty())} }
                 val nextAgents=controls.mapCatching{ opts -> checkNotNull(opts["agentPreset"]) { "DSH agent directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshAgentPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty(),row.bool("isDefault")==true)} }
-                val accountView = accountReply.await().mapCatching(DshProtocol::decodeAccountView)
                 if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
-                (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
-                accountView.onSuccess { account ->
-                    val signedIn = account.status == DshAccountStatus.CREDENTIAL_STORED
-                    val accountProfile = if (signedIn) async { client.nativeAction(settings, "account_profile", extraHeaders = header(target)) } else null
-                    val balance = if (signedIn) async { client.nativeAction(settings, "account_balance", extraHeaders = header(target)) } else null
-                    val observedProfile = accountProfile?.await()?.mapCatching(DshProtocol::decodeAccountProfile)?.getOrNull()
-                    val observedBalance = balance?.await()?.mapCatching(DshProtocol::decodeAccountBalance)?.getOrNull()
-                    if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
-                        (selected != runtime() && target != runtime())) return@onSuccess
-                    _account.value = DshAccountManager.State(
-                        phase = if (signedIn) DshAccountManager.Phase.SIGNED_IN else DshAccountManager.Phase.SIGNED_OUT,
-                        connected = true, links = account.links, profile = observedProfile, balance = observedBalance,
-                    )
-                }.onFailure { it.rethrowCancellation() }
+                    (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
                 nextCatalog.onSuccess { catalog.value = it }.onFailure { it.rethrowCancellation(); error(it.message) }
                 nextPermissions.onSuccess { permissions.value = it }.onFailure { it.rethrowCancellation() }
                 nextAgents.onSuccess { agents.value = it }.onFailure { it.rethrowCancellation() }

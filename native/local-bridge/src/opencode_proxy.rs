@@ -612,6 +612,28 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
     }
 }
 
+impl OpenCodeProxy {
+    pub(crate) async fn session_auth(&self,generation:Option<&str>,method:axum::http::Method,path:&str,directory:Option<&str>,body:Option<&serde_json::Value>,wait:bool)->Result<serde_json::Value,crate::session_runtime::driver::DriverError>{
+        use crate::session_runtime::driver::DriverError;
+        let mut headers=HeaderMap::new();if let Some(generation)=generation{headers.insert(GENERATION_HEADER,generation.parse().map_err(|_|DriverError::bad_request("Invalid OpenCode generation"))?);}
+        let response=if path=="oauth-callback"{
+            let url=body.and_then(|v|v["url"].as_str()).ok_or_else(||DriverError::bad_request("Missing OAuth callback"))?;
+            oauth_callback(State(self.clone()),headers,Json(Callback{url:url.to_owned()})).await
+        }else if path=="credentials"{credentials(State(self.clone()),headers).await}else{
+            let mut url=Url::parse(&format!("http://localhost{PREFIX}/{path}")).map_err(|_|DriverError::bad_request("Invalid authentication route"))?;
+            if let Some(directory)=directory{url.query_pairs_mut().append_pair("location[directory]",directory);}
+            let uri=format!("{}{}",url.path(),url.query().map(|q|format!("?{q}")).unwrap_or_default());
+            let mut builder=Request::builder().uri(uri).method(method).header("content-type","application/json");
+            if wait{builder=builder.header("x-agclio-opencode-wait","1");}
+            let mut request=builder.body(axum::body::Body::from(body.map(serde_json::Value::to_string).unwrap_or_default())).map_err(|_|DriverError::bad_request("Invalid auth request"))?;
+            request.headers_mut().extend(headers);forward(State(self.clone()),request).await
+        };
+        let status=response.status();if !status.is_success(){return Err(DriverError{status,message:"OpenCode native authentication did not confirm the request".into(),outcome:None});}
+        let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.map_err(|_|DriverError::internal("OpenCode authentication response unavailable"))?;
+        if bytes.is_empty(){return Ok(json!({"confirmed":true}));}
+        serde_json::from_slice(&bytes).map_err(|_|DriverError::internal("OpenCode authentication response invalid"))
+    }
+}
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
     let endpoint = match upstream.request_endpoint(request.headers()) {
         Ok(endpoint) => endpoint,

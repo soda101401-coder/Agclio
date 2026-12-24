@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -46,11 +47,12 @@ class AgclioV2ServicesClient(
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
-        fun forPinnedSharedBridge(): AgclioV2ServicesClient {
+        fun forPinnedSharedBridge(nativeHostTimeoutSeconds:Long?=null): AgclioV2ServicesClient {
             val url=AuthPreferences.currentBridgeHttpUrl
             val scope=RustPublicServices.sharedBridgeScope()
             return AgclioV2ServicesClient(
                 baseUrlProvider={url},
+                httpClient=nativeHostTimeoutSeconds?.let { seconds -> SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).connectTimeout(10,TimeUnit.SECONDS).readTimeout(seconds,TimeUnit.SECONDS).writeTimeout(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).build() },
                 requestAuthorizer={req ->
                     check(RustPublicServices.sharedBridgeScope()==scope) { "Rust Bridge 已切换" }
                     RustPublicServices.routeSharedBridge(req,scope,AgclioSessionClient.CAPABILITY).also {
@@ -183,6 +185,46 @@ class AgclioV2ServicesClient(
             val raw = executeCheckedEnvelope(req)
             SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
         }
+    }
+
+    /** Dispatch a provider's genuine native authentication command, not an optimistic catalog update.
+     * Native payloads are preserved. Only the selected provider/runtime receives the credentials.
+     * A lost receipt is not a reason to replay a login or credential mutation. */
+    suspend fun providerAuthAction(
+        provider: ProviderId, action: String, params: JsonObject = JsonObject(emptyMap()),
+        profile: String? = null, runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(), mayDispatch: () -> Boolean = { true },
+    ): Result<JsonElement> = withContext(Dispatchers.IO) {
+        try {
+            check(mayDispatch()) { "Authentication owner changed" }
+            val url = "${baseUrl()}/api/v2/auth/action".toHttpUrl().newBuilder().apply {
+                profile?.let { addQueryParameter("profile",it) }
+                runtimeId?.let { addQueryParameter("runtimeId",it) }
+            }.build()
+            val payload=buildJsonObject { put("provider",provider.wire);put("action",action);put("params",params) }
+            val request=Request.Builder().url(url).applyHeaders(profile,extraHeaders)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+            val raw=executeRawSuccess(request,authorizer={ req ->
+                check(mayDispatch()) { "Authentication owner changed" }
+                (requestAuthorizer?.invoke(req)?:req).also { check(mayDispatch()) { "Authentication owner changed" } }
+            },allowWakeRetry=false)
+            check(mayDispatch()) { "Authentication owner changed" }
+            val envelope=SessionRuntimeJson.parseToJsonElement(raw).jsonObject
+            if(envelope["success"]?.jsonPrimitive?.booleanOrNull!=true)throw parseBridgeFailure(envelope,"Native authentication request failed")
+            if(profile!=null)check(envelope["profile"]?.jsonPrimitive?.contentOrNull==profile.removePrefix("shared:")) { "Authentication response belongs to another profile" }
+            Result.success(requireNotNull(envelope["result"]) { "Missing native authentication receipt" })
+        } catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
+    }
+
+    /** Ask Rust to read the actual native account, rather than manufacture its state in the shell. */
+    suspend fun probeProviderAuth(provider:ProviderId,profile:String?,runtimeId:String?,
+        extraHeaders:Map<String,String> = emptyMap(),mayDispatch:()->Boolean={true}):Result<ProviderAuthStatus> = withContext(Dispatchers.IO){
+        try{
+            check(mayDispatch()){ "Authentication owner changed" }
+            val result=updateAuthStatus(AuthStatusUpdateRequest(provider,profile,probeOnly=true),extraHeaders,runtimeId).getOrThrow()
+            check(mayDispatch()&&result.provider==provider&&(profile==null||result.profile==profile.removePrefix("shared:"))&&(runtimeId==null||result.runtimeId==runtimeId)){ "Authentication owner changed" }
+            Result.success(result)
+        }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
     }
 
     // ---- ACP Discovery & Registry (/api/v2/acp) ----
@@ -735,8 +777,33 @@ class AgclioV2ServicesClient(
                 .applyHeaders(extraHeaders = extraHeaders)
                 .post(body.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(AgyPluginActionV2Response.serializer(), raw)
+            val raw = executeRawSuccess(req,allowWakeRetry=false)
+            val response=SessionRuntimeJson.decodeFromString(AgyPluginActionV2Response.serializer(),raw)
+            check(response.success) { "Native AGY plugin change not confirmed" };response
+        }
+    }
+
+    suspend fun agyNativeMcp(runtimeId:String,profile:String,name:String?=null,enabled:Boolean?=null):Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint="${baseUrl()}/api/v2/agy/native-mcp"
+            val request=Request.Builder().applyHeaders(profile=profile).apply {
+                if(name==null) url(endpoint.toHttpUrl().newBuilder().addQueryParameter("runtimeId",runtimeId).build()).get()
+                else url(endpoint).post(buildJsonObject {put("runtimeId",runtimeId);put("name",name);put("enabled",checkNotNull(enabled))}.toString().toRequestBody(JSON_MEDIA_TYPE))
+            }.build()
+            val obj=SessionRuntimeJson.parseToJsonElement(executeRawSuccess(request,allowWakeRetry=false)).jsonObject
+            check(obj["success"]?.jsonPrimitive?.booleanOrNull==true && obj["runtimeId"]?.jsonPrimitive?.contentOrNull==runtimeId)
+            checkNotNull(obj["output"]?.jsonPrimitive?.contentOrNull)
+        }
+    }
+
+    suspend fun agyNativeConfig(runtimeId:String,profile:String,intent:JsonObject):Result<JsonObject> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body=JsonObject(intent+("runtimeId" to JsonPrimitive(runtimeId)))
+            val request=Request.Builder().applyHeaders(profile=profile).url("${baseUrl()}/api/v2/agy/native-config")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+            val obj=SessionRuntimeJson.parseToJsonElement(executeRawSuccess(request,allowWakeRetry=false)).jsonObject
+            check(obj["success"]?.jsonPrimitive?.booleanOrNull==true && obj["runtimeId"]?.jsonPrimitive?.contentOrNull==runtimeId)
+            checkNotNull(obj["observation"] as? JsonObject)
         }
     }
 

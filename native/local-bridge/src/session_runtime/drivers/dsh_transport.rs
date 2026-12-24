@@ -102,11 +102,13 @@ impl DshDriver {
         let (client_id_tx, client_id_rx) = watch::channel(None::<String>);
         let (stop, mut stopped) = watch::channel(false);
         let streams = Arc::new(Mutex::new(HashMap::new()));
+        let native_watchers=Arc::new(Mutex::new(HashMap::<String,mpsc::Sender<crate::protocols::dsh::DshMuxFrame>>::new()));
         let handle = Arc::new(MuxHandle {
             tx,
             client_id: client_id_rx,
             stop,
             streams: streams.clone(),
+            native_watchers:native_watchers.clone(),
         });
         {
             let mut pool = self.mux_pool.lock().await;
@@ -147,6 +149,19 @@ impl DshDriver {
                                     && !direct_endpoints.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&owner_key) {
                                     break;
                                 }
+                                use crate::protocols::dsh::DshMuxFrame;
+                                let (stream_id,end)=match &frame {DshMuxFrame::Item{stream_id,..}=>(stream_id.clone(),false),DshMuxFrame::End{stream_id}|DshMuxFrame::Error{stream_id,..}=>(stream_id.clone(),true)};
+                                let native= {
+                                    let mut watches=native_watchers.lock().unwrap_or_else(|e|e.into_inner());
+                                    if end{watches.remove(&stream_id)}else{watches.get(&stream_id).cloned()}
+                                };
+                                if let Some(native)=native{
+                                    if native.try_send(frame).is_err(){
+                                        native_watchers.lock().unwrap_or_else(|e|e.into_inner()).remove(&stream_id);
+                                        if let Some(owner)=owner.upgrade(){let _=owner.tx.send(super::encode_mux_cancel(&stream_id));}
+                                    }
+                                    continue;
+                                }
                                 handle_mux_frame(
                                     frame, &events_stream_id, &control_stream_id,
                                     &owner_key, &store, &client_id_tx, &streams,
@@ -158,6 +173,7 @@ impl DshDriver {
                     }
                 }
             }
+            native_watchers.lock().unwrap_or_else(|e|e.into_inner()).clear();
             streams.lock().unwrap_or_else(|e| e.into_inner()).clear();
             client_id_tx.send_replace(None);
             let mut pool = pool_ref.lock().await;

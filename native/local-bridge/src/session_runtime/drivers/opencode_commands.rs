@@ -325,23 +325,33 @@ impl ProviderDriver for OpenCodeDriver {
     })}
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::opencode() }
     fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
-      let continued=matches!(action,"oauth_status"|"oauth_complete"|"oauth_cancel"); let selected=if continued{self.resolved_context(ctx,None)?}else{self.resolved_context_with_host(ctx,None).await?};
-      let(base,password,client)=self.upstream(&selected,None)?;
+      let mut scoped=ctx.clone();
+      if let Some(raw)=params.get("generation").filter(|v|!v.is_null()) {
+          let generation=raw.as_str().filter(|v|!v.is_empty()&&v.trim()==*v&&!v.chars().any(char::is_control)).ok_or_else(||DriverError::bad_request("Invalid OpenCode authentication generation"))?;
+          if scoped.opencode_generation.as_deref().is_some_and(|expected|expected!=generation){return Err(DriverError::conflict("Conflicting OpenCode authentication generation"));}
+          scoped.opencode_generation=Some(generation.to_owned());
+      }
+      let continued=matches!(action,"oauth_status"|"oauth_complete"|"oauth_cancel"|"oauth_callback");
+      if continued&&self.proxy.requires_generation()&&scoped.opencode_generation.is_none(){return Err(DriverError::conflict("Original OpenCode OAuth generation is required"));}
+      let selected=if continued{self.resolved_context(&scoped,None)?}else{self.resolved_context_with_host(&scoped,None).await?};
       let integration=||require_str(&params,&["integrationId"]).map(encode_seg);let attempt=||require_str(&params,&["attemptId"]).map(encode_seg);
-      let connect_body=||->Result<Value,DriverError>{let mut body=json!({"methodID":require_str(&params,&["methodId"])? ,"label":"Added from Agclio"});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}Ok(body)};
+      let connect_body=||->Result<Value,DriverError>{let mut body=json!({"methodID":require_str(&params,&["methodId"])? ,"label":params["label"].as_str().unwrap_or("Added from Agclio")});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}Ok(body)};
       let (method,path,body)=match action{
+       "integrations"=>(Method::GET,"integration".to_owned(),None),
+       "credentials"=>(Method::GET,"credentials".to_owned(),None),
+       "oauth_callback"=>(Method::POST,"oauth-callback".to_owned(),Some(json!({"url":require_str(&params,&["url"])?}))),
        "oauth_start"=>(Method::POST,format!("integration/{}/connect/oauth",integration()?),Some(connect_body()?)),
        "oauth_status"=>(Method::GET,format!("integration/{}/connect/oauth/{}",integration()?,attempt()?),None),
        "oauth_complete"=>(Method::POST,format!("integration/{}/connect/oauth/{}/complete",integration()?,attempt()?),Some(json!({"code":require_str(&params,&["code"])?}))),
        "oauth_cancel"=>(Method::DELETE,format!("integration/{}/connect/oauth/{}",integration()?,attempt()?),None),
        "connect_external"=>(Method::POST,format!("integration/{}/connect/external",integration()?),Some(connect_body()?)),
-       "connect_key"=>{let mut body=json!({"key":require_str(&params,&["key"])? ,"label":"Added from Agclio"});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}(Method::POST,format!("integration/{}/connect/key",integration()?),Some(body))},
+       "connect_key"=>{let mut body=json!({"key":require_str(&params,&["key"])? ,"label":params["label"].as_str().unwrap_or("Added from Agclio")});if let Some(answer)=params.get("answer").filter(|v|v.is_object()){body["answer"]=answer.clone();}(Method::POST,format!("integration/{}/connect/key",integration()?),Some(body))},
        "activate_credential"=>(Method::POST,format!("credential/{}/activate",encode_seg(require_str(&params,&["credentialId"])?)),None),
        "remove_credential"=>(Method::DELETE,format!("credential/{}",encode_seg(require_str(&params,&["credentialId"])?)),None),
        _=>return Err(DriverError::not_implemented("Unsupported OpenCode authentication operation"))};
-      let response=dispatch_simple(&client,method,format!("{base}/{path}"),&password,body.as_ref(),"authentication").await.map_err(|mut err|{err.message="OpenCode native authentication did not confirm the request".into();err})?;
+      let response=self.proxy.session_auth(selected.opencode_generation.as_deref(),method,&path,params["directory"].as_str(),body.as_ref(),action=="oauth_status").await?;
       let data=response.get("data").unwrap_or(&response);
-      match action{"oauth_start"=>{let id=data["attemptID"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::internal("OpenCode returned no OAuth attempt"))?;Ok(json!({"attemptID":id,"url":data["url"],"instructions":data["instructions"],"mode":data["mode"],"paste":data["paste"],"time":{"expires":data["time"]["expires"]}}))},"oauth_status"=>{let status=data["status"].as_str().filter(|s|matches!(*s,"pending"|"complete"|"failed"|"expired")).ok_or_else(||DriverError::internal("OpenCode returned unknown OAuth status"))?;Ok(json!({"status":status}))},_=>Ok(json!({"confirmed":true}))}
+      match action{"integrations"|"credentials"=>Ok(response),"oauth_start"=>{let id=data["attemptID"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::internal("OpenCode returned no OAuth attempt"))?;Ok(json!({"attemptID":id,"url":data["url"],"instructions":data["instructions"],"mode":data["mode"],"paste":data["paste"],"time":{"expires":data["time"]["expires"]},"generation":selected.opencode_generation,"runtimeId":selected.runtime_selection()}))},"oauth_status"=>{let status=data["status"].as_str().filter(|s|matches!(*s,"pending"|"complete"|"failed"|"expired")).ok_or_else(||DriverError::internal("OpenCode returned unknown OAuth status"))?;Ok(json!({"status":status,"message":data["message"]}))},_=>Ok(json!({"confirmed":true}))}
     })}
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};

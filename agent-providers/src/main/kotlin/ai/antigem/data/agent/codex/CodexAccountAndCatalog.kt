@@ -1,6 +1,13 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.nativeAuthMessages
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.longOrNull
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.data.agent.claude.BridgeStartup
@@ -84,7 +91,7 @@ internal suspend fun CodexSessionFacade.refreshAccountOn(binding: RustCodexRunti
         ignoreTransientFailure: Boolean = false) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding)
     if (!current()) return
-    client.rpc("account/read", buildJsonObject { put("refreshToken", false) }, binding = binding)
+    (if(client.usesNativeAuth())nativeAuthAction("status",buildJsonObject{put("refreshToken",false)},binding).map{it.obj()?.get("result")?:it}else client.rpc("account/read",buildJsonObject{put("refreshToken",false)},binding=binding))
         .onSuccess { res ->
             if (!current()) return@onSuccess
             val o = res.obj()
@@ -132,7 +139,7 @@ internal suspend fun CodexSessionFacade.refreshRateLimitsImpl() {
 internal suspend fun CodexSessionFacade.refreshRateLimitsOn(binding: RustCodexRuntime.Binding?, origin: String, account: CodexAccount?) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding) && _account.value == account
     if (!current() || account == null) return
-    client.rpc("account/rateLimits/read", binding = binding).onSuccess { res ->
+    (if(client.usesNativeAuth())nativeAuthAction("rate_limits",buildJsonObject{},binding).map{it.obj()?.get("result")?:it}else client.rpc("account/rateLimits/read",binding=binding)).onSuccess { res ->
         if (current()) _rateLimits.value = limitsOf(res.obj().o("rateLimits"))
     }
 }
@@ -145,8 +152,37 @@ internal fun CodexSessionFacade.limitsOfImpl(o: JsonObject?) : CodexRateLimits? 
     return CodexRateLimits(window(o.o("primary")), window(o.o("secondary")), o.str("planType"))
 }
 
+private fun CodexSessionFacade.nativeAuthScope():String=defaultAccountScope()+":"+ai.antigem.data.local.RustPublicServices.sharedBridgeScope()+":"+if(AuthPreferences.isRemoteEndpoint())"default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application)
+private fun CodexSessionFacade.nativeAuthHeaders(binding:RustCodexRuntime.Binding?)=binding?.let{mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString())}.orEmpty()
+private suspend fun CodexSessionFacade.nativeAuthAction(action:String,params:JsonObject,binding:RustCodexRuntime.Binding?,generation:Long?=binding?.generation):Result<JsonElement>{
+    val scope=nativeAuthScope();val profile=binding?.profile?:"default";val runtime=binding?.runtime?.id
+    fun current()=scope==nativeAuthScope()&&controlsDefault(binding)
+    val data=JsonObject(params+(generation?.let{mapOf("generation" to JsonPrimitive(it))}?:emptyMap()))
+    return AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ProviderId.CODEX,action,data,profile,runtime,nativeAuthHeaders(binding),::current)
+}
+internal fun CodexSessionFacade.nativeLoginEvents(binding:RustCodexRuntime.Binding?):kotlinx.coroutines.flow.Flow<JsonObject>{
+    val scope=nativeAuthScope();return nativeAuthMessages(ProviderId.CODEX,"login-watch",binding?.profile?:"default",binding?.runtime?.id,extraHeaders=nativeAuthHeaders(binding),mayDispatch={scope==nativeAuthScope()&&controlsDefault(binding)})
+}
+internal fun CodexSessionFacade.projectNativeLogin(transaction:JsonObject,binding:RustCodexRuntime.Binding?,requestedId:String?=null){
+    val generation=(transaction["generation"] as? JsonPrimitive)?.longOrNull?:return
+    if(!controlsDefault(binding)||binding?.generation?.let{it!=generation}==true)return
+    val scope=nativeAuthScope();val previous=_login.value?.takeIf{it.nativeGeneration==generation&&it.nativeScope==scope}
+    val active=nativeLogin(transaction["loginStart"] as? JsonObject,binding)?.copy(nativeGeneration=generation,nativeScope=scope)
+    _login.value=active
+    val completed=transaction["loginCompletion"] as? JsonObject;val id=completed?.str("loginId")
+    if(id!=null&&(id==previous?.loginId||id==requestedId)&&active?.loginId!=id){
+        val notice=Triple(scope,generation,id);if(lastNativeLoginNotice==notice)return;lastNativeLoginNotice=notice
+        if(completed.str("success")=="true")finishSuccessfulLogin(binding)
+        else completed.str("error")?.takeIf{it!="Login was not completed"}?.let{_toasts.tryEmit("Codex 登录失败：$it")}
+    }
+}
 internal fun CodexSessionFacade.publishLogin() {
     val selected = RustCodexRuntime.existingBinding(application)
+    if(client.usesNativeAuth()){
+        if(_login.value?.let{it.nativeScope!=nativeAuthScope()||it.binding!=selected}==true)_login.value=null
+        _startingLogin.value=defaultAccountScope() in startingLogin
+        return
+    }
     _login.value = if (AuthPreferences.isRemoteEndpoint()) loginAttempts[null]
         else selected?.let { loginAttempts[it] }
     _startingLogin.value = defaultAccountScope() in startingLogin
@@ -170,7 +206,7 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
             owner = binding
             val shouldDispatch = withContext(worker) {
                 if (origin != defaultAccountScope() || !controlsDefault(binding)) return@withContext false
-                if (loginAttempts[binding] != null) {
+                if ((if(client.usesNativeAuth())_login.value else loginAttempts[binding]) != null) {
                     publishLogin()
                     return@withContext false
                 }
@@ -178,6 +214,14 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
             }
             if (!shouldDispatch) return@launch
             dispatched = true
+            if(client.usesNativeAuth()){
+                val receipt=nativeAuthAction("login-start",buildJsonObject{put("type",type)},binding).getOrThrow().obj()?:error("Codex native login receipt missing")
+                withContext(worker){if(origin==defaultAccountScope()&&controlsDefault(binding)){
+                    val transaction=receipt["transaction"] as? JsonObject?:error("Codex native transaction missing")
+                    projectNativeLogin(transaction,binding,receipt.o("result").str("loginId"))
+                }}
+                return@launch
+            }
             val rpcResult = client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
             withContext(worker) {
                 rpcResult
@@ -222,6 +266,14 @@ internal fun CodexSessionFacade.cancelLoginImpl() {
     val login = _login.value ?: return
     val origin = defaultAccountScope()
     backendScope.launch(worker) {
+        if(client.usesNativeAuth()){
+            if(login.nativeScope!=nativeAuthScope()||login.nativeGeneration==null||!controlsDefault(login.binding))return@launch
+            nativeAuthAction("login-cancel",buildJsonObject{put("loginId",login.loginId)},login.binding,login.nativeGeneration).onSuccess{raw->
+                val receipt=raw.obj();val transaction=receipt.o("transaction");if(transaction!=null)projectNativeLogin(transaction,login.binding)
+                if(receipt.o("result").str("status") !in setOf("canceled","notFound"))_toasts.tryEmit("无法确认 Codex 登录已取消。")
+            }.onFailure{_toasts.tryEmit("无法取消登录：${it.message}")}
+            return@launch
+        }
         if (loginAttempts[login.binding] != login ||
             (login.binding == null && origin != defaultAccountScope())) return@launch
         client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) }, binding = login.binding)
@@ -277,7 +329,7 @@ internal fun CodexSessionFacade.logoutImpl() {
             if (origin != defaultAccountScope()) return@launch
             val binding = client.captureLocalBinding()
             if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
-            client.rpc("account/logout", binding = binding)
+            (if(client.usesNativeAuth())nativeAuthAction("logout",buildJsonObject{},binding)else client.rpc("account/logout",binding=binding))
                 .onSuccess {
                     if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccountOn(binding, origin)
                     ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))

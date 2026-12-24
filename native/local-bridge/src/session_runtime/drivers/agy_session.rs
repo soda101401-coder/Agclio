@@ -105,6 +105,7 @@ impl ProviderDriver for AgyDriver {
             let raw=self.rpc(&target,"GetAuthStatus",&json!({}),DEFAULT_RPC_TIMEOUT).await?;
             let signed_in=raw["authResult"]["hasValidAuth"].as_bool().ok_or_else(||DriverError::unavailable("AGY did not confirm native authentication"))?;
             let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Agy);status.runtime_id=target.runtime_binding.as_ref().map(|(id,_)|id.clone());
+            if let Some((_,generation))=target.runtime_binding.as_ref(){status.native_ext=json!({"generation":generation});}
             status.phase=if signed_in{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
             if signed_in{
                 let user_body=json!({"metadata":{}});let quota_body=json!({"forceRefresh":false});
@@ -129,8 +130,8 @@ impl ProviderDriver for AgyDriver {
             let scoped=self.ready_catalog_context(ctx).await?;
             let key=SessionKey{profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
             let target=self.resolve_catalog_target(&scoped,&key,&json!({})).await?;
-            let runtime=target.runtime_binding.as_ref().map(|(id,_)|id).ok_or_else(||DriverError::unavailable("AGY auth runtime missing"))?;
-            Ok(json!({"executionMode":"nativeInteractiveStream","streamPath":"/api/v2/auth/stream","provider":"agy","profile":ctx.profile,"runtimeId":runtime,"action":action}))
+            let (runtime,generation)=target.runtime_binding.as_ref().ok_or_else(||DriverError::unavailable("AGY auth runtime missing"))?;
+            Ok(json!({"executionMode":"nativeInteractiveStream","streamPath":"/api/v2/auth/stream","provider":"agy","profile":ctx.profile,"runtimeId":runtime,"generation":generation,"action":action}))
         })
     }
 

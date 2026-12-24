@@ -78,7 +78,7 @@ class DshAccountManager(
     val state: StateFlow<State> = _state.asStateFlow()
 
     @Volatile
-    private var rpc: DshRpcClient? = null
+    private var rpc: DshAccountAccess? = null
 
     @Volatile
     private var callbackOrigin: String? = null
@@ -96,39 +96,44 @@ class DshAccountManager(
     private var initializedForSignedIn = false
 
     /** Binds to a connected [DshRpcClient] and begins watching `account/watch`. */
-    fun attach(client: DshRpcClient, loopbackCallbackOrigin: String?) {
+    fun attach(client: DshRpcClient, loopbackCallbackOrigin:String?)=attachAccess(LegacyDshAccountAccess(client),loopbackCallbackOrigin)
+    internal fun attachNative(client:DshAccountAccess){attachAccess(client,"")}
+    internal fun hasCurrentNativeAccess():Boolean=rpc?.let{it.identity!=null&&it.current()}==true
+    private fun attachAccess(client:DshAccountAccess,loopbackCallbackOrigin:String?){
+        if(client.identity!=null&&rpc?.identity==client.identity&&rpc?.current()==true)return
         detach()
         rpc = client
         callbackOrigin = loopbackCallbackOrigin
-        _state.value = _state.value.copy(connected = true, error = null)
+        _state.value = _state.value.copy(connected = client.identity==null, error = null)
 
         watchJob = scope.launch {
             try {
-                applyView(client.getAccountState())
+                applyView(client,client.getAccountState())
             } catch (e: DshRemoteException) {
-                if (handleRemoteError(e)) return@launch
+                if (rpc!==client||!client.current()||handleRemoteError(e)) return@launch
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 Log.w(TAG, "Initial account/getState failed: ${e.message}")
             }
 
-            while (true) {
+            while (rpc===client&&client.current()) {
                 try {
                     client.watchAccount().collect { view ->
-                        applyView(view, autoOpenBrowser = false)
+                        applyView(client,view, autoOpenBrowser = false)
                     }
                     delay(1_000L)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: DshRemoteException) {
-                    if (handleRemoteError(e)) return@launch
+                    if (rpc!==client||!client.current()||handleRemoteError(e)) return@launch
                     delay(1_500L)
                 } catch (e: Exception) {
                     Log.w(TAG, "account/watch interrupted, retrying: ${e.message}")
                     delay(1_500L)
                 }
             }
+            if(rpc===client&&!client.current()) _state.value=State(connected=false)
         }
     }
 
@@ -141,7 +146,7 @@ class DshAccountManager(
         callbackOrigin = null
         openedAttemptId = null
         initializedForSignedIn = false
-        _state.value = _state.value.copy(connected = false)
+        _state.value = State(connected = false)
     }
 
     /**
@@ -153,15 +158,12 @@ class DshAccountManager(
         val origin = callbackOrigin
             ?: return Result.failure(IllegalStateException("官方账号登录仅支持本机回环引擎 (http://127.0.0.1:<port>)"))
 
-        _state.value = _state.value.copy(
-            phase = Phase.SIGNING_IN,
-            stage = SignInStage.PREPARING,
-            error = null
-        )
+        if(!client.current())return Result.failure(IllegalStateException("DSH account owner changed"))
+        if(client.identity==null) _state.value = _state.value.copy(phase=Phase.SIGNING_IN,stage=SignInStage.PREPARING,error=null)
         return try {
             val view = client.startSignIn(callbackOrigin = origin, loginSource = "web")
-            applyView(view, autoOpenBrowser = autoOpenBrowser)
-            if (!view.signedIn && view.attempt?.phase?.isActive == true) {
+            applyView(client,view, autoOpenBrowser = autoOpenBrowser)
+            if (client.identity==null&&!view.signedIn && view.attempt?.phase?.isActive == true) {
                 startActiveSignInFallbackPoll(client, autoOpenBrowser)
             }
             Result.success(view)
@@ -169,10 +171,8 @@ class DshAccountManager(
             throw cancelled
         } catch (e: Exception) {
             val msg = (e as? DshRemoteException)?.remoteMessage ?: e.message ?: "启动 DeepSeek 官方登录失败"
-            _state.value = _state.value.copy(
-                phase = Phase.SIGNED_OUT,
-                stage = null,
-                error = msg
+            if(rpc===client&&client.current())_state.value = _state.value.copy(
+                phase = if(client.identity==null) Phase.SIGNED_OUT else _state.value.phase,stage = if(client.identity==null) null else _state.value.stage,error = msg
             )
             Result.failure(e)
         }
@@ -183,14 +183,15 @@ class DshAccountManager(
         val id = _state.value.attemptId ?: return Result.success(Unit)
         return safeCall {
             val view = client.cancelSignIn(id)
-            applyView(view, autoOpenBrowser = false)
+            applyView(client,view, autoOpenBrowser = false)
         }
     }
 
     suspend fun signOut(): Result<Unit> = withRpc { client ->
         val view = client.signOut()
+        check(rpc===client&&client.current()){ "DSH account owner changed" }
         initializedForSignedIn = false
-        applyView(view, autoOpenBrowser = false)
+        applyView(client,view, autoOpenBrowser = false)
         ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
         Unit
     }
@@ -205,7 +206,7 @@ class DshAccountManager(
         val view = try {
             client.getAccountState()
         } catch (e: DshRemoteException) {
-            handleRemoteError(e)
+            if(rpc===client&&client.current())handleRemoteError(e)
             return
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -213,7 +214,7 @@ class DshAccountManager(
             Log.w(TAG, "account/getState refresh failed: ${e.message}")
             return
         }
-        applyView(view, autoOpenBrowser = false)
+        applyView(client,view, autoOpenBrowser = false)
         if (view.signedIn && forceProfileRefresh) {
             refreshProfileAndBalance()
         }
@@ -227,6 +228,7 @@ class DshAccountManager(
             val balanceDeferred = async { runCatching { client.getAccountBalance() }.getOrNull() }
             profileDeferred.await() to balanceDeferred.await()
         }
+        if(rpc!==client||!client.current())return
         val mergedProfile = profile ?: _state.value.profile
         val mergedBalance = balance ?: _state.value.balance
         _state.value = _state.value.copy(
@@ -239,6 +241,7 @@ class DshAccountManager(
         val client = rpc ?: return null
         if (!_state.value.signedIn) return null
         val balance = runCatching { client.getAccountBalance() }.getOrNull() ?: return null
+        if(rpc!==client||!client.current())return null
         _state.value = _state.value.copy(balance = balance)
         return balance
     }
@@ -256,9 +259,14 @@ class DshAccountManager(
         Unit
     }
 
-    private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
+    private suspend inline fun <T> withRpc(block: suspend (DshAccountAccess) -> T): Result<T> {
         val client = rpc ?: return Result.failure(IllegalStateException("DSH 引擎尚未连接"))
-        return safeCall { block(client) }
+        return safeCall {
+            check(rpc===client&&client.current()){ "DSH account owner changed" }
+            val result=block(client)
+            check(rpc===client&&client.current()){ "DSH account owner changed" }
+            result
+        }
     }
 
     private suspend inline fun <T> safeCall(block: suspend () -> T): Result<T> = try {
@@ -280,7 +288,8 @@ class DshAccountManager(
         return unsupported
     }
 
-    private fun applyView(view: DshAccountView, autoOpenBrowser: Boolean = true) {
+    private fun applyView(client:DshAccountAccess,view: DshAccountView, autoOpenBrowser: Boolean = true) {
+        if(rpc!==client||!client.current())return
         val attempt = view.attempt
         val current = _state.value
 
@@ -303,12 +312,12 @@ class DshAccountManager(
                 // catalog/sessions/extensions so firing onSignedIn() again would double-hammer Node.
                 val transitionedFromSignIn = current.phase == Phase.SIGNING_IN || current.phase == Phase.SIGNED_OUT
                 scope.launch {
-                    val client = rpc ?: return@launch
+                    if(rpc!==client||!client.current())return@launch
                     if (transitionedFromSignIn) {
                         runCatching { client.initializeDefaultModel() }
                     }
                     refreshProfileAndBalance()
-                    if (transitionedFromSignIn) {
+                    if (transitionedFromSignIn && rpc===client && client.current()) {
                         onSignedIn?.invoke()
                         ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
                     }
@@ -374,17 +383,17 @@ class DshAccountManager(
      * - Continues polling (1500ms) while `waiting-browser` / `exchanging` / `committing`
      *   so an Android background WebSocket pause never strands the UI after OAuth completes.
      */
-    private fun startActiveSignInFallbackPoll(client: DshRpcClient, autoOpenBrowser: Boolean) {
+    private fun startActiveSignInFallbackPoll(client: DshAccountAccess, autoOpenBrowser: Boolean) {
         signInPollJob?.cancel()
         signInPollJob = scope.launch {
             repeat(240) {
                 val intervalMs = if (_state.value.authorizeUrl.isNullOrBlank()) 250L else 1_500L
                 delay(intervalMs)
-                if (rpc !== client) return@launch
+                if (rpc !== client||!client.current()) return@launch
                 val cur = _state.value
                 if (cur.signedIn || !cur.signingIn) return@launch
                 val latest = runCatching { client.getAccountState() }.getOrNull() ?: return@repeat
-                applyView(latest, autoOpenBrowser = autoOpenBrowser)
+                applyView(client,latest, autoOpenBrowser = autoOpenBrowser)
                 if (latest.signedIn || latest.attempt?.phase?.isActive != true) {
                     return@launch
                 }

@@ -27,6 +27,9 @@ internal object AndroidCliHost {
         val result = JSONObject().put("runtimeId", runtime.id)
         var release: suspend () -> Unit = {}
         when (kind) {
+            "providerSelection"->{
+                LocalServerManager.projectProviderSelection(app,intent.getJSONArray("enabled"));check(current()){ "Provider selection scope changed" };result.put("revision",intent.getLong("revision")).put("projected",true)
+            }
             "prepare" -> when (provider) {
                 "codex" -> {
                     val bound = checkNotNull(RustCodexRuntime.bindForRuntime(app, runtime.id))
@@ -63,6 +66,16 @@ internal object AndroidCliHost {
                     result.put("generation",bound.generation)
                 }
                 else -> error("Unsupported platform capability")
+            }
+            "agyNativeExtensions" -> {
+                check(provider == "agy" && requestedRuntime != null)
+                if(intent.getString("operation")=="nativeConfig") {
+                    val native=ai.antigem.data.agent.agy.AgyNativeConfigManager(app).executeHostConfig(runtime,profile,intent,::current)
+                    result.put("observation",native)
+                } else {
+                    val native = ai.antigem.data.agent.agy.AgyNativePluginManager(app).executeHostNative(runtime, profile, intent, ::current)
+                    for (key in native.keys()) if (key != "runtimeId") result.put(key,native.get(key))
+                }
             }
             "sharedMcpCredentials"->{check(provider=="acp");result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
             "sharedMcpNative"->result.put("observation",ai.antigem.data.agent.extensions.executeSharedMcpNative(app,runtime,profile,provider,intent,::current))

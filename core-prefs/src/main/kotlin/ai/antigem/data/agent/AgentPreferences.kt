@@ -13,26 +13,26 @@ import kotlinx.coroutines.flow.asStateFlow
 class AgentPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val _enabled = MutableStateFlow(read(prefs))
-    val enabled: StateFlow<Set<AgentKind>> = _enabled.asStateFlow()
-
-    private val _hasChosen = MutableStateFlow(prefs.getBoolean(KEY_CHOSEN, false))
+    init { _enabled.value=read(prefs);_hasChosen.value=prefs.getBoolean(KEY_CHOSEN,false) }
+    val enabled:StateFlow<Set<AgentKind>> = _enabled.asStateFlow()
     /** The first-launch agent choice was made. */
     val hasChosen: StateFlow<Boolean> = _hasChosen.asStateFlow()
 
     /** Saves the agent selection (ignored when empty). */
     fun setEnabled(agents: Set<AgentKind>) {
         if (agents.isEmpty()) return
-        prefs.edit().apply {
-            AgentKind.entries.forEach { putBoolean(key(it), it in agents) }
-            putBoolean(KEY_CHOSEN, true)
-        }.apply()
-        _enabled.value = agents
-        _hasChosen.value = true
+        publish(prefs,agents)
     }
 
     companion object {
+        private val _enabled=MutableStateFlow(setOf(AgentKind.AGY))
+        private val _hasChosen=MutableStateFlow(false)
         private const val PREFS = "agent_prefs"
+        private fun publish(prefs:android.content.SharedPreferences,agents:Set<AgentKind>){
+            require(agents.isNotEmpty());check(prefs.edit().apply{AgentKind.entries.forEach{putBoolean(key(it),it in agents)};putBoolean(KEY_CHOSEN,true)}.commit()){ "Provider selection projection not saved" }
+            _enabled.value=agents;_hasChosen.value=true
+        }
+        fun publishRustSelection(context:Context,agents:Set<AgentKind>)=publish(context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE),agents)
         private const val KEY_CHOSEN = "agents_chosen"
 
         private fun key(agent: AgentKind) = "enabled_" + agent.name.lowercase()

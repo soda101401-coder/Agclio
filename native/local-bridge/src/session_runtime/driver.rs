@@ -160,6 +160,11 @@ pub trait ProviderDriver: Send + Sync {
         Box::pin(async { Err(DriverError::not_implemented("Provider has no native auth action")) })
     }
 
+    /// The provider owns native stream admission and runtime identity. A shell observes it only.
+    fn native_auth_stream(self:std::sync::Arc<Self>,_ctx:DriverContext,_action:String,_ws:axum::extract::ws::WebSocketUpgrade)->BoxFuture<'static,axum::response::Response>{
+        Box::pin(async{ super::err_response(DriverError::not_implemented("Provider has no native interactive auth stream")) })
+    }
+
     /// Actual provider auth observation, never infer login from installation.
     fn probe_auth<'a>(&'a self, _ctx: &'a DriverContext) -> BoxFuture<'a, Result<super::auth_catalog::ProviderAuthStatus, DriverError>> {
         Box::pin(async { Err(DriverError::not_implemented("Provider auth status requires native observation")) })

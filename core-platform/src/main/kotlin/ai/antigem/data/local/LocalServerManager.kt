@@ -252,6 +252,17 @@ object LocalServerManager {
         rustHostVersionImpl(expectedGeneration)
 
     internal fun activeRustHost(): RustLocalBridge.Session? = rustHost?.takeIf { isCurrentRustHost(it) }
+    suspend fun projectProviderSelection(context:Context,enabled:org.json.JSONArray)=applyProviderSelectionReceipt(context,enabled)
+    suspend fun commitProviderSelection(context:Context,agents:Set<ai.antigem.domain.model.AgentKind>):Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+        val scope=AgentPersistentStorage.activeProfile(context);val runtime=RuntimeEnvironments.current(context).identity;val host=activeRustHost()?:ensureRustHost(context)
+        fun current()=activeRustHost()===host&&!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()&&scope==AgentPersistentStorage.activeProfile(context)&&runtime==RuntimeEnvironments.current(context).identity
+        check(current()){"Provider selection scope changed"}
+        val before=host.call("/api/v2/providers/selection").getJSONObject("selection");check(current()){"Provider selection scope changed"}
+        val all=before.getJSONArray("enabled");val known=ai.antigem.domain.model.AgentKind.entries.map{it.name.lowercase(java.util.Locale.ROOT)}.toSet()
+        val requested=agents.map{it.name.lowercase(java.util.Locale.ROOT)}.toSet()+(0 until all.length()).map{all.getString(it)}.filter{it !in known}
+        val receipt=host.call("/api/v2/providers/selection",org.json.JSONObject().put("expectedRevision",before.getLong("revision")).put("enabled",org.json.JSONArray(requested.toList())).put("profile",scope).put("runtimeId",runtime.id),timeoutSeconds=160)
+        check(current()){"Provider selection scope changed"};receipt.optBoolean("hostApplied")
+    }
 
     /** True when local CLI host or local terminal sessions are actively running. */
     fun hasActiveLocalRuntime(): Boolean =

@@ -57,10 +57,14 @@ import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -132,30 +136,37 @@ class DshChatBackend(
 
     val accountManager: DshAccountManager get() = service.accountManager
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> get() = service.runtimeStatus
-    val accountState: StateFlow<DshAccountManager.State> = nativeChat?.let { nativeChat ->
-        val remote = nativeChat.remoteRoute ?: return@let service.accountState
-        combine(service.accountState, nativeChat.account, service.connected, remote.connected) { legacy, native, legacyConnected, nativeConnected ->
-            if (remote.configured() && !legacyConnected && nativeConnected) native else legacy
-        }.stateIn(scope, SharingStarted.Eagerly, service.accountState.value)
-    } ?: service.accountState
+    val accountState: StateFlow<DshAccountManager.State> get()=service.accountState
     val pendingInteractions: StateFlow<DshPendingInteractions> = chatState(service.pendingInteractions, nativeChat?.pending)
-    val connected: StateFlow<Boolean> = nativeChat?.remoteRoute?.let { remote ->
-        combine(service.connected, remote.connected) { legacy, native -> legacy || (remote.configured() && native) }
-            .stateIn(scope, SharingStarted.Eagerly, service.connected.value)
-    } ?: service.connected
+    val connected: StateFlow<Boolean> = chatState(service.connected,nativeChat?.let { service.accountState.map { state -> state.connected }.stateIn(scope, SharingStarted.Eagerly, false) })
     val chatConnected: StateFlow<Boolean> = chatState(service.connected, nativeChat?.let {
         combine(DshLocalRuntime.status, service.preferences.remoteBaseUrl,
             it.remoteRoute?.connected ?: MutableStateFlow(false)) { status, base, remote ->
             if (base.isBlank()) status.isRunning else remote
         }.stateIn(scope, SharingStarted.Eagerly, false)
     })
-    val chatAccountState = chatState(service.accountState, nativeChat?.account)
-    suspend fun warmChat() { localChat()?.let { it.warmChat(); return }; service.ensureLocalRpcReady(allowOnDemandWake = true) }
+    val chatAccountState get()=service.accountState
+    private val accountBindingGate=kotlinx.coroutines.sync.Mutex()
+    private suspend fun bindNativeAccount(allowWake:Boolean):Boolean=accountBindingGate.withLock{
+        val chat=localChat()?:return@withLock false
+        if(service.accountManager.hasCurrentNativeAccess())return@withLock true
+        val bound=chat.accountAccess(allowWake)?:return@withLock false
+        check(bound.current());service.accountManager.attachNative(bound);true
+    }
+    init { scope.launch {
+        combine(chatConnected,service.accountState,DshLocalRuntime.status){ready,state,status->Triple(ready,state.connected,status.baseUrl)}.distinctUntilChanged().collect{(ready,_,_)->
+            if(ready&&usesNativeChat()&&!accountManager.hasCurrentNativeAccess())try{bindNativeAccount(false)}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){}
+        }
+    }}
+    suspend fun warmChat() { localChat()?.let { it.warmChat(); bindNativeAccount(false); return }; service.ensureLocalRpcReady(allowOnDemandWake = true) }
     val modelCatalog: StateFlow<DshModelCatalog> = chatState(service.modelCatalog, nativeChat?.modelCatalog)
     val reasoningEffort: StateFlow<String> = chatState(service.reasoningEffort, nativeChat?.reasoning)
     val remoteBaseUrl: StateFlow<String> get() = service.preferences.remoteBaseUrl
     val remoteHostHeader: StateFlow<String> get() = service.preferences.remoteHostHeader
-    val mcpServers: StateFlow<List<DshMcpServerView>> get() = service.mcpServers
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val mcpServers:StateFlow<List<DshMcpServerView>> = chatState(service.mcpServers,nativeChat?.let{native->
+        connected.flatMapLatest{ready->if(ready)native.mcpEvents().catch{if(it is CancellationException)throw it}else kotlinx.coroutines.flow.flowOf(emptyList<DshMcpServerView>())}.stateIn(scope,SharingStarted.WhileSubscribed(5_000),emptyList())
+    })
     val runtimeSkills: StateFlow<List<DshSkillInfo>> get() = service.runtimeSkills
     val pluginInstallRequestId: StateFlow<String?> get() = service.pluginInstallRequestId
     val pluginDownloadActive: StateFlow<Boolean> get() = service.pluginDownloadActive
@@ -221,42 +232,61 @@ class DshChatBackend(
     }
 
     /** Starts official DeepSeek OAuth login (WeChat / Phone / Password, no external API key). */
+    private suspend fun <T> accountResult(block:suspend ()->T):Result<T> = try {Result.success(block())}catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
     fun startOfficialSignIn(autoInstallIfMissing: Boolean = true) {
         scope.launch {
-            service.startOfficialSignIn(autoInstallIfMissing = autoInstallIfMissing)
+            if(usesNativeChat()){
+                accountResult {
+                    if(autoInstallIfMissing&&service.preferences.remoteBaseUrl.value.isBlank()&&!service.probeLocalEngine().installed)service.installLocalEngine().getOrThrow()
+                    check(bindNativeAccount(true)){"DSH native account unavailable"}
+                    accountManager.startSignIn(autoOpenBrowser=false).getOrThrow()
+                }.onFailure{service._error.value=it.message}
+            }else service.startOfficialSignIn(autoInstallIfMissing = autoInstallIfMissing)
         }
     }
 
     fun cancelOfficialSignIn() {
-        scope.launch { accountManager.cancelSignIn() }
+        scope.launch { accountResult {
+            check(!usesNativeChat()||bindNativeAccount(false)){"DSH native account unavailable"}
+            accountManager.cancelSignIn().getOrThrow()
+        }.onFailure{service._error.value=it.message} }
     }
 
     fun signOutOfficialAccount() {
-        scope.launch { accountManager.signOut() }
+        scope.launch { accountResult {
+            check(!usesNativeChat()||bindNativeAccount(false)){"DSH native account unavailable"}
+            accountManager.signOut().getOrThrow()
+        }.onFailure{service._error.value=it.message} }
     }
 
     fun refreshAccountInfo() {
         scope.launch {
-            service.onAppForegrounded()
+            if(usesNativeChat()){accountResult {if(bindNativeAccount(false))accountManager.refreshState()}.onFailure{service._error.value=it.message}}else service.onAppForegrounded()
         }
     }
 
     suspend fun refreshBalance() {
-        service.accountManager.refreshBalanceOnly()
+        accountResult { if(!usesNativeChat()||bindNativeAccount(false))service.accountManager.refreshBalanceOnly() }.onFailure{service._error.value=it.message}
     }
 
     fun setManualApiKey(apiKey: String, onDone: (Result<Unit>) -> Unit = {}) {
         scope.launch {
-            val result = accountManager.setApiKey(apiKey)
-            if (result.isSuccess) service.refreshCatalogAndSessions()
+            val result = accountResult {
+                check(!usesNativeChat()||bindNativeAccount(true)){"DSH native account unavailable"}
+                accountManager.setApiKey(apiKey).getOrThrow()
+            }
+            if(result.isSuccess){if(usesNativeChat())localChat()?.refresh()else service.refreshCatalogAndSessions()}
             onDone(result)
         }
     }
 
     fun clearManualApiKey(onDone: (Result<Unit>) -> Unit = {}) {
         scope.launch {
-            val result = accountManager.clearApiKey()
-            if (result.isSuccess) service.refreshCatalogAndSessions()
+            val result = accountResult {
+                check(!usesNativeChat()||bindNativeAccount(true)){"DSH native account unavailable"}
+                accountManager.clearApiKey().getOrThrow()
+            }
+            if(result.isSuccess){if(usesNativeChat())localChat()?.refresh()else service.refreshCatalogAndSessions()}
             onDone(result)
         }
     }

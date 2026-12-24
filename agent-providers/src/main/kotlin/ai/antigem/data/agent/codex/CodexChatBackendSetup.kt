@@ -51,6 +51,8 @@ data class CodexLogin(
     val url: String,
     val code: String?,
     internal val binding: RustCodexRuntime.Binding? = null,
+    internal val nativeGeneration:Long?=null,
+    internal val nativeScope:String?=null,
 )
 
 data class CodexPending(
@@ -119,13 +121,23 @@ internal fun CodexSessionFacade.startImpl() {
             ) { _, activeLogin, window ->
                 val activeBinding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application) else null
                 val shouldListen = window.foreground && (activeLogin != null || !client.usesRustRuntime() || activeBinding != null)
-                if (shouldListen) activeBinding to (activeLogin?.loginId ?: "") else null
+                if (shouldListen) activeBinding to (if(client.usesNativeAuth())"" else activeLogin?.loginId ?: "") else null
             }.distinctUntilChanged().collectLatest { target ->
                 if (target == null) return@collectLatest
                 val binding = target.first
                 while (isActive) {
                     runCatching {
-                        client.eventsOnBinding(0L, binding).collect { ev ->
+                        if(client.usesNativeAuth()){
+                            nativeLoginEvents(binding).collect{frame->
+                                withContext(worker){
+                                    val transaction=frame["transaction"] as? JsonObject
+                                    if(transaction!=null)projectNativeLogin(transaction,binding)
+                                }
+                                if(frame.str("accountChanged")=="true"&&controlsDefault(binding)){
+                                    refreshAccountOn(binding,defaultAccountScope());refreshModels()
+                                }
+                            }
+                        }else client.eventsOnBinding(0L, binding).collect { ev ->
                             if (ev is CodexSocketEvent.Frame) {
                                 val frame = ev.frame
                                 val frameType = frame.str("type")

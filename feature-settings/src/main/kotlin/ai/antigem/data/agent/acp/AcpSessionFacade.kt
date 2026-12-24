@@ -18,13 +18,14 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyBridgeService
-import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
-import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.ProviderAuthStatus
+import ai.antigem.data.session.runAgyNativeAuthStream
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.coroutines.sync.Mutex
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.RustBridgeControlStore
@@ -244,73 +245,32 @@ class AcpSessionFacade private constructor(
     }
 
 
-    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {
-        val runtimeId = targetRuntimeId ?: RuntimeEnvironments.current(app).id
-        val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
-            else AgentPersistentStorage.activeProfile(app)
+    private fun agyProfile():String=if(AuthPreferences.isRemoteEndpoint())AgentPersistentStorage.DEFAULT_PROFILE else AgentPersistentStorage.activeProfile(app)
 
-        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub()) {
-            val binding = LocalServerManager.currentAgyHubRpcBinding(runtimeId)
-            if (binding != null) {
-                val live = v2Services.agyAccount(
-                    routeScope = RustPublicServices.sharedBridgeScope(),
-                    profile = profile,
-                    runtimeId = runtimeId,
-                    generation = binding.generation,
-                    forceRefresh = true,
-                ).getOrNull()
-                if (live != null) {
-                    val account = live.account
-                    val resolved = AgyAcpAccount(
-                        runtimeId = runtimeId,
-                        state = if (account.isLoggedIn) "authenticated" else "unauthenticated",
-                        email = account.email,
-                        offersGoogleLogin = !account.isLoggedIn,
-                        canLogout = account.isLoggedIn,
-                        version = null,
-                        verifiedSession = account.isLoggedIn,
-                    )
-                    _agyAcpAccount.value = resolved
-                    return resolved
-                }
-            }
+    private fun agyAccount(status:ProviderAuthStatus?,runtimeId:String):AgyAcpAccount {
+        val signedIn=status?.phase==AuthPhase.SIGNED_IN
+        return AgyAcpAccount(runtimeId=runtimeId,state=when(status?.phase){
+            AuthPhase.SIGNED_IN->"authenticated"
+            AuthPhase.SIGNED_OUT,AuthPhase.EXPIRED->"unauthenticated"
+            else->"unknown"
+        },email=status?.email?:status?.accountLabel,offersGoogleLogin=!signedIn&&!AuthPreferences.isRemoteEndpoint(),canLogout=signedIn,
+            version=null,verifiedSession=signedIn,verificationError=status?.error)
+    }
+
+    suspend fun probeAgyAccount(targetRuntimeId:String?=null):AgyAcpAccount {
+        val selected=RuntimeEnvironments.current(app);val remote=AuthPreferences.isRemoteEndpoint();val profile=agyProfile()
+        val runtimeId=targetRuntimeId?:selected.id
+        val route=RustPublicServices.sharedBridgeScope()
+        fun current()=remote==AuthPreferences.isRemoteEndpoint()&&profile==agyProfile()&&route==RustPublicServices.sharedBridgeScope()&&
+            (remote||RuntimeEnvironments.current(app).identity==selected.identity&&runtimeId==selected.id)
+        var status:ProviderAuthStatus?=null
+        if(RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)&&
+            (remote||LocalServerManager.currentAgyHubRpcBinding(runtimeId)!=null)){
+            val observed=v2Services.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=runtimeId.takeUnless{remote},mayDispatch=::current)
+            observed.exceptionOrNull()?.let{if(it is CancellationException)throw it};status=observed.getOrNull()
         }
-
-        if (RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
-            val status = v2Services.getAuthStatus(ProviderId.AGY, profile = profile).getOrNull()
-            if (status != null) {
-                val signedIn = status.phase == AuthPhase.SIGNED_IN
-                val state = when (status.phase) {
-                    AuthPhase.SIGNED_IN -> "authenticated"
-                    AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.ERROR -> "unauthenticated"
-                    AuthPhase.UNKNOWN, AuthPhase.SIGNING_IN -> "unknown"
-                }
-                val resolved = AgyAcpAccount(
-                    runtimeId = runtimeId,
-                    state = state,
-                    email = status.email ?: status.accountLabel,
-                    offersGoogleLogin = !signedIn,
-                    canLogout = signedIn,
-                    version = null,
-                    verifiedSession = signedIn,
-                    verificationError = status.error,
-                )
-                _agyAcpAccount.value = resolved
-                return resolved
-            }
-        }
-
-        val fallback = AgyAcpAccount(
-            runtimeId = runtimeId,
-            state = "unknown",
-            email = null,
-            offersGoogleLogin = !AuthPreferences.currentRemoteMode,
-            canLogout = false,
-            version = null,
-            verifiedSession = false,
-        )
-        _agyAcpAccount.value = fallback
-        return fallback
+        check(current()){ "AGY account scope changed" }
+        return agyAccount(status,status?.runtimeId?:runtimeId).also{_agyAcpAccount.value=it}
     }
 
     fun prepareAgyTerminalLogin(): String = UUID.randomUUID().toString()
@@ -318,74 +278,42 @@ class AcpSessionFacade private constructor(
         _agyAcpAccount.value = null
     }
 
-    suspend fun signInAgy(@Suppress("UNUSED_PARAMETER") methodId: String = "oauth-personal"): AgyAcpAccount {
-        val runtimeId = RuntimeEnvironments.current(app).id
-        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub() &&
-            LocalServerManager.currentAgyHubRpcBinding(runtimeId) == null
-        ) {
-            LocalServerManager.prepareLocalChatHost(app)
-            LocalServerManager.prepareAgyChat(app, runtimeId)
-        }
+    private val agyAuthPresentation=Mutex()
 
-        AgyBridgeService.instance.clearNativeLoginFeedback()
-        _agyLoginUrl.value = null
-        val urlJob = scope.launch {
-            AgyBridgeService.instance.loginUrlEvents.collect { url ->
-                if (url.isNotBlank()) _agyLoginUrl.value = url
-            }
-        }
-        var loginError: String? = null
+    private suspend fun performAgyAuth(action:String):AgyAcpAccount {
+        check(agyAuthPresentation.tryLock()){ "AGY authentication already active" }
         try {
-            val pinned = AgyHubPinnedOperation.capture(
-                if (LocalServerManager.ownsAgyHub()) runtimeId else null,
-                strictAccount = false,
-            )
-            withContext(pinned) { AgyHubClient().login() }
-                .onSuccess { result ->
-                    if (result != null && !result.signedIn && !result.message.isNullOrBlank()) {
-                        loginError = result.message
-                    }
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    loginError = err.message ?: "Sign-in failed"
-                }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (err: Exception) {
-            loginError = err.message ?: "Sign-in failed"
-        } finally {
-            urlJob.cancel()
-            AgyBridgeService.instance.clearNativeLoginFeedback()
-            _agyLoginUrl.value = null
-        }
-
-        val fresh = probeAgyAccount(runtimeId)
-        RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(app))
-        return if (fresh.state != "authenticated" && !loginError.isNullOrBlank()) {
-            fresh.copy(verificationError = loginError).also { _agyAcpAccount.value = it }
-        } else {
-            fresh
-        }
-    }
-
-    suspend fun signOutAgy(): AgyAcpAccount {
-        val runtimeId = RuntimeEnvironments.current(app).id
-        if (!AuthPreferences.currentRemoteMode && LocalServerManager.ownsAgyHub() &&
-            LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null
-        ) {
-            runCatching {
-                val pinned = AgyHubPinnedOperation.capture(runtimeId, strictAccount = false)
-                withContext(pinned) { AgyHubClient().authLogout() }
+            val selected=RuntimeEnvironments.current(app);val remote=AuthPreferences.isRemoteEndpoint();val profile=agyProfile()
+            fun selectedStillCurrent()=remote==AuthPreferences.isRemoteEndpoint()&&profile==agyProfile()&&
+                (remote||RuntimeEnvironments.current(app).identity==selected.identity)
+            if(!remote&&LocalServerManager.ownsAgyHub()&&LocalServerManager.currentAgyHubRpcBinding(selected.id)==null){
+                LocalServerManager.prepareLocalChatHost(app)
+                check(selectedStillCurrent()){ "AGY authentication scope changed" }
+                LocalServerManager.prepareAgyChat(app,selected.id)
             }
-        }
-        if (RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
-            runCatching { v2Services.logoutAuth(AuthLogoutRequest(provider = ProviderId.AGY)) }
-        }
-        _agyAcpAccount.value = null
-        return probeAgyAccount(runtimeId).also {
-            RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(app))
-        }
+            val route=RustPublicServices.sharedBridgeScope();val hostGeneration=LocalServerManager.rustHostConnection().generation
+            fun current()=selectedStillCurrent()&&route==RustPublicServices.sharedBridgeScope()&&(remote||LocalServerManager.rustHostConnection().generation==hostGeneration)
+            check(current()){ "AGY authentication scope changed" }
+            val pinned=AgclioV2ServicesClient.forPinnedSharedBridge()
+            _agyLoginUrl.value=null
+            val receipt=pinned.runAgyNativeAuthStream(action,profile,selected.id.takeUnless{remote},::current){url->
+                if(current())_agyLoginUrl.value=url
+            }
+            _agyLoginUrl.value=null
+            val observed=pinned.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=receipt.runtimeId,mayDispatch=::current).getOrThrow()
+            val generation=((observed.nativeExt as? JsonObject)?.get("generation") as? JsonPrimitive)?.longOrNull
+            check(current()&&observed.runtimeId==receipt.runtimeId&&observed.profile==profile&&generation==receipt.generation){"AGY authentication owner changed"}
+            val confirmed=agyAccount(observed,receipt.runtimeId)
+            _agyAcpAccount.value=confirmed
+            RustBridgeControlStore.refreshAuthStatuses(profile)
+            if(action=="logout"){check(confirmed.state=="unauthenticated"){"AGY native logout was not confirmed"};return confirmed}
+            val native=receipt.native.optJSONObject("authResult")
+            val reason=listOf(native?.optString("uiMessage"),native?.optJSONObject("ineligible")?.optString("reason"),native?.optJSONObject("generalError")?.optString("reason"),native?.optJSONObject("tosViolation")?.optString("message")).firstOrNull{!it.isNullOrBlank()}
+            return if(confirmed.state!="authenticated"&&!reason.isNullOrBlank())confirmed.copy(verificationError=reason).also{_agyAcpAccount.value=it}else confirmed
+        }finally{_agyLoginUrl.value=null;agyAuthPresentation.unlock()}
     }
+
+    suspend fun signInAgy(@Suppress("UNUSED_PARAMETER") methodId:String="oauth-personal"):AgyAcpAccount=performAgyAuth("login")
+    suspend fun signOutAgy():AgyAcpAccount=performAgyAuth("logout")
 
 }

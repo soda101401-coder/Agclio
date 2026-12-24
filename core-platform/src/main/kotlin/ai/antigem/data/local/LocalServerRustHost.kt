@@ -234,6 +234,8 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
             Thread.sleep(350)
             RustLocalBridge.start(context.applicationContext)
         }
+        try { val selection=session.call("/api/v2/providers/selection").getJSONObject("selection");val selected=selection.getJSONArray("enabled");if(selected.length()>0)applyProviderSelectionProjection(context,selected) }
+        catch(failure:Exception){session.close();throw failure}
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
@@ -411,6 +413,13 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             refreshLocalServicesForNetworkChange(app)
             return@launch
         }
+        try {
+            val record=withContext(Dispatchers.IO){host.call("/api/v2/providers/selection").getJSONObject("selection")}
+            val arr=record.getJSONArray("enabled")
+            val values=(0 until arr.length()).map{arr.getString(it)}.toSet()
+            val confirmed=ai.antigem.domain.model.AgentKind.entries.filter{it.name.lowercase(java.util.Locale.ROOT) in values}.toSet()
+            if(isCurrentRustHost(host)&&confirmed.isNotEmpty()&&confirmed!=ai.antigem.data.agent.AgentPreferences.enabledSync(app))applyProviderSelectionReceipt(app,arr)
+        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}catch(failure:Exception){Log.w(TAG,"Provider selection reconciliation pending",failure)}
         reconcileDeadLocalDaemons(app)
     }
 }
@@ -704,4 +713,22 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
             } finally { permits.release() }
         }
     }
+}
+
+private fun applyProviderSelectionProjection(context:Context,enabled:org.json.JSONArray):Set<ai.antigem.domain.model.AgentKind>{
+    val values=(0 until enabled.length()).map{enabled.getString(it)}.toSet()
+    val agents=ai.antigem.domain.model.AgentKind.entries.filter{it.name.lowercase(java.util.Locale.ROOT) in values}.toSet()
+    ai.antigem.data.agent.AgentPreferences.publishRustSelection(context,agents);return agents
+}
+internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Context,enabled:org.json.JSONArray){
+    val previous=ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+    val agents=applyProviderSelectionProjection(context,enabled)
+    val host=checkNotNull(activeRustHost())
+    val runtime=RuntimeEnvironments.current(context)
+    for(agent in agents-previous)LocalAgentLifecycleSignal.reenable(context,agent,runtime.id)
+    RustCodexRuntime.stopIfDisabled(context);RustOpenCodeRuntime.stopIfDisabled(context)
+    if(ai.antigem.domain.model.AgentKind.CLAUDE !in agents)RustClaudeRuntime.stopForRuntime(null){ai.antigem.domain.model.AgentKind.CLAUDE !in ai.antigem.data.agent.AgentPreferences.enabledSync(context)}
+    if(ai.antigem.domain.model.AgentKind.AGY !in agents)stopAllAgyHubs{!localAgyEnabled(context)}
+    if(ai.antigem.domain.model.AgentKind.DSH !in agents)for(id in DshLocalRuntime.recoveryRuntimeIds(host))if(ai.antigem.domain.model.AgentKind.DSH !in ai.antigem.data.agent.AgentPreferences.enabledSync(context))DshLocalRuntime.stop(id)
+    LocalAgentLifecycleSignal.changed();LocalAgentLifecycleSignal.requestAdmission()
 }
