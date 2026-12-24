@@ -130,9 +130,6 @@ object WebPreviewBridge {
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
 
-    private val _remoteSessions = MutableStateFlow<List<ai.antigem.data.session.WebPreviewSessionV2>>(emptyList())
-    val remoteSessions: StateFlow<List<ai.antigem.data.session.WebPreviewSessionV2>> = _remoteSessions.asStateFlow()
-
     private val syncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )
@@ -141,15 +138,6 @@ object WebPreviewBridge {
     private fun canSyncWithRust(): Boolean =
         ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
             ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
-
-    fun refreshRemoteSessions(activeOnly: Boolean = false) {
-        if (!canSyncWithRust()) return
-        syncScope.launch {
-            v2Client.webPreviewSessions(activeOnly = activeOnly).onSuccess { list ->
-                _remoteSessions.value = list
-            }
-        }
-    }
 
     private fun syncCurrentSessionToRust(attachedOverride: Boolean? = null) {
         if (!canSyncWithRust()) return
@@ -172,18 +160,7 @@ object WebPreviewBridge {
                     colorScheme = s.colorScheme,
                     networkSim = s.networkSim,
                 )
-            ).onSuccess { resp ->
-                _remoteSessions.value = resp.sessions
-            }
-        }
-    }
-
-    fun deleteRemoteSession(id: String? = null, all: Boolean = false) {
-        if (!canSyncWithRust()) return
-        syncScope.launch {
-            v2Client.deleteWebPreviewSession(id = id, all = all).onSuccess { resp ->
-                _remoteSessions.value = resp.sessions
-            }
+            )
         }
     }
 
@@ -211,7 +188,6 @@ object WebPreviewBridge {
         activeHost = host
         _state.update { it.copy(attached = true) }
         syncCurrentSessionToRust(attachedOverride = true)
-        refreshRemoteSessions()
     }
 
     fun detachHost(host: WebPreviewHost) {

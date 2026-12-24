@@ -4,6 +4,8 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RunConfigManagerTest {
@@ -31,10 +33,34 @@ class RunConfigManagerTest {
                 val config = listOf(RunConfiguration(name = path, command = "echo test"))
                 folder.resolve(path).apply { parentFile.mkdirs(); writeText(RunConfigManager.encodeConfigurations(config)) }
                 assertEquals(config, RunConfigManager.loadProject(folder.path))
-                assertEquals(config, RunConfigManager.loadConfigurations(folder.path))
             }
             folder.resolve(RunConfigManager.PROJECT_FILE).writeText("{")
             assertNull(RunConfigManager.loadProject(folder.path))
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ideAppendUsesRunPanelFileAndPreservesOtherCommands() = runBlocking {
+        val folder = Files.createTempDirectory("run-config-append").toFile()
+        try {
+            val existing = listOf(
+                RunConfiguration(name = "build", command = "old"),
+                RunConfiguration(name = "lint", command = "lint"),
+            )
+            val legacy = folder.resolve(RunConfigManager.LEGACY_FILE).apply {
+                parentFile.mkdirs()
+                writeText(RunConfigManager.encodeConfigurations(existing))
+            }
+            val replacement = RunConfiguration(name = "Build", command = "new")
+            assertTrue(RunConfigManager.addConfiguration(folder.path, replacement))
+            assertEquals(listOf(existing[1], replacement), RunConfigManager.loadProject(folder.path))
+            assertEquals(existing, RunConfigManager.parseConfigurations(legacy.readText()))
+            val canonical = folder.resolve(RunConfigManager.PROJECT_FILE)
+            canonical.writeText("{")
+            assertFalse(RunConfigManager.addConfiguration(folder.path, replacement))
+            assertEquals("{", canonical.readText())
         } finally {
             folder.deleteRecursively()
         }

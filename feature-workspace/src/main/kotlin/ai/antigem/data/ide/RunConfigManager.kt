@@ -1,6 +1,5 @@
 package ai.antigem.data.ide
 
-import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -27,8 +26,6 @@ data class LaunchConfigFile(
 )
 
 object RunConfigManager {
-    private const val TAG = "RunConfigManager"
-
     /** The project's run commands, shared by the IDE's Run button, the Run panel and the agents. */
     const val PROJECT_FILE = ".agclio/run.json"
     /** Previous Agclio/AntiGem path; still read and carried over when [PROJECT_FILE] does not exist yet. */
@@ -40,9 +37,6 @@ object RunConfigManager {
     const val LEGACY_ANTIGEM_GLOBAL_FILE = ".antigem/global-run.json"
 
     private val projectFiles = listOf(PROJECT_FILE, LEGACY_ANTIGEM_FILE, LEGACY_FILE)
-
-    private fun existingProjectFile(projectPath: String): File? =
-        projectFiles.firstNotNullOfOrNull { File(projectPath, it).takeIf(File::isFile) }
 
     private val json = Json {
         prettyPrint = true
@@ -59,75 +53,26 @@ object RunConfigManager {
     fun encodeConfigurations(configs: List<RunConfiguration>): String =
         json.encodeToString(LaunchConfigFile(version = "1.0", configurations = configs))
 
-    fun getLaunchFile(projectPath: String): File {
-        val file = File(projectPath, PROJECT_FILE)
-        file.parentFile?.let { if (!it.exists()) it.mkdirs() }
-        return file
-    }
-
-    fun loadConfigurations(projectPath: String): List<RunConfiguration> {
-        val file = existingProjectFile(projectPath)
-            ?: return emptyList()
-        return try {
-            parseConfigurations(file.readText())
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed parsing ${file.path}: ${e.message}", e)
-            emptyList()
-        }
-    }
-
-    fun saveConfigurations(projectPath: String, configs: List<RunConfiguration>): Boolean {
-        return try {
-            getLaunchFile(projectPath).writeText(encodeConfigurations(configs))
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed saving $PROJECT_FILE in $projectPath: ${e.message}", e)
-            false
-        }
-    }
-
-    fun addConfiguration(projectPath: String, config: RunConfiguration): Boolean {
-        val current = loadConfigurations(projectPath).toMutableList()
+    /** The IDE and Run panel write the same project configuration, through the same file owner. */
+    suspend fun addConfiguration(projectPath: String, config: RunConfiguration): Boolean {
+        if (projectPath.isBlank()) return false
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        val current = loadProject(projectPath)?.toMutableList() ?: return false
+        if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) return false
         current.removeAll { it.name.equals(config.name, ignoreCase = true) }
         current.add(config)
-        return saveConfigurations(projectPath, current)
+        return saveProject(projectPath, current)
     }
 
-    fun getOrCreateLaunchJson(projectPath: String, activeFilePath: String? = null): File {
-        val file = getLaunchFile(projectPath)
-        if (!file.exists()) {
-            // A project that still has the IDE's old file: carry its commands over instead of starting from a sample
-            val legacy = existingProjectFile(projectPath)
-            if (legacy != null && runCatching { file.writeText(legacy.readText()) }.isSuccess) return file
-            val sampleConfigs = mutableListOf<RunConfiguration>()
-            if (activeFilePath != null) {
-                val defaultRunner = getDefaultRunnerForFile(activeFilePath, projectPath)
-                if (defaultRunner != null) {
-                    sampleConfigs.add(defaultRunner)
-                }
-            }
-            if (sampleConfigs.isEmpty()) {
-                sampleConfigs.add(
-                    RunConfiguration(
-                        name = "Run Active File",
-                        type = "terminal",
-                        command = "python3 \"\${file}\"",
-                        cwd = "\${fileDirname}"
-                    )
-                )
-            }
-            saveConfigurations(projectPath, sampleConfigs)
-        }
-        return file
-    }
-
-    // ---- Run panel: the files may live on the server (server mode / a PC), read through the bridge there ----
-
-    private val filesAreRemote: Boolean get() = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    // Shared/guest project paths (and remote projects) belong to the Rust file service.
+    // Android-only external files retain the existing host filesystem path.
+    private fun usesFileService(path: String): Boolean =
+        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
+            ai.antigem.data.local.RustPublicServices.isManagedFilePath(path)
 
     /** A text file's content, or null when it doesn't exist (or can't be read). */
     suspend fun readText(path: String): String? = withContext(Dispatchers.IO) {
-        if (filesAreRemote) {
+        if (usesFileService(path)) {
             ai.antigem.data.daemon.IdeApiClient.readFile(path)
         } else {
             runCatching { File(path).takeIf { it.isFile }?.readText() }.getOrNull()
@@ -135,7 +80,7 @@ object RunConfigManager {
     }
 
     suspend fun writeText(path: String, text: String): Boolean = withContext(Dispatchers.IO) {
-        if (filesAreRemote) {
+        if (usesFileService(path)) {
             val parent = path.substringBeforeLast('/', "")
             if (parent.isNotEmpty()) ai.antigem.data.daemon.IdeApiClient.createFileOrDir(parent, isDir = true)
             ai.antigem.data.daemon.IdeApiClient.saveFileDetailed(path, text, force = true) is
@@ -145,10 +90,37 @@ object RunConfigManager {
         }
     }
 
-    /** The project's commands for the Run panel ([PROJECT_FILE], else the IDE's old file). Null = the file is broken. */
-    suspend fun loadProject(projectPath: String): List<RunConfiguration>? {
-        val text = projectFiles.firstNotNullOfOrNull { readText("$projectPath/$it") } ?: return emptyList()
-        return runCatching { parseConfigurations(text) }.getOrNull()
+    /** Canonical command file first, then the existing legacy files.
+     * Null means malformed or unreadable; never overwrite such a file as an empty configuration.
+     */
+    suspend fun loadProject(projectPath: String): List<RunConfiguration>? = withContext(Dispatchers.IO) {
+        val text = if (usesFileService(projectPath)) {
+            // The Rust file browser distinguishes a missing file from a failed read.
+            // A 404-equivalent absence can use a legacy path; a failed connection cannot.
+            val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+            val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(projectPath))
+            val root = ai.antigem.data.files.FileExplorerApi.listScoped(projectPath, connection, marker)
+                .getOrNull() ?: return@withContext null
+            var content: String? = null
+            for (relative in projectFiles) {
+                val (folder, name) = relative.split('/', limit = 2)
+                val directory = root.entries.firstOrNull { it.name == folder && it.isDir } ?: continue
+                val listing = ai.antigem.data.files.FileExplorerApi.listScoped(directory.path, connection, marker)
+                    .getOrNull() ?: return@withContext null
+                val file = listing.entries.firstOrNull { it.name == name } ?: continue
+                if (file.isDir || connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+                    return@withContext null
+                }
+                content = ai.antigem.data.daemon.IdeApiClient.readFile(file.path) ?: return@withContext null
+                if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) return@withContext null
+                break
+            }
+            content
+        } else {
+            val file = projectFiles.firstNotNullOfOrNull { File(projectPath, it).takeIf(File::isFile) }
+            if (file == null) null else runCatching { file.readText() }.getOrNull() ?: return@withContext null
+        } ?: return@withContext emptyList()
+        runCatching { parseConfigurations(text) }.getOrNull()
     }
 
     suspend fun saveProject(projectPath: String, configs: List<RunConfiguration>): Boolean =
@@ -209,28 +181,6 @@ object RunConfigManager {
             projectPath.isNullOrBlank() || resolved.startsWith("/") || resolved.startsWith("~") -> resolved
             else -> projectPath.trimEnd('/') + "/" + resolved.removePrefix("./")
         }
-    }
-
-    private val SUPPORTED_EXTENSIONS = setOf(
-        "c", "cpp", "cc", "cxx", "c++",
-        "py", "pyw",
-        "js", "mjs", "cjs",
-        "ts", "mts", "cts",
-        "php",
-        "sh", "bash", "zsh",
-        "rs",
-        "go",
-        "java",
-        "kts",
-        "rb",
-        "lua",
-        "r"
-    )
-
-    fun hasDefaultRunnerForFile(filePath: String?): Boolean {
-        if (filePath.isNullOrBlank()) return false
-        val ext = File(filePath).extension.lowercase()
-        return ext in SUPPORTED_EXTENSIONS
     }
 
     fun getDefaultRunnerForFile(filePath: String, projectPath: String?): RunConfiguration? {

@@ -333,9 +333,19 @@ internal fun IdeScreenDialogs(
             onDismiss = onDismissAddProfileDialog,
             onSaveProfile = { newProfile ->
                 onDismissAddProfileDialog()
-                RunConfigManager.addConfiguration(projPath, newProfile)
-                onSelectProfileName(newProfile.name)
-                AppToastHelper.showToast(context.getString(R.string.ide_screen_added_run_config, newProfile.name))
+                val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+                coroutineScope.launch {
+                    val saved = RunConfigManager.addConfiguration(projPath, newProfile)
+                    if (saved) {
+                        if (IdeDaemonManager.activeProject.value?.path == projPath &&
+                            connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+                            onSelectProfileName(newProfile.name)
+                        }
+                        AppToastHelper.showToast(context.getString(R.string.ide_screen_added_run_config, newProfile.name))
+                    } else {
+                        AppToastHelper.showToast(context.getString(R.string.workspace_guidance_run_save_failed), ChatToastType.ERROR)
+                    }
+                }
             }
         )
     }
