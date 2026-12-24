@@ -89,7 +89,7 @@ class ClaudeSessionFacade(
     ) { conversation, options, draft ->
         if (conversation?.id?.let(rustBackend::isDraft) == true) draft["permissionMode"].orEmpty()
         else (options.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull.orEmpty()
-    }.stateIn(scope, SharingStarted.Eagerly, "")
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
 
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()

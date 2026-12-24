@@ -445,18 +445,6 @@ class CodexBridgeClient(
         directClient.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
     }
 
-    /** Answers a waiting request (approval, question) with [result]. */
-    suspend fun reply(key: String, result: JsonElement, binding: RustCodexRuntime.Binding? = null): Result<Unit> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp, binding)).obj()
-        if (o.bool("success") != true) error(o.str("error") ?: "Codex 没有接受这次回答")
-    }
-
-    /**
-     * Codex's live events (every chat) from bridge sequence number [since] on (-1: only new ones). The flow ends when
-     * the socket closes; the caller reconnects with the last sequence number it saw.
-     */
-    fun events(since: Long): Flow<CodexSocketEvent> = eventsOnBinding(since, null)
-
     internal fun eventsOnBinding(since: Long, binding: RustCodexRuntime.Binding?): Flow<CodexSocketEvent> = callbackFlow {
         val wsUrl = url("/ws?since=$since").replaceFirst("http", "ws")
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -567,6 +555,7 @@ class CodexBridgeClient(
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
+
     suspend fun cliJob(): Result<CodexCliJob?> = pollRemoteAgentCliJob(
         agent = "codex",
         managedRemote = context != null && RemoteServerManager.usesManagedRustCodex(context),
@@ -576,37 +565,5 @@ class CodexBridgeClient(
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
-    }
-
-    /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
-    suspend fun upload(fileName: String, base64: String, projectPath: String,
-        binding: RustCodexRuntime.Binding? = null): Result<String> = runCatching {
-        val local = binding ?: directOrRequireInstalled()
-        if (local != null) {
-            val target = local.session.baseUrl.toHttpUrl().newBuilder()
-                .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
-            val request = Request.Builder().url(target).header(local.session.authHeaderName, "1")
-                .header("x-agclio-codex-generation", local.generation.toString())
-                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-                    .toRequestBody("application/octet-stream".toMediaType())).build()
-            val json = CodexJson.parseToJsonElement(execute(request, directClient, binding = local)).obj()
-            return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
-        }
-        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
-            val target = url("/attachment").toHttpUrl().newBuilder().addQueryParameter("filename", fileName).build()
-            val request = Request.Builder().url(target)
-                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-                    .toRequestBody("application/octet-stream".toMediaType())).build()
-            val result = CodexJson.parseToJsonElement(execute(request)).obj()
-            return@runCatching result.str("path") ?: error(result.str("error") ?: "无法保存远程 Codex 附件")
-        }
-        val body = buildJsonObject {
-            put("filename", JsonPrimitive(fileName))
-            put("base64Data", JsonPrimitive(base64))
-            if (projectPath.isNotBlank()) put("projectPath", JsonPrimitive(projectPath))
-        }
-        val req = Request.Builder().url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/upload")
-            .post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
-        CodexJson.parseToJsonElement(execute(req)).obj().str("path") ?: error("服务器没有保存文件")
     }
 }

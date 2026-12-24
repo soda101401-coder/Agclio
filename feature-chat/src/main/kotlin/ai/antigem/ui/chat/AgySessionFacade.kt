@@ -140,7 +140,7 @@ class AgySessionFacade(
 
     val preferredModelName: StateFlow<String> = authPrefs.preferredModelName
         .map { it.orEmpty() }
-        .stateIn(scope, SharingStarted.Eagerly, "")
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
 
     val isConversationsLoading: StateFlow<Boolean> = rustBackend.isLoadingConversation
 

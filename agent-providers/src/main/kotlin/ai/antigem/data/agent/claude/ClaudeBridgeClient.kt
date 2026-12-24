@@ -143,17 +143,6 @@ class ClaudeBridgeClient(
 
     suspend fun logout(targetRuntimeId: String? = null): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout", targetRuntimeId = targetRuntimeId) ?: post("/auth/logout")
 
-    suspend fun listSessions(): Result<ClaudeSessionListResponse> {
-        if (AuthPreferences.isRemoteEndpoint()) {
-            return nativeManage<ClaudeSessionListResponse>("history-list") ?: get("/sessions")
-        }
-        return try {
-            val raw = RustClaudeRuntime.historyList() ?: error("Claude 目标运行环境不可用。")
-            Result.success(ClaudeJson.decodeFromString<ClaudeSessionListResponse>(raw))
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { Result.failure(failure) }
-    }
-
     /**
      * A chat's transcript. [full]: everything written so far, also while its process is live (for reading a chat
      * without attaching to it); otherwise a live process' part is left to the session's event stream.
@@ -179,66 +168,6 @@ class ClaudeBridgeClient(
             Result.failure(failure)
         }
 
-    suspend fun requestControl(id: String, body: ClaudeControlRequestBody, timeoutMs: Long): Result<ClaudeControlResponseInner> {
-        return try {
-            val request = JSONObject(ClaudeJson.encodeToString(body))
-            val raw = if (managedRemote()) {
-                val binding = checkNotNull(remoteBindings[id]) { "Claude 会话尚未连接" }
-                check(binding.isCurrent()) { "Claude 会话所属服务已切换" }
-                val payload = JSONObject().put("generation", binding.generation)
-                    .put("request", request).put("timeout_ms", timeoutMs)
-                val target = Request.Builder().url(binding.base + "/api/claude/sessions/$id/control")
-                    .post(payload.toString().toRequestBody(jsonType)).build()
-                val controlClient = slowClient.newBuilder().readTimeout(timeoutMs + 15_000, TimeUnit.MILLISECONDS).build()
-                val result = call<kotlinx.serialization.json.JsonObject>(target, controlClient).getOrThrow()
-                check(binding.isCurrent() && remoteBindings[id] == binding) { "Claude 会话已切换" }
-                JSONObject(result.toString())
-            } else {
-                checkNotNull(RustClaudeRuntime.chatBinding(id)).requestControl(request, timeoutMs)
-            }
-            if (raw.optBoolean("success", true) == false)
-                error(raw.optString("error", "Claude 原生控制失败"))
-            val native = raw.getJSONObject("response")
-            Result.success(ClaudeJson.decodeFromString<ClaudeControlResponseInner>(native.toString()))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-    }
-
-    suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
-        if (AuthPreferences.isRemoteEndpoint())
-            return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
-        return try {
-            val binding = RustClaudeRuntime.recoverBinding(sessionId)
-            if (binding != null) Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
-            else nativeManage<ClaudeHistoryResponse>("offline-history", args = org.json.JSONObject().put("id", sessionId))
-                ?: Result.failure(IllegalStateException("Claude native history unavailable."))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-    }
-
-    private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
-        try {
-            if (managedRemote()) call(Request.Builder().url(url("/sessions/$id/mutate/$operation"))
-                .post(args.toString().toRequestBody(jsonType)).build(), slowClient)
-            else if (AuthPreferences.isRemoteEndpoint()) null
-            else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
-                ?: Result.failure(IllegalStateException("Claude native history management unavailable."))
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { Result.failure(failure) }
-
-    suspend fun rename(sessionId: String, title: String): Result<BridgeSimpleResponse> =
-        nativeHistoryMutation(sessionId, "rename", org.json.JSONObject().put("title", title)) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
-
-    /** Archives / unarchives a chat (the bridge keeps the list; the transcript is untouched). */
-    suspend fun archive(sessionId: String, archived: Boolean): Result<BridgeSimpleResponse> =
-        nativeHistoryMutation(sessionId, "archive", org.json.JSONObject().put("archived", archived)) ?: post("/sessions/$sessionId/archive", ClaudeJson.encodeToString(ClaudeArchiveRequest(archived)))
-
     private suspend fun nativeStop(id: String, restart: Boolean): Result<BridgeSimpleResponse>? {
         return try {
             if (managedRemote()) {
@@ -256,17 +185,6 @@ class ClaudeBridgeClient(
 
     suspend fun kill(sessionId: String): Result<BridgeSimpleResponse> =
         nativeStop(sessionId, false) ?: post("/sessions/$sessionId/kill")
-
-    /** Cuts the chat right before the prompt [beforeUuid]; the next message continues from there. */
-    suspend fun rewind(sessionId: String, beforeUuid: String): Result<BridgeSimpleResponse> =
-        nativeHistoryMutation(sessionId, "rewind", org.json.JSONObject().put("before", beforeUuid)) ?: post("/sessions/$sessionId/rewind", ClaudeJson.encodeToString(ClaudeRewindRequest(beforeUuid)))
-
-    /** Copies the chat under [newId] (written to disk right away). */
-    suspend fun fork(sessionId: String, newId: String, title: String): Result<BridgeSimpleResponse> =
-        nativeHistoryMutation(sessionId, "fork", org.json.JSONObject().put("new_id", newId).put("title", title)) ?: post("/sessions/$sessionId/fork", ClaudeJson.encodeToString(ClaudeForkRequest(newId, title)))
-
-    suspend fun delete(sessionId: String): Result<BridgeSimpleResponse> =
-        nativeHistoryMutation(sessionId, "delete") ?: call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
 
     suspend fun usage(refresh: Boolean = false, sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeUsageResponse> =
         rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId) ?: get(if (refresh) "/usage?refresh=1" else "/usage")

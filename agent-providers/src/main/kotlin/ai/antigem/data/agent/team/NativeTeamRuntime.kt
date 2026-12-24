@@ -186,7 +186,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     val isControlPlaneActive: StateFlow<Boolean> = controlChannel.connected
     val recoveredNodes: StateFlow<List<TeamControlNode>> = controlChannel.snapshot
         .map { snap -> snap.nodes.filter { it.parentSessionId != null && it.isInterrupted } }
-        .stateIn(jobScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(jobScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val inFlightWakeRecipients = ConcurrentHashMap.newKeySet<String>()
     private val pendingWakeRecipients = ConcurrentHashMap.newKeySet<String>()
@@ -229,7 +229,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
     val sessions = orchestrator.sessions
     val statusFeedReady = ready.map { it != null }
-        .stateIn(jobScope, SharingStarted.Eagerly, ready.value != null)
+        .stateIn(jobScope, SharingStarted.WhileSubscribed(5_000), ready.value != null)
 
     internal data class Enrollment(
         val actor: String,

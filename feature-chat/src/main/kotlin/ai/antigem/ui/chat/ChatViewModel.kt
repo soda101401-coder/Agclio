@@ -212,7 +212,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal val displayRoute = store.currentConversation.map(::routeForDisplay)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, routeForDisplay(store.currentConversation.value))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), routeForDisplay(store.currentConversation.value))
 
     internal val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
     val activeAcp = combine(
@@ -220,7 +220,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpBackend.sessions,
     ) { id, sessions ->
         id?.let(sessions::get)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // Account display follows the selected session rather than the entire ACP catalog.
     val focusedAgyAcpAccount = activeAcp.map { session ->
@@ -248,7 +248,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP)?.acpControls ?: flowOf(null),
     ) { (owner, _, id), controls ->
         controls?.takeIf { owner == AgentBackendRegistry.Owner.ACP && it.conversationId == id }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init { initAcpAndControlObservers() }
 
@@ -469,7 +469,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         endpointChanges
     ) { id, _, _ ->
         id?.let { claudeAccountTarget(it) }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val claudeChatUsage = combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
         if (target == null || !target.second) claudeAccount.observedDefaultUsage(defaults)
@@ -525,12 +525,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /**
      * Keeps the screen on while an agent is running.
      */
-    // Sidebar and background-work indicators depend on conversation summaries,
-    // not on the transcript deltas emitted by each ACP session.
-    private val acpConversationSummaries = acpBackend.sessions.map { sessions ->
-        sessions.values.mapNotNull { it.historyConversation }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     private fun Flow<List<Conversation>>.hasRunningChat(): Flow<Boolean> =
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
@@ -544,12 +538,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         codexBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         rustPaseoBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
         rustAcpBackend.pendingApprovals.map { it.isNotEmpty() }.distinctUntilChanged(),
-        acpBackend.sessions.map { sessions ->
-            sessions.values.any { it.approvals.isNotEmpty() || it.elicitations.isNotEmpty() }
-        }.distinctUntilChanged(),
     ) { pending ->
         pending.any { it }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
         agyBackend.isAnyGenerationOrTaskActive,
@@ -565,10 +556,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         rustPaseoBackend.conversations.hasRunningChat(),
         rustAcpBackend.isStreaming,
         rustAcpBackend.conversations.hasRunningChat(),
-        acpBackend.sessions.map { sessions -> sessions.values.any { it.busy || it.generating } }.distinctUntilChanged(),
     ) { active ->
         active.any { it }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isCurrentChatActivelyRunning = routed(
         { backend ->
@@ -728,12 +718,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
         rustPaseoBackend.readSessionMessages(conversationId)
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
-        rustAcpBackend.readSessionMessages(conversationId).ifEmpty { acpBackend.sessions.value[conversationId]?.transcript?.messages.orEmpty() }
+        rustAcpBackend.readSessionMessages(conversationId)
     override fun ownsLegacyConversationHistory(conversation: Conversation): Boolean {
         val rustOwned = backendRegistry.rustBackendFor(conversation)?.ownsKnownSession(conversation.id) == true
         val legacy = when {
-            conversation.paseo -> null
-            conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.historyConversation
+            conversation.paseo || conversation.acpProvider != null -> null
             conversation.isCloud -> (listOfNotNull(store.currentConversation.value) + allConversations.value)
                 .firstOrNull { ai.antigem.data.agent.legacyHistorySourceMatches(conversation, it, false) }
             conversation.agent == AgentKind.DSH && !dshBackend.usesNativeChat() ->
@@ -800,13 +789,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         providerConversations,
         rustPaseoBackend.conversations,
         rustAcpBackend.conversations,
-        acpConversationSummaries,
-    ) { providers, rustPaseo, rustAcp, legacyAcp ->
-        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size + legacyAcp.size).apply {
+    ) { providers, rustPaseo, rustAcp ->
+        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size).apply {
             addAll(providers)
             addAll(rustPaseo)
             addAll(rustAcp)
-            addAll(legacyAcp)
             sortByDescending { it.updatedAt }
             val seen = HashSet<String>()
             if (removeAll { !seen.add(it.id) }) trimToSize()
@@ -916,7 +903,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .distinctBy { it.id }
         .map { AiModel(id = it.id, displayName = it.displayName) }
     internal suspend fun loadConversationMessages(id: String) = when {
-        rustAcpBackend.conversations.value.any { it.id == id } || acpBackend.sessions.value.containsKey(id) -> loadAcpMessages(id)
+        rustAcpBackend.conversations.value.any { it.id == id } -> loadAcpMessages(id)
         rustPaseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
         openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
         codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)

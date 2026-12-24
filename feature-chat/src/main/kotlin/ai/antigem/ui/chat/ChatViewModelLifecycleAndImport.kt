@@ -275,7 +275,7 @@ internal fun ChatViewModel.buildCheckpointTargetsFlow() = combine(
         }
     }, changes, storage)
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
 /** Project checkpoints of the open chat's messages, by message id (empty while checkpoints are off). */
 

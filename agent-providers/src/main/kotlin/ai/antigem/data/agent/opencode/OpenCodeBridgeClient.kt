@@ -422,81 +422,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun get(path: String, location: McpLocation? = null) = api("GET", path, location = location)
     suspend fun post(path: String, body: JsonElement? = null, location: McpLocation? = null) = api("POST", path, body, location)
 
-    /**
-     * OpenCode's live events (every session), reconnecting until the collector stops. [onConnected] runs after each
-     * (re)connection so the caller can resync what it may have missed.
-     */
-    fun events(onConnected: suspend (McpLocation) -> Unit, onDisconnected: suspend (Throwable?) -> Unit,
-        pinned: McpLocation? = null): Flow<JsonObject> = flow {
-        var backoff = 1_000L
-        while (currentCoroutineContext().isActive) {
-            var failure: Throwable? = null
-            try {
-                // Capture the exact generation that owns the stream, including cold starts.
-                val native = usesRustRuntime()
-                val binding = if (native) pinned?.connection ?: nativeSession() else null
-                val location = pinned ?: binding?.let {
-                    McpLocation(null, it.host.baseUrl, true, it.runtimeId, it)
-                } ?: mcpLocation(null)
-                check(location.native == native && location.connection == binding) { "OpenCode 事件连接已变化。" }
-                checkRequestLocation(location)
-                val req = Request.Builder().url("${location.base}/api/opencode/x/event")
-                    .header("Accept", "text/event-stream").get().build()
-                val call = if (binding != null) directStreamClient.newCall(directRequest(req, binding))
-                    else streamClient.newCall(req)
-                readCall(call) { resp ->
-                    if (resp.code == 503 && resp.peekBody(4096).string().contains("\"disabled\":true")) {
-                        throw OpenCodeUnavailableException("服务器上的 OpenCode 已停用。", disabled = true)
-                    }
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    val source = resp.body?.source() ?: error("响应为空")
-                    checkLocation(location, requireRunning = true)
-                    onConnected(location)
-                    // Do not reset the backoff until the reconnect snapshot succeeded.
-                    backoff = 1_000L
-                    val data = StringBuilder()
-                    while (currentCoroutineContext().isActive) {
-                        val line = source.readUtf8Line() ?: break
-                        when {
-                            line.isEmpty() -> {
-                                if (data.isNotEmpty()) {
-                                    val event = OpenCodeJson.parseToJsonElement(data.toString()).obj()
-                                        ?: throw java.io.IOException("Invalid OpenCode event payload")
-                                    // A config reload invalidates location-owned permissions and forms.
-                                    // Reopen the stream and run the existing authoritative resync instead
-                                    // of treating the previous location snapshot as current.
-                                    if (event.str("type") == "location.shutdown") {
-                                        throw java.io.IOException("OpenCode location reloaded")
-                                    }
-                                    emit(event)
-                                    data.setLength(0)
-                                }
-                            }
-                            line.startsWith("data:") -> {
-                                if (data.isNotEmpty()) data.append('\n')
-                                data.append(line.removePrefix("data:").removePrefix(" "))
-                                if (data.length > 16 * 1024 * 1024) throw java.io.IOException("OpenCode event exceeds limit")
-                            }
-                            // ": heartbeat" comments and other fields are ignored
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: OpenCodeUnavailableException) {
-                onDisconnected(e)
-                if (e.disabled || e.outdated) delay(60_000) else delay(backoff)
-                continue
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                failure = e
-            }
-            onDisconnected(failure)
-            delay(backoff)
-            backoff = (backoff * 2).coerceAtMost(15_000L)
-        }
-    }.flowOn(Dispatchers.IO).buffer(512)
-
     // ---- bridge endpoints
 
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
@@ -630,13 +555,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         checkLocation(target, requireRunning = true)
         if (o.bool("success") != true) error(o.str("error") ?: "登录回调失败")
     }.onFailure { if (it is CancellationException) throw it }
-
-    /** Names of the MCP servers the app added (kept in the bridge's OpenCode config). */
-    suspend fun mcpServers(): Result<Set<String>> = runCatching {
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build())).obj()
-        if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
-        o.o("servers")?.keys ?: emptySet()
-    }
 
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
     data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,

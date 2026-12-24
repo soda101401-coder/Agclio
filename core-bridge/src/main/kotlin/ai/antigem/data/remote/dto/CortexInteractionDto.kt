@@ -66,40 +66,6 @@ object FlexibleAskQuestionOptionSerializer : kotlinx.serialization.KSerializer<A
     }
 }
 
-/**
- * Incoming interaction request emitted by Cortex when status == CORTEX_STEP_STATUS_WAITING
- */
-@Serializable
-data class CortexRequestedInteractionDto(
-    val type: String = "",                      // USER_INTERACTION_TYPE_CONFIRMATION, USER_INTERACTION_TYPE_QUESTIONNAIRE
-    val permission: RequestedPermissionDto? = null,
-    val questionnaire: QuestionnaireDto? = null
-)
-
-@Serializable
-data class RequestedPermissionDto(
-    val resource: PermissionResourceDto? = null,
-    val actionDescription: String = ""
-)
-
-@Serializable
-data class PermissionResourceDto(
-    val action: String = "",                    // "mcp", "bash", "network", etc.
-    val target: String = ""                     // e.g. "dummy-mcp/dummy_add_numbers"
-)
-
-@Serializable
-data class QuestionnaireDto(
-    val questions: List<QuestionChoiceDto> = emptyList()
-)
-
-@Serializable
-data class QuestionChoiceDto(
-    val question: String = "",
-    val options: List<String> = emptyList(),
-    val isMultiSelect: Boolean = false
-)
-
 object PermissionScopes {
     const val UNSPECIFIED = "PERMISSION_SCOPE_UNSPECIFIED"
     const val ONCE = "PERMISSION_SCOPE_ONCE"

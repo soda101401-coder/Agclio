@@ -364,7 +364,6 @@ internal fun ChatViewModel.sendNow(
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
         val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
-            ?.takeIf { isAcpDraftId(id) || !backendRegistry.ownsAcp(id) }
         if (rustAcp != null) {
             if (store.currentConversation.value?.acpProvider != origin.acpProvider) {
                 agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))

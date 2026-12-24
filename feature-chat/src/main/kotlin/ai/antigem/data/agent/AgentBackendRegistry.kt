@@ -103,7 +103,7 @@ class AgentBackendRegistry(
         }
     }
 
-    fun ownsAcp(id: String?): Boolean = id != null && (rustBackend(ProviderId.ACP)?.conversations?.value?.any { it.id == id } == true || id in acp.sessions.value)
+    fun ownsAcp(id: String?): Boolean = id != null && rustBackend(ProviderId.ACP)?.conversations?.value?.any { it.id == id } == true
 
     fun controlBackend(conversation: Conversation): AgentChatControlBackend? =
         rustBackend(conversation.toProviderId()) ?: when (ownerOf(conversation)) {
@@ -124,7 +124,6 @@ class AgentBackendRegistry(
         rustHub?.allInitializedBackends()?.forEach { backend ->
             backend.conversations.value.firstOrNull { it.id == id }?.let { return it }
         }
-        acp.sessions.value[id]?.transcript?.conversation?.let { return it }
         for (backend in legacyBackends) {
             backend.conversations.value.firstOrNull {
                 it.id == id && ownerOf(it) == Owner.NATIVE && it.agent == backend.kind

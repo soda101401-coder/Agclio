@@ -497,7 +497,7 @@ internal fun ChatViewModel.deleteConversationImpl(id: String) {
     }
     if (owner == AgentBackendRegistry.Owner.ACP) {
         val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
-        if (rustAcp != null && !backendRegistry.ownsAcp(id)) {
+        if (rustAcp != null) {
             rustAcp.deleteConversation(id)
             if (discardConversationDraft(id) && isAcpActive) startNewChat()
         } else {

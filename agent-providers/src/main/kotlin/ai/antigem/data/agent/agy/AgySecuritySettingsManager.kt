@@ -110,7 +110,7 @@ class AgySecuritySettingsManager(
 
     val isPlanModeActive: StateFlow<Boolean> = _planningMode
         .map { it == PLANNING_MODE_ON }
-        .stateIn(backendScope, SharingStarted.Eagerly, false)
+        .stateIn(backendScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _globalSettingsError = MutableStateFlow<String?>(null)
     val globalSettingsError: StateFlow<String?> = _globalSettingsError.asStateFlow()

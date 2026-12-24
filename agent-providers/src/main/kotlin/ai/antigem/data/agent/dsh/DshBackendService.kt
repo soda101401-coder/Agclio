@@ -202,7 +202,7 @@ class DshBackendService(
     val activeAgentPreset: StateFlow<String> = _activeAgentPreset.asStateFlow()
 
     val planModeActive: StateFlow<Boolean> = _sessionControls.map { it?.plan?.active == true }
-        .stateIn(scope, SharingStarted.Eagerly, false)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
     internal val _actionCards = MutableStateFlow<List<DshActionCard>>(emptyList())
     internal val _goalState = MutableStateFlow<DshGoalState?>(null)

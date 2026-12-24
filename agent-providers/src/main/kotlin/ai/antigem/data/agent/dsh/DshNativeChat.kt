@@ -57,11 +57,11 @@ class DshNativeChat(
     private val _account = MutableStateFlow(DshAccountManager.State())
     val account = _account.asStateFlow()
     val activePermission = backend.nativeExt.map { it.obj("permissions").str("currentValue").orEmpty() }
-        .stateIn(scope, SharingStarted.Eagerly, "")
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     val activeAgent = backend.nativeExt.map { (it as? JsonObject).str("agentPreset").orEmpty() }
-        .stateIn(scope, SharingStarted.Eagerly, "")
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     val reasoning = backend.nativeExt.map { it.obj("modelSelection").obj("next").str("reasoningEffort").orEmpty() }
-        .stateIn(scope, SharingStarted.Eagerly, "")
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val commands: StateFlow<List<SlashCommandItem>> = _commands.asStateFlow()
     private val _refreshing = MutableStateFlow(false)
@@ -79,7 +79,7 @@ class DshNativeChat(
                 )
             }
         }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val current = backend.currentConversation.map { it?.takeIf { chat -> chat.agent == ai.antigem.domain.model.AgentKind.DSH && chat.acpProvider == null && !chat.paseo } }
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -107,9 +107,9 @@ class DshNativeChat(
             DshProtocol.decodeUserQuestionRequest(call, id, entry).takeIf { row -> row.questions.isNotEmpty() }
         }
         DshPendingInteractions(approvals, waiting + continued)
-    }.stateIn(scope, SharingStarted.Eagerly, DshPendingInteractions())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), DshPendingInteractions())
 
-    val plan = backend.nativeExt.map { it.obj("plan").bool("active") == true }.stateIn(scope, SharingStarted.Eagerly, false)
+    val plan = backend.nativeExt.map { it.obj("plan").bool("active") == true }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
     val queue = backend.nativeExt.map(::nativeQueue).stateIn(scope, SharingStarted.Eagerly, emptyList())
     private val draftControls = MutableStateFlow<Pair<String, JsonObject>?>(null)
 

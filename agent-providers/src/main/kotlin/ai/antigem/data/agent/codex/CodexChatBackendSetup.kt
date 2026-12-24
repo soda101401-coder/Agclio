@@ -74,7 +74,7 @@ internal fun CodexSessionFacade.createChatRateLimits(): StateFlow<CodexRateLimit
         val owner = conv?.takeIf { it.agent == AgentKind.CODEX }?.id?.let { nativeRuntimeId(it) }
         if (owner == null || owner == defaultAccountScope()) defaults
         else focused?.takeIf { it.first == conv?.id }?.second?.limits
-    }.stateIn(backendScope, SharingStarted.Eagerly, null)
+    }.stateIn(backendScope, SharingStarted.WhileSubscribed(5_000), null)
 
 internal fun CodexSessionFacade.isFocusedNativeChatImpl(conversation: Conversation?): Boolean =
     conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&

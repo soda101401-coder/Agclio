@@ -109,29 +109,12 @@ class AgyHubClient {
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =
         authService.authLogout(hubUrl)
 
-    suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> =
-        authService.getAuthStatus(hubUrl)
-
     // ==================== CONVERSATION MANAGEMENT ====================
 
     data class SummariesUpdate(
         val updated: List<Conversation>,
         val removedIds: Set<String>
     )
-
-    suspend fun forkConversation(
-        sourceCascadeId: String,
-        forkAtStepIndex: Int? = null,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
-        conversationService.forkConversation(sourceCascadeId, forkAtStepIndex, hubUrl)
-
-    suspend fun setConversationArchived(
-        cascadeId: String,
-        archived: Boolean,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        conversationService.setConversationArchived(cascadeId, archived, hubUrl)
 
     suspend fun getCascadeTrajectorySteps(
         cascadeId: String,
@@ -188,18 +171,6 @@ class AgyHubClient {
     ): Result<Unit> =
         chatService.cancelCascadeInvocation(cascadeId, hubUrl)
 
-    suspend fun handleCascadeUserInteraction(
-        cascadeId: String,
-        stepIndex: Int,
-        trajectoryId: String = "",
-        allow: Boolean = true,
-        scope: String = "PERMISSION_SCOPE_ONCE",
-        userDenyInstruction: String = "",
-        interactionType: String = "permission",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        chatService.handleCascadeUserInteraction(cascadeId, stepIndex, trajectoryId, allow, scope, userDenyInstruction, interactionType, hubUrl)
-
     // ==================== MODELS & QUOTA ====================
 
     suspend fun getAvailableModels(
@@ -249,16 +220,6 @@ class AgyHubClient {
         timeoutMs: Long = 5000L
     ): Result<GlobalUserSettings> =
         projectService.fetchGlobalUserSettings(hubUrl, waitUntil, timeoutMs)
-
-    suspend fun writeGlobalUserSettings(
-        autoExecutionPolicy: String? = null,
-        nonWorkspaceFileAccessPolicy: String? = null,
-        artifactReviewMode: String? = null,
-        enableTerminalSandbox: Boolean? = null,
-        globalPermissionGrants: GlobalPermissionGrants? = null,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        projectService.writeGlobalUserSettings(autoExecutionPolicy, nonWorkspaceFileAccessPolicy, artifactReviewMode, enableTerminalSandbox, globalPermissionGrants, hubUrl)
 
     suspend fun fetchAllProjects(
         hubUrl: String = AuthPreferences.currentHubUrl

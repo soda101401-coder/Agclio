@@ -160,7 +160,7 @@ class CodexSessionFacade(
             val text = obj.str("text") ?: obj.str("content").orEmpty()
             QueuedMessage(id = id, text = text)
         }
-    }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(backendScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     internal val nativeModePresets = MutableStateFlow<List<JsonObject>?>(null)
     internal val _planMode = MutableStateFlow<CodexPlanChoice?>(null)
