@@ -7,7 +7,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyActiveInstance
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.AgyHubStatus
@@ -140,9 +139,6 @@ class AgySessionFacade(
         .map { it.orEmpty() }
         .stateIn(scope, SharingStarted.Eagerly, "")
 
-    private val _hasReceivedInitialSync = MutableStateFlow(true)
-    val hasReceivedInitialSync: StateFlow<Boolean> = _hasReceivedInitialSync.asStateFlow()
-
     val isConversationsLoading: StateFlow<Boolean> = rustBackend.isLoadingConversation
 
     private val _artifacts = MutableStateFlow<List<ArtifactSnapshot>>(emptyList())
@@ -203,9 +199,6 @@ class AgySessionFacade(
 
     private val _agyLoginIssue = MutableStateFlow<AgyLoginIssue?>(null)
     val agyLoginIssue: StateFlow<AgyLoginIssue?> = _agyLoginIssue.asStateFlow()
-
-    private val _activeInstances = MutableStateFlow<List<AgyActiveInstance>>(emptyList())
-    val activeInstances: StateFlow<List<AgyActiveInstance>> = _activeInstances.asStateFlow()
 
     val queuedMessages: StateFlow<List<QueuedMessage>> = rustBackend.nativeExt.map { ext ->
         val native = ext as? JsonObject ?: return@map emptyList()
@@ -570,9 +563,6 @@ class AgySessionFacade(
     fun forkConversation(id: String, @Suppress("UNUSED_PARAMETER") targetStepIndex: Int) {
         rustBackend.forkConversation(id)
     }
-
-    fun terminateInstance(@Suppress("UNUSED_PARAMETER") conversationId: String) =
-        rustBackend.stopStreaming()
 
     fun onProjectChanged(projectPath: String) {
         val currentId = rustBackend.currentConversation.value?.id ?: return

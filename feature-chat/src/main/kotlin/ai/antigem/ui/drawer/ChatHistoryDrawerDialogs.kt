@@ -58,9 +58,6 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ChatHistoryDrawerDialogs(
-    instanceToTerminate: Pair<ai.antigem.data.remote.AgyActiveInstance, String>?,
-    onTerminateInstance: (String) -> Unit,
-    onDismissTerminateInstance: () -> Unit,
     showExitConfirmDialog: Boolean,
     onDismissExit: () -> Unit,
     conversationToDelete: Conversation?,
@@ -68,43 +65,6 @@ internal fun ChatHistoryDrawerDialogs(
     onDismissDeleteConversation: () -> Unit
 ) {
     val context = LocalContext.current
-    if (instanceToTerminate != null) {
-        val (inst, title) = instanceToTerminate
-        DsConfirmDialog(
-            title = stringResource(R.string.chat_history_drawer_active_cli_process),
-            confirmLabel = stringResource(R.string.chat_history_drawer_terminate_free_ram),
-            dismissLabel = stringResource(R.string.chat_history_drawer_keep_running),
-            onConfirm = {
-                onTerminateInstance(inst.conversationId)
-                onDismissTerminateInstance()
-            },
-            onDismiss = onDismissTerminateInstance,
-            message = stringResource(R.string.chat_history_drawer_a_live_antigravity_cli_process_is_running),
-            destructive = true
-        ) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(stringResource(R.string.chat_history_drawer_chat, title.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.chat_history_drawer_model, inst.model.toString()), fontSize = 12.sp)
-                    Text(stringResource(R.string.chat_history_drawer_uptime_s, inst.uptimeSeconds.toString()), fontSize = 12.sp)
-                    if (inst.pid > 0) {
-                        Text(stringResource(R.string.connection_status_badge_pid, inst.pid.toString()), fontSize = 12.sp)
-                    }
-                }
-            }
-            Text(
-                text = stringResource(R.string.chat_history_drawer_terminate_this_instance_to_immediately_free_ram),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-
     if (showExitConfirmDialog) {
         DsConfirmDialog(
             title = stringResource(R.string.chat_history_drawer_exit_agclio),

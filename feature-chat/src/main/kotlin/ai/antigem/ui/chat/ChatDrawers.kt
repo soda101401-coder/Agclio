@@ -58,9 +58,7 @@ internal fun ChatHistoryDrawerHost(
     isVisible: Boolean,
 ) {
     val navigationBarReporter = rememberChatHistoryNavigationBarReporter(drawerState, isVisible)
-    val activeInstances by viewModel.activeInstances.collectAsStateWithLifecycle()
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
-    val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsStateWithLifecycle()
     val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsStateWithLifecycle()
     val showArchivedChats by viewModel.showArchivedChats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -220,9 +218,7 @@ internal fun ChatHistoryDrawerHost(
                 connectedAcpIds = connectedAcpIds,
                 unavailableNativeAgents = unavailableNativeAgents,
                 openCodeChildWaits = openCodeChildWaits,
-                activeInstances = activeInstances,
                 isLoading = isConversationsLoading,
-                hasReceivedInitialSync = hasReceivedInitialSync,
                 systemConnectionState = systemConnectionState,
                 errorMessage = conversationError,
                 isStreaming = isActivelyRunning,
@@ -259,9 +255,6 @@ internal fun ChatHistoryDrawerHost(
                 onOpenUnifiedHistory = if (!AuthPreferences.isRemoteEndpoint()) {
                     { showUnifiedHistory = true }
                 } else null,
-                onTerminateInstance = { id ->
-                    viewModel.terminateInstance(id)
-                },
                 onInlineApprove = { conv, onResult ->
                     val stepIndex = conv.waitingStepIndex
                     if (stepIndex == null) {
@@ -308,14 +301,7 @@ internal fun ChatHistoryDrawerHost(
                         }
                     }
                 },
-                onStopConversation = { id ->
-                    val target = conversations.firstOrNull { it.id == id }
-                    if (target == null || target.paseo || target.acpProvider != null || target.agent == AgentKind.AGY) {
-                        viewModel.terminateInstance(id)
-                    } else {
-                        viewModel.stopConversationFromNotification(id)
-                    }
-                },
+                onStopConversation = viewModel::stopConversationFromNotification,
                 onTogglePinConversation = { id, pinned ->
                     ai.antigem.data.preferences.PinnedChats.setPinned(id, pinned)
                     val target = conversations.firstOrNull { it.id == id }

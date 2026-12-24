@@ -32,15 +32,6 @@ data class AgyConversationSummary(
     val lastActivity: String? = null
 )
 
-data class AgyActiveInstance(
-    val conversationId: String,
-    val model: String,
-    val workspaceDir: String,
-    val pid: Long = 0,
-    val uptimeSeconds: Long = 0,
-    val isBusy: Boolean = false
-)
-
 enum class BridgeConnectionState {
     CONNECTED_READY,
     STREAMING,

@@ -78,9 +78,7 @@ fun ChatHistoryDrawer(
     conversations: List<Conversation>,
     currentConversationId: String?,
     runStates: Map<String, AgentRunSnapshot> = emptyMap(),
-    activeInstances: List<ai.antigem.data.remote.AgyActiveInstance> = emptyList(),
     isLoading: Boolean = false,
-    hasReceivedInitialSync: Boolean = false,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState = ai.antigem.data.remote.SystemConnectionState.Offline,
     errorMessage: String? = null,
     isStreaming: Boolean = false,
@@ -98,7 +96,6 @@ fun ChatHistoryDrawer(
     canForkAcp: (String) -> Boolean = { false },
     providerCapabilities: Map<ai.antigem.data.session.ProviderId, ai.antigem.data.session.ProviderCapabilities> = emptyMap(),
     currentProviderCapabilities: ((Conversation) -> ai.antigem.data.session.ProviderCapabilities?)? = null,
-    onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
     isOpen: Boolean = false,
@@ -169,9 +166,6 @@ fun ChatHistoryDrawer(
             }
             advancedQuery = null
         }
-    }
-    var instanceToTerminate by remember {
-        mutableStateOf<Pair<ai.antigem.data.remote.AgyActiveInstance, String>?>(null)
     }
     var conversationToDelete by remember { mutableStateOf<Conversation?>(null) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
@@ -261,17 +255,9 @@ fun ChatHistoryDrawer(
         mutableStateOf<String?>(null)
     }
 
-    val instancesByConversation = remember(activeInstances) {
-        buildMap {
-            for (instance in activeInstances) {
-                if (instance.conversationId !in this) put(instance.conversationId, instance)
-            }
-        }
-    }
     val historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit = { item, showAgentLogo ->
         val conv = item.conv
         val isSelected = conv.id == currentConversationId || conv.id in currentPage.selectedAncestors
-        val activeInst = instancesByConversation[conv.id]
         val rawPhase = runStates[conv.id]
             ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
         val phase = rawPhase?.takeUnless { it == AgentRunPhase.IDLE }
@@ -281,7 +267,7 @@ fun ChatHistoryDrawer(
         val isNeedsYou = conv.isNeedsYou(rawPhase, childWait)
         val isActivelyRunning = conv.isWorkingEffective(phase, systemConnectionState.isHubOnline)
         val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
-            !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
+            !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity)
         val effectivePinned = conv.isPinnedEffective(pinnedIds)
         val menuCaps = resolveConversationMenuCapabilities(
             conv = conv,
@@ -295,7 +281,6 @@ fun ChatHistoryDrawer(
             conv = conv,
             showAgentLogo = showAgentLogo,
             isSelected = isSelected,
-            activeInst = activeInst,
             isActivelyRunning = isActivelyRunning,
             isScheduledOrBackground = isScheduledOrBackground,
             showHistoryTime = showArchived || searching || showProjectsTab,
@@ -321,13 +306,10 @@ fun ChatHistoryDrawer(
                 }
             } else null,
             claudeActions = claudeActions,
-            onTerminateInstance = { inst, title ->
-                instanceToTerminate = inst to title
-            },
             isNeedsYou = isNeedsYou,
             onInlineApprove = onInlineApprove,
             onInlineDeny = onInlineDeny,
-            onStopConversation = onStopConversation ?: onTerminateInstance,
+            onStopConversation = onStopConversation,
         )
     }
     val reducedMotionForTransition = AgclioDesign.reducedMotion
@@ -362,9 +344,6 @@ fun ChatHistoryDrawer(
         }
     }
     ChatHistoryDrawerDialogs(
-        instanceToTerminate = instanceToTerminate,
-        onTerminateInstance = onTerminateInstance,
-        onDismissTerminateInstance = { instanceToTerminate = null },
         showExitConfirmDialog = showExitConfirmDialog,
         onDismissExit = onDismissExit,
         conversationToDelete = conversationToDelete,
@@ -477,11 +456,8 @@ fun ChatHistoryDrawer(
                                         cachedPreviousPageKey -> cachedPreviousPage ?: currentPage
                                         else -> currentPage
                                     }
-                                    val agyCanSync = agyEnabled &&
-                                        (activeAgent == null || activeAgent.native == AgentKind.AGY) &&
-                                        systemConnectionState.status == ai.antigem.data.remote.SystemStatus.READY
                                     val showSkeleton =
-                                        (isLoading || (agyCanSync && !hasReceivedInitialSync)) && conversations.isEmpty() && errorMessage.isNullOrBlank()
+                                        isLoading && conversations.isEmpty() && errorMessage.isNullOrBlank()
 
                                     val viewState = when {
                                         isEngineConnecting -> "engine_warming"

@@ -17,28 +17,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import ai.antigem.ui.chat.ChatViewModel.*
 
-internal fun ChatViewModel.terminateInstanceImpl(conversationId: String) {
-    val conversation = conversationFor(conversationId)
-    if (conversation == null) {
-        // The AGY instance list also includes native work without a history row.
-        if (agyBackend.activeInstances.value.any { it.conversationId == conversationId })
-            agyBackend.terminateInstance(conversationId)
-        return
-    }
-    backendRegistry.rustBackendFor(conversation)?.let { rust ->
-        if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) {
-            rust.stopStreaming()
-            return
-        }
-    }
-    when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.ACP -> acpBackend.cancel(conversationId)
-        AgentBackendRegistry.Owner.PASEO -> paseoBackend.stopAgent(conversationId)
-        AgentBackendRegistry.Owner.NATIVE -> if (conversation.agent == AgentKind.AGY)
-            agyBackend.terminateInstance(conversationId)
-    }
-}
-
 internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversation?): Boolean =
     conversation?.acpProvider != null ||
         (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())

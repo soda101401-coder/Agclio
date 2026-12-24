@@ -22,7 +22,6 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,7 +92,6 @@ internal fun historyDate(timestamp: Long): String {
 internal fun ChatHistoryItemRow(
     conv: Conversation,
     isSelected: Boolean,
-    activeInst: ai.antigem.data.remote.AgyActiveInstance?,
     isActivelyRunning: Boolean,
     isScheduledOrBackground: Boolean,
     showAgentLogo: Boolean = true,
@@ -109,7 +107,6 @@ internal fun ChatHistoryItemRow(
     canArchive: Boolean = true,
     canDelete: Boolean = true,
     onRequestDelete: (Conversation) -> Unit,
-    onTerminateInstance: (ai.antigem.data.remote.AgyActiveInstance, String) -> Unit,
     /** Pinned to the top of the list: a small pin shows next to the time. */
     isPinned: Boolean = false,
     /** Pins / unpins from the ⋮ menu; null (sub-agent rows) hides the item. */
@@ -207,37 +204,6 @@ internal fun ChatHistoryItemRow(
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             maxLines = 1
                         )
-                    }
-                }
-                activeInst != null -> {
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                onTerminateInstance(activeInst, conv.title)
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.agclio_execution_state_running),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
                     }
                 }
                 statusDotColor != null -> {
@@ -428,9 +394,7 @@ internal fun ChatHistoryItemRow(
                         onHandoffConversation(conv)
                     }
                 )
-                if ((isActivelyRunning || conv.isRunning || activeInst != null) &&
-                    (activeInst != null || onStopConversation != null)
-                ) {
+                if ((isActivelyRunning || conv.isRunning) && onStopConversation != null) {
                     DsActionItem(
                         destructive = true,
                         text = { Text(stringResource(R.string.local_automations_stop)) },
@@ -441,13 +405,7 @@ internal fun ChatHistoryItemRow(
                                 modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
-                        onClick = dismissThen {
-                            if (activeInst != null) {
-                                onTerminateInstance(activeInst, conv.title)
-                            } else {
-                                onStopConversation?.invoke(conv.id)
-                            }
-                        }
+                        onClick = dismissThen { onStopConversation(conv.id) }
                     )
                 }
                 val supportsMarkUnread = conv.agent == ai.antigem.domain.model.AgentKind.DSH ||

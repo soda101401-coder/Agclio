@@ -324,7 +324,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     // ==================== ANTIGRAVITY (AGY) — delegated to data/agent/agy ====================
 
     override val systemConnectionState = agyBackend.systemConnectionState
-    val hasReceivedInitialSync = agyBackend.hasReceivedInitialSync
     val isConversationsLoading = agyBackend.isConversationsLoading
     val artifacts = agyBackend.artifacts
     val pendingApprovals = combine(
@@ -523,7 +522,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun onDrawerOpened() = agyBackend.onDrawerOpened()
     fun checkAgyAuthStatus(userInitiated: Boolean = false) = agyBackend.checkAgyAuthStatus(userInitiated)
     fun loginToAgyHub() = agyBackend.loginToAgyHub()
-    val activeInstances = agyBackend.activeInstances
     /**
      * Keeps the screen on while an agent is running.
      */
@@ -595,7 +593,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isCurrentChatBackgroundActive = combine(focusedRustSnapshots, store.currentConversation) { snapshot, conversation ->
         snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.agyHasBackgroundActivity() == true
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    fun terminateInstance(conversationId: String) = terminateInstanceImpl(conversationId)
     fun retryConnections() = retryConnectionsImpl()
     @Volatile internal var isAppInBackground: Boolean = false
     @Volatile internal var networkInterruptedWhileBackgrounded: Boolean = false
