@@ -399,7 +399,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     init {
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
+        ai.antigem.data.session.RustBridgeControlStore.hydrateFromDiskIfNeeded(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
+        viewModelScope.launch {
+            ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
+                context = application,
+                profile = rustSessionHub.chatStorageProfile(),
+                providers = enabledAgents.value,
+            )
+        }
     }
 
     fun setBusyDeliveryMode(mode: String) {
@@ -413,21 +421,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
     }
-    private fun chatModels(backend: AgentChatBackend) = when (backend.kind) {
-        AgentKind.AGY -> combine(backend.availableModels, agyBackend.availableModels) { rust, facade ->
-            rust.ifEmpty { facade }
+    private fun chatModels(backend: AgentChatBackend): Flow<List<AiModel>> {
+        val facadeFlow = when (backend.kind) {
+            AgentKind.AGY -> agyBackend.availableModels
+            AgentKind.CODEX -> codexBackend.availableModels
+            AgentKind.CLAUDE -> claudeBackend.availableModels
+            AgentKind.OPENCODE -> openCodeBackend.chatAvailableModels
+            AgentKind.DSH -> dshBackend.availableModels
         }
-        AgentKind.CODEX -> combine(backend.availableModels, codexBackend.availableModels) { rust, facade ->
-            rust.ifEmpty { facade }
-        }
-        AgentKind.CLAUDE -> combine(backend.availableModels, claudeBackend.availableModels) { rust, facade ->
-            rust.ifEmpty { facade }
-        }
-        AgentKind.OPENCODE -> combine(backend.availableModels, openCodeBackend.chatAvailableModels) { rust, facade ->
-            rust.ifEmpty { facade }
-        }
-        AgentKind.DSH -> combine(backend.availableModels, dshBackend.availableModels) { rust, facade ->
-            rust.ifEmpty { facade }
+        val cachedFlow = ai.antigem.data.session.RustBridgeControlStore.modelCatalogs
+            .map { catalogs ->
+                val snap = catalogs[backend.kind.toProviderId()] ?: return@map emptyList()
+                snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
+            }
+            .distinctUntilChanged()
+        return combine(backend.availableModels, facadeFlow, cachedFlow) { rust, facade, cached ->
+            rust.ifEmpty { facade }.ifEmpty { cached }
         }
     }
 
@@ -476,6 +485,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     )
     val quotaSummary = agyBackend.quotaSummary
 
+    internal fun observeChatControlQuota(conversationId: String?, primaryAgent: AgentKind?): Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
+        observeChatControlQuotaImpl(conversationId, primaryAgent)
+    internal fun warmControlSnapshotsForPanel(agent: AgentKind?) {
+        viewModelScope.launch {
+            ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
+                context = getApplication(),
+                profile = rustSessionHub.chatStorageProfile(),
+                providers = agent?.let(::setOf) ?: enabledAgents.value,
+            )
+        }
+    }
     internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> =
         observeNativeComposerQuotaImpl(backend, model)
     internal fun observeNativeComposerBalance(backend: AgentChatOptionsBackend): Flow<ComposerBalanceUi?> =

@@ -115,6 +115,12 @@ internal data class ChatAgentStatuses(
     val agyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyHubEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val agyEntry: ai.antigem.ui.agents.AgentStatusEntry?,
+    val localRestartHost: (() -> Unit)? = if (!AuthPreferences.isRemoteEndpoint()) {
+        { ai.antigem.data.local.LocalServerManager.startRustHost(context, restart = true) }
+    } else null
+    val claudeRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.CLAUDE]
+    val openCodeRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.OPENCODE]
+    val codexRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.CODEX]
     val claudeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val claudeSessionEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val openCodeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
@@ -130,7 +136,16 @@ internal data class ChatAgentStatuses(
     val agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     val claudeModelsFailed: Boolean,
     val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
-    val claudeOwnerState: ai.antigem.data.agent.claude.ClaudeStatus,
+    val claudeForeignRuntime = claudeBound && claudeSessionOwner != runtimeSelection.id
+    val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
+        ?: when {
+            claudeSessionOwner == null -> ai.antigem.data.agent.claude.ClaudeStatus.ERROR
+            claudeForeignRuntime -> claudeState.takeUnless { it == ai.antigem.data.agent.claude.ClaudeStatus.CHECKING }
+                ?: ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE
+            else -> claudeState.takeUnless { it == ai.antigem.data.agent.claude.ClaudeStatus.CHECKING }
+                ?: ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
+        }
+        else claudeState
     val claudeChatState: ai.antigem.data.agent.claude.ClaudeStatus,
     val claudeStatus: ai.antigem.data.agent.claude.ClaudeCliStatus?,
     val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
@@ -270,7 +285,6 @@ internal fun rememberChatAgentStatuses(
         ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(selectedModelId).isNotEmpty() &&
         (claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
     ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeOwnerState
-    val claudeForeignRuntime = claudeBound && claudeSessionOwner != runtimeSelection.id
     val openClaudeChatLogin = {
         if (claudeForeignRuntime) AppToastHelper.showToast(
             context.getString(R.string.agclio_chat_connection_claude_login_in_runtime, claudeSessionOwner ?: context.getString(R.string.agclio_chat_connection_unknown_runtime)),
@@ -420,14 +434,15 @@ internal fun rememberChatAgentStatuses(
             state = claudeState,
             status = claudeStatus,
             error = claudeStatusError,
-            serverRestarting = serverRestarting,
+            serverRestarting = serverRestarting || (!AuthPreferences.isRemoteEndpoint() && rustRestarting),
             onSignIn = onShowClaudeLogin,
             onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
-            onRestartServer = null,
+            onRestartServer = localRestartHost,
             onRetry = {
                 AppToastHelper.showToast(context.getString(R.string.main_ui_checking_claude_code), ChatToastType.INFO)
                 viewModel.refreshClaudeAccountStatus()
-            }
+            },
+            authStatus = claudeRustAuth,
         )
     } else null
     val claudeSessionEntry = if (claudeBound) ai.antigem.ui.agents.claudeStatusEntry(
@@ -436,7 +451,8 @@ internal fun rememberChatAgentStatuses(
         serverRestarting = false,
         onSignIn = openClaudeChatLogin,
         onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
-        onRestartServer = null, onRetry = { viewModel.refreshClaudeChatAccount() }
+        onRestartServer = localRestartHost, onRetry = { viewModel.refreshClaudeChatAccount() },
+        authStatus = claudeRustAuth,
     ) else claudeEntry
     val openCodeEntry = if (mode.isOpenCode || AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
@@ -446,11 +462,12 @@ internal fun rememberChatAgentStatuses(
             onSetup = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
             },
-            onRestartServer = null,
+            onRestartServer = localRestartHost,
             onRetry = { viewModel.retryAgentConnections(AgentKind.OPENCODE) },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
-            }
+            },
+            authStatus = openCodeRustAuth,
         )
     } else null
     val codexEntry = if (mode.isCodex || AgentKind.CODEX in enabledAgents) {
@@ -468,21 +485,26 @@ internal fun rememberChatAgentStatuses(
                     codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 ))
             },
-            onRestartServer = null,
+            onRestartServer = localRestartHost,
             onRetry = { viewModel.retryAgentConnections(AgentKind.CODEX) },
             onOpenSettings = {
                 onOpenSettings(ChatSettingsRequest(
                     section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
                     codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 ))
-            }
+            },
+            authStatus = codexRustAuth,
         )
     } else null
     val openOwnerSettings = {
         onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
     }
     val codexSessionEntry = if (codexOwner != null && !codexInSelectedRuntime) {
-        val state = scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.CHECKING
+        val state = scopedCodexState ?: if (!localRustHostRunning) {
+            ai.antigem.data.agent.codex.CodexState.OFFLINE
+        } else {
+            ai.antigem.data.agent.codex.CodexState.INACTIVE
+        }
         ai.antigem.ui.agents.codexStatusEntry(
             state = state,
             status = null,
@@ -490,9 +512,10 @@ internal fun rememberChatAgentStatuses(
             serverRestarting = false,
             onSetup = openOwnerSettings,
             onSignIn = openOwnerSettings,
-            onRestartServer = null,
+            onRestartServer = localRestartHost,
             onRetry = { viewModel.retryAgentConnections(AgentKind.CODEX) },
-            onOpenSettings = openOwnerSettings
+            onOpenSettings = openOwnerSettings,
+            authStatus = codexRustAuth,
         )
     } else codexEntry
     val linuxInstallStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()

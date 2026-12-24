@@ -6,7 +6,11 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.ModelCatalogBridgeClient
+import ai.antigem.data.remote.ModelCatalogSnapshotDto
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -18,10 +22,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
 import java.util.EnumMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single Rust-backed control-plane state store shared across Settings and Chat.
@@ -30,8 +39,28 @@ import java.util.EnumMap
  * Rust `local-bridge` `/api/v2/...` endpoints so Kotlin UI acts as a thin observer + command
  * sender rather than duplicating provider status polling, config caches, or lifecycle state.
  */
+@Serializable
+private data class PersistedControlSnapshots(
+    val scopeKey: String = "",
+    val savedAtMs: Long = 0L,
+    val authStatuses: List<ProviderAuthStatus> = emptyList(),
+    val modelCatalogs: List<ModelCatalogSnapshotDto> = emptyList(),
+)
+
 object RustBridgeControlStore {
     private const val MIN_REFRESH_INTERVAL_MS = 3_000L
+    private const val REFOCUS_STALE_MS = 5 * 60_000L
+    private const val PERIODIC_REFRESH_MS = 15 * 60_000L
+    private const val SNAPSHOT_CACHE_FILE = "agclio_control_snapshots_v1.json"
+
+    private val snapshotJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = false
+    }
+    private val diskHydrated = AtomicBoolean(false)
+    @Volatile private var cacheDir: File? = null
+    @Volatile private var lastCatalogRefreshAtMs: Long = 0L
 
     private val client: AgclioV2ServicesClient by lazy {
         AgclioV2ServicesClient(
@@ -65,6 +94,9 @@ object RustBridgeControlStore {
 
     private val _authStatuses = MutableStateFlow<Map<ProviderId, ProviderAuthStatus>>(emptyMap())
     val authStatuses: StateFlow<Map<ProviderId, ProviderAuthStatus>> = _authStatuses.asStateFlow()
+
+    private val _modelCatalogs = MutableStateFlow<Map<ProviderId, ModelCatalogSnapshotDto>>(emptyMap())
+    val modelCatalogs: StateFlow<Map<ProviderId, ModelCatalogSnapshotDto>> = _modelCatalogs.asStateFlow()
 
     private val _preflight = MutableStateFlow<PreflightResponse?>(null)
     val preflight: StateFlow<PreflightResponse?> = _preflight.asStateFlow()
@@ -116,10 +148,125 @@ object RustBridgeControlStore {
         if (AuthPreferences.isRemoteEndpoint()) "remote:${AuthPreferences.currentBridgeHttpUrl}"
         else "local:${LocalServerManager.rustHostConnection().generation}"
 
+    /**
+     * Loads lightweight JSON snapshots (auth + quota + model catalogs) from cacheDir so model
+     * and quota panels open with real data before the first chat message is sent. Zero SQLite.
+     */
+    fun hydrateFromDiskIfNeeded(context: Context) {
+        val dir = context.applicationContext.cacheDir
+        cacheDir = dir
+        if (!diskHydrated.compareAndSet(false, true)) return
+        val file = File(dir, SNAPSHOT_CACHE_FILE)
+        if (!file.isFile) return
+        runCatching {
+            val raw = file.readText()
+            if (raw.isBlank()) return
+            val persisted = snapshotJson.decodeFromString<PersistedControlSnapshots>(raw)
+            if (_authStatuses.value.isEmpty() && persisted.authStatuses.isNotEmpty()) {
+                val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
+                persisted.authStatuses.forEach { map[it.provider] = it }
+                _authStatuses.value = map
+            }
+            if (_modelCatalogs.value.isEmpty() && persisted.modelCatalogs.isNotEmpty()) {
+                val catalogs = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
+                persisted.modelCatalogs.forEach { snap ->
+                    ProviderId.entries.firstOrNull { it.wire.equals(snap.provider, ignoreCase = true) }?.let { pid ->
+                        if (snap.models.isNotEmpty()) catalogs[pid] = snap
+                    }
+                }
+                if (catalogs.isNotEmpty()) _modelCatalogs.value = catalogs
+            }
+        }
+    }
+
+    private fun persistSnapshotsBestEffort() {
+        val dir = cacheDir ?: return
+        runCatching {
+            val payload = PersistedControlSnapshots(
+                scopeKey = lastRefreshScope,
+                savedAtMs = System.currentTimeMillis(),
+                authStatuses = _authStatuses.value.values.toList(),
+                modelCatalogs = _modelCatalogs.value.values.toList(),
+            )
+            val target = File(dir, SNAPSHOT_CACHE_FILE)
+            val tmp = File(dir, "$SNAPSHOT_CACHE_FILE.tmp")
+            tmp.writeText(snapshotJson.encodeToString(payload))
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * Passive pre-message control-plane warmup (T3 Code + Orca cadence):
+     * hydrates disk snapshots immediately, then refreshes auth/quota + model catalogs in the
+     * background on startup, refocus after >5 min, or 15 min staleness without booting heavy chats.
+     */
+    suspend fun warmControlSnapshots(
+        context: Context,
+        profile: String? = null,
+        providers: Set<AgentKind> = emptySet(),
+        force: Boolean = false,
+        refocusAwayMs: Long = 0L,
+    ) {
+        hydrateFromDiskIfNeeded(context)
+        if (!canQueryBridgeNow()) return
+        val now = System.currentTimeMillis()
+        val missingCatalog = providers.any { kind ->
+            _modelCatalogs.value[kind.toProviderId()]?.models.isNullOrEmpty()
+        }
+        val staleForRefocus = refocusAwayMs >= REFOCUS_STALE_MS && (now - _lastUpdatedAtMs.value) >= REFOCUS_STALE_MS
+        val stalePeriodic = (now - lastCatalogRefreshAtMs) >= PERIODIC_REFRESH_MS
+        if (!force && !missingCatalog && !staleForRefocus && !stalePeriodic) return
+
+        refreshAll(force = force || staleForRefocus, profile = profile)
+        val targets = if (providers.isNotEmpty()) providers.map { it.toProviderId() } else listOf(
+            ProviderId.AGY, ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH
+        )
+        val scope = ModelCatalogBridgeClient.storageScope()
+        if (!ModelCatalogBridgeClient.canAttempt(scope)) return
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val jobs = targets.map { pid ->
+                    pid to async {
+                        ModelCatalogBridgeClient.getCatalog(
+                            provider = pid.wire,
+                            scope = scope,
+                            allowColdStart = false,
+                        )
+                    }
+                }
+                val merged = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
+                merged.putAll(_modelCatalogs.value)
+                var changed = false
+                for ((pid, deferred) in jobs) {
+                    val snap = deferred.await().getOrNull() ?: continue
+                    if (snap.models.isNotEmpty() && merged[pid] != snap) {
+                        merged[pid] = snap
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    _modelCatalogs.value = merged
+                    persistSnapshotsBestEffort()
+                }
+                lastCatalogRefreshAtMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    fun cachedModelsFor(kind: AgentKind): List<AiModel> {
+        val snap = _modelCatalogs.value[kind.toProviderId()] ?: return emptyList()
+        return snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
+    }
+
     fun clear() {
         lastRefreshScope = ""
         _authStatuses.value = emptyMap()
+        _modelCatalogs.value = emptyMap()
         _preflight.value = null
+        lastCatalogRefreshAtMs = 0L
         _runtimeSlots.value = emptyMap()
         _dshPricing.value = null
         _agyConfig.value = null
@@ -425,21 +572,38 @@ object RustBridgeControlStore {
         return _runtimeSlots.value[wire]
     }
 
+    private fun mergeAuthPreservingQuotas(
+        previous: ProviderAuthStatus?,
+        incoming: ProviderAuthStatus,
+    ): ProviderAuthStatus {
+        if (incoming.quotas.isNotEmpty() || previous == null || previous.quotas.isEmpty()) return incoming
+        // Orca rule: keep last-known quotas when a signed-in refresh omits/fails quota probe;
+        // never wipe valid quota data unless the account actually signed out or changed profile.
+        val keepQuotas = incoming.phase == AuthPhase.SIGNED_IN &&
+            incoming.profile == previous.profile &&
+            incoming.runtimeId == previous.runtimeId
+        return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
+    }
+
     private fun applyAuthList(resp: AuthStatusListResponse) {
+        val prev = _authStatuses.value
         val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-        resp.statuses.forEach { map[it.provider] = it }
-        resp.status?.let { map[it.provider] = it }
+        resp.statuses.forEach { map[it.provider] = mergeAuthPreservingQuotas(prev[it.provider], it) }
+        resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(prev[it.provider], it) }
         if (map.isNotEmpty()) {
             _authStatuses.value = map
+            persistSnapshotsBestEffort()
         }
     }
 
     private fun updateSingleAuth(status: ProviderAuthStatus) {
         if (status.runtimeId != null) return
+        val prev = _authStatuses.value
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-        next.putAll(_authStatuses.value)
-        next[status.provider] = status
+        next.putAll(prev)
+        next[status.provider] = mergeAuthPreservingQuotas(prev[status.provider], status)
         _authStatuses.value = next
+        persistSnapshotsBestEffort()
     }
 }
 

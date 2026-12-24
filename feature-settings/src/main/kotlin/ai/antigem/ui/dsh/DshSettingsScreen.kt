@@ -445,7 +445,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     val action = when {
                         remote -> R.string.agclio_codex_settings_open_settings
                         !installed -> R.string.agclio_chat_connection_runtime_install
-                        !connected && runtimeStatus.missingExecutable -> R.string.agclio_setup_open_install
+                        !connected && !runtimeStatus.installed -> R.string.agclio_setup_open_install
                         !connected || accountState.phase == DshAccountManager.Phase.SIGNED_OUT -> R.string.agclio_dsh_native_official_sign_in
                         else -> R.string.chat_screen_retry
                     }

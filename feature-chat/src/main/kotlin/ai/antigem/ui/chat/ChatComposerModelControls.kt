@@ -164,7 +164,6 @@ internal fun ChatComposerModelControls(
             }
         }
     }
-    val chatControlQuota: AgentQuotaStatus? = null
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
@@ -176,6 +175,13 @@ internal fun ChatComposerModelControls(
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
     }
+    LaunchedEffect(state.activeConversationKey, primaryAgent) {
+        viewModel.warmControlSnapshotsForPanel(primaryAgent)
+    }
+    val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
+        viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
+    }
+    val chatControlQuota by chatControlQuotaFlow.collectAsStateWithLifecycle(initialValue = null)
     val isAgyAcp = currentConv?.acpProvider == "agy" ||
         (currentConv == null && primaryAgent == AgentKind.AGY &&
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&

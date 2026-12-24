@@ -766,7 +766,12 @@ internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Co
     val agents=applyProviderSelectionProjection(context,enabled)
     val host=checkNotNull(activeRustHost())
     val runtime=RuntimeEnvironments.current(context)
-    for(agent in agents-previous)LocalAgentLifecycleSignal.reenable(context,agent,runtime.id)
+    for(agent in agents-previous){
+        val remoteDsh=agent==ai.antigem.domain.model.AgentKind.DSH&&DshLocalRuntime.usesRemoteEndpoint(context)
+        if(remoteDsh||RuntimeEnvironments.isAgentCliInstalledSync(runtime,agent)){
+            LocalAgentLifecycleSignal.reenable(context,agent,runtime.id)
+        }
+    }
     RustCodexRuntime.stopIfDisabled(context);RustOpenCodeRuntime.stopIfDisabled(context)
     if(ai.antigem.domain.model.AgentKind.CLAUDE !in agents)RustClaudeRuntime.stopForRuntime(null){ai.antigem.domain.model.AgentKind.CLAUDE !in ai.antigem.data.agent.AgentPreferences.enabledSync(context)}
     if(ai.antigem.domain.model.AgentKind.AGY !in agents)stopAllAgyHubs{!localAgyEnabled(context)}

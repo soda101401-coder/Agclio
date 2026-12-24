@@ -103,8 +103,8 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
         ) { onOpen(page) }
     val openCodeTone = when {
         status?.running == true || state == OpenCodeState.READY -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-        status?.starting == true -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
-        state == OpenCodeState.NOT_INSTALLED || !status?.error.isNullOrBlank() -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
+        status?.starting == true || state == OpenCodeState.NOT_INSTALLED -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        state == OpenCodeState.ERROR || !status?.error.isNullOrBlank() -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
     val openCodeBadge = if (state == OpenCodeState.READY) {

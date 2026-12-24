@@ -227,6 +227,23 @@ internal fun AcpInstalledProvidersSection(
             val installKey = provider.registryId ?: provider.id
             val installState = installStates[installKey]
             val busy = installState?.running == true
+            val executableAvailable by produceState<Boolean?>(null, provider.id, provider.command, provider.managedInstallDir, currentRuntime.id, busy) {
+                value = withContext(Dispatchers.IO) {
+                    val managedOk = provider.managedInstallDir?.let { dir ->
+                        val f = java.io.File(dir)
+                        f.exists() && f.isDirectory
+                    } == true
+                    if (managedOk) return@withContext true
+                    val bin = provider.command.firstOrNull()?.trim().orEmpty()
+                    if (bin.isBlank() || !currentRuntime.isInstalled || !currentRuntime.supportsStdio) return@withContext false
+                    try {
+                        currentRuntime.resolveExecutable(bin, currentRuntime.homePath)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+            }
             var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
 
             SettingsContentCard {
@@ -255,11 +272,12 @@ internal fun AcpInstalledProvidersSection(
                         }
                         DsSwitch(
                             checked = provider.enabled,
-                            onCheckedChange = {
-                                val updated = provider.copy(enabled = it)
+                            onCheckedChange = { nextEnabled ->
+                                if (nextEnabled && executableAvailable == false) return@DsSwitch
+                                val updated = provider.copy(enabled = nextEnabled)
                                 backend.saveRegistryProvider(updated)
                             },
-                            enabled = !busy
+                            enabled = !busy && (provider.enabled || executableAvailable != false)
                         )
                         Box {
                             DsIconButton(

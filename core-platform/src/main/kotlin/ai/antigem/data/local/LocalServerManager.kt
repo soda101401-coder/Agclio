@@ -292,6 +292,10 @@ object LocalServerManager {
     suspend fun prepareAgyChat(context: Context, runtimeId: String): String? {
         if (!ownsAgyHub()) return null
         if (currentAgyHubRpcBinding(runtimeId) == null) {
+            val runtime = RuntimeEnvironments.byId(context, runtimeId) ?: RuntimeEnvironments.current(context)
+            check(runtime.isInstalled && runtime.supportsStdio && RuntimeEnvironments.hasCli(runtime, "agy")) {
+                "Antigravity CLI 尚未安装，请先在设置中安装后再启动。"
+            }
             LocalAgentLifecycleSignal.userStart(context, ai.antigem.domain.model.AgentKind.AGY, runtimeId)
             withTimeout(45_000L) {
                 ensureAgyHubStarted(context, runtimeId)?.join()

@@ -352,7 +352,7 @@ fun CodexSettingsScreen(
                     )
                 }
                 state == CodexState.READY && account != null -> Unit
-                state == CodexState.NOT_INSTALLED -> {
+                state == CodexState.NOT_INSTALLED || status?.installed == false -> {
                     Spacer(Modifier.height(10.dp))
                     DsButton(
                         text = stringResource(R.string.codex_settings_screen_install_codex),
@@ -558,7 +558,7 @@ fun CodexSettingsScreen(
                                 ),
                                 icon = DsRoundedIcons.Refresh,
                                 showChevron = true,
-                                enabled = !loading && !waitingForHost && !jobRunning,
+                                enabled = installed && !loading && !waitingForHost && !jobRunning,
                                 onClick = {
                                     waitingForHost = true
                                     LocalServerManager.startRustHost(context, restart = true)

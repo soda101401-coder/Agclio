@@ -125,9 +125,9 @@ fun agyStatusEntry(
     }
 }
 
-/** True when the hub reports that its agy CLI is missing. */
+/** True when the hub reports that its agy CLI is missing (both ERROR and OFFLINE states). */
 fun agyNotInstalled(state: SystemConnectionState, cli: ai.antigem.data.remote.BridgeInfo.AgyCli?): Boolean =
-    state.status == SystemStatus.ERROR &&
+    (state.status == SystemStatus.ERROR || state.status == SystemStatus.OFFLINE) &&
         ((state as? SystemConnectionState.Connected)?.error?.startsWith("agy is not installed") == true || cli?.installed == false)
 
 internal enum class AuthErrorDiagnostic { REVOKED_OR_EXPIRED, SIGN_IN_TIMED_OUT }
@@ -399,7 +399,7 @@ fun dshStatusEntry(
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
             isSignedOut = true
         )
-        !connected && runtimeStatus.missingExecutable && !runtimeStatus.installed -> AgentStatusEntry(
+        !remote && !connected && !runtimeStatus.installed -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.android_dev_screen_not_installed), AppColors.warning,
             detail = stringResource(R.string.agclio_setup_install_detail, "DeepSeek"),
             action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup),
@@ -410,7 +410,7 @@ fun dshStatusEntry(
             detail = failure, action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
             secondaryAction = settings
         )
-        connected || !runtimeStatus.installed -> AgentStatusEntry(
+        connected -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.bridge_ui_checking), muted,
             pending = true, secondaryAction = settings
         )

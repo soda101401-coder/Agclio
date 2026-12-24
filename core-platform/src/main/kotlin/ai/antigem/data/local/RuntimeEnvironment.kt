@@ -738,6 +738,28 @@ object RuntimeEnvironments {
             lease.use { operation() }
         }
 
+    /** Canonical executable name for a native CLI agent. */
+    fun cliBinaryId(agent: ai.antigem.domain.model.AgentKind): String = when (agent) {
+        ai.antigem.domain.model.AgentKind.AGY -> "agy"
+        ai.antigem.domain.model.AgentKind.CLAUDE -> "claude"
+        ai.antigem.domain.model.AgentKind.CODEX -> "codex"
+        ai.antigem.domain.model.AgentKind.OPENCODE -> "opencode"
+        ai.antigem.domain.model.AgentKind.DSH -> "dsh"
+    }
+
+    /** Fast non-throwing check for whether a native agent CLI binary is installed in [runtime]. */
+    fun isAgentCliInstalledSync(runtime: RuntimeEnvironment, agent: ai.antigem.domain.model.AgentKind): Boolean {
+        if (!runtime.isInstalled || !runtime.supportsStdio) return false
+        val id = cliBinaryId(agent)
+        if (resolveManagedCli(runtime, id) != null) return true
+        return try {
+            runtime.resolveExecutable(id, runtime.homePath)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** False only for a confirmed missing binary, never an inaccessible environment. */
     suspend fun hasCli(runtime: RuntimeEnvironment, id: String): Boolean = withContext(Dispatchers.IO) {
         try {

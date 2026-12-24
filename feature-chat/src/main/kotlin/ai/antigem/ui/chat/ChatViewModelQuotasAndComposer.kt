@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustBridgeControlStore
+import ai.antigem.data.session.toProviderId
 import ai.antigem.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -223,6 +224,57 @@ internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = comb
     )
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
+private fun quotaWindowsFromRustAuth(status: ai.antigem.data.session.ProviderAuthStatus?): List<QuotaWindowUi> {
+    val raw = status?.quotas.orEmpty()
+    if (raw.isEmpty()) return emptyList()
+    return raw.mapNotNull { w ->
+        val remainingPercent = w.remainingPercent
+        val usedPercent = w.usedPercent
+        val remaining = when {
+            remainingPercent != null -> (remainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
+            usedPercent != null -> (1.0 - usedPercent / 100.0).toFloat().coerceIn(0f, 1f)
+            else -> return@mapNotNull null
+        }
+        val label = w.label?.takeIf { it.isNotBlank() } ?: when {
+            w.id == "five_hour" || w.id.endsWith(":primary") || w.windowDurationMins == 300L -> "5h"
+            w.id == "seven_day" || w.id.endsWith(":secondary") || w.windowDurationMins == 10080L -> "7d"
+            else -> w.id
+        }
+        val resetIso = w.resetsAtMs?.takeIf { it > 0L }?.let { ms ->
+            runCatching { java.time.Instant.ofEpochMilli(ms).toString() }.getOrNull()
+        }
+        QuotaWindowUi(label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true)
+    }
+}
+
+/** Reactive quota status for routed/ACP composer popovers, with RustBridgeControlStore pre-message fallback. */
+internal fun ChatViewModel.observeChatControlQuotaImpl(
+    conversationId: String?,
+    primaryAgent: AgentKind?,
+): Flow<ai.antigem.data.agent.AgentQuotaStatus?> {
+    val conversation = store.currentConversation.value?.takeIf { it.id == conversationId }
+    val controlFlow = conversation?.let { backendRegistry.controlBackend(it)?.quotas(it.id) } ?: flowOf(null)
+    val provider = primaryAgent?.toProviderId() ?: conversation?.toProviderId()
+    val rustFallbackFlow = if (provider == null) flowOf(null) else {
+        RustBridgeControlStore.authStatuses.map { statuses ->
+            val auth = statuses[provider] ?: return@map null
+            val windows = quotaWindowsFromRustAuth(auth).map { w ->
+                ai.antigem.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso)
+            }
+            if (windows.isEmpty()) null else ai.antigem.data.agent.AgentQuotaStatus(
+                groups = listOf(ai.antigem.data.agent.AgentQuotaGroup(auth.plan?.takeIf { it.isNotBlank() } ?: provider.wire.uppercase(), windows)),
+            )
+        }.distinctUntilChanged()
+    }
+    return combine(controlFlow, rustFallbackFlow) { live, fallback ->
+        if (live != null && (live.groups.isNotEmpty() || live.nativeBuckets.isNotEmpty() || live.loading || !live.error.isNullOrBlank())) {
+            live
+        } else {
+            fallback ?: live
+        }
+    }.distinctUntilChanged()
+}
+
 /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
     val application = getApplication<Application>()
@@ -230,12 +282,21 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
     return when (backend) {
         claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
-        } else combine(claudeBackend.liveQuotaGroups, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { nativeGroups, usage, overrides ->
+        } else combine(
+            claudeBackend.liveQuotaGroups,
+            claudeChatUsage,
+            ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
+            RustBridgeControlStore.authStatuses,
+        ) { nativeGroups, usage, overrides, rustStatuses ->
             val groups = nativeGroups ?: ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
-            ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
+            val detailed = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                 ?.headerWindows.orEmpty()
+            detailed.ifEmpty { quotaWindowsFromRustAuth(rustStatuses[ProviderId.CLAUDE]) }
         }
-        codexBackend -> codexBackend.chatRateLimits.map { ai.antigem.ui.codex.codexQuotaWindows(it, application.resources) }
+        codexBackend -> combine(codexBackend.chatRateLimits, RustBridgeControlStore.authStatuses) { limits, rustStatuses ->
+            ai.antigem.ui.codex.codexQuotaWindows(limits, application.resources)
+                .ifEmpty { quotaWindowsFromRustAuth(rustStatuses[ProviderId.CODEX]) }
+        }
         else -> flowOf(emptyList())
     }
 }

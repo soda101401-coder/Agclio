@@ -89,8 +89,8 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
         ) { onOpen(page) }
     val claudeTone = when (state) {
         ClaudeStatus.READY -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-        ClaudeStatus.SIGNING_IN, ClaudeStatus.CHECKING -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
-        ClaudeStatus.NOT_INSTALLED, ClaudeStatus.BRIDGE_OUTDATED -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
+        ClaudeStatus.SIGNING_IN, ClaudeStatus.CHECKING, ClaudeStatus.NOT_INSTALLED -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
     val claudeTitle = listOfNotNull(

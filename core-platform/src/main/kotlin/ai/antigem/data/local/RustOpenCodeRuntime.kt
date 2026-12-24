@@ -426,20 +426,25 @@ object RustOpenCodeRuntime {
                     return@start it.connection
                 }
             }
+            val runtime = selected(app, id, preparedRuntime)
+            if (!restart && capturedHost != null) {
+                nativeBinding(capturedHost, runtime, timeoutSeconds = 65)?.let {
+                    warmupHost?.invoke()
+                    return@start it.connection
+                }
+            }
+            val startMs = android.os.SystemClock.elapsedRealtime()
+            val executable = resolve(runtime) ?: run {
+                val msg = "当前运行环境未找到 OpenCode CLI。"
+                instance.error = msg
+                instances.changed()
+                error(msg)
+            }
             instance.starting = true
             instance.error = null
             instances.changed()
             try {
-                val runtime = selected(app, id, preparedRuntime)
-                if (!restart && capturedHost != null) {
-                    nativeBinding(capturedHost, runtime, timeoutSeconds = 65)?.let {
-                        warmupHost?.invoke()
-                        return@start it.connection
-                    }
-                }
                 RuntimeEnvironments.withUse(runtime) {
-                    val startMs = android.os.SystemClock.elapsedRealtime()
-                    val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
                     val configDir = configDirectory(app, runtime)
                     val configPath = AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)

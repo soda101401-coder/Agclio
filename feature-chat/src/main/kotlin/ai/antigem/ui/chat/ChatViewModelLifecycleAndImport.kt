@@ -66,19 +66,31 @@ private fun ChatViewModel.applyAgentSelectionToView(agents:Set<AgentKind>,before
     val onlyIndependentAgentsChanged = !firstChoice &&
         (before - independentAgents) == (agents - independentAgents)
     if(!authoritative)agentPrefs.setEnabled(agents)
-    if (!authoritative&&!AuthPreferences.isRemoteEndpoint()) {
+    val localRuntime = if (!AuthPreferences.isRemoteEndpoint()) RuntimeEnvironments.current(app) else null
+    fun canStartLocal(agent: AgentKind): Boolean {
+        val rt = localRuntime ?: return true
+        if (agent == AgentKind.DSH && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) return true
+        return RuntimeEnvironments.isAgentCliInstalledSync(rt, agent)
+    }
+    if (!authoritative && localRuntime != null) {
         for (agent in agents - before) {
-            ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, RuntimeEnvironments.current(app).id)
+            if (canStartLocal(agent)) {
+                ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, localRuntime.id)
+            }
         }
     }
     if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
-    if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
+    if (AgentKind.AGY in agents && AgentKind.AGY !in before && canStartLocal(AgentKind.AGY)) agyBackend.start()
     if (AgentKind.CLAUDE in agents) {
-        claudeBackend.start()
+        if (canStartLocal(AgentKind.CLAUDE)) claudeBackend.start()
         claudeAccount.refreshStatus()
     }
-    if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
-    if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
+    if (AgentKind.OPENCODE in agents) {
+        if (canStartLocal(AgentKind.OPENCODE)) openCodeBackend.start()
+    } else openCodeBackend.stop()
+    if (AgentKind.CODEX in agents) {
+        if (canStartLocal(AgentKind.CODEX)) codexBackend.start()
+    } else codexBackend.stop()
     if (AgentKind.DSH in agents) {
         if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
             dshBackend.start(userInitiated = false)
@@ -166,10 +178,10 @@ internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
     val localHostUnhealthy = !AuthPreferences.currentRemoteMode &&
         (hostStatus is ai.antigem.data.local.LocalServerStatus.Error ||
             hostStatus is ai.antigem.data.local.LocalServerStatus.Starting)
-    onAppForegroundedImpl(forceReconnect = networkInterrupted || localHostUnhealthy)
+    onAppForegroundedImpl(forceReconnect = networkInterrupted || localHostUnhealthy, refocusAwayMs = awayMs)
 }
 
-internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false) {
+internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false, refocusAwayMs: Long = 0L) {
     val app = getApplication<Application>()
     ai.antigem.data.local.LocalServerManager.onAppForegrounded(app)
     val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
@@ -218,7 +230,15 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
     backendRegistry.refreshRustSessions(enabledAgents.value)
-    viewModelScope.launch { ai.antigem.data.session.RustBridgeControlStore.refreshAll() }
+    viewModelScope.launch {
+        ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
+            context = app,
+            profile = rustSessionHub.chatStorageProfile(),
+            providers = enabledAgents.value,
+            force = forceReconnect,
+            refocusAwayMs = refocusAwayMs,
+        )
+    }
     if (ai.antigem.data.local.LocalAgentLifecycleSignal.window.value.foreground || forceReconnect) {
         store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
             ?.id?.let(acpBackend::ensureConnected)
