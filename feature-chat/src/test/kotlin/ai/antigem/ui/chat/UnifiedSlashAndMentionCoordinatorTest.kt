@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
@@ -11,6 +12,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UnifiedSlashAndMentionCoordinatorTest {
+
+    @Test
+    fun fromFocusedControls_commandsRemainAvailableWithoutOptions() {
+        val native = AgentControlChoice(id = "compact", label = "compact")
+        val controls = AgentChatControls(conversationId = "thread", options = emptyList(), commands = listOf(native))
+        assertEquals(listOf(native), UnifiedSlashCommands.fromFocusedControls("thread", controls))
+        assertTrue(UnifiedSlashCommands.fromFocusedControls("other", controls).isEmpty())
+        assertTrue(UnifiedSlashCommands.fromFocusedControls("thread", null).isEmpty())
+    }
+
 
     @Test
     fun mergeBackendCommands_mergesRustAndLegacyWithoutDuplicates() {

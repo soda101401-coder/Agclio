@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.files.ExplorerEntry
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.data.remote.SlashCommandItem
@@ -12,6 +13,10 @@ import ai.antigem.protocol.dsh.DshSessionRefCandidate
  * Preserves existing overlay UI/animations verbatim while eliminating per-CLI data/workspace gaps.
  */
 object UnifiedSlashCommands {
+    /** Slash availability is independent of the composer option panel. */
+    fun fromFocusedControls(conversationId: String, controls: AgentChatControls?): List<AgentControlChoice> =
+        controls?.takeIf { it.conversationId == conversationId }?.commands.orEmpty()
+
 
     fun fromRustChoices(choices: List<AgentControlChoice>): List<SlashCommandItem> =
         choices.mapNotNull { choice ->

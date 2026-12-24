@@ -176,7 +176,15 @@ internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<Lis
             else -> flowOf(emptyList())
         }
     }
-    val rustSlashFlow = unifiedComposerControls.map { it?.commands.orEmpty() }.distinctUntilChanged()
+    // Reuse the exact focused Rust snapshot and its existing control projection.
+    // A provider may advertise commands without any editable composer options.
+    val rustSlashFlow = combine(store.currentConversation, focusedRustSnapshots) { conv, snapshot ->
+        val key = chatSessionKeyFor(conv)
+        if (key == null || snapshot?.key != key) emptyList()
+        else UnifiedSlashCommands.fromFocusedControls(
+            key.conversationId, backendRegistry.rustBackend(key.provider)?.controls(key.conversationId),
+        )
+    }.distinctUntilChanged()
     return combine(rustSlashFlow, legacySlashFlow) { rustCommands, legacyCommands ->
         UnifiedSlashCommands.mergeBackendCommands(rustCommands, legacyCommands)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
