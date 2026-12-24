@@ -145,12 +145,14 @@ internal data class ChatAgentStatuses(
     val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
     val dshRemote: Boolean = false,
     val ownerSetup: AgentStatusEntry? = null,
+    val agentChoiceEntry: AgentStatusEntry? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
     fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? = when {
         ownerSetup != null -> ownerSetup
         localRuntimeEntry != null && !(mode.isDsh && dshRemote) -> localRuntimeEntry
+        agentChoiceEntry != null -> agentChoiceEntry
         isAgyAcpChat && agyEntry?.requiresSetup == true -> agyEntry
         mode.isAgy -> agyEntry
         mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
@@ -551,7 +553,14 @@ internal fun rememberChatAgentStatuses(
         },
         secondaryAction = null,
     )
+    val agentChoiceEntry = if (!hasChosenAgents && currentConv?.acpProvider == null && !mode.isPaseo) AgentStatusEntry(
+        agent = AgentKind.AGY, label = stringResource(R.string.main_ui_choose_your_agents), color = AppColors.warning,
+        detail = stringResource(R.string.agent_management_choose_first),
+        action = AgentStatusAction(stringResource(R.string.agent_management_open)) { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGENTS)) },
+        isReady = false
+    ) else null
     return ChatAgentStatuses(
+        agentChoiceEntry = agentChoiceEntry,
         dshRemote = dshRemote,
         ownerSetup = ownerSetup,
         runtimeSelection = runtimeSelection,

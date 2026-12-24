@@ -59,7 +59,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.rememberReducedMotion
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import ai.antigem.ui.ide.IdeScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -313,16 +312,28 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = remember(context) { RuntimeEnvironments.current(context).isInstalled })
             val remoteMode by remember { appAuthPrefs.observeRemoteMode() }
                 .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+            val currentRuntimeId = RuntimeEnvironments.current(context).id
+            var previousRuntimeId by remember { mutableStateOf(currentRuntimeId) }
+            var previouslyInstalled by remember { mutableStateOf(isInstalledState) }
+            LaunchedEffect(currentRuntimeId, isInstalledState, remoteMode) {
+                if (!remoteMode && !previouslyInstalled && isInstalledState && previousRuntimeId == currentRuntimeId) {
+                    ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
+                }
+                previousRuntimeId = currentRuntimeId
+                previouslyInstalled = isInstalledState
+            }
 
-            var resumeInstaller by rememberSaveable { mutableStateOf(false) }
-            val runtimeInstallerState = rememberSaveableStateHolder()
+            var openRuntimeSettings by rememberSaveable { mutableStateOf(false) }
             val appNavigator = remember {
                 object : ai.antigem.navigation.AppNavigator {
                     override fun navigateTo(route: AppRoute) = navigateToRoute(route)
                     override fun navigateBack(): Boolean = goBack()
                     override fun openRuntimeSetup() {
                         if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
-                            !RuntimeEnvironments.current(context).isInstalled) resumeInstaller = true
+                            !RuntimeEnvironments.current(context).isInstalled) {
+                            openRuntimeSettings = true
+                            navigateToRoute(AppRoute.Chat)
+                        }
                     }
                 }
             }
@@ -330,9 +341,26 @@ class MainActivity : ComponentActivity() {
             val canSetUpLocalRuntime = !remoteMode &&
                 !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             val installRuntime = if (!isInstalledState && canSetUpLocalRuntime) appNavigator::openRuntimeSetup else null
+            var runtimeIntroCompleted by rememberSaveable {
+                mutableStateOf(permissionOnboarding.getBoolean("runtime_setup_intro_completed", false))
+            }
+            fun finishRuntimeIntro() {
+                permissionOnboarding.edit().putBoolean("runtime_setup_intro_completed", true).apply()
+                runtimeIntroCompleted = true
+            }
+            LaunchedEffect(isInstalledState, canSetUpLocalRuntime) {
+                if (!runtimeIntroCompleted && (isInstalledState || !canSetUpLocalRuntime)) finishRuntimeIntro()
+            }
 
+            val showRuntimeIntro = !runtimeIntroCompleted && canSetUpLocalRuntime && !isInstalledState &&
+                !RuntimeEnvironments.current(context).isInstalled
+            var deferPermissionIntro by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(isInstalledState, canSetUpLocalRuntime) {
+                if (isInstalledState || !canSetUpLocalRuntime) deferPermissionIntro = false
+            }
+            val showPermissionsNow = showPermissionsDialog && !showRuntimeIntro && !deferPermissionIntro
             // The route fade reveals this canvas. Use the destination's existing palette, not the app background.
-            val workspaceSurface = if (showPermissionsDialog) null else when (currentViewMode) {
+            val workspaceSurface = if (showPermissionsNow) null else when (currentViewMode) {
                 AppViewMode.IDE -> ThemeManager.colorsOf(ThemeManager.themeFor(true)).editorBg
                 AppViewMode.TERMINAL -> ThemeManager.colorsOf(ThemeManager.themeFor(displayedDarkTheme)).terminalBg
                 else -> null
@@ -349,7 +377,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = workspaceSurface ?: MaterialTheme.colorScheme.background
                     ) {
-                        if (showPermissionsDialog) {
+                        if (showPermissionsNow) {
                             ai.antigem.ui.components.AppPermissionsDialog(
                                 onDismissOrCompleted = {
                                     permissionOnboarding.edit().putBoolean("permission_onboarding_completed", true).apply()
@@ -357,27 +385,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         } else {
-                            // Readiness may become true before the installer has shown its final step.
-                            if (resumeInstaller && canSetUpLocalRuntime) {
-                                val setupKey = remember(context) { RuntimeEnvironments.current(context).id }
-                                val checkingLinux = remember { mutableStateOf(false) }
-                                ai.antigem.ui.designsystem.DsFullScreenDialog(
-                                    onDismissRequest = { if (!checkingLinux.value) resumeInstaller = false },
-                                    dismissOnBackPress = !checkingLinux.value,
-                                ) {
-                                    runtimeInstallerState.SaveableStateProvider(setupKey) {
-                                        ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
-                                            authPreferences = appAuthPrefs,
-                                            onSkip = { resumeInstaller = false },
-                                            checkingLinuxState = checkingLinux,
-                                            onComplete = {
-                                                runtimeInstallerState.removeState(setupKey)
-                                                resumeInstaller = false
-                                                ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
-                                            }
-                                        )
-                                    }
-                                }
+                            if (showRuntimeIntro) {
+                                ai.antigem.ui.designsystem.DsConfirmDialog(
+                                    title = androidx.compose.ui.res.stringResource(R.string.agent_management_first_runtime),
+                                    message = androidx.compose.ui.res.stringResource(R.string.agent_management_install_first),
+                                    confirmLabel = androidx.compose.ui.res.stringResource(R.string.agclio_chat_connection_runtime_install),
+                                    dismissLabel = androidx.compose.ui.res.stringResource(R.string.agent_question_panel_skip),
+                                    onConfirm = { deferPermissionIntro = true; finishRuntimeIntro(); appNavigator.openRuntimeSetup() },
+                                    onDismiss = ::finishRuntimeIntro,
+                                )
                             }
                             var skipNextRouteFade by remember { mutableStateOf(false) }
                             val backProgress = rememberAppPredictiveBackProgress(
@@ -466,6 +482,8 @@ class MainActivity : ComponentActivity() {
                                                 CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
                                                     ChatScreen(
                                                         viewModel = chatViewModel,
+                                                        openRuntimeSettings = openRuntimeSettings,
+                                                        onRuntimeSettingsOpened = { openRuntimeSettings = false },
                                                         isVisible = isChatVisible,
                                                         isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
                                                         onNavigateToIde = {

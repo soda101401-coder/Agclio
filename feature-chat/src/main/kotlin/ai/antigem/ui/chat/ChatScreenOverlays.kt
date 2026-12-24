@@ -106,6 +106,7 @@ internal fun ChatSettingsOverlay(
             paseo = settingsDeps.paseo,
             agyStatus = statuses.agyHubEntry?.takeIf { it.agent in statuses.enabledAgents },
             enabledAgents = statuses.enabledAgents,
+            hasChosenAgents = statuses.hasChosenAgents,
             isApplyingAgents = statuses.isApplyingAgents,
             onApplyAgents = { viewModel.applyAgents(it) },
             initialSection = active.section,

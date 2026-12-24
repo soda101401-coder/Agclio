@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_management_open">Manage agents</string>
+    <string name="agent_management_install_first">Install a Linux environment before enabling local agents. Remote connections are managed separately.</string>
+    <string name="agent_management_disabled_detail">Enable this agent in the Agents list to open its settings.</string>
+    <string name="agent_management_choose_first">Enable the agents you want to use in Settings.</string>
+    <string name="agent_management_first_runtime">Install a local environment first</string>
+    <string name="agent_management_local_runtime">Local environment</string>
+    <string name="agent_management_runtime_details">Environment details</string>
+    <string name="agent_management_state_unknown">State not confirmed</string>
+</resources>

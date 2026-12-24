@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_management_open">管理 Agent</string>
+    <string name="agent_management_install_first">先安装 Linux 环境，再启用本机 Agent。远程连接可独立配置。</string>
+    <string name="agent_management_disabled_detail">请先在 Agent 列表启用，再进入其设置。</string>
+    <string name="agent_management_choose_first">请在设置中启用需要使用的 Agent。</string>
+    <string name="agent_management_first_runtime">请先安装本机环境</string>
+    <string name="agent_management_local_runtime">本机环境</string>
+    <string name="agent_management_runtime_details">环境详情</string>
+    <string name="agent_management_state_unknown">状态尚未确认</string>
+</resources>

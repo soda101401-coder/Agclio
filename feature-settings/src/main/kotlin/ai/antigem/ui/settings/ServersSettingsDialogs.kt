@@ -259,33 +259,3 @@ internal fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         }
     }
 }
-
-@Composable
-internal fun ServersRuntimeGuideDialog(onDismiss: () -> Unit) {
-    FeatureGuideDialog(title = stringResource(R.string.agclio_ui_runtime_guide), onDismiss = onDismiss) {
-        FeatureGuideSection(
-            stringResource(R.string.linux_guide_mode_title),
-            stringResource(R.string.linux_guide_independent),
-            stringResource(R.string.linux_guide_remote),
-            stringResource(R.string.linux_guide_tunnel)
-        )
-        FeatureGuideSection(
-            stringResource(R.string.linux_guide_get_started),
-            stringResource(R.string.linux_guide_install),
-            stringResource(R.string.linux_guide_select),
-            stringResource(R.string.linux_guide_components),
-            stringResource(R.string.linux_guide_guest_cli)
-        )
-        FeatureGuideSection(
-            stringResource(R.string.linux_settings_host_tasks),
-            stringResource(R.string.runtime_host_boundary),
-            stringResource(R.string.linux_guide_services)
-        )
-        FeatureGuideSection(
-            stringResource(R.string.linux_guide_proxy_title),
-            stringResource(R.string.linux_guide_proxy),
-            stringResource(R.string.linux_guide_headers),
-            stringResource(R.string.linux_guide_forward)
-        )
-    }
-}

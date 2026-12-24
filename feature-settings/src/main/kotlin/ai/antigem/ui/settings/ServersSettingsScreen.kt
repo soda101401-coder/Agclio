@@ -86,7 +86,6 @@ internal fun ServersSubScreen(
     var tunnel by remember { mutableStateOf(AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel) }
     val savedEnvironment by authPrefs.observeEnvironmentType().collectAsStateWithLifecycle(initialValue = authPrefs.getEnvironmentTypeSync())
     var phoneLinux by remember { mutableStateOf(RuntimeEnvironments.independentDistro(authPrefs.getEnvironmentTypeSync())) }
-    var showGuide by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
     var bridgeText by remember { mutableStateOf(currentBridgeUrl.ifBlank { AuthPreferences.DEFAULT_BRIDGE_HTTP_URL }) }
 
@@ -353,20 +352,9 @@ internal fun ServersSubScreen(
     val installedDistros = remember(context, linuxStates) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
     }
-    val linuxModeLabel = stringResource(R.string.linux_independent_no_root)
-    val displayDistros = (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment), LinuxTerminalRuntime.DEBIAN)).distinct()
     val executorRefreshTick by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
-    val runtimeModes = displayDistros.map { distro ->
-        val isInstalled = distro in installedDistros
-        val status = stringResource(if (isInstalled) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
-        val execTag = if (isInstalled) {
-            val pref = remember(context, distro, executorRefreshTick) {
-                LinuxEnvironmentManager.executorPreference(context, distro)
-            }
-            linuxExecutorShortLabel(pref)
-        } else linuxModeLabel
-        Triple(RuntimeEnvironments.independentSelection(distro), distro.title, "$status · $execTag")
-    } + listOf(
+    val runtimeModes = listOf(
+        Triple("local", stringResource(R.string.agent_management_local_runtime), stringResource(R.string.linux_independent_no_root)),
         Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
         Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
     )
@@ -404,32 +392,23 @@ internal fun ServersSubScreen(
             Column(Modifier.selectableGroup()) {
                 DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
                 val (target, title, subtitle) = runtimeModes[index]
-                val checked = target == runtime
+                val checked = if (target == "local") !remote else target == runtime
                 DsSettingsRow(
                     title = title,
                     subtitle = if (checked && runtime != activeRuntime) stringResource(R.string.agclio_server_form_runtime_pending, subtitle) else subtitle,
                     modifier = Modifier.selectable(
                         selected = checked,
-                        enabled = !applying &&
-                            (RuntimeEnvironments.independentDistro(target)?.let {
-                                RuntimeEnvironments.independentLinux(context, it).supportsStdio
-                            } ?: true),
+                        enabled = !applying,
                         role = Role.RadioButton,
                         onClick = {
                             when (target) {
                                 "server" -> selectMode(true, false)
                                 "tunnel" -> selectMode(true, true)
-                                else -> RuntimeEnvironments.independentDistro(target)?.let {
-                                    selectPhone()
-                                    phoneLinux = it
-                                }
+                                else -> selectPhone()
                             }
                         }
                     ),
-                    icon = if (target != "server" && target != "tunnel") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
-                    leading = RuntimeEnvironments.independentDistro(target)?.let { distro ->
-                        @Composable { LinuxDistroBrandLogo(distro.name) }
-                    },
+                    icon = if (target == "local") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) }
                 )
             }
@@ -444,7 +423,9 @@ internal fun ServersSubScreen(
                     busy = applying
                 )
             }
-            IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal)
+            IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal,
+                selectedDistro = activeLocalDistro, selectionEnabled = !applying,
+                onSelect = { distro -> selectPhone(); phoneLinux = distro })
         }
         val devDebug = AppBuildConfig.isDebug
         val hasAllFilesRow = !remote
@@ -485,7 +466,6 @@ internal fun ServersSubScreen(
                     else -> null
                 }
                 val rowTitle = when {
-                    page == RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
                     page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
                     page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
                     page == RuntimePage.FORWARDS -> stringResource(R.string.forward_title)
@@ -528,13 +508,6 @@ internal fun ServersSubScreen(
             }
             }
         }
-        if (devDebug) {
-            FeatureGuideRow(
-                title = stringResource(R.string.agclio_ui_runtime_guide),
-                subtitle = stringResource(R.string.linux_guide_runtime_subtitle),
-                onClick = { showGuide = true }
-            )
-        }
         saveFeedback?.let {
             DsHintBanner(
                 text = it,
@@ -558,7 +531,7 @@ internal fun ServersSubScreen(
                     val bridge = if (remote) AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                         else AuthPreferences.DEFAULT_BRIDGE_HTTP_URL
                     val problem = when {
-                        !remote && phoneLinux?.let { it !in installedDistros } == true ->
+                        !remote && (phoneLinux ?: LinuxTerminalRuntime.DEBIAN) !in installedDistros ->
                             resources.getString(R.string.agclio_server_form_missing_environment)
                         bridge == null -> resources.getString(R.string.agclio_server_form_invalid_bridge)
                         hub == null -> resources.getString(R.string.agclio_server_form_invalid_hub)
@@ -593,8 +566,8 @@ internal fun ServersSubScreen(
                     coroutineScope.launch {
                         try {
                             val switchingLocalRuntime = !AuthPreferences.currentRemoteMode && runtime != activeRuntime
-                            if (!remote && runtime != activeRuntime && phoneLinux != null) {
-                                val distro = checkNotNull(phoneLinux)
+                            if (!remote && runtime != activeRuntime) {
+                                val distro = phoneLinux ?: LinuxTerminalRuntime.DEBIAN
                                 val target = RuntimeEnvironments.independentLinux(context, distro)
                                 when (val health = target.health()) {
                                     RuntimeEnvironmentHealth.Available -> Unit
@@ -658,11 +631,7 @@ internal fun ServersSubScreen(
     }
 
     runtimePage?.let { page ->
-        if (page == RuntimePage.LINUX) {
-            SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
-                IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
-            }
-        } else if (page == RuntimePage.HOST_TASKS) {
+        if (page == RuntimePage.HOST_TASKS) {
             SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = { runtimePage = null }) {
                 RuntimeHostSettings(cardBg)
             }
@@ -705,7 +674,7 @@ internal fun ServersSubScreen(
             onBack = { runtimePage = null }
         ) {
             when (page) {
-                RuntimePage.LINUX, RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
+                RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
                     if (!remote) {
                         Unit // Local Rust host has its own read-only configuration page above.
@@ -834,7 +803,4 @@ internal fun ServersSubScreen(
     }
     if (showServerLog) ServerLogDialog(context) { showServerLog = false }
 
-    if (showGuide) {
-        ServersRuntimeGuideDialog(onDismiss = { showGuide = false })
-    }
 }

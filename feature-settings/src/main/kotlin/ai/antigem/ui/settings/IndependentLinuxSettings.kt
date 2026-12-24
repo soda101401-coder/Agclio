@@ -1,6 +1,11 @@
 package ai.antigem.ui.settings
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -74,7 +79,10 @@ private enum class LinuxDetailPage { OVERVIEW, NETWORK, BACKUP, MAINTENANCE }
 @Composable
 internal fun IndependentLinuxSettings(
     cardBg: Color,
-    onOpenTerminal: () -> Unit
+    onOpenTerminal: () -> Unit,
+    selectedDistro: LinuxTerminalRuntime?,
+    selectionEnabled: Boolean,
+    onSelect: (LinuxTerminalRuntime) -> Unit,
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
@@ -84,7 +92,7 @@ internal fun IndependentLinuxSettings(
     val installed = remember(context, states, detail) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installedImage(context, it) != null }
     }
-    val available = LinuxTerminalRuntime.entries.filterNot { it in installed }
+    val available = runtimeCatalogChoices(currentDistro ?: LinuxTerminalRuntime.DEBIAN).filterNot { it in installed }
     val canInstall = LinuxEnvironmentManager.canInstall()
     val installedLabel = stringResource(R.string.linux_catalog_installed)
     val currentLabel = stringResource(R.string.linux_catalog_current)
@@ -96,12 +104,25 @@ internal fun IndependentLinuxSettings(
             DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
                 val distro = installed[index]
                 val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
-                val baseLabel = if (distro == currentDistro) "$currentLabel · $execLabel" else execLabel
+                val baseLabel = when {
+                    distro == currentDistro -> "$currentLabel · $execLabel"
+                    distro == selectedDistro -> stringResource(R.string.agclio_server_form_runtime_pending, execLabel)
+                    else -> execLabel
+                }
                 DsSettingsRow(
                     title = distro.title,
                     subtitle = linuxInstallLabel(states[distro], baseLabel),
                     leading = { LinuxDistroBrandLogo(distro.name) },
-                    onClick = { detail = distro }
+                    modifier = Modifier.selectable(selected = distro == selectedDistro,
+                        enabled = selectionEnabled && RuntimeEnvironments.independentLinux(context, distro).supportsStdio,
+                        role = Role.RadioButton, onClick = { onSelect(distro) }),
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (distro == selectedDistro) Icon(DsRoundedIcons.Check, null)
+                            DsIconButton(icon = DsRoundedIcons.Settings, label = stringResource(R.string.agent_management_runtime_details),
+                                onClick = { detail = distro })
+                        }
+                    }
                 )
             }
         }
@@ -466,7 +487,6 @@ private fun IndependentLinuxDetail(
     var savingExecutor by remember(selected) { mutableStateOf(false) }
     val canInstall = LinuxEnvironmentManager.canInstall()
     var page by remember(selected) { mutableStateOf(LinuxDetailPage.OVERVIEW) }
-    var showGuide by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -668,9 +688,6 @@ private fun IndependentLinuxDetail(
                     enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
                     onOpenFiles = onOpenFiles, onOpenNetwork = { page = LinuxDetailPage.NETWORK })
             }
-            FeatureGuideRow(title = stringResource(R.string.linux_guide_title),
-                subtitle = stringResource(R.string.linux_guide_subtitle), onClick = { showGuide = true })
-            if (showGuide) LinuxEnvironmentGuide(onDismiss = { showGuide = false })
         }
         if (activePage == LinuxDetailPage.NETWORK) {
             IndependentLinuxNetworkSettings(cardBg, selected)
@@ -727,29 +744,9 @@ private fun IndependentLinuxDetail(
     }
 }
 
-@Composable
-private fun LinuxEnvironmentGuide(onDismiss: () -> Unit) {
-    FeatureGuideDialog(title = stringResource(R.string.linux_guide_title), onDismiss = onDismiss) {
-        FeatureGuideSection(stringResource(R.string.linux_guide_get_started),
-            stringResource(R.string.linux_independent_detail),
-            stringResource(R.string.linux_guide_install),
-            stringResource(R.string.linux_guide_select))
-        FeatureGuideSection(stringResource(R.string.linux_settings_system),
-            stringResource(R.string.linux_guide_packages),
-            stringResource(R.string.linux_system_package_boundary),
-            stringResource(R.string.linux_system_observation_boundary),
-            stringResource(R.string.linux_system_storage_boundary),
-            stringResource(R.string.linux_system_paths_boundary))
-        FeatureGuideSection(stringResource(R.string.linux_dns_title),
-            stringResource(R.string.linux_guide_dns),
-            stringResource(R.string.linux_dns_change_hint),
-            stringResource(R.string.linux_dns_probe_boundary))
-        FeatureGuideSection(stringResource(R.string.linux_settings_maintenance),
-            stringResource(R.string.linux_guide_maintenance),
-            stringResource(R.string.linux_backup_scope),
-            stringResource(R.string.linux_backup_warning))
-        FeatureGuideSection(stringResource(R.string.linux_settings_diagnostics),
-            stringResource(R.string.linux_guide_diagnostics),
-            stringResource(R.string.linux_tool_probe_boundary))
-    }
+/** One stable inventory order for both installed and downloadable environments. */
+internal fun runtimeCatalogChoices(preferred: LinuxTerminalRuntime): List<LinuxTerminalRuntime> {
+    val standard = listOf(LinuxTerminalRuntime.DEBIAN, LinuxTerminalRuntime.UBUNTU)
+    val others = LinuxTerminalRuntime.entries.filterNot { it in standard }
+    return if (preferred in standard) standard + others else listOf(preferred) + standard + (others - preferred)
 }

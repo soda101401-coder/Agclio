@@ -72,7 +72,7 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 }
 
 @Composable
-fun PaseoSettingsScreen(backend: PaseoV2Controller) {
+fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
     val saved by backend.connectionConfig.collectAsStateWithLifecycle()
     val diagnostic by backend.diagnostic.collectAsStateWithLifecycle()
     val connectionTest by backend.connectionTest.collectAsStateWithLifecycle()
@@ -152,13 +152,8 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
                         size = ai.antigem.ui.components.BrandLogoSizes.Settings
                     )
                 },
-                onClick = { backend.setEnabled(!saved.enabled) },
-                trailing = {
-                    DsSwitch(
-                        checked = saved.enabled,
-                        onCheckedChange = backend::setEnabled,
-                    )
-                }
+                onClick = if (!saved.enabled) onOpenAgents else null,
+                showChevron = !saved.enabled
             )
         }
         if (!saved.enabled) {

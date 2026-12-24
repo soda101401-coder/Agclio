@@ -35,7 +35,7 @@ fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
 
 /** 统一导航动作契约，由主宿主（MainActivity）通过 LocalAppNavigator 提供。 */
 interface AppNavigator {
-    /** Resume the existing local installer above the caller without changing its route. */
+    /** Open the existing Runtime settings; never introduce a separate installer route. */
     fun openRuntimeSetup() = Unit
     fun navigateTo(route: AppRoute)
     fun navigateBack(): Boolean = false

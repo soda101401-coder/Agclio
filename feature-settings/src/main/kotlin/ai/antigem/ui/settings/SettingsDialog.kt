@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.local.sharedBridgeScope
+
 import ai.antigem.ui.designsystem.SettingsRowItem
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -181,6 +183,7 @@ fun SettingsDialog(
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry? = null,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
+    hasChosenAgents: Boolean = true,
     isApplyingAgents: Boolean = false,
     onApplyAgents: (Set<ai.antigem.domain.model.AgentKind>) -> Unit = {},
     /** Opens on this page; also switches to it while the dialog is open. */
@@ -260,7 +263,14 @@ fun SettingsDialog(
 
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
-    var selectedAgents by remember(enabledAgents) { mutableStateOf(enabledAgents) }
+    val activationContext = androidx.compose.ui.platform.LocalContext.current
+    val activationRuntime by remember(activationContext) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(activationContext) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(activationContext))
+    val localRuntimeReady = activationRuntime.isInstalled && activationRuntime.supportsStdio
+    val agentRuntimeReady = localRuntimeReady || ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val dshRemote = ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(activationContext)
+    fun providerReady(kind: ai.antigem.domain.model.AgentKind): Boolean = hasChosenAgents &&
+        kind in enabledAgents && (agentRuntimeReady || kind == ai.antigem.domain.model.AgentKind.DSH && dshRemote)
 
     // The existing parent contract determines the destinations; only committed Back changes it.
     // Server settings own a pending-changes confirmation before leaving.
@@ -365,13 +375,23 @@ fun SettingsDialog(
                             authPrefs = authPreferences,
                             cardBg = cardBg,
                             scrollState = mainMenuScrollState,
-                            enabledAgents = enabledAgents,
+                            enabledAgents = enabledAgents.filter(::providerReady).toSet(),
                             paseo = paseo,
                             onNavigate = { currentSection = it }
                         )
 
                         SettingsSection.PASEO -> if (paseo != null) {
-                            PaseoSettingsScreen(paseo)
+                            val config by paseo.connectionConfig.collectAsState()
+                            val observedScope by paseo.observedConfigScope.collectAsState()
+                            val host = ai.antigem.data.preferences.AuthPreferences.hostOf(config.endpoint)
+                            val external = observedScope == ai.antigem.data.local.RustPublicServices.sharedBridgeScope() &&
+                                config.mode.name == "MANUAL" && host.isNotBlank() &&
+                                !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
+                            if (agentRuntimeReady || external) PaseoSettingsScreen(paseo, onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) })
+                            else ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = { openShortcut(section, SettingsSection.SERVERS) }
+                            )
                         } else {
                             SettingsPageBody {
                                 DsHintBanner(
@@ -473,15 +493,21 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.AGY_CLI_SETTINGS -> AgyNativeConfigScreen(
-                            kind = ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
-                            showAcpControls = usesNativeAgySettings(),
-                            targetRuntimeId = agyConfigRuntimeId,
-                        )
-
-                        SettingsSection.AGY_HOOKS_RULES -> AgyNativeExtensionsScreen(initialTab = 0)
-
-                        SettingsSection.AGY_AGENTS -> AgyNativeExtensionsScreen(initialTab = 2)
+                        SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES, SettingsSection.AGY_AGENTS ->
+                            if (providerReady(ai.antigem.domain.model.AgentKind.AGY)) {
+                                when (section) {
+                                    SettingsSection.AGY_CLI_SETTINGS -> AgyNativeConfigScreen(
+                                        kind = ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
+                                        showAcpControls = usesNativeAgySettings(),
+                                        targetRuntimeId = agyConfigRuntimeId,
+                                    )
+                                    SettingsSection.AGY_HOOKS_RULES -> AgyNativeExtensionsScreen(initialTab = 0)
+                                    else -> AgyNativeExtensionsScreen(initialTab = 2)
+                                }
+                            } else ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
 
                         SettingsSection.TERMINAL -> TerminalSettingsScreen(
                             authPrefs = authPreferences,
@@ -518,15 +544,16 @@ fun SettingsDialog(
 
                         SettingsSection.AGENTS -> ai.antigem.ui.agents.AgentsSettingsPage(
                             enabled = enabledAgents,
-                            selected = selectedAgents,
-                            onSelectionChange = { selectedAgents = it },
+                            hasChosenAgents = hasChosenAgents,
+                            runtimeReady = agentRuntimeReady,
+                            dshRemote = dshRemote,
                             isApplying = isApplyingAgents,
                             onApply = onApplyAgents,
                             onNavigate = { openShortcut(section, it) },
                             paseo = paseo
                         )
 
-                        SettingsSection.UNIFIED_PROVIDERS -> ai.antigem.ui.unified.UnifiedProviderSettingsScreen(
+                        SettingsSection.UNIFIED_PROVIDERS -> if (agentRuntimeReady) ai.antigem.ui.unified.UnifiedProviderSettingsScreen(
                             onOpenLegacyProviderPage = { provider ->
                                 val target = when (provider) {
                                     ai.antigem.data.session.ProviderId.CLAUDE -> SettingsSection.CLAUDE
@@ -633,6 +660,9 @@ fun SettingsDialog(
                                     ai.antigem.ui.unified.UnifiedActionCategory.WEB_CONSOLE -> openShortcut(section, SettingsSection.WEB_PREVIEW)
                                 }
                             },
+                        ) else ai.antigem.ui.agents.AgentManagementLink(
+                            onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                            onOpenRuntime = { openShortcut(section, SettingsSection.SERVERS) }
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(
@@ -654,54 +684,43 @@ fun SettingsDialog(
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()
 
-                        SettingsSection.ANTIGRAVITY -> if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+                        SettingsSection.ANTIGRAVITY -> if (providerReady(ai.antigem.domain.model.AgentKind.AGY)) {
                             AntigravitySettingsMenu(
                                 securityManager = securityManager,
                                 mcpManager = mcpManager,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-                                        ai.antigem.ui.agents.AgentHubControlCard(
-                                            agent = ai.antigem.domain.model.AgentKind.AGY,
-                                            enabled = enabledAgents,
-                                            isApplying = isApplyingAgents,
-                                            onApply = onApplyAgents
-                                        )
+                                        ai.antigem.ui.agents.AgentTransportCard(ai.antigem.domain.model.AgentKind.AGY)
                                     }
                                 },
                                 onNavigate = { currentSection = it }
                             )
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.AGY,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.AGY_CLI -> AgyCliSettingsRoute(
+                        SettingsSection.AGY_CLI -> if (providerReady(ai.antigem.domain.model.AgentKind.AGY)) AgyCliSettingsRoute(
                             useAcp = agySettingsUseAcp,
                             agyAuthInfo = agyAuthInfo,
                             onCancelSignIn = onCancelAgyLogin,
                             onSignOut = onLogoutAgyHub,
                             agyStatus = agyStatus
+                        ) else ai.antigem.ui.agents.AgentManagementLink(
+                            onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                            onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
                         )
 
-                        SettingsSection.CLAUDE -> if (ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents && claude != null) {
+                        SettingsSection.CLAUDE -> if (providerReady(ai.antigem.domain.model.AgentKind.CLAUDE) && claude != null) {
                             ai.antigem.ui.claude.ClaudeSettingsGroup(
                                 deps = claude,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-                                        ai.antigem.ui.agents.AgentHubControlCard(
-                                            agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-                                            enabled = enabledAgents,
-                                            isApplying = isApplyingAgents,
-                                            onApply = onApplyAgents
-                                        )
+                                        ai.antigem.ui.agents.AgentTransportCard(ai.antigem.domain.model.AgentKind.CLAUDE)
                                     }
                                 }
                             ) { page ->
@@ -709,28 +728,19 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.OPENCODE -> if (ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents && openCode != null) {
+                        SettingsSection.OPENCODE -> if (providerReady(ai.antigem.domain.model.AgentKind.OPENCODE) && openCode != null) {
                             ai.antigem.ui.opencode.OpenCodeSettingsGroup(
                                 backend = openCode,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-                                        ai.antigem.ui.agents.AgentHubControlCard(
-                                            agent = ai.antigem.domain.model.AgentKind.OPENCODE,
-                                            enabled = enabledAgents,
-                                            isApplying = isApplyingAgents,
-                                            onApply = onApplyAgents
-                                        )
+                                        ai.antigem.ui.agents.AgentTransportCard(ai.antigem.domain.model.AgentKind.OPENCODE)
                                     }
                                 }
                             ) { page ->
@@ -738,28 +748,19 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.OPENCODE_PAGE
                             }
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.OPENCODE,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.CODEX -> if (ai.antigem.domain.model.AgentKind.CODEX in enabledAgents && codex != null) {
+                        SettingsSection.CODEX -> if (providerReady(ai.antigem.domain.model.AgentKind.CODEX) && codex != null) {
                             ai.antigem.ui.codex.CodexSettingsGroup(
                                 backend = codex,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-                                        ai.antigem.ui.agents.AgentHubControlCard(
-                                            agent = ai.antigem.domain.model.AgentKind.CODEX,
-                                            enabled = enabledAgents,
-                                            isApplying = isApplyingAgents,
-                                            onApply = onApplyAgents
-                                        )
+                                        ai.antigem.ui.agents.AgentTransportCard(ai.antigem.domain.model.AgentKind.CODEX)
                                     }
                                 }
                             ) { page ->
@@ -768,70 +769,49 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.CODEX,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.CODEX_PAGE -> if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
+                        SettingsSection.CODEX_PAGE -> if (codex != null && providerReady(ai.antigem.domain.model.AgentKind.CODEX)) {
                             ai.antigem.ui.codex.CodexSettingsScreen(
                                 codex, codexPage, mcpThreadId = codexMcpThreadId,
                                 pluginEntry = codexPluginEntry,
                             )
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.CODEX,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.OPENCODE_PAGE -> if (openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
+                        SettingsSection.OPENCODE_PAGE -> if (openCode != null && providerReady(ai.antigem.domain.model.AgentKind.OPENCODE)) {
                             ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, mcpConversation = openCodeMcpConversation)
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.OPENCODE,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.CLAUDE_PAGE -> if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
+                        SettingsSection.CLAUDE_PAGE -> if (claude != null && providerReady(ai.antigem.domain.model.AgentKind.CLAUDE)) {
                             ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { navigateBackFrom(section) }
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.DSH -> if (ai.antigem.domain.model.AgentKind.DSH in enabledAgents && dsh != null) {
+                        SettingsSection.DSH -> if (providerReady(ai.antigem.domain.model.AgentKind.DSH) && dsh != null) {
                             ai.antigem.ui.dsh.DshSettingsGroup(
                                 backend = dsh,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-                                        ai.antigem.ui.agents.AgentHubControlCard(
-                                            agent = ai.antigem.domain.model.AgentKind.DSH,
-                                            enabled = enabledAgents,
-                                            isApplying = isApplyingAgents,
-                                            onApply = onApplyAgents
-                                        )
+                                        ai.antigem.ui.agents.AgentTransportCard(ai.antigem.domain.model.AgentKind.DSH)
                                     }
                                 }
                             ) { page ->
@@ -839,30 +819,22 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.DSH_PAGE
                             }
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.DSH,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady && !dshRemote) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
-                        SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> if (isDshPage && dsh != null) {
+                        SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> if (isDshPage && providerReady(ai.antigem.domain.model.AgentKind.DSH) && dsh != null) {
                             ai.antigem.ui.dsh.DshSettingsScreen(dsh, activeDshPage,
                                 onOpenServer = {
                                     if (isActive && currentSection == section) currentSection = SettingsSection.DSH_ACCOUNT_SERVER
                                 })
                         } else {
-                            SettingsPageBody(verticalSpacing = 0.dp) {
-                                ai.antigem.ui.agents.AgentHubControlCard(
-                                    agent = ai.antigem.domain.model.AgentKind.DSH,
-                                    enabled = enabledAgents,
-                                    isApplying = isApplyingAgents,
-                                    onApply = onApplyAgents
-                                )
-                            }
+                            ai.antigem.ui.agents.AgentManagementLink(
+                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
+                                onOpenRuntime = if (!agentRuntimeReady && !dshRemote) ({ openShortcut(section, SettingsSection.SERVERS) }) else null
+                            )
                         }
 
                         SettingsSection.GITHUB -> GitHubScreen(
@@ -888,7 +860,7 @@ fun SettingsDialog(
 
                         SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(
                             cardBg = cardBg,
-                            codex = codex.takeIf { ai.antigem.domain.model.AgentKind.CODEX in enabledAgents }
+                            codex = codex.takeIf { providerReady(ai.antigem.domain.model.AgentKind.CODEX) }
                         )
 
                         SettingsSection.TOKEN_STATS -> TokenStatsScreen(

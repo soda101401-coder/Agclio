@@ -48,7 +48,9 @@ fun ChatScreen(
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToFiles: (() -> Unit)? = null,
     isVisible: Boolean = true,
-    isTopBarVisible: Boolean = isVisible
+    isTopBarVisible: Boolean = isVisible,
+    openRuntimeSettings: Boolean = false,
+    onRuntimeSettingsOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -117,6 +119,12 @@ fun ChatScreen(
     val dialogs = rememberChatScreenDialogState(
         currentConv = currentConv, newChatAgent = newChatAgent, findConversation = viewModel::conversationFor,
     )
+    LaunchedEffect(openRuntimeSettings, isVisible) {
+        if (openRuntimeSettings && isVisible) {
+            dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SERVERS, returnToChat = true)
+            onRuntimeSettingsOpened()
+        }
+    }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
@@ -398,7 +406,7 @@ fun ChatScreen(
         swipeQuote = composerQuote.preview,
         currentConv = currentConv,
         canWakeLocalCli = !AuthPreferences.isRemoteEndpoint() && currentConv?.isCloud != true &&
-            statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) &&
+            (statuses.hasChosenAgents || currentConv?.acpProvider != null || mode.isPaseo) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) &&
             (!mode.isPaseo || (paseoConfig.enabled &&
                 paseoConfig.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)),
         draftAgent = newChatAgent,
@@ -432,7 +440,7 @@ fun ChatScreen(
         isOpenCodeChat = mode.isOpenCode,
         isCodexChat = mode.isCodex,
         isDshChat = mode.isDsh,
-        setupEntry = statuses.ownerSetup ?: statuses.engineStatus(mode)?.takeIf { it.requiresSetup },
+        setupEntry = statuses.ownerSetup ?: statuses.engineStatus(mode)?.takeIf { it.requiresSetup || it == statuses.agentChoiceEntry },
         dshConnected = statuses.dshConnected,
         dshRuntimeStatus = statuses.dshRuntimeStatus,
         dshAccountState = statuses.dshAccountState,
@@ -524,8 +532,6 @@ fun ChatScreen(
             onUpdateSwipeQuote = composerQuote.update,
         )
     }
-
-    val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
 
     val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
     val chatMaterialVisible = ai.antigem.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
@@ -755,7 +761,6 @@ fun ChatScreen(
                 usedProjects = usedProjects,
                 messageCheckpoints = messageCheckpoints,
                 composerWidthPx = composerWidthPx,
-                agentStepPending = agentStepPending,
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
             )

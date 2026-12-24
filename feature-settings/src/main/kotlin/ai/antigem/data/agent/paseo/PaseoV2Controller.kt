@@ -58,6 +58,8 @@ class PaseoV2Controller(
 
     private val configMutex=Mutex()
     private var observedScope:String?=null
+    private val _observedConfigScope=MutableStateFlow<String?>(null)
+    val observedConfigScope:StateFlow<String?> = _observedConfigScope.asStateFlow()
     private val _connectionConfig=MutableStateFlow(PaseoConnectionConfig.default().copy(selection=prefs.load().selection))
     private fun pinned()=AgclioV2ServicesClient.forPinnedSharedBridge().also { it.onWakeRequired=v2.onWakeRequired }
     private fun scopeNow()=RustPublicServices.sharedBridgeScope()
@@ -202,7 +204,16 @@ class PaseoV2Controller(
     fun setEnabled(enabled:Boolean){scope.launch {
         val stamp=scopeNow();val client=pinned()
         try {
-            configMutex.withLock {readAuthority(client,stamp);val cfg=client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled=enabled)).getOrThrow();check(scopeNow()==stamp);applyConfig(cfg,stamp)}
+            configMutex.withLock {
+                readAuthority(client,stamp)
+                val current=_connectionConfig.value
+                val runtime=RuntimeEnvironments.current(app)
+                val host=AuthPreferences.hostOf(current.endpoint)
+                val external=current.mode==PaseoConnectionMode.MANUAL&&host.isNotBlank()&&!AuthPreferences.isLoopbackHost(host)
+                check(!enabled||AuthPreferences.isRemoteEndpoint()||external||(runtime.isInstalled&&runtime.supportsStdio)){"Install and select a local environment first"}
+                val cfg=client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled=enabled)).getOrThrow()
+                check(scopeNow()==stamp);applyConfig(cfg,stamp)
+            }
             if(scopeNow()!=stamp)return@launch
             if(enabled)reconnectSelected()else{clearDirectory();client.paseoDisconnect().onSuccess{if(scopeNow()==stamp)applyStatus(it)};if(scopeNow()==stamp){_connected.value=false;_startupPhase.value=PaseoStartupPhase.IDLE}}
         }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){if(scopeNow()==stamp)_error.value=failure.message}
@@ -213,7 +224,7 @@ class PaseoV2Controller(
         val result=runCatching {configMutex.withLock {
             readAuthority(client,stamp);val before=_connectionConfig.value
             val sameEndpoint=before.endpoint==config.endpoint
-            val cfg=client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled=config.enabled,mode=config.mode.name,endpoint=config.endpoint,authMode=config.authMode.name,dataDirectory=config.dataDirectory.takeIf{sameEndpoint||it!=before.dataDirectory},password=config.password?.takeIf(String::isNotBlank),localCredential=config.localCredential?.takeIf(String::isNotBlank))).getOrThrow()
+            val cfg=client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(mode=config.mode.name,endpoint=config.endpoint,authMode=config.authMode.name,dataDirectory=config.dataDirectory.takeIf{sameEndpoint||it!=before.dataDirectory},password=config.password?.takeIf(String::isNotBlank),localCredential=config.localCredential?.takeIf(String::isNotBlank))).getOrThrow()
             check(scopeNow()==stamp);applyConfig(cfg,stamp)
         }}.onFailure{if(it is CancellationException)throw it;if(scopeNow()==stamp)_error.value=it.message}
         onResult(result)
@@ -437,7 +448,7 @@ class PaseoV2Controller(
         val old=_connectionConfig.value
         val next=old.copy(enabled=cfg.enabled,mode=PaseoConnectionMode.valueOf(cfg.mode.uppercase()),endpoint=cfg.endpoint,authMode=PaseoAuthMode.valueOf(cfg.authMode.uppercase()),dataDirectory=cfg.dataDirectory,password=null,localCredential=null)
         if(observedScope!=stamp||next!=old){clearDirectory();_connected.value=false}
-        observedScope=stamp;_connectionConfig.value=next
+        observedScope=stamp;_connectionConfig.value=next;_observedConfigScope.value=stamp
     }
 
     private fun applyStatus(st: PaseoV2Status) {
