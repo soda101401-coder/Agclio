@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.CustomSlashCommands
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -183,6 +184,38 @@ private fun ChatViewModel.submitPreparedMessage(
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+    }
+    // Pace only the first custom shortcut lookup. Existing app/native task
+    // routes do not use the Kotlin catalogue and must not depend on its readiness.
+    val needsShortcutCatalog = !origin.paseo && PromptExpansion.needsCatalog(content) && run {
+        val leading = content.trimStart().takeWhile { !it.isWhitespace() }
+        val nativeShortcut = leading.startsWith("/") && when (origin.agent) {
+            AgentKind.CODEX -> leading.equals("/compact", ignoreCase = true) ||
+                codexBackend.slashCommands.value.any { leading.equals(it.command, ignoreCase = true) }
+            AgentKind.DSH -> dshBackend.slashCommands.value.any { leading.equals(it.command, ignoreCase = true) }
+            AgentKind.AGY -> leading.equals("/btw", ignoreCase = true) || leading.equals("/side", ignoreCase = true)
+            else -> false
+        }
+        !nativeShortcut
+    }
+    if (needsShortcutCatalog) {
+        checkSendOrigin(origin)?.let { result -> return result.also { onOutcome?.invoke(it) } }
+        viewModelScope.launch {
+            val result = CustomSlashCommands.syncFromRust()
+            val rejection = checkSendOrigin(origin)
+            if (rejection != null) {
+                onOutcome?.invoke(rejection)
+            } else if (result.isFailure) {
+                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_expand))
+                onOutcome?.invoke(SendMessageResult.REJECTED)
+            } else if (CustomSlashCommands.catalog == null) {
+                onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
+            } else {
+                submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
+                    allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools)
+            }
+        }
+        return SendMessageResult.QUEUED_FOR_CONNECTION
     }
     val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) || backendRegistry.rustBackend(ProviderId.ACP) != null)
     if (acpId != null && allowAcpConnectionWait && !isRustAcpSession) {

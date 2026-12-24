@@ -9,16 +9,18 @@ import ai.antigem.data.remote.SlashCommandItem
 object AgyPromptExpansion {
     private val leading = Regex("^/([A-Za-z0-9][A-Za-z0-9_-]{0,47})(?=\\s|$)")
 
-    private fun custom(text: String, commands: List<SlashCommandItem>): CustomSlashCommand? {
+    private fun custom(text: String, commands: List<SlashCommandItem>, findCommand: (String) -> CustomSlashCommand?): CustomSlashCommand? {
         val trimmed = text.trimStart()
         val first = trimmed.takeWhile { !it.isWhitespace() }
         if (commands.any { it.command.equals(first, ignoreCase = true) }) return null
-        return leading.find(trimmed)?.groupValues?.get(1)?.let(CustomSlashCommands::find)
+        return leading.find(trimmed)?.groupValues?.get(1)?.let(findCommand)
     }
 
     fun expand(text: String, commands: List<SlashCommandItem>,
-        plugins: List<AgyNativePlugin>? = null): String {
-        val command = custom(text, commands)
+        plugins: List<AgyNativePlugin>? = null,
+        findCommand: (String) -> CustomSlashCommand? = CustomSlashCommands::find,
+    ): String {
+        val command = custom(text, commands, findCommand)
         if (command != null && command.skill.isNotBlank()) {
             val target = command.skill.trim().removePrefix("/")
             val plugin = command.pluginId.trim()
@@ -44,7 +46,7 @@ object AgyPromptExpansion {
             // Keep the native slash at the very start; a synthetic wrapper would prevent execution.
             return listOf(selected.command, body).filter { it.isNotBlank() }.joinToString(" ")
         }
-        return PromptExpansion.expand(text, commands.map { it.command }) { shortcut ->
+        return PromptExpansion.expand(text, commands.map { it.command }, findCommand = findCommand) { shortcut ->
             require(shortcut.pluginId.isBlank() && shortcut.skill.isBlank()) {
                 "提示词 /" + shortcut.name + " 绑定了 AGY 插件或 Skill，请从消息开头使用并绑定真实的 Skill。插件本身没有通用调用命令。"
             }

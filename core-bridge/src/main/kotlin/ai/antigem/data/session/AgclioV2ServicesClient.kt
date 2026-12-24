@@ -298,10 +298,10 @@ class AgclioV2ServicesClient(
         extraHeaders = extraHeaders,
     )
 
-    private suspend fun postSlashMutation(
+    internal suspend fun postSlashMutation(
         payload: JsonObject,
         profile: String,
-        extraHeaders: Map<String, String>,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): Result<SlashCommandsResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()

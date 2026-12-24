@@ -101,4 +101,6 @@
     <string name="slash_agents_codex_description">View native agents and their activity</string>
     <string name="slash_action_open">Open</string>
     <string name="slash_action_run">Run</string>
+    <string name="custom_slash_commands_screen_sync_failed">The slash command catalog could not be loaded or saved.</string>
+    <string name="custom_slash_commands_screen_loading">Loading slash commands…</string>
 </resources>

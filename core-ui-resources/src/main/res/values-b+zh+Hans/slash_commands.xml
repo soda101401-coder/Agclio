@@ -101,4 +101,6 @@
     <string name="slash_agents_codex_description">查看原生 Agent 及执行活动</string>
     <string name="slash_action_open">打开</string>
     <string name="slash_action_run">执行</string>
+    <string name="custom_slash_commands_screen_sync_failed">无法读取或保存斜杠命令，请重试。</string>
+    <string name="custom_slash_commands_screen_loading">正在加载斜杠命令…</string>
 </resources>

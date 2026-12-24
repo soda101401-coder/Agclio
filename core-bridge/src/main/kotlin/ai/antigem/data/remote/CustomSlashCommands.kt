@@ -1,11 +1,30 @@
 package ai.antigem.data.remote
 
 import android.content.Context
-import androidx.compose.runtime.mutableStateListOf
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.SessionRuntimeJson
+import ai.antigem.data.session.SlashCommandEntryDto
+import ai.antigem.data.session.SlashCommandsResponse
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import org.json.JSONArray
-import org.json.JSONObject
 import java.security.MessageDigest
-import kotlinx.coroutines.launch
 
 /**
  * A slash command the user defines in Settings → Slash Commands. Sending `/name args` sends [expansion]
@@ -17,7 +36,9 @@ data class CustomSlashCommand(
     val description: String = "",
     val expansion: String = "",
     val pluginId: String = "",
-    val skill: String = ""
+    val skill: String = "",
+    val providerScope: String? = null,
+    val builtin: Boolean = false,
 )
 
 object CustomSlashCommands {
@@ -25,7 +46,6 @@ object CustomSlashCommands {
     private const val KEY = "commands"
     /** Names of built-in commands already offered once, so a deleted one doesn't come back; new built-ins still do. */
     private const val SEEDED = "seeded_defaults"
-    val NAME = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
     /** Unedited copies of older built-in /automation prompts, including the legacy AntiGem wording. */
     private val LEGACY_AUTOMATION_HASHES = setOf(
         "1c6c77f5a92b46be24d2098c5fa9e40040a0ed81cae271938cc65e02b9601e43",
@@ -63,51 +83,134 @@ object CustomSlashCommands {
         )
     )
 
-    val commands = mutableStateListOf<CustomSlashCommand>()
-    private var appContext: Context? = null
-    private val syncScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-    )
-    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
 
-    private fun canSyncWithRust(): Boolean =
-        ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
-            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+    class Catalog internal constructor(val scope: String, val profile: String, val commands: List<CustomSlashCommand>)
 
-    private fun CustomSlashCommand.toDto(): ai.antigem.data.session.SlashCommandEntryDto =
-        ai.antigem.data.session.SlashCommandEntryDto(
-            name = name,
-            description = description,
-            template = expansion,
-            builtin = isDefault(name),
+    // Display/read-only projection of Rust acknowledgements, never hydrated by legacy preferences.
+    private var projection by mutableStateOf<Catalog?>(null)
+    val catalog: Catalog? get() = projection?.takeIf { it.scope == RustPublicServices.sharedBridgeScope() }
+    val commands: List<CustomSlashCommand> get() = catalog?.commands.orEmpty()
+
+    @Volatile private var appContext: Context? = null
+    private val operations = Mutex()
+    private var checkedLegacy = false
+
+    private data class Target(val scope: String, val url: String, val profile: String, val remote: Boolean) {
+        fun requireCurrent() {
+            check(scope == RustPublicServices.sharedBridgeScope() &&
+                url == AuthPreferences.currentBridgeHttpUrl &&
+                remote == AuthPreferences.isRemoteEndpoint()) { "Rust Bridge connection changed" }
+        }
+
+        fun client() = AgclioV2ServicesClient(
+            baseUrlProvider = { url },
+            requestAuthorizer = { request ->
+                requireCurrent()
+                RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY).also { routed ->
+                    requireCurrent()
+                    if (!remote && routed.header(AgclioV2ServicesClient.PROFILE_HEADER)?.removePrefix("shared:") != profile) {
+                        error("Slash catalog profile changed")
+                    }
+                }
+            },
         )
+    }
 
-    /** Syncs custom slash commands with Rust `/api/v2/prompts/slash` (Rust-first when populated, seeds Rust otherwise). */
-    suspend fun syncFromRust(profile: String = "default") {
-        if (!canSyncWithRust()) return
-        val remote = v2Client.getSlashCommands(profile = profile).getOrNull() ?: return
-        if (remote.commands.isNotEmpty()) {
-            val localByName = commands.associateBy { it.name.lowercase() }
-            val merged = remote.commands.map { dto ->
-                val existing = localByName[dto.name.lowercase()]
-                CustomSlashCommand(
-                    name = dto.name,
-                    description = dto.description,
-                    expansion = dto.template,
-                    pluginId = existing?.pluginId.orEmpty(),
-                    skill = existing?.skill.orEmpty(),
-                )
-            }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                commands.clear()
-                commands.addAll(merged)
-            }
-        } else if (commands.isNotEmpty()) {
-            val snapshot = commands.map { it.toDto() }
-            v2Client.replaceSlashCommands(snapshot, profile = profile)
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    private fun target(remoteProfile: String): Target {
+        val context = checkNotNull(appContext) { "Slash catalog is not initialized" }
+        val remote = AuthPreferences.isRemoteEndpoint()
+        return Target(RustPublicServices.sharedBridgeScope(), AuthPreferences.currentBridgeHttpUrl,
+            if (remote) remoteProfile else AgentPersistentStorage.activeProfile(context), remote)
+    }
+
+    private fun CustomSlashCommand.toDto(builtin: Boolean = this.builtin) = SlashCommandEntryDto(
+        name = name, description = description, template = expansion, builtin = builtin,
+        providerScope = providerScope, pluginId = pluginId, skill = skill,
+    )
+
+    private fun SlashCommandEntryDto.toCommand() =
+        CustomSlashCommand(name, description, template, pluginId, skill, providerScope, builtin)
+
+    /** Called by the existing bridge refresh, and explicitly when the settings page opens. */
+    suspend fun syncFromRust(profile: String = "default"): Result<Catalog> = runCatalogue {
+        val target = target(profile)
+        val client = target.client()
+        val legacy = if (!target.remote && target.profile == AgentPersistentStorage.DEFAULT_PROFILE && !checkedLegacy) {
+            withContext(Dispatchers.IO) { legacyForLocalImport() }
+        } else null
+        val response = if (legacy == null) {
+            client.getSlashCommands(target.profile)
+        } else {
+            client.postSlashMutation(buildJsonObject {
+                put("import_legacy", SessionRuntimeJson.encodeToJsonElement(legacy))
+            }, target.profile)
+        }.getOrThrow()
+        publish(target, response).also {
+            if (!target.remote && target.profile == AgentPersistentStorage.DEFAULT_PROFILE) checkedLegacy = true
         }
     }
 
+    suspend fun save(owner: Catalog, command: CustomSlashCommand, previousName: String? = null) =
+        mutate(owner, buildJsonObject {
+            put("save_command", SessionRuntimeJson.encodeToJsonElement(command.toDto()))
+            previousName?.let { put("previous_name", it) }
+        })
+
+    suspend fun delete(owner: Catalog, command: CustomSlashCommand) =
+        mutate(owner, buildJsonObject {
+            put("delete_command", buildJsonObject {
+                put("name", command.name)
+                command.providerScope?.let { put("provider_scope", it) }
+            })
+        })
+
+    suspend fun restoreDefaults(owner: Catalog) =
+        mutate(owner, buildJsonObject { put("restore_defaults", true) })
+
+    private suspend fun mutate(owner: Catalog, request: JsonObject): Result<Catalog> = runCatalogue {
+        val target = target(owner.profile)
+        check(target.scope == owner.scope && target.profile == owner.profile) { "Slash catalog connection changed" }
+        publish(target, target.client().postSlashMutation(request, target.profile).getOrThrow())
+    }
+
+    private suspend fun publish(target: Target, response: SlashCommandsResponse): Catalog =
+        withContext(Dispatchers.Main.immediate) {
+            target.requireCurrent()
+            check(response.success && response.profile == target.profile) { "Rust did not acknowledge this slash catalog" }
+            Catalog(target.scope, target.profile, response.commands.map { it.toCommand() }).also { projection = it }
+        }
+
+    private suspend fun runCatalogue(block: suspend () -> Catalog): Result<Catalog> = try {
+        Result.success(operations.withLock { block() })
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+
+    /** Read-only, one-time migration data. Never dispatch this snapshot to a remote server. */
+    private fun legacyForLocalImport(): List<SlashCommandEntryDto>? {
+        val context = appContext ?: return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY) && !prefs.contains(SEEDED)) return null
+        val saved = JSONArray(prefs.getString(KEY, "[]") ?: "[]")
+        val commands = (0 until saved.length()).map { i ->
+            saved.getJSONObject(i).let {
+                CustomSlashCommand(it.getString("name"), it.optString("description"), it.optString("expansion"),
+                    it.optString("pluginId"), it.optString("skill"))
+            }
+        }.toMutableList()
+        val seeded = prefs.getStringSet(SEEDED, emptySet()).orEmpty()
+        migrateStoredCommands(commands, seeded)
+        DEFAULTS.filter { entry ->
+            entry.name !in seeded && commands.none { it.name.equals(entry.name, ignoreCase = true) }
+        }.forEach { commands.add(it) }
+        return commands.map { it.toDto(builtin = DEFAULTS.any { d -> d.name.equals(it.name, ignoreCase = true) }) }
+    }
     private fun sha256(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -132,85 +235,14 @@ object CustomSlashCommands {
         return removed || legacy >= 0
     }
 
-    fun init(context: Context) {
-        if (appContext != null) return
-        appContext = context.applicationContext
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.getString(KEY, null)?.let { stored ->
-            runCatching {
-                val array = JSONArray(stored)
-                commands.addAll((0 until array.length()).map { i ->
-                    array.getJSONObject(i).let {
-                        CustomSlashCommand(it.getString("name"), it.optString("description"), it.optString("expansion"), it.optString("pluginId"), it.optString("skill"))
-                    }
-                })
-            }.onFailure { return }
-        }
-        val seeded = prefs.getStringSet(SEEDED, emptySet()).orEmpty()
-        val cleanedSeeded = seeded - retiredDefaults.keys
-        val fresh = DEFAULTS.filter { it.name !in cleanedSeeded }
-        val migrated = migrateStoredCommands(commands, seeded)
-        if (fresh.isEmpty() && !migrated && cleanedSeeded == seeded) return
-        fresh.filter { d -> commands.none { it.name.equals(d.name, ignoreCase = true) } }.forEach { commands.add(it) }
-        persist(cleanedSeeded + fresh.map { it.name })
+    fun find(name: String): CustomSlashCommand? = commands.firstOrNull {
+        (it.providerScope.isNullOrBlank() || it.providerScope.trim().equals("all", ignoreCase = true)) &&
+            it.name.equals(name, ignoreCase = true)
     }
-
-    fun isDefault(name: String) = DEFAULTS.any { it.name.equals(name, ignoreCase = true) }
-
-    /** Brings back deleted built-in commands, resets edited ones, from the current catalog; user commands stay untouched. */
-    fun restoreDefaults() {
-        for (d in DEFAULTS) {
-            val index = commands.indexOfFirst { it.name.equals(d.name, ignoreCase = true) }
-            if (index >= 0) commands[index] = d else commands.add(d)
-        }
-        persist()
-        if (canSyncWithRust()) {
-            val snapshot = commands.map { it.toDto() }
-            syncScope.launch { v2Client.replaceSlashCommands(snapshot) }
-        }
-    }
-
-    /** Adds [command], or replaces the one named [previousName]. Throws with a readable message if invalid. */
-    fun save(command: CustomSlashCommand, previousName: String? = null) {
-        require(NAME.matches(command.name)) { "Use 1–48 letters, numbers, underscores or hyphens, starting with a letter or number" }
-        require(!command.name.equals("plu", ignoreCase = true)) { "/plu is reserved for custom Agclio plugins" }
-        require(commands.none { it.name.equals(command.name, ignoreCase = true) && !it.name.equals(previousName, ignoreCase = true) }) { "/${command.name} already exists" }
-        require(command.expansion.isNotBlank() || command.pluginId.isNotBlank() || command.skill.isNotBlank()) { "Write what the command expands to, or attach a plugin" }
-        val index = commands.indexOfFirst { it.name.equals(previousName, ignoreCase = true) }
-        if (index >= 0) commands[index] = command else commands.add(command)
-        persist()
-        if (canSyncWithRust()) {
-            val renamed = previousName != null && !previousName.equals(command.name, ignoreCase = true)
-            val dto = command.toDto()
-            syncScope.launch {
-                if (renamed) v2Client.deleteSlashCommand(previousName!!)
-                v2Client.upsertSlashCommand(dto)
-            }
-        }
-    }
-
-    fun delete(name: String) {
-        commands.removeAll { it.name == name }
-        persist()
-        if (canSyncWithRust()) {
-            syncScope.launch { v2Client.deleteSlashCommand(name) }
-        }
-    }
-
-    fun find(name: String): CustomSlashCommand? = commands.firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     fun slashItems(): List<SlashCommandItem> = commands.map {
         SlashCommandItem(it.name, "/${it.name}", it.description.ifBlank { it.expansion.lineSequence().firstOrNull().orEmpty().take(80) }, "custom",
             argumentHint = if (it.expansion.contains("\$ARGUMENTS")) "arguments" else "")
     }
 
-    private fun persist(seeded: Set<String>? = null) {
-        val context = appContext ?: return
-        val array = JSONArray(commands.map {
-            JSONObject().put("name", it.name).put("description", it.description).put("expansion", it.expansion).put("pluginId", it.pluginId).put("skill", it.skill)
-        })
-        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString())
-        if (seeded != null) edit.putStringSet(SEEDED, seeded)
-        edit.apply()
-    }
 }

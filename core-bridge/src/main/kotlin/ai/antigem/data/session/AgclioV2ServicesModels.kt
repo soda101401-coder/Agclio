@@ -168,6 +168,8 @@ data class SlashCommandEntryDto(
     val template: String,
     val builtin: Boolean = false,
     @SerialName("provider_scope") val providerScope: String? = null,
+    @SerialName("plugin_id") val pluginId: String = "",
+    val skill: String = "",
 )
 
 @Serializable

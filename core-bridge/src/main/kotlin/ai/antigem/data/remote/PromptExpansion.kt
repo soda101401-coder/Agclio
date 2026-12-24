@@ -10,8 +10,12 @@ object PromptExpansion {
     private val TOKEN = Regex("(?<=^|\\s)/([A-Za-z0-9][A-Za-z0-9_-]{0,47})(?=\\s|$)")
     private val BLOCK = Regex("<$TAG command=\"([^\"]*)\">[\\s\\S]*?</$TAG>")
 
+    fun needsCatalog(text: String): Boolean =
+        text.contains('/') && CustomSlashCommands.catalog == null && TOKEN.containsMatchIn(text)
+
     /** A leading advertised native command owns its entire argument string. */
     fun expand(text: String, nativeCommands: Collection<String> = emptyList(),
+        findCommand: (String) -> CustomSlashCommand? = CustomSlashCommands::find,
         binding: ((CustomSlashCommand) -> String)? = null): String {
         if (!text.contains('/')) return text
         val leading = text.trimStart().takeWhile { !it.isWhitespace() }
@@ -22,7 +26,7 @@ object PromptExpansion {
         for (match in TOKEN.findAll(text)) {
             if (match.range.first < last) continue
             val token = match.groupValues[1]
-            val command = CustomSlashCommands.find(token) ?: continue
+            val command = findCommand(token) ?: continue
             out.append(text, last, match.range.first)
             val extension = binding?.invoke(command).orEmpty()
             val expansion = listOf(extension, command.expansion).filter { it.isNotBlank() }.joinToString("\n")

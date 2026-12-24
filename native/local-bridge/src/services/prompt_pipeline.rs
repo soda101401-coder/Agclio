@@ -31,6 +31,8 @@ pub struct SlashCommandEntry {
     pub template: String,
     #[serde(default)] pub builtin: bool,
     #[serde(default, alias = "providerScope")] pub provider_scope: Option<String>,
+    #[serde(default)] pub plugin_id: String,
+    #[serde(default)] pub skill: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -72,10 +74,21 @@ pub struct ExpandPromptResponse {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum SlashMutationRequest {
+    Save { save_command: SlashCommandEntry, #[serde(default)] previous_name: Option<String> },
+    DeleteCommand { delete_command: SlashCommandKey },
+    RestoreDefaults { restore_defaults: bool },
+    ImportLegacy { import_legacy: Vec<SlashCommandEntry> },
     Delete { delete: String },
     Replace { commands: Vec<SlashCommandEntry> },
     Upsert { command: SlashCommandEntry },
     Direct(SlashCommandEntry),
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SlashCommandKey {
+    name: String,
+    #[serde(default)]
+    provider_scope: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,12 +103,17 @@ pub enum ContextMutationRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProfilePromptStore {
     #[serde(default)] slash_commands: Vec<SlashCommandEntry>,
+    #[serde(default)] slash_legacy_imported: bool,
     #[serde(default)] global_contexts: Vec<GlobalContextEntry>,
 }
 
 impl Default for ProfilePromptStore {
     fn default() -> Self {
-        Self { slash_commands: builtin_slash_commands(), global_contexts: Vec::new() }
+        Self {
+            slash_commands: builtin_slash_commands(),
+            slash_legacy_imported: false,
+            global_contexts: Vec::new(),
+        }
     }
 }
 
@@ -113,6 +131,8 @@ pub fn builtin_slash_commands() -> Vec<SlashCommandEntry> {
         ).to_owned(),
         builtin: true,
         provider_scope: None,
+        plugin_id: String::new(),
+        skill: String::new(),
     }]
 }
 
@@ -138,7 +158,9 @@ fn validate_slash_entry(entry: &SlashCommandEntry) -> io::Result<()> {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !ok { return Err(invalid_input("slash command name must be 1-48 ASCII letters, digits, '_' or '-'")); }
     if name.eq_ignore_ascii_case("plu") { return Err(invalid_input("/plu is reserved for custom Agclio plugins")); }
-    if entry.template.trim().is_empty() { return Err(invalid_input("slash command template must not be empty")); }
+    if entry.template.trim().is_empty() && entry.plugin_id.trim().is_empty() && entry.skill.trim().is_empty() {
+        return Err(invalid_input("slash command must have text or a plugin/skill binding"));
+    }
     Ok(())
 }
 
@@ -151,6 +173,11 @@ fn validate_context_entry(entry: &GlobalContextEntry) -> io::Result<()> {
 
 fn normalize_scope(scope: Option<&str>) -> Option<String> {
     scope.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all")).map(str::to_ascii_lowercase)
+}
+
+fn same_slash_key(entry: &SlashCommandEntry, name: &str, scope: Option<&str>) -> bool {
+    entry.name.eq_ignore_ascii_case(name.trim()) &&
+        normalize_scope(entry.provider_scope.as_deref()) == normalize_scope(scope)
 }
 
 fn provider_matches(scope: Option<&str>, provider: Option<&str>) -> bool {
@@ -194,6 +221,10 @@ fn expand_slash_command(
             })
         });
     let Some(cmd) = matched else { return (raw_text.to_owned(), None); };
+    // Provider-native plugin/skill binding is not an executable generic text expansion.
+    if !cmd.plugin_id.is_empty() || !cmd.skill.is_empty() {
+        return (raw_text.to_owned(), None);
+    }
 
     let has_placeholder = cmd.template.contains("$ARGUMENTS") || cmd.template.contains("{{args}}");
     let expanded = if has_placeholder {
@@ -311,6 +342,74 @@ impl PromptPipelineService {
     pub async fn mutate_slash(&self, profile: &str, mutation: SlashMutationRequest) -> io::Result<Vec<SlashCommandEntry>> {
         self.update_store(profile, move |store| {
             match mutation {
+                SlashMutationRequest::Save { mut save_command, previous_name } => {
+                    save_command.name = save_command.name.trim().to_owned();
+                    validate_slash_entry(&save_command)?;
+                    let scope = save_command.provider_scope.as_deref();
+                    let previous = match previous_name {
+                        Some(name) => Some(store.slash_commands.iter().position(|entry| {
+                            same_slash_key(entry, &name, scope)
+                        }).ok_or_else(|| invalid_input("the edited slash command no longer exists"))?),
+                        None => None,
+                    };
+                    if store.slash_commands.iter().enumerate().any(|(i, entry)| {
+                        Some(i) != previous && same_slash_key(entry, &save_command.name, scope)
+                    }) {
+                        return Err(invalid_input("that slash command already exists"));
+                    }
+                    save_command.builtin = builtin_slash_commands().iter().any(|entry| {
+                        same_slash_key(entry, &save_command.name, save_command.provider_scope.as_deref())
+                    });
+                    if let Some(i) = previous {
+                        store.slash_commands[i] = save_command;
+                    } else {
+                        store.slash_commands.push(save_command);
+                    }
+                }
+                SlashMutationRequest::DeleteCommand { delete_command } => {
+                    store.slash_commands.retain(|entry| !same_slash_key(
+                        entry, &delete_command.name, delete_command.provider_scope.as_deref(),
+                    ));
+                }
+                SlashMutationRequest::RestoreDefaults { restore_defaults } => {
+                    if !restore_defaults { return Err(invalid_input("invalid default restore")); }
+                    for builtin in builtin_slash_commands() {
+                        if let Some(entry) = store.slash_commands.iter_mut().find(|entry| same_slash_key(
+                            entry, &builtin.name, builtin.provider_scope.as_deref(),
+                        )) {
+                            *entry = builtin;
+                        } else {
+                            store.slash_commands.push(builtin);
+                        }
+                    }
+                }
+                SlashMutationRequest::ImportLegacy { mut import_legacy } => {
+                    if !store.slash_legacy_imported {
+                        for entry in &mut import_legacy {
+                            entry.name = entry.name.trim().to_owned();
+                            validate_slash_entry(entry)?;
+                        }
+                        if store.slash_commands == builtin_slash_commands() {
+                            store.slash_commands = import_legacy;
+                        } else {
+                            // An existing native list wins, including deliberate omissions. A
+                            // legacy mirror did not carry plugin/skill; fill that data only when
+                            // the native command is demonstrably the same record.
+                            for entry in &mut store.slash_commands {
+                                if entry.plugin_id.is_empty() && entry.skill.is_empty() {
+                                    if let Some(legacy) = import_legacy.iter().find(|legacy| {
+                                        same_slash_key(legacy, &entry.name, entry.provider_scope.as_deref())
+                                            && legacy.template == entry.template && legacy.description == entry.description
+                                    }) {
+                                        entry.plugin_id.clone_from(&legacy.plugin_id);
+                                        entry.skill.clone_from(&legacy.skill);
+                                    }
+                                }
+                            }
+                        }
+                        store.slash_legacy_imported = true;
+                    }
+                }
                 SlashMutationRequest::Delete { delete } => {
                     store.slash_commands.retain(|c| !c.name.eq_ignore_ascii_case(delete.trim()));
                 }
@@ -439,6 +538,7 @@ mod tests {
         svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
             name: "review".to_owned(), description: "Review patch".to_owned(),
             template: "Inspect carefully: {{args}}".to_owned(), builtin: false, provider_scope: Some("claude".to_owned()),
+            plugin_id: String::new(), skill: String::new(),
         })).await.unwrap();
 
         let matched = svc.expand("default", &expand_req("/review src/main.rs", Some("claude"), false, &[])).await.unwrap();
@@ -502,5 +602,65 @@ mod tests {
         assert_eq!(resolve_request_profile(&headers, None).unwrap(), "work");
         assert!(svc.list_context("../escape").await.is_err());
         assert!(svc.list_context("").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn slash_catalog_owns_plugin_metadata_and_commits_renames_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+        let mutation = |payload| serde_json::from_value::<SlashMutationRequest>(payload).unwrap();
+        let original = json!({"name":"deploy","description":"Preview","template":"",
+            "plugin_id":"dev@local","skill":"/skills/deploy/SKILL.md"});
+        let occupied = json!({"name":"review","template":"Review the changes"});
+
+        svc.mutate_slash("work", mutation(json!({"save_command":original}))).await.unwrap();
+        svc.mutate_slash("work", mutation(json!({"save_command":occupied}))).await.unwrap();
+        let mut renamed = original.clone();
+        renamed["name"] = json!("review");
+        assert!(svc.mutate_slash("work", mutation(json!({
+            "save_command":renamed, "previous_name":"deploy"
+        }))).await.is_err());
+        assert!(svc.list_slash("work").await.unwrap().iter().any(|entry| entry.name == "deploy"));
+
+        renamed["name"] = json!("ship");
+        let commands = svc.mutate_slash("work", mutation(json!({
+            "save_command":renamed, "previous_name":"deploy"
+        }))).await.unwrap();
+        assert!(commands.iter().all(|entry| entry.name != "deploy"));
+        let reopened = PromptPipelineService::new(dir.path().to_path_buf());
+        let actual = reopened.list_slash("work").await.unwrap();
+        let serialized = serde_json::to_value(actual.iter().find(|entry| entry.name == "ship").unwrap()).unwrap();
+        assert_eq!(serialized["plugin_id"], "dev@local");
+        assert_eq!(serialized["skill"], "/skills/deploy/SKILL.md");
+        assert!(reopened.list_slash("default").await.unwrap().iter().all(|entry| entry.name != "ship"));
+    }
+
+    #[tokio::test]
+    async fn slash_legacy_import_preserves_intentional_deletions_and_native_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+        let mutation = |payload| serde_json::from_value::<SlashMutationRequest>(payload).unwrap();
+        let backup = json!([{"name":"retained","template":"legacy"}]);
+        svc.mutate_slash("work", mutation(json!({"import_legacy":backup}))).await.unwrap();
+        assert_eq!(svc.list_slash("work").await.unwrap().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            vec!["retained"]);
+        svc.mutate_slash("work", mutation(json!({"delete_command":{"name":"retained"}}))).await.unwrap();
+        svc.mutate_slash("work", mutation(json!({"import_legacy":backup}))).await.unwrap();
+        assert!(svc.list_slash("work").await.unwrap().is_empty());
+
+        svc.mutate_slash("main", mutation(json!({"commands":[
+            {"name":"existing","template":"native","description":"Reference"},
+            {"name":"scoped","template":"another profile tool","provider_scope":"codex"}
+        ]}))).await.unwrap();
+        svc.mutate_slash("main", mutation(json!({"import_legacy":[
+            {"name":"existing","template":"native","description":"Reference","plugin_id":"local"},
+            {"name":"removed","template":"stale"}
+        ]}))).await.unwrap();
+        let commands = svc.mutate_slash("main", mutation(json!({"restore_defaults":true}))).await.unwrap();
+        assert!(commands.iter().any(|entry| entry.name == "automation"));
+        assert!(commands.iter().any(|entry| entry.name == "scoped"));
+        assert!(commands.iter().all(|entry| entry.name != "removed"));
+        let entry = commands.iter().find(|entry| entry.name == "existing").unwrap();
+        assert_eq!(serde_json::to_value(entry).unwrap()["plugin_id"], "local");
     }
 }

@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -20,48 +21,90 @@ import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
+import kotlinx.coroutines.launch
 
 @Composable
 fun CustomSlashCommandsScreen() {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { CustomSlashCommands.init(context) }
-    var editing by remember { mutableStateOf<CustomSlashCommand?>(null) }
+    val catalogue = CustomSlashCommands.catalog
+    val commands = catalogue?.commands.orEmpty()
+    val coroutineScope = rememberCoroutineScope()
+    val failureMessage = stringResource(R.string.custom_slash_commands_screen_sync_failed)
+    var loading by remember { mutableStateOf(true) }
+    var restoreBusy by remember { mutableStateOf(false) }
+    var catalogueError by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() {
+        loading = true
+        try {
+            CustomSlashCommands.syncFromRust()
+                .onSuccess { catalogueError = null }
+                .onFailure { catalogueError = it.message ?: failureMessage }
+        } finally {
+            loading = false
+        }
+    }
+    LaunchedEffect(context) {
+        CustomSlashCommands.init(context)
+        refresh()
+    }
+    var editing by remember { mutableStateOf<Pair<CustomSlashCommands.Catalog, CustomSlashCommand>?>(null) }
     var creating by remember { mutableStateOf(false) }
-    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf<CustomSlashCommands.Catalog?>(null) }
 
     SettingsTopBarActions {
         DsTopBarExpandButton(
             expanded = creating,
             onToggle = {
-                creating = !creating
-                if (creating) editing = null
+                if (catalogue == null) {
+                    if (!loading) coroutineScope.launch { refresh() }
+                } else {
+                    creating = !creating
+                    if (creating) editing = null
+                }
             },
             contentDescription = stringResource(R.string.custom_slash_commands_screen_add_command)
         )
     }
 
     SettingsPageBody {
-        CustomSlashCommandCreateCard(
-            expanded = creating,
-            onDismiss = { creating = false }
-        )
+        if (catalogue != null) {
+            key(catalogue.scope, catalogue.profile) {
+                CustomSlashCommandCreateCard(
+                    expanded = creating,
+                    owner = catalogue,
+                    onDismiss = { creating = false }
+                )
+            }
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.agclio_chat_commands))
-            if (CustomSlashCommands.commands.isEmpty()) {
+            catalogueError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            if (catalogue == null && loading) {
+                DsLoadingRow(stringResource(R.string.custom_slash_commands_screen_loading))
+            } else if (catalogue == null || catalogueError != null) {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_connection_retry),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = { if (!loading) coroutineScope.launch { refresh() } }
+                    )
+                }
+            }
+            if (catalogue != null && commands.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Command,
                     title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet),
@@ -71,19 +114,19 @@ fun CustomSlashCommandsScreen() {
                         creating = true
                     }
                 )
-            } else {
-                DsSettingsGroup(CustomSlashCommands.commands.size) { index ->
-                    val command = CustomSlashCommands.commands[index]
+            } else if (commands.isNotEmpty()) {
+                DsSettingsGroup(commands.size) { index ->
+                    val command = commands[index]
                     DsSettingsRow(
                         title = "/${command.name}",
                         subtitle = command.description.takeIf { it.isNotBlank() },
                         icon = DsRoundedIcons.Command,
-                        trailingText = if (CustomSlashCommands.isDefault(command.name))
+                        trailingText = if (command.builtin)
                             stringResource(R.string.custom_slash_commands_screen_built_in) else null,
                         showChevron = true,
                         onClick = {
                             creating = false
-                            editing = command
+                            editing = catalogue?.let { it to command }
                         }
                     )
                 }
@@ -94,25 +137,41 @@ fun CustomSlashCommandsScreen() {
                 title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
                 icon = DsRoundedIcons.Refresh,
                 showChevron = true,
-                onClick = { confirmRestore = true }
+                onClick = { if (catalogue != null && !restoreBusy) confirmRestore = catalogue }
             )
         }
     }
 
-    editing?.let { target ->
-        CustomSlashCommandEditor(
-            initial = target,
-            onDismiss = { editing = null }
-        )
+    editing?.let { (owner, target) ->
+        if (catalogue != null && owner.scope == catalogue.scope && owner.profile == catalogue.profile) {
+            CustomSlashCommandEditor(
+                initial = target,
+                owner = owner,
+                onDismiss = { editing = null }
+            )
+        }
     }
-    if (confirmRestore) {
+    val restoreTarget = confirmRestore
+    if (catalogue != null && restoreTarget != null && restoreTarget.scope == catalogue.scope && restoreTarget.profile == catalogue.profile) {
         DsConfirmDialog(
             title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
             message = stringResource(R.string.agclio_chat_restore_commands_scope),
             confirmLabel = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = { CustomSlashCommands.restoreDefaults(); confirmRestore = false },
-            onDismiss = { confirmRestore = false }
+            onConfirm = {
+                confirmRestore = null
+                restoreBusy = true
+                coroutineScope.launch {
+                    try {
+                        CustomSlashCommands.restoreDefaults(restoreTarget)
+                            .onSuccess { catalogueError = null }
+                            .onFailure { catalogueError = it.message ?: failureMessage }
+                    } finally {
+                        restoreBusy = false
+                    }
+                }
+            },
+            onDismiss = { confirmRestore = null }
         )
     }
 }
@@ -120,8 +179,12 @@ fun CustomSlashCommandsScreen() {
 @Composable
 private fun CustomSlashCommandCreateCard(
     expanded: Boolean,
+    owner: CustomSlashCommands.Catalog,
     onDismiss: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    val failureMessage = stringResource(R.string.custom_slash_commands_screen_sync_failed)
+    var saving by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var expansion by remember { mutableStateOf("") }
@@ -201,45 +264,64 @@ private fun CustomSlashCommandCreateCard(
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
             primaryLabel = stringResource(R.string.claude_providers_page_save),
-            primaryEnabled = name.isNotBlank() && (expansion.isNotBlank() || pluginId.isNotBlank() || skill.isNotBlank()),
-            onSecondary = onDismiss,
+            primaryEnabled = !saving && name.isNotBlank() && (expansion.isNotBlank() || pluginId.isNotBlank() || skill.isNotBlank()),
+            onSecondary = { if (!saving) onDismiss() },
             onPrimary = {
-                runCatching {
-                    CustomSlashCommands.save(
-                        CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim()),
-                        null
-                    )
-                }.onSuccess { onDismiss() }.onFailure { error = it.message }
+                val draft = CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim())
+                saving = true
+                coroutineScope.launch {
+                    try {
+                        CustomSlashCommands.save(owner, draft)
+                            .onSuccess { onDismiss() }.onFailure { error = it.message ?: failureMessage }
+                    } finally {
+                        saving = false
+                    }
+                }
             }
         )
     }
 }
 
 @Composable
-private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var description by remember { mutableStateOf(initial?.description.orEmpty()) }
-    var expansion by remember { mutableStateOf(initial?.expansion.orEmpty()) }
-    var pluginId by remember { mutableStateOf(initial?.pluginId.orEmpty()) }
-    var skill by remember { mutableStateOf(initial?.skill.orEmpty()) }
+private fun CustomSlashCommandEditor(
+    initial: CustomSlashCommand,
+    owner: CustomSlashCommands.Catalog,
+    onDismiss: () -> Unit,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val failureMessage = stringResource(R.string.custom_slash_commands_screen_sync_failed)
+    var saving by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(initial.name) }
+    var description by remember { mutableStateOf(initial.description) }
+    var expansion by remember { mutableStateOf(initial.expansion) }
+    var pluginId by remember { mutableStateOf(initial.pluginId) }
+    var skill by remember { mutableStateOf(initial.skill) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val hasUnsavedChanges = name != initial?.name.orEmpty() || description != initial?.description.orEmpty() ||
-        expansion != initial?.expansion.orEmpty() || pluginId != initial?.pluginId.orEmpty() ||
-        skill != initial?.skill.orEmpty()
+    val hasUnsavedChanges = name != initial.name || description != initial.description ||
+        expansion != initial.expansion || pluginId != initial.pluginId || skill != initial.skill
 
     SettingsEditor(
-        title = if (initial == null) stringResource(R.string.custom_slash_commands_screen_new_slash_command)
-            else stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
+        title = stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
+        canSave = !saving,
         onBack = {
-            if (!confirmDelete && !confirmDiscard) {
+            if (!saving && !confirmDelete && !confirmDiscard) {
                 if (hasUnsavedChanges) confirmDiscard = true else onDismiss()
             }
         },
         onSave = {
-            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim()), initial?.name) }
-                .onSuccess { onDismiss() }.onFailure { error = it.message }
+            val draft = initial.copy(name = name, description = description.trim(), expansion = expansion.trim(),
+                pluginId = pluginId.trim(), skill = skill.trim())
+            saving = true
+            coroutineScope.launch {
+                try {
+                    CustomSlashCommands.save(owner, draft, initial.name)
+                        .onSuccess { onDismiss() }.onFailure { error = it.message ?: failureMessage }
+                } finally {
+                    saving = false
+                }
+            }
         }
     ) {
         DsFormGroup {
@@ -286,13 +368,11 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
         }
         SettingsSectionFooter(stringResource(R.string.custom_slash_commands_screen_binding_help))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (initial != null) {
-            DsDangerRow(
-                label = stringResource(R.string.browser_screen_delete),
-                icon = DsRoundedIcons.Delete,
-                onClick = { confirmDelete = true }
-            )
-        }
+        DsDangerRow(
+            label = stringResource(R.string.browser_screen_delete),
+            icon = DsRoundedIcons.Delete,
+            onClick = { if (!saving) confirmDelete = true }
+        )
     }
     if (confirmDiscard) {
         DsConfirmDialog(
@@ -304,12 +384,23 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             onDismiss = { confirmDiscard = false },
             destructive = true
         )
-    } else if (confirmDelete && initial != null) {
+    } else if (confirmDelete) {
         DsConfirmDialog(
             title = stringResource(R.string.custom_slash_commands_screen_delete, initial.name),
             confirmLabel = stringResource(R.string.browser_screen_delete),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = { CustomSlashCommands.delete(initial.name); onDismiss() },
+            onConfirm = {
+                confirmDelete = false
+                saving = true
+                coroutineScope.launch {
+                    try {
+                        CustomSlashCommands.delete(owner, initial)
+                            .onSuccess { onDismiss() }.onFailure { error = it.message ?: failureMessage }
+                    } finally {
+                        saving = false
+                    }
+                }
+            },
             onDismiss = { confirmDelete = false },
             destructive = true
         )
