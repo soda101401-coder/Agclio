@@ -231,7 +231,6 @@ internal fun ChatModelSheetsHost(
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,
     quotaSummary: QuotaSummaryResponse?,
-    agyAcpQuotaGroupPicker: (@Composable () -> Unit)?,
     isRefreshingModels: Boolean,
     showModelSelector: Boolean,
     onRefreshQuotas: () -> Unit,
@@ -265,7 +264,7 @@ internal fun ChatModelSheetsHost(
         val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
         val footer: (@Composable () -> Unit)? = if (ready) {
             { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
-        } else agyAcpQuotaGroupPicker
+        } else null
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
                 models = when {

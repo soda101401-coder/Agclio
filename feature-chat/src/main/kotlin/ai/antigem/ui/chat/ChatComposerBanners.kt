@@ -63,7 +63,6 @@ internal fun ChatComposerAgentBanners(
     currentConv: Conversation?,
     activeControls: AgentChatControls?,
     hasBackendControls: Boolean,
-    acpError: String?,
 ) {
     val context = LocalContext.current
     val messages = state.messages
@@ -152,7 +151,7 @@ internal fun ChatComposerAgentBanners(
             AgentConnectionStrip(
                 agent = currentConv?.agent ?: state.draftAgent,
                 connection = controls.connection,
-                connectionError = acpError,
+                connectionError = null,
                 onConnect = if (state.canWakeLocalCli) null else viewModel::reconnectChatControls,
                 acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
                 onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,

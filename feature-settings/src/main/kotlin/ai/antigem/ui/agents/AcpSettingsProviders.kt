@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpSessionFacade
-import ai.antigem.data.agent.acp.AcpSessionState
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
@@ -202,7 +201,6 @@ internal fun AcpBuiltInModesCard(
 internal fun AcpInstalledProvidersSection(
     providers: List<AcpProvider>,
     catalogById: Map<String, AcpCatalogEntry>,
-    sessions: Map<String, AcpSessionState>,
     installStates: Map<String, AcpInstallState>,
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
@@ -221,9 +219,7 @@ internal fun AcpInstalledProvidersSection(
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         providers.forEach { provider ->
             val catalogEntry = provider.registryId?.let { catalogById[it] }
-            val running = sessions.values.count {
-                it.transcript.provider.id == provider.id && (it.busy || it.connected)
-            }
+            val running = 0
             val hasUpdate = catalogEntry != null &&
                 catalogEntry.version.isNotBlank() &&
                 !provider.version.isNullOrBlank() &&

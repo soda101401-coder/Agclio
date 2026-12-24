@@ -434,7 +434,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         AcpInstalledProvidersSection(
             providers = providers,
             catalogById = catalogById,
-            sessions = emptyMap(),
             installStates = installStates,
             currentRuntime = currentRuntime,
             preferences = preferences,

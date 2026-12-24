@@ -155,7 +155,7 @@ class RustAgentChatBackend(
         if (publish) lastSnapshot.value?.takeIf { key == it.key && activeKey == it.key }?.let { snap ->
             _configOptions.value = snapshotWithCatalog(snap).configOptions
             extractModels(snap)
-            if(provider==ProviderId.PASEO)refreshAcpControls()
+            if (provider == ProviderId.PASEO) refreshAcpControls()
         }
         reply
     }.onFailure { if (it is CancellationException) throw it }
@@ -997,22 +997,44 @@ class RustAgentChatBackend(
     }
 
     private fun selectPaseoControl(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
-        val owner=request.binding.owner as? Focus
-        fun offered(): AgentControl? = owner?.let { controls(it.key.conversationId)?.options?.firstOrNull { o -> o.id==request.optionId } }
-        val option=offered()
-        fun current():Boolean = owner!=null && isCurrentFocus(owner) && option!=null &&
-            option.type!=AgentControlType.READ_ONLY && controlBinding(owner.key.conversationId,option)==request.binding &&
-            offered()?.choices?.any { it.id==request.choiceId }==true
-        if(owner==null || !current()){onComplete(AgentControlWriteState.Rejected());return}
+        val owner = request.binding.owner as? Focus
+        fun offered(): AgentControl? = owner?.let {
+            controls(it.key.conversationId)?.options?.firstOrNull { o -> o.id == request.optionId }
+        }
+        val option = offered()
+        fun current(): Boolean = owner != null && isCurrentFocus(owner) && option != null &&
+            option.type != AgentControlType.READ_ONLY && controlBinding(owner.key.conversationId, option) == request.binding &&
+            offered()?.choices?.any { it.id == request.choiceId } == true
+        if (owner == null || !current()) {
+            onComplete(AgentControlWriteState.Rejected())
+            return
+        }
         scope.launch {
-            if(!current()){onComplete(AgentControlWriteState.Rejected());return@launch}
-            client.setConfig(key=owner.key,patch=buildJsonObject { put("configId",request.optionId);put("value",request.choiceId) },extraHeaders=headersForSession(owner.key)).fold(
-                onSuccess={onComplete(if(isCurrentFocus(owner)) AgentControlWriteState.AwaitingNative else AgentControlWriteState.Rejected())},
-                onFailure={if(it is CancellationException)throw it;onComplete(AgentControlWriteState.Rejected(if(current())it.message else null))})
+            if (!current()) {
+                onComplete(AgentControlWriteState.Rejected())
+                return@launch
+            }
+            val patch = buildJsonObject {
+                put("configId", request.optionId)
+                put("value", request.choiceId)
+            }
+            client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key)).fold(
+                onSuccess = {
+                    onComplete(if (isCurrentFocus(owner)) AgentControlWriteState.AwaitingNative else AgentControlWriteState.Rejected())
+                },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    onComplete(AgentControlWriteState.Rejected(if (current()) it.message else null))
+                },
+            )
         }
     }
+
     override fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
-        if(provider==ProviderId.PASEO){selectPaseoControl(request,onComplete);return}
+        if (provider == ProviderId.PASEO) {
+            selectPaseoControl(request, onComplete)
+            return
+        }
         if (provider != ProviderId.ACP) {
             super<AgentChatControlBackend>.selectOption(request, onComplete)
             return

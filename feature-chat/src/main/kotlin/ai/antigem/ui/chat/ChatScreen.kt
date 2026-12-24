@@ -383,12 +383,6 @@ fun ChatScreen(
             onResumeFollowTail = scrollState.onResumeFollowTail,
             onPauseFollowTail = scrollState.onPauseFollowTail,
             onOpenBackgroundTasks = openBackgroundTerminals,
-            onOpenAgyNativeChild = { childId ->
-                if (latestIsAcp && !latestIsReadOnlyChat) {
-                    dialogs.nativeLiveChildId = childId
-                    dialogs.nativeChildrenConversation = latestCurrentConvId
-                }
-            },
             onOpenCodexNativeChild = { childId ->
                 if (latestIsCodex) {
                     dialogs.nativeLiveChildId = childId
@@ -747,7 +741,6 @@ fun ChatScreen(
                 enabledModels = enabledModels,
                 quotas = quotas,
                 quotaSummary = quotaSummary,
-                agyAcpQuotaGroupPicker = null,
                 isRefreshingModels = isRefreshingModels,
                 isVisible = isVisible,
                 isReadOnlyChat = isReadOnlyChat,

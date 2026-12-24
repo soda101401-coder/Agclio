@@ -137,7 +137,7 @@ class AgclioSessionClient(
             val response = SessionRuntimeJson.decodeFromJsonElement<ProviderControlCatalogResponse>(executeJson(req))
             check(response.profile == profile && response.catalog.provider == provider) { "Provider control scope changed" }
             response
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun listSessions(

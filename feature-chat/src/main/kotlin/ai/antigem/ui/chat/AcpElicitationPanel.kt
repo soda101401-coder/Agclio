@@ -1,7 +1,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.acp.AcpElicitation
 import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.ui.draw.clip
@@ -38,118 +37,6 @@ import kotlinx.serialization.json.*
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.expandHorizontally
 
-@Composable
-internal fun AcpElicitationPanel(
-    request: AcpElicitation,
-    attributedSessionId: String? = null,
-    onAnswer: (String, JsonObject?) -> Boolean,
-) {
-    val url = request.urlRequest
-    val attribution = request.agentName.takeIf { it.isNotBlank() }.orEmpty()
-    if (url == null) {
-        request.form?.let {
-            NativeElicitationFormPanel(request.id, it, attribution = attribution, onAnswer = onAnswer)
-        }
-        return
-    }
-    var submitted by remember(request.id) { mutableStateOf(false) }
-    fun answer(action: String) {
-        if (!submitted && onAnswer(action, null)) submitted = true
-    }
-    AgentRequestFrame(
-        title = stringResource(R.string.agclio_chat_eli_browser_title),
-        subtitle = attribution.takeIf { it.isNotBlank() },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-        icon = DsRoundedIcons.Globe,
-        tone = DsStatusTone.NEUTRAL,
-        iconColor = chatContentColors().interaction,
-        headerTrailing = {
-            DsIconButton(
-                icon = DsRoundedIcons.Close,
-                label = stringResource(R.string.accounts_ui_cancel),
-                onClick = { answer("cancel") },
-                enabled = !submitted
-            )
-        },
-        actions = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.agclio_chat_approval_decline),
-                primaryLabel = stringResource(R.string.agclio_chat_eli_allow_open),
-                onSecondary = { answer("decline") },
-                onPrimary = { answer("accept") },
-                primaryEnabled = !submitted,
-                secondaryEnabled = !submitted,
-                primaryLoading = submitted
-            )
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 320.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            if (url.message.isNotBlank()) {
-                Text(
-                    text = url.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            DsInsetBlock(
-                modifier = Modifier.fillMaxWidth(),
-                radius = AgclioDesign.radii.md
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    if (url.host.isNotBlank()) {
-                        Text(
-                            text = url.host,
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Text(
-                        text = url.url,
-                        style = AgclioDesign.typography.codeInline,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            if (url.warning) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Warning,
-                        contentDescription = null,
-                        tint = dsStatusContentColor(DsStatusTone.DANGER),
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                    )
-                    Text(
-                        text = stringResource(R.string.agclio_chat_eli_check_domain),
-                        color = dsStatusContentColor(DsStatusTone.DANGER),
-                        style = AgclioDesign.typography.rowSubtitle
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.agclio_chat_eli_browser_note),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
 
 /** Render standard MCP/ACP form fields without changing the native response contract. */
 @Composable

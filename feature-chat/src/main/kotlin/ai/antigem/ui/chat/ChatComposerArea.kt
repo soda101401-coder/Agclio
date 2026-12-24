@@ -248,8 +248,6 @@ internal fun ChatComposerArea(
         viewModel = viewModel,
         state = state,
         activeControls = activeControls,
-        acpQuestion = null,
-        acpSessionId = null,
         onDockedQuestionChanged = onDockedQuestionChanged,
     )
 
@@ -261,7 +259,6 @@ internal fun ChatComposerArea(
         currentConv = currentConv,
         activeControls = activeControls,
         hasBackendControls = hasBackendControls,
-        acpError = null,
     )
 
     // Workspace placement is a display preference; the picker and current conversation stay shared.

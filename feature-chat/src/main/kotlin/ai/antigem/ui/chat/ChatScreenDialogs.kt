@@ -260,13 +260,13 @@ internal fun chatScreenCommandHandlers(
         }
     },
     openAgyConfig = { useAcp, section ->
-        if (useAcp && currentConv?.sessionId?.isNotBlank() == true && statuses.agyAcpSessionRuntimeId == null) {
+        if (useAcp && currentConv?.sessionId?.isNotBlank() == true) {
             AppToastHelper.showToast("AGY 会话所属运行环境尚未读取。", ChatToastType.INFO)
         } else {
             dialogs.settingsRequest = ChatSettingsRequest(
                 section = section,
                 agyUseAcp = useAcp,
-                agyConfigRuntimeId = statuses.agyAcpSessionRuntimeId.takeIf { useAcp },
+                agyConfigRuntimeId = null,
                 agyConfigWorkspace = currentConv?.workspaceUri.takeIf { useAcp },
             )
         }
@@ -294,7 +294,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,
     quotaSummary: QuotaSummaryResponse?,
-    agyAcpQuotaGroupPicker: (@Composable () -> Unit)?,
     isRefreshingModels: Boolean,
     isVisible: Boolean,
     isReadOnlyChat: Boolean,
@@ -364,7 +363,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
             enabledModels = enabledModels,
             quotas = quotas,
             quotaSummary = quotaSummary,
-            agyAcpQuotaGroupPicker = agyAcpQuotaGroupPicker,
             isRefreshingModels = isRefreshingModels,
             showModelSelector = dialogs.showModelSelector,
             onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = false) },

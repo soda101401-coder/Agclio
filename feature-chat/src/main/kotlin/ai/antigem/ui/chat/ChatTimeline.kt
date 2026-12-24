@@ -125,7 +125,6 @@ internal data class ChatTimelineCallbacks(
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
     val onSwipeQuote: (String) -> Unit,
-    val onOpenAgyNativeChild: (String) -> Unit = {},
     val onOpenCodexNativeChild: (String) -> Unit = {},
     val onOpenBackgroundTasks: (() -> Unit)? = null,
     val onToggleSpeak: (ChatMessage, String) -> Unit = { _, _ -> }

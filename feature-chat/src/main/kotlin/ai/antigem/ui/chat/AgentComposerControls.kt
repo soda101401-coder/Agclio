@@ -299,8 +299,6 @@ internal fun AgentComposerRequests(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
     activeControls: ai.antigem.data.agent.AgentChatControls?,
-    acpQuestion: ai.antigem.data.agent.acp.AcpElicitation?,
-    acpSessionId: String?,
     onDockedQuestionChanged: (String?) -> Unit,
 ): ai.antigem.domain.model.AgentRunPhase? {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -477,7 +475,7 @@ internal fun AgentComposerRequests(
         else state.claudePending.firstNotNullOfOrNull { pending -> pending.questionnaire()?.let { pending to it } }
     }
     val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && nativeClaudeQuestion == null && acpQuestion == null && paseoQuestion == null &&
+        !state.isReadOnlyChat && nativeClaudeQuestion == null && paseoQuestion == null &&
             codexElicitation == null && openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
     }
     SideEffect { onDockedQuestionChanged(nativeClaudeQuestion?.first?.toolUseId ?: dockedQuestion?.toolCall?.id ?:
@@ -620,7 +618,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        nativeClaudeQuestion != null || pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

@@ -226,7 +226,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP)?.acpControls ?: flowOf(null),
         backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.PASEO)?.acpControls ?: flowOf(null),
     ) { (owner, _, id), acp, paseo ->
-        (when(owner){AgentBackendRegistry.Owner.ACP->acp;AgentBackendRegistry.Owner.PASEO->paseo?.takeIf { it.options.any { option->option.choices.isNotEmpty() } };else->null})?.takeIf { it.conversationId==id }
+        when (owner) {
+            AgentBackendRegistry.Owner.ACP -> acp
+            AgentBackendRegistry.Owner.PASEO -> paseo?.takeIf { it.options.any { option -> option.choices.isNotEmpty() } }
+            else -> null
+        }?.takeIf { it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
