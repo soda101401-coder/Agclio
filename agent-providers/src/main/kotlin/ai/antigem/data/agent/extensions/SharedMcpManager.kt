@@ -31,6 +31,7 @@ data class SharedMcpTarget(val provider:String,val workspace:String?=null)
 data class SharedMcpScope(val profile:String,val runtimeId:String,val runtimeLabel:String,val targets:List<SharedMcpTarget>,val defaultTargets:List<SharedMcpTarget>)
 data class SharedMcpTargetReceipt(val provider:String,val workspace:String?,val state:String,val enabled:Boolean?,val error:String?)
 data class SharedMcpBatchResult(val results:List<SharedMcpTargetReceipt>)
+data class SharedMcpImportResult(val completed:List<Pair<String,SharedMcpBatchResult>>,val uncertain:String?=null,val notAttempted:List<String> = emptyList(),val conflict:Boolean=false)
 
 @Serializable
 data class SharedMcpDefinition(
@@ -172,6 +173,26 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
         val snapshot=SharedMcpCatalogStore.read(app);requireActivationScope(scope)
         decodeBatch(SharedMcpCatalogStore.manage(app,snapshot,scope.profile,scope.runtimeId,"add",definition.id,targetsJson(targets),org.json.JSONObject(json.encodeToString(definition))))
     }}
+    suspend fun importDefinitions(definitions:List<SharedMcpDefinition>,scope:SharedMcpScope,targets:List<SharedMcpTarget>):SharedMcpImportResult=ai.antigem.data.local.ComponentTasks.awaitOwned("shared-mcp-import","MCP import already running"){withContext(Dispatchers.IO){mutex.withLock{
+        requireActivationScope(scope);check(definitions.size in 1..32&&targets.isNotEmpty()&&targets.distinct().size==targets.size&&targets.all{it in scope.targets})
+        definitions.forEach{it.validate();check(it.assignments.isEmpty()&&it.targetScopes.isEmpty())}
+        val names=definitions.map{it.name.lowercase(java.util.Locale.ROOT)};check(names.distinct().size==names.size)
+        val before=SharedMcpCatalogStore.read(app);requireActivationScope(scope)
+        if(decodeCatalog(before.content).any{it.name.lowercase(java.util.Locale.ROOT) in names})return@withLock SharedMcpImportResult(emptyList(),notAttempted=definitions.map{it.name},conflict=true)
+        val completed=mutableListOf<Pair<String,SharedMcpBatchResult>>()
+        for((index,definition) in definitions.withIndex()){
+            try{
+                requireActivationScope(scope)
+                val snapshot=if(index==0)before else SharedMcpCatalogStore.read(app);requireActivationScope(scope)
+                if(decodeCatalog(snapshot.content).any{it.name.equals(definition.name,true)})return@withLock SharedMcpImportResult(completed.toList(),notAttempted=definitions.drop(index).map{it.name},conflict=true)
+                val result=decodeBatch(SharedMcpCatalogStore.manage(app,snapshot,scope.profile,scope.runtimeId,"add",definition.id,targetsJson(targets),org.json.JSONObject(json.encodeToString(definition))))
+                completed.add(definition.name to result)
+            }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){
+                return@withLock SharedMcpImportResult(completed.toList(),uncertain=definition.name,notAttempted=definitions.drop(index+1).map{it.name})
+            }
+        }
+        SharedMcpImportResult(completed.toList())
+    }}}
     suspend fun setEnabledForScope(id:String,scope:SharedMcpScope,enabled:Boolean,targets:List<SharedMcpTarget>):SharedMcpBatchResult=withContext(Dispatchers.IO){mutex.withLock{
         requireActivationScope(scope);val snapshot=SharedMcpCatalogStore.read(app);requireActivationScope(scope)
         val definition=decodeCatalog(snapshot.content).single{it.id==id}

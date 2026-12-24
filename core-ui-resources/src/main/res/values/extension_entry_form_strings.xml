@@ -13,4 +13,18 @@
     <string name="extension_form_shared_key">Shared key: %1$s</string>
     <string name="extension_form_test_note">Sends one short test message.</string>
     <string name="extension_form_claude_base_url">Appends /v1/messages.</string>
+    <string name="extension_import_paste">Paste URL or MCP JSON</string>
+    <string name="extension_import_manual">Enter manually</string>
+    <string name="extension_import_invalid">Unsupported or incomplete configuration. Check the URL or JSON.</string>
+    <string name="extension_import_command">%1$s · %2$d arguments</string>
+    <string name="extension_import_credentials">%1$d credential fields (protected in the shared catalog)</string>
+    <string name="extension_import_review_command">Review complete command</string>
+    <string name="extension_import_security">Only enable commands you trust. Put credentials in headers or environment variables, not arguments or URLs.</string>
+    <string name="extension_import_duplicate">A server with that name already exists. No replacement was made.</string>
+    <string name="extension_import_unknown">%1$s: result not confirmed. Check installed servers before retrying.</string>
+    <string name="extension_import_skipped">Not attempted: %1$s</string>
+    <string name="extension_import_skill_file">Import SKILL.md</string>
+    <string name="extension_import_skill_folder">Import skill folder</string>
+    <string name="extension_import_skill_local">Local files</string>
+    <string name="extension_local_import_failed">Could not read the selected skill. Check the file or folder.</string>
 </resources>

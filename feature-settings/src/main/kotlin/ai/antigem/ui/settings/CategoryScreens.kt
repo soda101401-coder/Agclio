@@ -383,6 +383,8 @@ internal fun ExtensionsMenuScreen(
         var mcpRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var skillsRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var requestSkillAdd by remember { mutableStateOf(false) }
+        var requestMcpAdd by remember { mutableStateOf(false) }
+        var mcpImportBusy by remember { mutableStateOf(false) }
         var skillInstallSheet by remember {
             mutableStateOf<ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest?>(null)
         }
@@ -395,14 +397,15 @@ internal fun ExtensionsMenuScreen(
         var addCardOpen by rememberSaveable { mutableStateOf(false) }
         SettingsTopBarActions {
             ai.antigem.ui.settings.marketplace.ExtensionsTopBarAddButton(
-                open = addCardOpen && selectedTab != 2,
-                onToggle = { if(selectedTab==2)requestSkillAdd=true else addCardOpen=!addCardOpen }
+                open = addCardOpen && selectedTab == 0,
+                enabled=!mcpImportBusy,
+                onToggle = { when(selectedTab){2->requestSkillAdd=true;1->requestMcpAdd=true;else->addCardOpen=!addCardOpen} }
             )
         }
 
         SettingsPageBody {
             ai.antigem.ui.settings.marketplace.ExternalExtensionAddCard(
-                visible = addCardOpen && selectedTab != 2,
+                visible = addCardOpen && selectedTab == 0,
                 skillsTarget = skillsTarget,
                 mcpManager = sharedMcpManager,
                 claude = claude,
@@ -410,11 +413,11 @@ internal fun ExtensionsMenuScreen(
                 enabledAgents = enabledAgents,
                 onOpenCodexSource = openCodexSource,
                 onDismiss = { addCardOpen = false },
-                onMcpAdded = { mcpRevision++; selectedTab = 1 }
+                onMcpAdded = { mcpRevision++ },onBusyChanged={mcpImportBusy=it}
             )
             if(selectedTab!=0)DsSettingsGroup(1){
                 DsSettingsRow(title=stringResource(if(selectedTab==2)R.string.extension_browse_skills else R.string.ext_plaza_tab_title),
-                    showChevron=true,onClick={
+                    showChevron=true,enabled=!mcpImportBusy,onClick={
                         discoveryType=if(selectedTab==2)ai.antigem.ui.settings.marketplace.PlazaExtensionType.SKILLS else ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP
                         addCardOpen=false;selectedTab=0
                     })
@@ -441,16 +444,16 @@ internal fun ExtensionsMenuScreen(
                             onInspectSkillRepo = { skillInstallSheet = it },
                             onOpenPlugins = onOpenPlugins,
                             onOpenCodexSource = openCodexSource,
-                            onNavigateToInstalled = { addCardOpen=false;selectedTab=1 },
-                            onNavigateToInstalledSkills = { add -> addCardOpen=false;selectedTab=2;requestSkillAdd=add },
-                            onAddMcp = { selectedTab=1;addCardOpen=true },
+                            onNavigateToInstalled = { if(!mcpImportBusy){addCardOpen=false;selectedTab=1} },
+                            onNavigateToInstalledSkills = { add -> if(!mcpImportBusy){addCardOpen=false;selectedTab=2;requestSkillAdd=add} },
+                            onAddMcp = { if(!mcpImportBusy){selectedTab=1;addCardOpen=false;requestMcpAdd=true} },
                             initialType = discoveryType
                         )
                     } else if(activeTab==1) {
-                        SharedMcpContent(mcpManager,claude,codex,openCode,enabledAgents,dsh,mcpRevision)
+                        SharedMcpContent(mcpManager,claude,codex,openCode,enabledAgents,dsh,mcpRevision,requestMcpAdd,{requestMcpAdd=false},{mcpImportBusy=it})
                     } else {
                         AgentSkillsContent(null,c.primary,showAdd=true,showInstalled=true,inventoryRevision=skillsRevision,
-                            requestAdd=requestSkillAdd,onAddRequestConsumed={requestSkillAdd=false})
+                            requestAdd=requestSkillAdd,onAddRequestConsumed={requestSkillAdd=false},onBrowse={discoveryType=ai.antigem.ui.settings.marketplace.PlazaExtensionType.SKILLS;addCardOpen=false;selectedTab=0})
                     }
                 }
             }

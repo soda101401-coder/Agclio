@@ -1,6 +1,20 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.extensions.SharedMcpDefinition
+import ai.antigem.data.agent.extensions.SharedMcpManager
+import ai.antigem.data.agent.extensions.SharedMcpImportResult
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -36,35 +50,21 @@ internal data class McpDraft(
     val disabled: Boolean? = null
 )
 
-private enum class McpInput { REMOTE, LOCAL, JSON }
+private enum class McpInput { REMOTE, LOCAL }
 
 @Composable
 internal fun AgentMcpServerEditor(
     initial: McpDraft,
     serverHint: String,
     onDismiss: () -> Unit,
-    sharedNames: List<String>? = null,
     onSave: (McpDraft, () -> Unit) -> Unit
 ) {
     var d by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
-    var raw by remember { mutableStateOf("") }
-    val importing = mode == McpInput.JSON
-    val parsed = remember(raw) { parseSharedMcpDraft(raw) }
-    val duplicate = parsed != null && sharedNames?.any { it.equals(parsed.name, ignoreCase = true) } == true
-    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val candidate = when (mode) {
-        McpInput.JSON -> parsed?.takeIf { sharedNames != null && !duplicate }
-            ?.let { McpDraft(name = it.name, url = it.url) }
-        McpInput.REMOTE -> d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
-        McpInput.LOCAL -> d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
-    }
-    val modeOptions = buildList {
-        add(DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)))
-        add(DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command)))
-        if (sharedNames != null) add(DsSegmentOption(McpInput.JSON, "JSON"))
-    }
+    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
+    val candidate=d.takeIf{nameOk&&(if(it.remote)it.url.trim().startsWith("http://")||it.url.trim().startsWith("https://") else !splitMcpCommand(it.command).firstOrNull().isNullOrBlank())}
+    val modeOptions=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
     SettingsEditor(
         title = if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
         canSave = candidate != null && !saving,
@@ -82,13 +82,9 @@ internal fun AgentMcpServerEditor(
             mode = mode,
             onModeChange = { next ->
                 mode = next
-                if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
+                d = d.copy(remote = next == McpInput.REMOTE)
             },
             modeOptions = modeOptions,
-            raw = raw,
-            onRawChange = { raw = it },
-            parsed = parsed,
-            duplicate = duplicate,
             nameOk = nameOk,
             isNew = initial.isNew,
             saving = saving,
@@ -103,33 +99,15 @@ internal fun AgentMcpAddCard(
     initial: McpDraft,
     serverHint: String,
     onDismiss: () -> Unit,
-    sharedNames: List<String>? = null,
     subtitle: String? = null,
-    sharedManager: ai.antigem.data.agent.extensions.SharedMcpManager? = null,
-    sharedWorkspace: String? = null,
-    onSaveShared: ((McpDraft, SharedMcpActivation, () -> Unit) -> Unit)? = null,
     onSave: ((McpDraft, () -> Unit) -> Unit)? = null
 ) {
     var d by remember(expanded, initial) { mutableStateOf(initial) }
     var saving by remember(expanded, initial) { mutableStateOf(false) }
     var mode by remember(expanded, initial) { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
-    var raw by remember(expanded, initial) { mutableStateOf("") }
-    val parsed = remember(raw) { parseSharedMcpDraft(raw) }
-    val duplicate = parsed != null && sharedNames?.any { it.equals(parsed.name, ignoreCase = true) } == true
-    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val candidate = when (mode) {
-        McpInput.JSON -> parsed?.takeIf { sharedNames != null && !duplicate }
-            ?.let { McpDraft(name = it.name, url = it.url) }
-        McpInput.REMOTE -> d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
-        McpInput.LOCAL -> d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
-    }
-    val modeOptions = buildList {
-        add(DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)))
-        add(DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command)))
-        if (sharedNames != null) add(DsSegmentOption(McpInput.JSON, "JSON"))
-    }
-    val activation=if(sharedManager!=null&&expanded)rememberSharedMcpActivation(sharedManager,mode!=McpInput.LOCAL,sharedWorkspace,initial,
-        explicitDevice=requiresExplicitDeviceTargets(candidate?.url.orEmpty()))else null
+    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
+    val candidate=d.takeIf{nameOk&&(if(it.remote)it.url.trim().startsWith("http://")||it.url.trim().startsWith("https://") else !splitMcpCommand(it.command).firstOrNull().isNullOrBlank())}
+    val modeOptions=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
     DsTopBarExpandCard(
         expanded = expanded,
         title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
@@ -142,32 +120,25 @@ internal fun AgentMcpAddCard(
             mode = mode,
             onModeChange = { next ->
                 mode = next
-                if (next != McpInput.JSON) d = d.copy(remote = next == McpInput.REMOTE)
+                d = d.copy(remote = next == McpInput.REMOTE)
             },
             modeOptions = modeOptions,
-            raw = raw,
-            onRawChange = { raw = it },
-            parsed = parsed,
-            duplicate = duplicate,
             nameOk = nameOk,
             isNew = true,
             saving = saving,
             serverHint = serverHint
         )
-        activation?.let { SharedMcpScopePicker(it,!saving) }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(if(sharedManager==null)R.string.claude_providers_page_save else R.string.shared_mcp_add_enable),
+            primaryLabel = stringResource(R.string.claude_providers_page_save),
             secondaryEnabled = !saving,
-            primaryEnabled = candidate != null && !saving && (sharedManager==null || activation?.ready==true),
+            primaryEnabled = candidate != null && !saving,
             primaryLoading = saving,
             onSecondary = { if (!saving) onDismiss() },
             onPrimary = {
                 if (candidate != null && !saving) {
                     saving = true
-                    if(activation!=null&&activation.ready&&onSaveShared!=null)onSaveShared(candidate,activation){saving=false}
-                    else if(sharedManager==null&&onSave!=null)onSave(candidate){saving=false}
-                    else saving=false
+                    if(onSave!=null)onSave(candidate){saving=false} else saving=false
                 }
             }
         )
@@ -181,16 +152,11 @@ private fun AgentMcpServerFormFields(
     mode: McpInput,
     onModeChange: (McpInput) -> Unit,
     modeOptions: List<DsSegmentOption<McpInput>>,
-    raw: String,
-    onRawChange: (String) -> Unit,
-    parsed: SharedMcpDraft?,
-    duplicate: Boolean,
     nameOk: Boolean,
     isNew: Boolean,
     saving: Boolean,
     serverHint: String
 ) {
-    val importing = mode == McpInput.JSON
     var advanced by remember(mode){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             DsAdaptiveSlidingSelector(
@@ -204,11 +170,11 @@ private fun AgentMcpServerFormFields(
             DsFormGroup {
                 DsFormFieldRow(
                     label = stringResource(R.string.browser_screen_name),
-                    value = if (importing) parsed?.name.orEmpty() else d.name,
-                    onValueChange = { if (!importing) onDraftChange(d.copy(name = it)) },
-                    placeholder = if (importing) null else "例如 filesystem 或 github",
-                    enabled = isNew && !importing,
-                    isError = if (importing) duplicate else d.name.isNotBlank() && !nameOk,
+                    value = d.name,
+                    onValueChange = { onDraftChange(d.copy(name = it)) },
+                    placeholder = "filesystem / github",
+                    enabled = isNew && !saving,
+                    isError = d.name.isNotBlank() && !nameOk,
                     showDivider = false
                 )
             }
@@ -233,32 +199,6 @@ private fun AgentMcpServerFormFields(
                 label = "agent_mcp_transport"
             ) { channel ->
                 when (channel) {
-                    McpInput.JSON -> DsSettingsGroup(1) {
-                        Column(
-                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            val error = when {
-                                duplicate -> stringResource(R.string.shared_mcp_draft_duplicate)
-                                raw.isNotEmpty() && parsed == null -> stringResource(R.string.shared_mcp_draft_invalid)
-                                else -> null
-                            }
-                            DsTextField(
-                                value = raw,
-                                onValueChange = { onRawChange(it.take(MCP_DRAFT_LIMIT + 1)) },
-                                enabled = !saving,
-                                singleLine = false,
-                                minLines = 3,
-                                maxLines = 6,
-                                label = stringResource(R.string.shared_mcp_draft_paste),
-                                placeholder = MCP_DRAFT_EXAMPLE,
-                                isError = error != null,
-                                supportingText = error,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            if (parsed != null) Hint(stringResource(R.string.shared_mcp_draft_review, parsed.name, parsed.url))
-                        }
-                    }
                     McpInput.REMOTE -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         DsFormGroup {
                             DsFormFieldRow(
@@ -301,4 +241,66 @@ private fun AgentMcpServerFormFields(
                 }
             }
         }
+}
+
+
+/** Both shared + entrypoints use one import and confirmation. */
+@Composable
+internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDraft(),workspace:String?=null,
+    onDismiss:()->Unit,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit={}){
+    val context=LocalContext.current;val scope=rememberCoroutineScope()
+    var manual by remember(initial){mutableStateOf(initial!=McpDraft())}
+    var d by remember(initial){mutableStateOf(initial)}
+    var raw by remember{mutableStateOf("")};var visible by remember{mutableStateOf(false)}
+    var showArgs by remember{mutableStateOf(false)};var busy by remember{mutableStateOf(false)}
+    var result by remember{mutableStateOf<SharedMcpImportResult?>(null)}
+    var failed by remember{mutableStateOf(false)}
+    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
+    val parsed=remember(raw){parseSharedMcpImport(raw)}
+    val manualEntry=remember(d){runCatching{
+        require(nameOk)
+        val def=if(d.remote){require(parseSharedMcpImport(d.url.trim())?.singleOrNull()?.url==d.url.trim());McpImportEntry(d.name.trim(),url=d.url.trim(),headers=requireNotNull(parseMcpFieldLines(d.headers,':')))}
+        else{val command=splitMcpCommand(d.command);require(command.firstOrNull()?.isNotBlank()==true);McpImportEntry(d.name.trim(),command=command,env=requireNotNull(parseMcpFieldLines(d.env,'=')))};listOf(def)
+    }.getOrNull()}
+    val entries=if(manual)manualEntry else parsed
+    val activation=rememberSharedMcpActivation(manager,entries?.all{it.remote}?:d.remote,workspace,initial,
+        explicitDevice=entries?.any{!it.remote||requiresExplicitDeviceTargets(it.url)}==true)
+    val done=result
+    if(done!=null){
+        done.completed.forEach{(name,receipt)->Text(name,style=MaterialTheme.typography.titleSmall);SettingsSectionFooter(receipt.receiptSummary(context))}
+        if(done.conflict)DsHintBanner(stringResource(R.string.extension_import_duplicate),tone=DsStatusTone.WARNING)
+        done.uncertain?.let{DsHintBanner(stringResource(R.string.extension_import_unknown,it),tone=DsStatusTone.WARNING)}
+        if(done.notAttempted.isNotEmpty())SettingsSectionFooter(stringResource(R.string.extension_import_skipped,done.notAttempted.joinToString(", ")))
+        DsButton(text=stringResource(R.string.browser_screen_dismiss),onClick=onDismiss,kind=DsButtonKind.PRIMARY);return
+    }
+    if(manual){
+        val modes=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
+        AgentMcpServerFormFields(d,{if(!busy)d=it},if(d.remote)McpInput.REMOTE else McpInput.LOCAL,{if(!busy)d=d.copy(remote=it==McpInput.REMOTE)},modes,nameOk,true,busy,stringResource(R.string.shared_mcp_scope))
+    }else{
+        DsTextField(value=raw,onValueChange={if(!busy){raw=it.take(MCP_IMPORT_LIMIT+1);failed=false}},singleLine=false,minLines=3,maxLines=6,enabled=!busy,
+            label=stringResource(R.string.extension_import_paste),placeholder="https://example.com/mcp / JSON",isError=raw.isNotBlank()&&parsed==null,
+            visualTransformation=if(visible||!raw.trimStart().startsWith("{"))VisualTransformation.None else PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+        if(raw.trimStart().startsWith("{"))DsButton(text=stringResource(if(visible)R.string.agclio_dsh_models_hide_key else R.string.agclio_dsh_models_show_key),onClick={visible=!visible},kind=DsButtonKind.TEXT,enabled=!busy)
+        if(raw.isNotBlank()&&parsed==null)SettingsSectionFooter(stringResource(R.string.extension_import_invalid))
+        parsed?.forEach{entry->
+            Text(entry.name,style=MaterialTheme.typography.titleSmall)
+            SettingsSectionFooter(if(entry.remote)entry.url.substringBefore('?') else stringResource(R.string.extension_import_command,entry.command.first(),entry.command.size-1))
+            if(entry.headers.isNotEmpty()||entry.env.isNotEmpty())SettingsSectionFooter(stringResource(R.string.extension_import_credentials,entry.headers.size+entry.env.size))
+            if(showArgs&&!entry.remote)Text(formatMcpCommand(entry.command),style=AgclioDesign.typography.codeInline)
+        }
+        if(parsed?.any{!it.remote}==true){DsDisclosureHeader(title=stringResource(R.string.extension_import_review_command),expanded=showArgs,onToggle={showArgs=!showArgs},compact=true);SettingsSectionFooter(stringResource(R.string.extension_import_security))}
+    }
+    DsButton(text=stringResource(if(manual)R.string.extension_import_paste else R.string.extension_import_manual),kind=DsButtonKind.TEXT,enabled=!busy,onClick={manual=!manual;failed=false})
+    SharedMcpScopePicker(activation,!busy)
+    if(failed)DsHintBanner(stringResource(R.string.shared_mcp_failure),tone=DsStatusTone.DANGER)
+    DsActionPair(secondaryLabel=stringResource(R.string.accounts_ui_cancel),primaryLabel=stringResource(R.string.shared_mcp_add_enable),
+        onSecondary=onDismiss,secondaryEnabled=!busy,primaryEnabled=!busy&&!entries.isNullOrEmpty()&&activation.ready,primaryLoading=busy,onPrimary={
+            val selected=entries?:return@DsActionPair;val pinned=activation.scope?:return@DsActionPair;val targets=activation.selected.toList();if(busy||targets.isEmpty())return@DsActionPair
+            val definitions=selected.map{SharedMcpDefinition(name=it.name,url=it.url,command=it.command,headers=it.headers,env=it.env)}
+            busy=true;onBusyChanged(true);failed=false;scope.launch{
+                try{result=manager.importDefinitions(definitions,pinned,targets);raw="";d=McpDraft();onChanged()}
+                catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true;onChanged()}
+                finally{busy=false;onBusyChanged(false)}
+            }
+        })
 }

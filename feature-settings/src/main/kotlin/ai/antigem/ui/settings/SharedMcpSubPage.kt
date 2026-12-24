@@ -67,7 +67,8 @@ internal fun SharedMcpContent(
     openCode: OpenCodeSessionFacade?,
     agents: Set<AgentKind>,
     dsh: DshChatBackend? = null,
-    inventoryRevision: Int = 0
+    inventoryRevision: Int = 0,
+    requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onBusyChanged:(Boolean)->Unit={}
 ) {
     val context = LocalContext.current
     val manager = remember(context, agy, claude, codex, openCode, agents, dsh) {
@@ -83,6 +84,7 @@ internal fun SharedMcpContent(
     val agyWorkspace = projectPath.takeIf { nativeAgy && workspaceScope }
     var snapshot by remember(manager, agyWorkspace) { mutableStateOf<SharedMcpSnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var importBusy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var editing by remember { mutableStateOf<SharedMcpDefinition?>(null) }
@@ -95,7 +97,7 @@ internal fun SharedMcpContent(
 
     suspend fun refresh() { snapshot = manager.snapshot(agyWorkspace) }
     fun perform(onSkipped: () -> Unit = {}, action: suspend () -> Unit) {
-        if (busy) {
+        if (busy || importBusy) {
             onSkipped()
             return
         }
@@ -123,43 +125,21 @@ internal fun SharedMcpContent(
         finally { busy = false }
     }
 
+    LaunchedEffect(requestAdd,busy,importBusy){
+        if(requestAdd&&!busy&&!importBusy){editing=null;draft=McpDraft();onAddRequestConsumed()}
+    }
     val addCardDraft = draft?.takeIf { editing == null }
-    AgentMcpAddCard(
-        expanded = addCardDraft != null,
-        initial = addCardDraft ?: McpDraft(),
-        serverHint = stringResource(R.string.shared_mcp_scope),
-        sharedNames = if (addCardDraft == McpDraft()) snapshot?.definitions?.map { it.name } else null,
-        onDismiss = { draft = null },
-        sharedManager = manager,
-        sharedWorkspace = agyWorkspace,
-        onSaveShared = { saved, activation, done ->
-            val def = SharedMcpDefinition(
-                name = saved.name.trim(),
-                url = if (saved.remote) saved.url.trim() else "",
-                headers = if (saved.remote) runCatching { pairs(saved.headers, ':') }.getOrElse {
-                    failed = true; done(); return@AgentMcpAddCard
-                } else emptyMap(),
-                command = if (saved.remote) emptyList() else splitMcpCommand(saved.command),
-                env = if (saved.remote) emptyMap() else runCatching { pairs(saved.env, '=') }.getOrElse {
-                    failed = true; done(); return@AgentMcpAddCard
-                }
-            )
-            val captured = activation.scope ?: run { done(); return@AgentMcpAddCard }
-            val targets = activation.selected.toList()
-            perform(onSkipped = done) {
-                try {
-                    lastReceipt=manager.addAndEnable(def,captured,targets)
-                    draft = null
-                } finally { done() }
-            }
-        }
-    )
+    DsTopBarExpandCard(expanded=addCardDraft!=null,title=stringResource(R.string.codex_mcp_page_add_an_mcp_server),label="agent_mcp_add_card") {
+        addCardDraft?.let { initial -> key(initial) {
+            SharedMcpAddContent(manager,initial,agyWorkspace,onDismiss={draft=null},onChanged={scope.launch{try{refresh()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true}}},onBusyChanged={importBusy=it;onBusyChanged(it)})
+        }}
+    }
     DsSettingsGroup(2) { index ->
         when (index) {
             0 -> DsSettingsRow(
                 title = stringResource(R.string.shared_mcp_add),
                 icon = DsRoundedIcons.Add,
-                enabled = !busy,
+                enabled = !busy&&!importBusy,
                 expanded = addCardDraft != null,
                 onClick = {
                     if (addCardDraft != null) {
@@ -174,7 +154,7 @@ internal fun SharedMcpContent(
                 DsSettingsRow(
                     title = stringResource(R.string.shared_mcp_presets),
                     icon = DsRoundedIcons.Mcp,
-                    enabled = !busy,
+                    enabled = !busy&&!importBusy,
                     onClick = { showPresets = true }
                 )
                 DsAnchoredPopup(
@@ -491,8 +471,7 @@ internal fun SharedMcpContent(
         AgentMcpServerEditor(
             value,
             serverHint = stringResource(R.string.shared_mcp_scope),
-            onDismiss = { draft = null; editing = null },
-            sharedNames = null
+            onDismiss = { draft = null; editing = null }
         ) { saved, done ->
             val old = editing ?: run{done();return@AgentMcpServerEditor}
             val def = SharedMcpDefinition(

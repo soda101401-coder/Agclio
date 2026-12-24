@@ -59,13 +59,14 @@ import kotlinx.coroutines.launch
 internal fun ExtensionsTopBarAddButton(
     open: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled:Boolean=true
 ) {
     DsTopBarExpandButton(
         expanded = open,
         onToggle = onToggle,
         contentDescription = stringResource(R.string.ext_plaza_add_external_title),
-        modifier = modifier
+        modifier = modifier,enabled=enabled
     )
 }
 
@@ -82,20 +83,16 @@ internal fun ExternalExtensionAddCard(
     enabledAgents: Set<AgentKind>,
     onOpenCodexSource: (String) -> Unit,
     onDismiss: () -> Unit,
-    onMcpAdded: () -> Unit
+    onMcpAdded: () -> Unit,
+    onBusyChanged:(Boolean)->Unit={}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedAgent by remember(visible, enabledAgents) { mutableStateOf<AgentKind?>(null) }
     var addType by remember(visible) { mutableIntStateOf(0) } // MCP or native plugin source
-    var nameInput by remember { mutableStateOf("") }
     var targetInput by remember { mutableStateOf("") }
-    var keyInput by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
-    var advanced by remember(visible,addType){mutableStateOf(false)}
-    val activation=if(visible&&addType==0)rememberSharedMcpActivation(mcpManager,true,reset=visible,
-        explicitDevice=requiresExplicitDeviceTargets(targetInput))else null
-
+    var importBusy by remember { mutableStateOf(false) }
     DsTopBarExpandCard(
         expanded = visible,
         title = stringResource(R.string.ext_plaza_add_external_title),
@@ -116,33 +113,14 @@ internal fun ExternalExtensionAddCard(
             onSelect = {
                 addType = it
                 targetInput = ""
-                nameInput = ""
-                keyInput = ""
             },
             style = DsSlidingSelectorStyle.HighContrast,
-            enabled = !submitting,
+            enabled = !submitting&&!importBusy,
             modifier = Modifier.fillMaxWidth()
         )
 
         when (addType) {
-            0 -> {
-                DsFormGroup {
-                    DsFormFieldRow(label=stringResource(R.string.ext_plaza_add_mcp_url),value=targetInput,onValueChange={targetInput=it},
-                        placeholder="https://example.com/mcp",enabled=!submitting,isUrl=true,imeAction=ImeAction.Done,required=true,showDivider=false)
-                }
-                DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_settings),expanded=advanced,
-                    summary=if(nameInput.isNotBlank()||keyInput.isNotBlank())stringResource(R.string.extension_form_configured)else null,
-                    onToggle={if(!submitting)advanced=!advanced},compact=true)
-                DsExpandableContent(expanded=advanced){
-                    DsFormGroup{
-                        DsFormFieldRow(label=stringResource(R.string.ext_plaza_add_name),value=nameInput,onValueChange={nameInput=it},
-                            placeholder="my-remote-mcp",enabled=!submitting,imeAction=ImeAction.Next)
-                        DsPasswordFormFieldRow(label=stringResource(R.string.ext_plaza_api_key_label),value=keyInput,onValueChange={keyInput=it},
-                            showDescription=stringResource(R.string.agclio_dsh_models_show_key),hideDescription=stringResource(R.string.agclio_dsh_models_hide_key),
-                            enabled=!submitting,imeAction=ImeAction.Done,showDivider=false)
-                    }
-                }
-            }
+            0 -> if(visible) ai.antigem.ui.settings.SharedMcpAddContent(mcpManager,onDismiss=onDismiss,onChanged=onMcpAdded,onBusyChanged={importBusy=it;onBusyChanged(it)})
             else -> {
                 DsSettingsGroup(2) { index ->
                     if (index == 0) {
@@ -173,10 +151,9 @@ internal fun ExternalExtensionAddCard(
             }
         }
 
-        activation?.let{SharedMcpScopePicker(it,!submitting)}
         val targetTrimmed = targetInput.trim()
+        if(addType==2){
         val canSubmit = !submitting && when (addType) {
-            0 -> activation?.ready==true && (targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://"))
             2 -> targetTrimmed.isNotEmpty() && selectedAgent != null
             else -> false
         }
@@ -186,7 +163,6 @@ internal fun ExternalExtensionAddCard(
             primaryLabel = stringResource(when {
                 addType == 2 && selectedAgent == AgentKind.CODEX -> R.string.ext_plaza_open_in_codex
                 addType == 2 -> R.string.ext_plaza_plugins_add_source
-                addType == 0 -> R.string.shared_mcp_add_enable
                 else -> R.string.ext_plaza_add_to_library
             }),
             onSecondary = onDismiss,
@@ -196,45 +172,6 @@ internal fun ExternalExtensionAddCard(
             onPrimary = submit@{
                 if (!canSubmit) return@submit
                 when (addType) {
-                    0 -> {
-                        val selected=activation?:return@submit
-                        val captured=selected.scope?:return@submit
-                        val targets=selected.selected.toList()
-                        if(targets.isEmpty())return@submit
-                        submitting = true
-                        scope.launch {
-                            try {
-                                val slug = McpPlazaCatalog.sanitizeSlug(
-                                    nameInput.trim().ifBlank {
-                                        targetTrimmed.removePrefix("https://").removePrefix("http://")
-                                            .substringBefore('/').ifBlank { "custom-mcp" }
-                                    }
-                                )
-                                val token = keyInput.trim()
-                                val headers = if (token.isNotEmpty()) {
-                                    mapOf("Authorization" to if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token")
-                                } else emptyMap()
-                                val def = SharedMcpDefinition(
-                                    name = slug,
-                                    url = targetTrimmed,
-                                    headers = headers
-                                )
-                                val result=mcpManager.addAndEnable(def,captured,targets)
-                                plazaToast(result.receiptSummary(context),ok=!result.hasUnconfirmedTargets())
-                                nameInput = ""
-                                targetInput = ""
-                                keyInput = ""
-                                onDismiss()
-                                onMcpAdded()
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (e: Exception) {
-                                plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-                            } finally {
-                                submitting = false
-                            }
-                        }
-                    }
                     else -> {
                         if (selectedAgent == AgentKind.CODEX) {
                             onDismiss()
@@ -263,6 +200,7 @@ internal fun ExternalExtensionAddCard(
                 }
             }
         )
+        }
     }
 }
 

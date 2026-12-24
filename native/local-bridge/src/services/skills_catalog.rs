@@ -681,7 +681,7 @@ fn scoped_operation(state: &Store, mut home: Layout, request: Request) -> io::Re
             archive::remove(&home, &request.agent, &request.id)?;
             Ok(json!({"success": true}))
         }
-        "inspect" | "install" | "update" => archive::operate(&state.home, &home, &request),
+        "inspect" | "install" | "update" | "inspect-local" | "install-local" => archive::operate(&state.home, &home, &request),
         "stage-plugin" => archive::stage_plugin(&state.home, &home, &request),
         "cleanup-plugin" => archive::cleanup_plugin(&home, &request),
         "list" => Ok(json!({"success": true, "dir": guest_path(&home, &request.agent)?, "skills": list(&home, &request.agent)?})),

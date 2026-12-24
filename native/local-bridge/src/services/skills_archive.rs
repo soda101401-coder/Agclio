@@ -361,10 +361,12 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
             let incoming = stage.join(format!("new-{}", skill.id));
             fs::create_dir(&incoming)?;
             snapshot.extract(&skill.path, &incoming, &mut remaining, true)?;
-            let meta = json!({"repo":req.repo,"ref":req.reference,"path":skill.path,"installed_at":crate::timestamp()});
-            let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(SOURCE))?;
-            file.write_all(&serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?)?;
-            file.sync_all()?;
+            if req.operation != "install-local" {
+                let meta = json!({"repo":req.repo,"ref":req.reference,"path":skill.path,"installed_at":crate::timestamp()});
+                let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(SOURCE))?;
+                file.write_all(&serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?)?;
+                file.sync_all()?;
+            }
             sync_tree(&incoming)?;
             let after = identity(&incoming)?.ok_or_else(|| invalid("Missing staged skill"))?;
             plans.push(InstallPlan { id: skill.id, before: existing, after });
@@ -440,18 +442,24 @@ pub(super) fn cleanup_plugin(home: &Layout, req: &Request) -> io::Result<Value> 
 }
 
 pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<Value> {
-    if !valid_repo(&req.repo) || !valid_path(&req.reference) || !valid_path(&req.subpath) {
+    let local = matches!(req.operation.as_str(), "inspect-local" | "install-local");
+    if local {
+        if !req.repo.is_empty() || !req.reference.is_empty() || !req.subpath.is_empty() || req.expected_source.is_some() ||
+            (req.operation == "install-local" && req.paths.is_empty()) {
+            return Err(invalid("Invalid local skill import"));
+        }
+    } else if !valid_repo(&req.repo) || !valid_path(&req.reference) || !valid_path(&req.subpath) {
         return Err(invalid("Invalid repository source"));
     }
     let dest = dir(home, &req.agent, false)?;
     let mut snapshot = Snapshot::open(host,&req.archive)?;
-    let mut skills = snapshot.skills(&req.subpath,&req.repo)?;
-    if req.operation == "inspect" {
+    let mut skills = snapshot.skills(&req.subpath,if local { "local-skill" } else { &req.repo })?;
+    if matches!(req.operation.as_str(), "inspect" | "inspect-local") {
         let mut items = Vec::new();
         for skill in skills {
             let target = dest.join(&skill.id);
             let (exists,same) = match fs::symlink_metadata(&target) {
-                Ok(meta) if meta.is_dir() => (true,same_source(source(&target)?.as_ref(),&req.repo,&skill.path)),
+                Ok(meta) if meta.is_dir() => (true,!local && same_source(source(&target)?.as_ref(),&req.repo,&skill.path)),
                 Ok(_) => (true,false),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (false,false),
                 Err(e) => return Err(e),
@@ -460,7 +468,7 @@ pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<V
                 "exists":exists,"same_source":same}));
         }
         return Ok(json!({"success":true,"repo":req.repo,"ref":req.reference,"subpath":req.subpath,
-            "skills":items,"plugin_kinds":snapshot.plugin_kinds(&req.subpath)}));
+            "skills":items,"plugin_kinds":if local { Vec::new() } else { snapshot.plugin_kinds(&req.subpath) }}));
     }
     if req.operation == "update" {
         let expected = source_for_update(home,&req.agent,&req.id)?;
@@ -482,6 +490,29 @@ pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_import_publishes_a_real_skill_without_forged_repository() {
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let temp=tempfile::tempdir().unwrap(); let root=temp.path();
+        let layout=Layout::independent(root);
+        fs::create_dir_all(root.join(".extension-staging")).unwrap();
+        let token="0123456789abcdef0123456789abcdef";
+        let mut zip=ZipWriter::new(File::create(root.join(".extension-staging").join(format!("{token}.zip"))).unwrap());
+        zip.start_file("picked/SKILL.md", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"---\nname: review\ndescription: Review files\n---\nCheck the files.").unwrap();
+        zip.start_file("picked/references/example.md",SimpleFileOptions::default()).unwrap();zip.write_all(b"example").unwrap();
+        zip.finish().unwrap();
+        let request=|op:&str,paths:Vec<&str>|serde_json::from_value::<Request>(json!({"operation":op,"container":"","home_identity":"","agent":"shared","archive":token,"paths":paths})).unwrap();
+        let preview=operate(root,&layout,&request("inspect-local",vec![])).unwrap();
+        assert_eq!(preview["skills"][0]["id"],"review");assert_eq!(preview["skills"][0]["exists"],false);
+        assert!(!root.join(SHARED).join("review").exists());
+        assert!(operate(root,&layout,&request("install-local",vec![])).is_err());
+        let installed=operate(root,&layout,&request("install-local",vec![""])).unwrap();
+        assert_eq!(installed["installed"],json!(["review"]));let path=root.join(SHARED).join("review");
+        assert!(path.join("SKILL.md").is_file());assert!(path.join("references/example.md").is_file());assert!(!path.join(SOURCE).exists());
+        assert!(source_for_update(&layout,"shared","review").is_err());
+        assert!(operate(root,&layout,&request("install-local",vec![""])).is_err());
+    }
     #[test]
     fn source_and_folder_validation() {
         assert!(valid_path("skills/one"));

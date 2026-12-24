@@ -15,6 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object LocalSkillsService {
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
+    fun validRepositorySource(input:String):Boolean=runCatching{SkillRepositoryDownload.parse(input)}.isSuccess
 
     private fun homeIdentity(context: Context, runtime: RuntimeEnvironment): String {
         val distro = RuntimeEnvironments.independentDistro(runtime)
@@ -86,13 +87,14 @@ object LocalSkillsService {
     suspend fun list(agent: String, expectedRuntimeId: String? = null): String? =
         request("/list", JSONObject().put("agent", agent).toString(), expectedRuntimeId)
 
-    suspend fun request(path: String, body: String, expectedRuntimeId: String? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun request(path: String, body: String, expectedRuntimeId: String? = null, expectedProfile:String?=null): String? = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) {
             check(expectedRuntimeId == null) { "Skills 运行环境已切换，请刷新。" }
             return@withContext null
         }
         val context = checkNotNull(app) { "Local skills service is not initialized" }
         val profile = AgentPersistentStorage.configuredProfile(context)
+        check(expectedProfile==null||profile==expectedProfile){"Skills profile changed; reopen settings"}
         val runtime = RuntimeEnvironments.current(context)
         check(expectedRuntimeId == null || runtime.id == expectedRuntimeId) { "Skills 运行环境已切换，请刷新。" }
         val distro = RuntimeEnvironments.independentDistro(runtime)
@@ -102,7 +104,7 @@ object LocalSkillsService {
             "Selected Linux environment or Rust host is unavailable"
         }
         // Never send a partially migrated operation to a missing Go service.
-        check(path in setOf("/list", "/preview", "/assign", "/remove", "/inspect", "/install", "/update")) {
+        check(path in setOf("/list", "/preview", "/assign", "/remove", "/inspect", "/install", "/update", "/inspect-local", "/install-local")) {
             "This extension operation has not yet been migrated to the Rust guest service"
         }
         val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
@@ -125,7 +127,7 @@ object LocalSkillsService {
                 binding.requireCurrent()
                 check(AgentPersistentStorage.configuredProfile(context) == profile) { "Skills profile changed; reopen settings" }
                 val result = binding.call("/api/local/extensions/skills", data,
-                    if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
+                    if (data.optString("operation") in setOf("inspect", "install", "update", "inspect-local", "install-local")) 240 else null)
                 binding.requireCurrent()
                 check(AgentPersistentStorage.configuredProfile(context) == profile) { "Skills profile changed; reopen settings" }
                 return result

@@ -13,4 +13,18 @@
     <string name="extension_form_shared_key">共用密钥：%1$s</string>
     <string name="extension_form_test_note">发送一条短消息测试。</string>
     <string name="extension_form_claude_base_url">自动拼接 /v1/messages。</string>
+    <string name="extension_import_paste">粘贴地址或 MCP 配置</string>
+    <string name="extension_import_manual">手动配置</string>
+    <string name="extension_import_invalid">配置不完整或包含暂不支持的字段，请检查地址或 JSON。</string>
+    <string name="extension_import_command">%1$s · %2$d 个参数</string>
+    <string name="extension_import_credentials">%1$d 项凭据（共享目录内加密保存）</string>
+    <string name="extension_import_review_command">查看完整命令</string>
+    <string name="extension_import_security">只启用可信命令。凭据请放在请求头或环境变量，不要写入命令参数或地址。</string>
+    <string name="extension_import_duplicate">已存在同名服务，未覆盖。</string>
+    <string name="extension_import_unknown">%1$s：结果尚未确认，请先检查已安装列表。</string>
+    <string name="extension_import_skipped">尚未处理：%1$s</string>
+    <string name="extension_import_skill_file">导入 SKILL.md</string>
+    <string name="extension_import_skill_folder">导入技能文件夹</string>
+    <string name="extension_import_skill_local">本地文件</string>
+    <string name="extension_local_import_failed">无法读取该技能，请检查文件或文件夹。</string>
 </resources>

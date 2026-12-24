@@ -195,6 +195,14 @@ object AgentSkillsClient {
         }
     }
 
+    suspend fun inspectLocal(agent:AgentKind?,stage:ai.antigem.data.local.LocalSkillImportStage):Result<RepoSkillsInspectResponse> = runCatching{
+        json.decodeFromString<RepoSkillsInspectResponse>(stage.inspect(agentId(agent))).also{check(it.success){"Could not inspect local skill"}}
+    }
+    suspend fun installLocal(agent:AgentKind?,stage:ai.antigem.data.local.LocalSkillImportStage,paths:List<String>,replace:Boolean):Result<AgentSkillsInstallResponse> = runCatching{
+        json.decodeFromString<AgentSkillsInstallResponse>(stage.install(agentId(agent),paths,replace)).also{
+            check(it.success){"Could not import local skills"};if(agent!=null)_changes.tryEmit(agent)else AgentKind.entries.forEach{kind->_changes.tryEmit(kind)}
+        }
+    }
     suspend fun update(agent: AgentKind?, id: String, target: Target? = null): Result<Unit> = runCatching {
         runLocalSkillWrite(agent, target) {
             val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, target = target)

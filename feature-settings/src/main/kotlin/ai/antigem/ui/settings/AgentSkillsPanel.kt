@@ -1,6 +1,10 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsSwitch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import ai.antigem.data.local.LocalSkillImportStage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.DsActionItem
@@ -114,7 +118,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onChanged: () -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onBrowse:(()->Unit)?=null,onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
@@ -125,13 +129,13 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
         val target = remember(runtime.id, remote, endpoint) {
             AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
         }
-        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,requestAdd,onAddRequestConsumed,onChanged)
+        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,requestAdd,onAddRequestConsumed,onBrowse,onChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,requestAdd:Boolean,onAddRequestConsumed:()->Unit,onChanged:()->Unit) {
+    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,requestAdd:Boolean,onAddRequestConsumed:()->Unit,onBrowse:(()->Unit)?,onChanged:()->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
@@ -150,6 +154,30 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
     val picked = remember { mutableStateMapOf<String, Boolean>() } // repository path → add it
     var installing by remember { mutableStateOf(false) }
+    var localStage by remember{mutableStateOf<LocalSkillImportStage?>(null)}
+    var fileOwner by remember{mutableStateOf<Pair<String,String>?>(null)}
+    DisposableEffect(localStage){val captured=localStage;onDispose{captured?.close()}}
+    fun inspectLocal(uri:android.net.Uri?,tree:Boolean){
+        val owner=fileOwner;fileOwner=null
+        if(uri==null||owner==null||inspecting||installing||skillsTarget.remoteUrl!=null)return
+        inspecting=true;found=null;findError=null;source="";localStage=null;picked.clear()
+        scope.launch{
+            var stage:LocalSkillImportStage?=null
+            try{
+                val prepared=LocalSkillImportStage.stage(context,uri,tree,owner.first,owner.second)
+                stage=prepared
+                val res=AgentSkillsClient.inspectLocal(agent,prepared).getOrThrow();ensureActive()
+                localStage=prepared;stage=null;found="" to res;res.skills.forEach{picked[it.path]=!it.exists}
+            }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){findError=context.getString(R.string.extension_local_import_failed)}
+            finally{stage?.close();inspecting=false}
+        }
+    }
+    val documentPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){inspectLocal(it,false)}
+    val directoryPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){inspectLocal(it,true)}
+    fun captureLocalOwner():Boolean{
+        val runtime=skillsTarget.runtimeId?:return false;if(skillsTarget.remoteUrl!=null||inspecting||installing)return false
+        fileOwner=runtime to runCatching{LocalSkillImportStage.captureProfile(context)}.getOrElse{return false};return true
+    }
 
     suspend fun reload() {
         loading = true
@@ -170,6 +198,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         val text = source.trim()
         if (text.isBlank() || inspecting || installing) return
         inspecting = true
+        localStage=null
         found = null
         findError = null
         scope.launch {
@@ -181,7 +210,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 .onSuccess { res ->
                     found = text to res
                     picked.clear()
-                    res.skills.forEach { picked[it.path] = true }
+                    res.skills.forEach { picked[it.path] = !it.exists || it.sameSource }
                     // no skills, and no plugin this agent's Plugins page can take: an AI agent can set it up
                     if (res.skills.isEmpty() && pluginHintRes(agent, res.pluginKinds) == null) aiSetup = text to context.getString(R.string.agent_skills_panel_no_skills_reason)
                 }
@@ -196,6 +225,13 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
 
     var addSheetOpen by remember(agent) { mutableStateOf(false) }
+    var lastAutoSource by remember(agent){mutableStateOf("")}
+    LaunchedEffect(addSheetOpen,source,inspecting,installing,showAdd,showInstalled){
+        val text=source.trim();if(showAdd&&(!showInstalled||addSheetOpen)&&!inspecting&&!installing&&text!=lastAutoSource&&text.isNotEmpty()&&ai.antigem.data.local.LocalSkillsService.validRepositorySource(text)){
+            kotlinx.coroutines.delay(650)
+            if(text==source.trim()&&!inspecting&&!installing){lastAutoSource=text;find()}
+        }
+    }
     LaunchedEffect(requestAdd,showAdd,showInstalled){if(requestAdd&&showAdd&&showInstalled){addSheetOpen=true;onAddRequestConsumed()}}
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
@@ -207,12 +243,14 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         )
     }
     val addSkillBody: @Composable () -> Unit = {
+    onBrowse?.let{browse->DsSettingsGroup(1){DsSettingsRow(title=stringResource(R.string.extension_browse_skills),showChevron=true,enabled=!installing,onClick={addSheetOpen=false;localStage=null;found=null;browse()})}}
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
                 onValueChange = {
                     if (source.trim() != it.trim()) {
+                        localStage=null
                         found = null
                         picked.clear()
                     }
@@ -222,18 +260,23 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 singleLine = true,
                 placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { find() }),
+                keyboardActions = KeyboardActions(onSearch = { lastAutoSource=source.trim();find() }),
                 modifier = Modifier.weight(1f),
                 enabled = !installing
             )
             Spacer(Modifier.width(AgclioDesign.spacing.sm))
             DsButton(
                 text = stringResource(R.string.agent_skills_panel_find),
-                onClick = { find() },
+                onClick = { lastAutoSource=source.trim();find() },
                 kind = DsButtonKind.PRIMARY,
                 enabled = source.isNotBlank() && !inspecting && !installing,
                 loading = inspecting
             )
+        }
+        if(skillsTarget.remoteUrl==null&&skillsTarget.runtimeId!=null)DsSettingsGroup(2){index->
+            DsSettingsRow(title=stringResource(if(index==0)R.string.extension_import_skill_file else R.string.extension_import_skill_folder),showChevron=true,enabled=!inspecting&&!installing,onClick={
+                if(captureLocalOwner()){if(index==0)documentPicker.launch(arrayOf("text/*","application/octet-stream"))else directoryPicker.launch(null)}
+            })
         }
         if (inspecting) DsLoadingRow(label = stringResource(R.string.agclio_skills_inspecting))
         findError?.let {
@@ -244,7 +287,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         found?.let { (inspectedSource, res) ->
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             if (res.skills.isEmpty()) {
-                val location = res.repo + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "")
+                val location = if(localStage!=null)stringResource(R.string.extension_import_skill_local)else res.repo + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "")
                 Text(stringResource(R.string.agent_skills_panel_repository_empty, location),
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
                 pluginHintRes(agent, res.pluginKinds)?.let { PanelHint(stringResource(it), Modifier.padding(top = AgclioDesign.spacing.xs)) }
@@ -252,7 +295,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.ifBlank{stringResource(R.string.extension_import_skill_local)}), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.weight(1f))
                     if (res.skills.size > 1) DsButton(
                         text = if (count < res.skills.size) stringResource(R.string.claude_providers_page_select_all) else stringResource(R.string.open_code_settings_screen_select_none),
                         onClick = {
@@ -288,18 +331,19 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                        onSecondary = { found = null },
+                        onSecondary = { found = null;localStage=null },
                         secondaryEnabled = !installing,
                         primaryLabel = if (installing) stringResource(R.string.agent_skills_panel_adding)
                             else if (count == 1) stringResource(R.string.agent_skills_panel_add_1_skill)
                             else stringResource(R.string.agent_skills_panel_add_skills, count.toString()),
                         onPrimary = submit@{
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
-                            if (installing || source.trim() != inspectedSource || paths.isEmpty()) return@submit
+                            val staged=localStage
+                            if (installing || (staged==null&&source.trim()!=inspectedSource) || paths.isEmpty()) return@submit
                             installing = true
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                AgentSkillsClient.install(agent, inspectedSource, paths, replace = true, target = skillsTarget)
-                                    .onSuccess { r ->
+                                val receipt=if(staged!=null)AgentSkillsClient.installLocal(agent,staged,paths,replace=true)else AgentSkillsClient.install(agent,inspectedSource,paths,replace=true,target=skillsTarget)
+                                receipt.onSuccess { r ->
                                         val installed = r.installed.size
                                         val updated = r.replaced.size
                                         toast(if (updated > 0) {
@@ -308,14 +352,17 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                             context.resources.getQuantityString(R.plurals.agent_skills_panel_added_done, installed, installed)
                                         })
                                         found = null
+                                        localStage=null
                                         source = ""
+                                        lastAutoSource=""
+                                        addSheetOpen=false
                                         reload()
                                         onChanged()
                                     }
                                     .onFailure { e ->
                                     val reason = e.message ?: context.getString(R.string.agent_skills_panel_add_failed)
                                     toast(reason, ok = false)
-                                    aiSetup = inspectedSource to reason
+                                    if(staged==null)aiSetup = inspectedSource to reason else {localStage=null;found=null}
                                 }
                                 installing = false
                             }
@@ -333,7 +380,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     if (showAdd && showInstalled && addSheetOpen) {
         SettingsSheet(
             title = stringResource(R.string.extension_add_skill),
-            onDismiss = { if (!installing) addSheetOpen = false }
+            onDismiss = { if (!installing&&!inspecting){addSheetOpen=false;if(localStage!=null){localStage=null;found=null}} }
         ) {
             addSkillBody()
         }
