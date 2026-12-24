@@ -46,6 +46,7 @@ fun RustProviderAuthControlsCard(
     kind: AgentKind,
     refreshKey: Any? = Unit,
     onAfterSync: (() -> Unit)? = null,
+    onOpenNativeLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     runtimeId: String? = null,
 ) {
@@ -121,6 +122,16 @@ fun RustProviderAuthControlsCard(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onOpenNativeLogin != null && effectivePhase != AuthPhase.SIGNED_IN) {
+                    DsButton(
+                        text = stringResource(R.string.agclio_agy_account_sign_in),
+                        leadingIcon = DsRoundedIcons.Login,
+                        kind = DsButtonKind.PRIMARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !probing && !refreshing,
+                        onClick = onOpenNativeLogin,
+                    )
+                }
                 DsButton(
                     text = stringResource(R.string.agclio_acp_dialog_refresh),
                     leadingIcon = DsRoundedIcons.Refresh,

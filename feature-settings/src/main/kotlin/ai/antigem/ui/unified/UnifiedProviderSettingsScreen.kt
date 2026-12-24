@@ -145,10 +145,12 @@ fun UnifiedProviderSettingsScreen(
 
         // 2. Unified Auth & Quota Card
         val authStatus = authStatuses[selectedProvider]
+        val openNativeLogin = onOpenLegacyProviderPage?.let { open -> { open(selectedProvider) } }
         if (descriptor.agentKind != null) {
             RustProviderAuthControlsCard(
                 kind = descriptor.agentKind,
                 refreshKey = refreshTick,
+                onOpenNativeLogin = openNativeLogin,
             )
         } else {
             UnifiedGenericAuthCard(
@@ -156,6 +158,7 @@ fun UnifiedProviderSettingsScreen(
                 providerName = descriptor.displayName,
                 status = authStatus,
                 onRefresh = { refreshTick++ },
+                onOpenNativeLogin = openNativeLogin,
             )
         }
 
@@ -347,6 +350,7 @@ private fun UnifiedGenericAuthCard(
     providerName: String,
     status: ProviderAuthStatus?,
     onRefresh: () -> Unit,
+    onOpenNativeLogin: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember(provider) { mutableStateOf(false) }
@@ -397,6 +401,16 @@ private fun UnifiedGenericAuthCard(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onOpenNativeLogin != null && phase != AuthPhase.SIGNED_IN) {
+                    DsButton(
+                        text = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
+                        leadingIcon = DsRoundedIcons.Login,
+                        kind = DsButtonKind.PRIMARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !busy,
+                        onClick = onOpenNativeLogin,
+                    )
+                }
                 DsButton(
                     text = "Refresh",
                     leadingIcon = DsRoundedIcons.Refresh,

@@ -141,21 +141,30 @@ internal fun ChatComposerAgentBanners(
             }
         }
     }
-    // Only surface ACP connection/install strip above composer when disconnected or connecting;
-    // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
-    if (hasBackendControls && !isReadOnlyChat && setup == null) {
-        activeControls?.takeIf { it.connection != AgentConnection.READY }?.let { controls ->
+    // Surface ACP connection/auth/install strip above composer when disconnected, connecting,
+    // or when an ACP turn fails with an auth error (even if controls are absent or still READY).
+    if (!isReadOnlyChat && setup == null) {
+        val convError = state.conversationError?.takeIf { it.isNotBlank() }
+        val hasAcpError = currentConv?.acpProvider != null && convError != null
+        val effectiveConnection = when {
+            hasBackendControls && activeControls != null && activeControls.connection != AgentConnection.READY ->
+                activeControls.connection
+            else -> null
+        }
+        if (effectiveConnection != null) {
             val isCustomAcp = currentConv?.acpProvider?.let {
                 it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
             } == true
             AgentConnectionStrip(
                 agent = currentConv?.agent ?: state.draftAgent,
-                connection = controls.connection,
-                connectionError = null,
+                connection = effectiveConnection,
+                connectionError = convError,
                 onConnect = if (state.canWakeLocalCli) null else viewModel::reconnectChatControls,
                 acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
                 onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
             )
+        } else if(hasAcpError && convError!=null) {
+            DsHintBanner(text=convError,tone=DsStatusTone.DANGER)
         }
     }
 

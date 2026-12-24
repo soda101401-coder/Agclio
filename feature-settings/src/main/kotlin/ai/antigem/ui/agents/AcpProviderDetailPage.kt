@@ -6,6 +6,7 @@ import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.acp.AcpLoginSpec
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironment
@@ -87,7 +88,14 @@ internal fun AcpProviderDetailPage(
         catalogEntry.version != provider.version
     var showDiagnostics by remember(provider.id) { mutableStateOf(false) }
 
-    val authSummary = stringResource(R.string.agclio_acp_providers_login_unreported)
+    val configuredAuthKeys = remember(provider.id, provider.environment) {
+        AcpLoginSpec.configuredAuthEnvKeys(provider)
+    }
+    val authSummary = if (configuredAuthKeys.isNotEmpty()) {
+        configuredAuthKeys.joinToString(", ")
+    } else {
+        stringResource(R.string.agclio_acp_providers_login_unreported)
+    }
     val installLabel = stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_managed else R.string.agclio_acp_catalog_local_cli)
     val activeSessions = runningSessions.takeIf { it > 0 }?.let {
         pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, it, it)

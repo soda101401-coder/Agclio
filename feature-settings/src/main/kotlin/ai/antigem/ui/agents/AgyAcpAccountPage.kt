@@ -3,6 +3,7 @@ package ai.antigem.ui.agents
 import android.app.Application
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpSessionFacade
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalServerManager
@@ -163,7 +164,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
         val needsLogin = account?.state == "unauthenticated"
         val showLoginActions = !signedIn && !busy && terminal == null && cliAvailable == true &&
-            (needsLogin || canBrowser || canEnterprise)
+            (needsLogin || canBrowser || canEnterprise || canTerminal)
 
         // 1. Account & Login at the very top
         DsSectionHeader(stringResource(R.string.accounts_ui_accounts))
@@ -207,6 +208,12 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                     val token = backend.prepareAgyTerminalLogin()
                                     try {
                                         val id = "agy-login-" + UUID.randomUUID()
+                                        val profile = AgentPersistentStorage.activeProfile(context.applicationContext)
+                                        val guestEnv = AgentPersistentStorage.guestAgentEnvironment(
+                                            context.applicationContext,
+                                            selected,
+                                            profile,
+                                        )
                                         terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
                                             context = context.applicationContext,
                                             id = id,
@@ -215,6 +222,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                             workingDirectory = selected.homePath,
                                             command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
                                             localRuntime = selected,
+                                            environment = guestEnv,
                                         )
                                         terminalOperation = token
                                     } catch (failure: Exception) {

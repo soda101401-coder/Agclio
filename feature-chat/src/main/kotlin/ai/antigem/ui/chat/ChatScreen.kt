@@ -411,6 +411,7 @@ fun ChatScreen(
                 paseoConfig.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)),
         draftAgent = newChatAgent,
         routedControls = backendControls,
+        conversationError = conversationError,
         messages = messages,
         attachments = attachments,
         cloudProjects = cloudProjects,

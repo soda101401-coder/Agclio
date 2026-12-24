@@ -10,6 +10,7 @@ import ai.antigem.data.agent.AgentQuotaStatus
 import ai.antigem.data.agent.LiveBackgroundTurn
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentIdentity
 import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RuntimeEnvironments
@@ -26,6 +27,7 @@ import ai.antigem.data.session.AuthLogoutRequest
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
@@ -192,8 +194,54 @@ class AcpSessionFacade private constructor(
 
 
 
-    // Generic registered providers use their actual configured CLI command for manual terminal login.
-    fun buildTerminalLoginCommand(provider: AcpProvider): String = provider.command.joinToString(" ")
+    data class TerminalLoginLaunch(
+        val command: String,
+        val displayCommand: String,
+        val environment: Map<String, String>,
+    )
+
+    /**
+     * Builds the executable PTY command and profile-scoped guest environment so credentials
+     * written in the login terminal land in the exact profile directory that native ACP reads.
+     */
+    suspend fun buildTerminalLoginLaunch(
+        provider: AcpProvider,
+        runtime: RuntimeEnvironment,
+    ): TerminalLoginLaunch = withContext(Dispatchers.IO) {
+        val plan = AcpLoginSpec.resolveTerminalLoginPlan(provider)
+        val owner = RuntimeEnvironments.current(app).identity
+        check(!AuthPreferences.isRemoteEndpoint() && runtime.isInstalled && runtime.identity == owner) { "CLI login environment changed" }
+        val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
+            else AgentPersistentStorage.activeProfile(app)
+        val environment = (if(plan.automatic)provider.environment else emptyMap()) +
+            AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
+        val managed = if(!plan.automatic) null else when (plan.executable.substringAfterLast('/').lowercase()) {
+            "agy" -> RuntimeEnvironments.resolveManagedCli(runtime, "agy")
+            "opencode" -> RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
+            else -> null
+        }
+        val resolved = if(!plan.automatic) null else managed ?: runCatching {
+            runtime.resolveExecutable(plan.executable, runtime.homePath, environment)
+        }.getOrNull()
+        val ptyCommand = if (!plan.automatic) "exec sh -i" else if (!resolved.isNullOrBlank()) {
+            RuntimeEnvironments.nativeCliPtyCommand(runtime, resolved, plan.args)
+        } else {
+            AcpLoginSpec.shellQuoteCommand(plan.argv)
+        }
+        check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).identity==owner && AgentPersistentStorage.activeProfile(app)==profile) {"CLI login environment changed"}
+        TerminalLoginLaunch(
+            command = ptyCommand,
+            displayCommand = plan.displayCommand,
+            environment = environment,
+        )
+    }
+
+    /** Refresh auth status without interrupting other native sessions. */
+    fun onTerminalLoginFinished() {
+        scope.launch {
+            runCatching { RustBridgeControlStore.refreshAuthStatuses(if(AuthPreferences.isRemoteEndpoint())AgentPersistentStorage.DEFAULT_PROFILE else AgentPersistentStorage.activeProfile(app)) }
+        }
+    }
 
 
     suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {

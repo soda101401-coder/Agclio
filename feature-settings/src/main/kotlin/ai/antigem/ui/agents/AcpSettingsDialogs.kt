@@ -2,6 +2,7 @@ package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpSessionFacade
+import ai.antigem.data.agent.acp.AcpLoginSpec
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
@@ -208,7 +209,7 @@ internal fun AcpAccountDialog(
         operation = scope.launch {
             try {
                 val selected = RuntimeEnvironments.current(context)
-                val cmd = backend.buildTerminalLoginCommand(provider)
+                val launch = backend.buildTerminalLoginLaunch(provider, selected)
                 val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
                 val workdir = provider.directory.takeIf { it.startsWith("/") }
                     ?: selected.projectsPath.takeIf { it.startsWith("/") }
@@ -219,8 +220,9 @@ internal fun AcpAccountDialog(
                     title = context.getString(R.string.agclio_acp_dialog_terminal_title, provider.name),
                     tmuxSessionName = sessionId,
                     workingDirectory = workdir,
-                    command = cmd,
+                    command = launch.command,
                     localRuntime = selected,
+                    environment = launch.environment,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -272,23 +274,40 @@ internal fun AcpAccountDialog(
                     )
                 }
             }
+            val loginPlan = remember(provider.id, provider.registryId, provider.command) {
+                AcpLoginSpec.resolveTerminalLoginPlan(provider)
+            }
+            val configuredEnvKeys = remember(provider.id, provider.environment, loginPlan) {
+                AcpLoginSpec.configuredAuthEnvKeys(provider)
+            }
+            val statusSummary = if (configuredEnvKeys.isNotEmpty()) {
+                configuredEnvKeys.joinToString(", ")
+            } else {
+                stringResource(R.string.agclio_acp_providers_login_unreported)
+            }
             SettingsContentCard {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.agclio_acp_providers_login_unreported),
+                        text = statusSummary,
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            val envSubtitle = when {
+                configuredEnvKeys.isNotEmpty() -> configuredEnvKeys.joinToString(" · ")
+                loginPlan.expectedEnvKeys.isNotEmpty() -> loginPlan.expectedEnvKeys.joinToString(" / ")
+                else -> null
             }
             val rows = buildList {
                 if (!busy && canTerminal) {
                     add(
                         AcpRowAction(
                             title = context.getString(R.string.agclio_acp_dialog_terminal_manual),
+                            subtitle = loginPlan.displayCommand.takeIf { it.isNotBlank() },
                             icon = DsRoundedIcons.Terminal,
                             onClick = ::openTerminalLogin,
                         )
@@ -297,6 +316,7 @@ internal fun AcpAccountDialog(
                 add(
                     AcpRowAction(
                         title = context.getString(R.string.agclio_acp_dialog_api_environment),
+                        subtitle = envSubtitle,
                         icon = DsRoundedIcons.Key,
                         onClick = onConfigureEnv,
                     )
@@ -323,6 +343,7 @@ internal fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
+            backend.onTerminalLoginFinished()
         }
         DarkWorkspaceTheme {
             DsFullScreenDialog(
