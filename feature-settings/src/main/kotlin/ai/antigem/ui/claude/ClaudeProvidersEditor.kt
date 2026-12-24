@@ -250,7 +250,7 @@ internal fun ProviderEditor(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     placeholder = "https://api.example.com/anthropic",
-                    supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
+                    supportingText = stringResource(R.string.extension_form_claude_base_url),
                     isUrl = true,
                     required = true,
                     imeAction = ImeAction.Next
@@ -261,7 +261,8 @@ internal fun ProviderEditor(
                     onValueChange = { key = it },
                     showDescription = stringResource(R.string.agclio_claude_provider_show),
                     hideDescription = stringResource(R.string.agclio_claude_provider_hide),
-                    supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
+                    placeholder=if(isNew)"sk-…"else null,
+                    supportingText = if (isNew) null else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
                     required = isNew,
                     imeAction = ImeAction.Done,
                     showDivider = false
@@ -277,11 +278,6 @@ internal fun ProviderEditor(
                 onSelect = { authMode = it },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(
-                if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
-                else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
-                style = AgclioDesign.typography.rowSubtitle, color = muted
-            )
             AgentSettingAction(
                 title = stringResource(R.string.claude_providers_page_test_connection),
                 icon = DsRoundedIcons.Gauge,
@@ -290,7 +286,7 @@ internal fun ProviderEditor(
                 onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
             )
             Text(
-                stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: stringResource(R.string.agclio_claude_provider_model_below)).toString()),
+                stringResource(R.string.extension_form_test_note),
                 style = AgclioDesign.typography.rowSubtitle, color = muted
             )
             testResult?.let { TestResultView(it) }

@@ -43,6 +43,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -96,14 +97,18 @@ internal fun UnifiedExtensionsPlaza(
     onInspectSkillRepo: (SkillsInstallSheetRequest) -> Unit,
     onOpenPlugins: (AgentKind) -> Unit,
     onOpenCodexSource: (String) -> Unit,
-    onNavigateToInstalled: () -> Unit
+    onNavigateToInstalled: () -> Unit,
+    onNavigateToInstalledSkills:(Boolean)->Unit,
+    onAddMcp:()->Unit,
+    initialType:PlazaExtensionType=PlazaExtensionType.MCP
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val agyNative = remember(context) { AgyNativePluginManager(context) }
 
     var query by rememberSaveable { mutableStateOf("") }
-    var activeType by rememberSaveable { mutableStateOf(PlazaExtensionType.MCP) }
+    var activeType by rememberSaveable { mutableStateOf(initialType) }
+    LaunchedEffect(initialType){activeType=initialType}
     var mcpSource by rememberSaveable { mutableStateOf(McpPlazaSource.CURATED) }
     var mcpAttr by rememberSaveable { mutableStateOf(McpAttrFilter.ALL) }
     var mcpCategory by rememberSaveable { mutableStateOf<String?>(null) }
@@ -482,13 +487,17 @@ internal fun UnifiedExtensionsPlaza(
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         val installed=mcpSnapshot?.definitions
-        DsSettingsGroup(1){
-            DsSettingsRow(title=stringResource(R.string.ext_plaza_installed_tab_title),
-                subtitle=if(installed!=null&&installedSkillsLoaded)stringResource(R.string.shared_mcp_installed_summary,installed.size,installedSkillIds.size)else null,
+        DsSettingsGroup(2){index->
+            if(index==0)DsSettingsRow(title=stringResource(R.string.shared_mcp_title),
+                subtitle=installed?.let{stringResource(R.string.extension_installed_count,it.size)},
                 leading={Row(horizontalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.xs)){
-                    if(installed.isNullOrEmpty()) androidx.compose.material3.Icon(DsRoundedIcons.Mcp,null)
+                    if(installed.isNullOrEmpty())androidx.compose.material3.Icon(DsRoundedIcons.Mcp,null)
                     else installed.take(3).forEach{def->PlazaBrandIcon(def.name,"mcp",size=AgclioDesign.iconSizes.lg)}
-                }},showChevron=true,onClick=onNavigateToInstalled)
+                }},trailing={DsIconButton(DsRoundedIcons.Add,stringResource(R.string.extension_add_mcp),onAddMcp)},onClick=onNavigateToInstalled)
+            else DsSettingsRow(title=stringResource(R.string.extension_skills),icon=DsRoundedIcons.Skills,
+                subtitle=if(installedSkillsLoaded)stringResource(R.string.extension_installed_count,installedSkillIds.size)else null,
+                trailing={DsIconButton(DsRoundedIcons.Add,stringResource(R.string.extension_add_skill),{onNavigateToInstalledSkills(true)})},
+                onClick={onNavigateToInstalledSkills(false)})
         }
         DsSearchField(
             value = query,
@@ -671,7 +680,7 @@ internal fun UnifiedExtensionsPlaza(
                 onRetry = { scope.launch { loadTrendingSkills() } },
                 showDetail = { activeDetail = it },
                 onInspectSkillRepo = onInspectSkillRepo,
-                onNavigateToInstalled = onNavigateToInstalled
+                onNavigateToInstalled = {onNavigateToInstalledSkills(false)}
             )
             PlazaExtensionType.PLUGINS -> if (officialDirectory) {
                 ClaudeOfficialPlaza(

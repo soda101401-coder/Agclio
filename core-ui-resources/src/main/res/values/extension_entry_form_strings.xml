@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extension_skills">Skills</string>
+    <string name="extension_browse_skills">Discover skills</string>
+    <string name="extension_add_skill">Add skill</string>
+    <string name="extension_add_mcp">Add MCP</string>
+    <string name="extension_installed_count">%1$d installed</string>
+    <string name="extension_form_optional_settings">Name and credentials (optional)</string>
+    <string name="extension_form_optional_auth">Authentication / headers (optional)</string>
+    <string name="extension_form_optional_env">Environment variables (optional)</string>
+    <string name="extension_form_optional_key">API key (optional)</string>
+    <string name="extension_form_configured">Set</string>
+    <string name="extension_form_shared_key">Shared key: %1$s</string>
+    <string name="extension_form_test_note">Sends one short test message.</string>
+    <string name="extension_form_claude_base_url">Appends /v1/messages.</string>
+</resources>

@@ -359,6 +359,7 @@ internal fun ExtensionsMenuScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(if (openInstalled) 1 else 0) }
+    var discoveryType by rememberSaveable { mutableStateOf(ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
@@ -381,6 +382,7 @@ internal fun ExtensionsMenuScreen(
     androidx.compose.runtime.key(skillsTarget, enabledAgents) {
         var mcpRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         var skillsRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        var requestSkillAdd by remember { mutableStateOf(false) }
         var skillInstallSheet by remember {
             mutableStateOf<ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest?>(null)
         }
@@ -393,14 +395,14 @@ internal fun ExtensionsMenuScreen(
         var addCardOpen by rememberSaveable { mutableStateOf(false) }
         SettingsTopBarActions {
             ai.antigem.ui.settings.marketplace.ExtensionsTopBarAddButton(
-                open = addCardOpen,
-                onToggle = { addCardOpen = !addCardOpen }
+                open = addCardOpen && selectedTab != 2,
+                onToggle = { if(selectedTab==2)requestSkillAdd=true else addCardOpen=!addCardOpen }
             )
         }
 
         SettingsPageBody {
             ai.antigem.ui.settings.marketplace.ExternalExtensionAddCard(
-                visible = addCardOpen,
+                visible = addCardOpen && selectedTab != 2,
                 skillsTarget = skillsTarget,
                 mcpManager = sharedMcpManager,
                 claude = claude,
@@ -408,13 +410,14 @@ internal fun ExtensionsMenuScreen(
                 enabledAgents = enabledAgents,
                 onOpenCodexSource = openCodexSource,
                 onDismiss = { addCardOpen = false },
-                onMcpAdded = { mcpRevision++; selectedTab = 1 },
-                onInspectSkillRepo = { title, repo ->
-                    skillInstallSheet = ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest(title, repo)
-                }
+                onMcpAdded = { mcpRevision++; selectedTab = 1 }
             )
-            if(selectedTab==1)DsSettingsGroup(1){
-                DsSettingsRow(title=stringResource(R.string.ext_plaza_tab_title),showChevron=true,onClick={selectedTab=0})
+            if(selectedTab!=0)DsSettingsGroup(1){
+                DsSettingsRow(title=stringResource(if(selectedTab==2)R.string.extension_browse_skills else R.string.ext_plaza_tab_title),
+                    showChevron=true,onClick={
+                        discoveryType=if(selectedTab==2)ai.antigem.ui.settings.marketplace.PlazaExtensionType.SKILLS else ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP
+                        addCardOpen=false;selectedTab=0
+                    })
             }
             DsSegmentedContent(
                 selected = selectedTab,
@@ -438,16 +441,16 @@ internal fun ExtensionsMenuScreen(
                             onInspectSkillRepo = { skillInstallSheet = it },
                             onOpenPlugins = onOpenPlugins,
                             onOpenCodexSource = openCodexSource,
-                            onNavigateToInstalled = { selectedTab = 1 }
+                            onNavigateToInstalled = { addCardOpen=false;selectedTab=1 },
+                            onNavigateToInstalledSkills = { add -> addCardOpen=false;selectedTab=2;requestSkillAdd=add },
+                            onAddMcp = { selectedTab=1;addCardOpen=true },
+                            initialType = discoveryType
                         )
+                    } else if(activeTab==1) {
+                        SharedMcpContent(mcpManager,claude,codex,openCode,enabledAgents,dsh,mcpRevision)
                     } else {
-                        SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh, mcpRevision)
-                        SettingsSection(
-                            title = stringResource(R.string.settings_shared_skills_title),
-                            footer = stringResource(R.string.agclio_extensions_scope)
-                        ) {
-                            AgentSkillsContent(null, c.primary, showAdd = false, showInstalled = true, inventoryRevision = skillsRevision)
-                        }
+                        AgentSkillsContent(null,c.primary,showAdd=true,showInstalled=true,inventoryRevision=skillsRevision,
+                            requestAdd=requestSkillAdd,onAddRequestConsumed={requestSkillAdd=false})
                     }
                 }
             }
@@ -465,7 +468,7 @@ internal fun ExtensionsMenuScreen(
                     )
                     skillInstallSheet = null
                     skillsRevision++
-                    selectedTab = 1
+                    selectedTab = 2
                 }
             )
         }

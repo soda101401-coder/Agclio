@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extension_skills">技能</string>
+    <string name="extension_browse_skills">发现技能</string>
+    <string name="extension_add_skill">添加技能</string>
+    <string name="extension_add_mcp">添加 MCP</string>
+    <string name="extension_installed_count">已安装 %1$d 个</string>
+    <string name="extension_form_optional_settings">名称与认证（可选）</string>
+    <string name="extension_form_optional_auth">认证 / 请求头（可选）</string>
+    <string name="extension_form_optional_env">环境变量（可选）</string>
+    <string name="extension_form_optional_key">API Key（可选）</string>
+    <string name="extension_form_configured">已设置</string>
+    <string name="extension_form_shared_key">共用密钥：%1$s</string>
+    <string name="extension_form_test_note">发送一条短消息测试。</string>
+    <string name="extension_form_claude_base_url">自动拼接 /v1/messages。</string>
+</resources>

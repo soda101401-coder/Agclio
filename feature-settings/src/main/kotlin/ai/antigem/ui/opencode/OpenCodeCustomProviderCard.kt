@@ -5,6 +5,8 @@ import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -42,6 +44,7 @@ internal fun OpenCodeCustomProviderExpandCard(
     var modelInput by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    var keyExpanded by remember(expanded){mutableStateOf(apiKey.isNotBlank())}
 
     LaunchedEffect(expanded) {
         if (expanded) saveError = null
@@ -97,16 +100,6 @@ internal fun OpenCodeCustomProviderExpandCard(
                 required = true,
                 imeAction = ImeAction.Next
             )
-            DsPasswordFormFieldRow(
-                label = stringResource(R.string.open_code_custom_provider_api_key),
-                value = apiKey,
-                onValueChange = { apiKey = it; saveError = null },
-                supportingText = stringResource(R.string.open_code_custom_provider_local_key_hint),
-                showDescription = stringResource(R.string.open_code_custom_provider_show_key),
-                hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
-                enabled = !saving,
-                imeAction = ImeAction.Next
-            )
             DsFormFieldRow(
                 label = stringResource(R.string.open_code_custom_provider_model_id),
                 value = modelInput,
@@ -118,6 +111,12 @@ internal fun OpenCodeCustomProviderExpandCard(
                 showDivider = false
             )
         }
+        DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_key),expanded=keyExpanded,
+            summary=if(apiKey.isNotBlank())stringResource(R.string.extension_form_configured)else null,onToggle={if(!saving)keyExpanded=!keyExpanded},compact=true)
+        DsExpandableContent(expanded=keyExpanded){DsFormGroup{DsPasswordFormFieldRow(
+            label=stringResource(R.string.open_code_custom_provider_api_key),value=apiKey,onValueChange={apiKey=it;saveError=null},
+            showDescription=stringResource(R.string.open_code_custom_provider_show_key),hideDescription=stringResource(R.string.open_code_custom_provider_hide_key),
+            enabled=!saving,imeAction=ImeAction.Done,showDivider=false)}}
         saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),

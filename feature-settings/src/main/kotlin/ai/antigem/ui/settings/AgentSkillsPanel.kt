@@ -114,7 +114,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, onChanged: () -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
@@ -125,13 +125,13 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
         val target = remember(runtime.id, remote, endpoint) {
             AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
         }
-        AgentSkillsScopedContent(agent, accent, showAdd, showInstalled, target, inventoryRevision, onChanged)
+        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,requestAdd,onAddRequestConsumed,onChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    skillsTarget: AgentSkillsClient.Target, inventoryRevision: Int, onChanged: () -> Unit) {
+    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,requestAdd:Boolean,onAddRequestConsumed:()->Unit,onChanged:()->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
@@ -196,10 +196,11 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
 
     var addSheetOpen by remember(agent) { mutableStateOf(false) }
+    LaunchedEffect(requestAdd,showAdd,showInstalled){if(requestAdd&&showAdd&&showInstalled){addSheetOpen=true;onAddRequestConsumed()}}
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
         DsSettingsRow(
-            title = stringResource(R.string.agclio_agent_github_skills),
+            title = stringResource(R.string.extension_add_skill),
             icon = DsRoundedIcons.Add,
             showChevron = true,
             onClick = { addSheetOpen = true }
@@ -207,8 +208,6 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     val addSkillBody: @Composable () -> Unit = {
     SettingsContentCard {
-        PanelHint(stringResource(R.string.agent_skills_panel_github_instructions))
-        Spacer(Modifier.height(AgclioDesign.spacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
@@ -333,7 +332,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     if (showAdd && showInstalled && addSheetOpen) {
         SettingsSheet(
-            title = stringResource(R.string.agclio_agent_github_skills),
+            title = stringResource(R.string.extension_add_skill),
             onDismiss = { if (!installing) addSheetOpen = false }
         ) {
             addSkillBody()
@@ -348,7 +347,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 // The storage path is secondary to the installed count.
             }
         }
-        AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
+        var showLocation by remember(agent){mutableStateOf(false)}
+        ai.antigem.ui.designsystem.DsDisclosureHeader(title=stringResource(R.string.agent_skills_panel_directory),expanded=showLocation,onToggle={showLocation=!showLocation},compact=true)
+        ai.antigem.ui.designsystem.DsExpandableContent(expanded=showLocation){AgentCliPath(dir,title=stringResource(R.string.agent_skills_panel_directory))}
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,

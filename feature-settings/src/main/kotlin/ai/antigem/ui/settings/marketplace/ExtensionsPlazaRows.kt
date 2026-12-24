@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 /**
  * Unified Plaza list row template:
@@ -186,18 +188,13 @@ internal fun UnifiedMcpPresetRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (preset.sharedKeyGroup.isNotBlank()) {
-                    DsHintBanner(
-                        text = stringResource(R.string.ext_plaza_shared_key_hint, preset.sharedKeyGroup),
-                        tone = DsStatusTone.NEUTRAL
-                    )
-                }
                 DsFormGroup {
                     DsPasswordFormFieldRow(
                         label = stringResource(R.string.ext_plaza_api_key_label),
                         value = apiKey,
                         onValueChange = { apiKey = it },
                         placeholder = preset.keyPlaceholder,
+                        supportingText=if(preset.sharedKeyGroup.isNotBlank())stringResource(R.string.extension_form_shared_key,preset.sharedKeyGroup)else null,
                         showDescription = stringResource(R.string.memory_manage_api_key_show),
                         hideDescription = stringResource(R.string.memory_manage_api_key_hide),
                         enabled = !busy,
@@ -227,7 +224,7 @@ internal fun OnlineRegistryRow(
 ) {
     val firstRemote = entry.preferredRemote
     val requiredHeaders = firstRemote?.requiredHeaders.orEmpty()
-    val needsDrawer = entry.isHostedPersonal || firstRemote == null || requiredHeaders.any { it.isRequired }
+    val needsDrawer = entry.isHostedPersonal || firstRemote == null || requiredHeaders.isNotEmpty()
     var customUrl by remember(entry.id) { mutableStateOf(firstRemote?.url.orEmpty()) }
     val headerMap = remember(entry.id) { mutableStateMapOf<String, String>() }
     val title = entry.title.ifBlank { entry.name }
@@ -259,7 +256,10 @@ internal fun OnlineRegistryRow(
 
     if (drawerOpen && !installed) {
         val showUrlField = entry.isHostedPersonal || firstRemote == null
-        val fieldCount = (if (showUrlField) 1 else 0) + requiredHeaders.size
+        var optionalOpen by remember(entry.id){mutableStateOf(false)}
+        val required=requiredHeaders.filter{it.isRequired}
+        val optional=requiredHeaders.filterNot{it.isRequired}
+        val fieldCount=(if(showUrlField)1 else 0)+required.size
         DsBottomSheet(onDismiss = onToggleDrawer, skipPartiallyExpanded = true) {
             DsSheetScrollColumn(
                 contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
@@ -287,12 +287,12 @@ internal fun OnlineRegistryRow(
                                     enabled = !busy
                                 )
                             } else {
-                                val spec = requiredHeaders[if (showUrlField) index - 1 else index]
+                                val spec = required[if (showUrlField) index - 1 else index]
                                 DsTextField(
                                     value = headerMap[spec.name].orEmpty(),
                                     onValueChange = { headerMap[spec.name] = it },
                                     label = spec.name,
-                                    placeholder = spec.description.ifBlank { spec.valueTemplate },
+                                    placeholder = spec.valueTemplate.ifBlank { spec.description.lineSequence().firstOrNull().orEmpty().take(80) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = !busy
@@ -300,6 +300,17 @@ internal fun OnlineRegistryRow(
                             }
                         }
                     }
+                }
+                if(optional.isNotEmpty()){
+                    DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_auth),expanded=optionalOpen,
+                        summary=if(optional.any{!headerMap[it.name].isNullOrBlank()})stringResource(R.string.extension_form_configured)else null,
+                        onToggle={if(!busy)optionalOpen=!optionalOpen},compact=true)
+                    DsExpandableContent(expanded=optionalOpen){DsFormGroup{
+                        optional.forEachIndexed{index,spec->DsPasswordFormFieldRow(label=spec.name,value=headerMap[spec.name].orEmpty(),
+                            onValueChange={headerMap[spec.name]=it},placeholder=spec.valueTemplate,
+                            showDescription=stringResource(R.string.memory_manage_api_key_show),hideDescription=stringResource(R.string.memory_manage_api_key_hide),
+                            enabled=!busy,showDivider=index!=optional.lastIndex)}
+                    }}
                 }
                 val urlOk = customUrl.trim().startsWith("https://") || customUrl.trim().startsWith("http://")
                 val headersOk = requiredHeaders.none { it.isRequired && headerMap[it.name].isNullOrBlank() }

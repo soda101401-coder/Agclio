@@ -28,6 +28,8 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -80,24 +82,23 @@ internal fun ExternalExtensionAddCard(
     enabledAgents: Set<AgentKind>,
     onOpenCodexSource: (String) -> Unit,
     onDismiss: () -> Unit,
-    onMcpAdded: () -> Unit,
-    onInspectSkillRepo: (title: String, repo: String) -> Unit
+    onMcpAdded: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedAgent by remember(visible, enabledAgents) { mutableStateOf<AgentKind?>(null) }
-    var addType by remember { mutableIntStateOf(0) } // 0=MCP, 1=Skill, 2=Plugin Source
+    var addType by remember(visible) { mutableIntStateOf(0) } // MCP or native plugin source
     var nameInput by remember { mutableStateOf("") }
     var targetInput by remember { mutableStateOf("") }
     var keyInput by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
+    var advanced by remember(visible,addType){mutableStateOf(false)}
     val activation=if(visible&&addType==0)rememberSharedMcpActivation(mcpManager,true,reset=visible,
         explicitDevice=requiresExplicitDeviceTargets(targetInput))else null
 
     DsTopBarExpandCard(
         expanded = visible,
         title = stringResource(R.string.ext_plaza_add_external_title),
-        subtitle = stringResource(R.string.ext_plaza_add_external_desc),
         badge = {
             DsStatusPill(
                 label = stringResource(R.string.ext_plaza_tab_title),
@@ -109,7 +110,6 @@ internal fun ExternalExtensionAddCard(
         DsAdaptiveSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, stringResource(R.string.ext_plaza_add_type_mcp)),
-                DsSegmentOption(1, stringResource(R.string.ext_plaza_add_type_skill)),
                 DsSegmentOption(2, stringResource(R.string.ext_plaza_add_type_plugin))
             ),
             selected = addType,
@@ -127,58 +127,20 @@ internal fun ExternalExtensionAddCard(
         when (addType) {
             0 -> {
                 DsFormGroup {
-                    DsFormFieldRow(
-                        label = stringResource(R.string.ext_plaza_add_name),
-                        value = nameInput,
-                        onValueChange = { nameInput = it },
-                        placeholder = "my-remote-mcp",
-                        enabled = !submitting,
-                        imeAction = ImeAction.Next
-                    )
-                    DsFormFieldRow(
-                        label = stringResource(R.string.ext_plaza_add_mcp_url),
-                        value = targetInput,
-                        onValueChange = { targetInput = it },
-                        placeholder = "https://example.com/mcp",
-                        supportingText = stringResource(R.string.ext_plaza_add_mcp_transport_help),
-                        enabled = !submitting,
-                        isUrl = true,
-                        imeAction = ImeAction.Next,
-                        required = true
-                    )
-                    DsPasswordFormFieldRow(
-                        label = stringResource(R.string.ext_plaza_api_key_label),
-                        value = keyInput,
-                        onValueChange = { keyInput = it },
-                        showDescription = stringResource(R.string.agclio_dsh_models_show_key),
-                        hideDescription = stringResource(R.string.agclio_dsh_models_hide_key),
-                        supportingText = stringResource(R.string.ext_plaza_api_key_optional_hint),
-                        enabled = !submitting,
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
+                    DsFormFieldRow(label=stringResource(R.string.ext_plaza_add_mcp_url),value=targetInput,onValueChange={targetInput=it},
+                        placeholder="https://example.com/mcp",enabled=!submitting,isUrl=true,imeAction=ImeAction.Done,required=true,showDivider=false)
                 }
-            }
-            1 -> {
-                DsFormGroup {
-                    DsFormFieldRow(
-                        label = stringResource(R.string.ext_plaza_add_github_repo),
-                        value = targetInput,
-                        onValueChange = { targetInput = it },
-                        placeholder = stringResource(R.string.ext_plaza_add_repo_example, "vercel-labs/agent-skills"),
-                        enabled = !submitting,
-                        imeAction = ImeAction.Next,
-                        required = true
-                    )
-                    DsFormFieldRow(
-                        label = stringResource(R.string.ext_plaza_add_display_name_optional),
-                        value = nameInput,
-                        onValueChange = { nameInput = it },
-                        placeholder = stringResource(R.string.ext_plaza_add_display_name_help),
-                        enabled = !submitting,
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
+                DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_settings),expanded=advanced,
+                    summary=if(nameInput.isNotBlank()||keyInput.isNotBlank())stringResource(R.string.extension_form_configured)else null,
+                    onToggle={if(!submitting)advanced=!advanced},compact=true)
+                DsExpandableContent(expanded=advanced){
+                    DsFormGroup{
+                        DsFormFieldRow(label=stringResource(R.string.ext_plaza_add_name),value=nameInput,onValueChange={nameInput=it},
+                            placeholder="my-remote-mcp",enabled=!submitting,imeAction=ImeAction.Next)
+                        DsPasswordFormFieldRow(label=stringResource(R.string.ext_plaza_api_key_label),value=keyInput,onValueChange={keyInput=it},
+                            showDescription=stringResource(R.string.agclio_dsh_models_show_key),hideDescription=stringResource(R.string.agclio_dsh_models_hide_key),
+                            enabled=!submitting,imeAction=ImeAction.Done,showDivider=false)
+                    }
                 }
             }
             else -> {
@@ -216,7 +178,7 @@ internal fun ExternalExtensionAddCard(
         val canSubmit = !submitting && when (addType) {
             0 -> activation?.ready==true && (targetTrimmed.startsWith("https://") || targetTrimmed.startsWith("http://"))
             2 -> targetTrimmed.isNotEmpty() && selectedAgent != null
-            else -> targetTrimmed.isNotEmpty()
+            else -> false
         }
 
         DsActionPair(
@@ -272,11 +234,6 @@ internal fun ExternalExtensionAddCard(
                                 submitting = false
                             }
                         }
-                    }
-                    1 -> {
-                        val display = nameInput.trim().ifBlank { targetTrimmed }
-                        onDismiss()
-                        onInspectSkillRepo(display, targetTrimmed)
                     }
                     else -> {
                         if (selectedAgent == AgentKind.CODEX) {

@@ -22,6 +22,8 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 internal data class McpDraft(
     val name: String = "",
@@ -189,6 +191,7 @@ private fun AgentMcpServerFormFields(
     serverHint: String
 ) {
     val importing = mode == McpInput.JSON
+    var advanced by remember(mode){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             DsAdaptiveSlidingSelector(
                 style = DsSlidingSelectorStyle.HighContrast,
@@ -213,7 +216,6 @@ private fun AgentMcpServerFormFields(
                 DsSettingsGroup(1) {
                     DsSettingsRow(
                         title = "配置中启用",
-                        subtitle = "与当前连接状态独立，重启后仍生效",
                         trailing = {
                             DsSwitch(
                                 checked = !disabled,
@@ -255,7 +257,6 @@ private fun AgentMcpServerFormFields(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             if (parsed != null) Hint(stringResource(R.string.shared_mcp_draft_review, parsed.name, parsed.url))
-                            Hint(stringResource(R.string.shared_mcp_draft_scope))
                         }
                     }
                     McpInput.REMOTE -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
@@ -269,19 +270,14 @@ private fun AgentMcpServerFormFields(
                                 showDivider = false
                             )
                         }
-                        DsSettingsGroup(1) {
-                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                                DsTextField(
-                                    value = d.headers,
-                                    onValueChange = { onDraftChange(d.copy(headers = it)) },
-                                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = "Authorization: Bearer ..."
-                                )
-                            }
-                        }
+                        DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_auth),expanded=advanced,
+                            summary=if(d.headers.isNotBlank())stringResource(R.string.extension_form_configured)else null,
+                            onToggle={if(!saving)advanced=!advanced},compact=true)
+                        DsExpandableContent(expanded=advanced){DsSettingsGroup(1){Box(Modifier.padding(AgclioDesign.spacing.cardPadding)){
+                            DsTextField(value=d.headers,onValueChange={onDraftChange(d.copy(headers=it))},
+                                label=stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),singleLine=false,minLines=2,
+                                modifier=Modifier.fillMaxWidth(),placeholder="Authorization: Bearer ...",enabled=!saving)
+                        }}}
                     }
                     McpInput.LOCAL -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         DsFormGroup {
@@ -293,23 +289,14 @@ private fun AgentMcpServerFormFields(
                                 showDivider = false
                             )
                         }
-                        DsSettingsGroup(1) {
-                            Column(
-                                modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsTextField(
-                                    value = d.env,
-                                    onValueChange = { onDraftChange(d.copy(env = it)) },
-                                    label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = "API_KEY=your_value"
-                                )
-                                Hint(serverHint)
-                            }
-                        }
+                        DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_env),expanded=advanced,
+                            summary=if(d.env.isNotBlank())stringResource(R.string.extension_form_configured)else null,
+                            onToggle={if(!saving)advanced=!advanced},compact=true)
+                        DsExpandableContent(expanded=advanced){DsSettingsGroup(1){Column(modifier=Modifier.padding(AgclioDesign.spacing.cardPadding),verticalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.sm)){
+                            DsTextField(value=d.env,onValueChange={onDraftChange(d.copy(env=it))},label=stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
+                                singleLine=false,minLines=2,modifier=Modifier.fillMaxWidth(),placeholder="API_KEY=your_value",enabled=!saving)
+                            Hint(serverHint)
+                        }}}
                     }
                 }
             }
