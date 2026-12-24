@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +59,7 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     var job by remember { mutableStateOf<Job?>(null) }
     // Worker callbacks can arrive from IO; only immutable values cross threads.
     val progressFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(LinuxEnvironmentBackups.Progress("VERIFYING")) }
-    val progress by progressFlow.collectAsState()
+    val progress by progressFlow.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<Int?>(null) }
     var revision by remember { mutableStateOf(0) }

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Explicit inventory of one server/location. Never start a CLI just to open settings. */
 @Composable
@@ -227,10 +228,10 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
 @Composable
 private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> Unit) =
     ai.antigem.theme.DarkWorkspaceTheme {
-        val status by session.hostStatus.collectAsState()
-        val title by session.title.collectAsState()
-        val exited by session.isExited.collectAsState()
-        val exitCode by session.exitCode.collectAsState()
+        val status by session.hostStatus.collectAsStateWithLifecycle()
+        val title by session.title.collectAsStateWithLifecycle()
+        val exited by session.isExited.collectAsStateWithLifecycle()
+        val exitCode by session.exitCode.collectAsStateWithLifecycle()
         DsFullScreenDialog(
             onDismissRequest = onDetach,
             systemBarSurfaceColor = AppColors.current.editorBg

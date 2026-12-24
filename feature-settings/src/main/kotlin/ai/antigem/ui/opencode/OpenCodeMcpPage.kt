@@ -56,7 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -100,10 +100,10 @@ fun OpenCodeMcpPage(backend: OpenCodeSessionFacade, conversation: ai.antigem.dom
     globalDirectory: String? = null) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val direct = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null }
     key(backend, direct?.id, direct?.workspaceUri, direct?.workingDirectory, globalDirectory, runtime.id, remote, endpoint) {
         OpenCodeMcpPageContent(backend, direct, globalDirectory, runtime.id, endpoint, remote)
@@ -123,7 +123,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var pendingRemoveMcp by remember { mutableStateOf<Pair<String, OpenCodeBridgeClient.McpLocation>?>(null) }
-    val revision by backend.mcpRevision.collectAsState()
+    val revision by backend.mcpRevision.collectAsStateWithLifecycle()
     var location by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     val directory = location?.directory
     var busyName by remember { mutableStateOf<String?>(null) }

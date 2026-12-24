@@ -25,7 +25,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +64,7 @@ internal fun ClaudeOfficialPlaza(
     }
 
     val source = PluginsPlazaCatalog.curatedMarketplaceSources.single { it.repo == PlazaPicks.CLAUDE_SOURCE }
-    val native = manager?.plugins?.collectAsState()?.value
+    val native = manager?.plugins?.collectAsStateWithLifecycle()?.value
     val inventory = remember(native) {
         native?.let { PluginsPlazaAggregator.claudeItems(it) }.orEmpty().associateBy { it.installSpec }
     }

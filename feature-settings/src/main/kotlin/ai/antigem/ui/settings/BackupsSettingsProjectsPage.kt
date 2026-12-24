@@ -76,6 +76,7 @@ import org.json.JSONObject
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSpacedColumn
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 data class ProjectBackupManifestItem(
     val name: String,
@@ -122,7 +123,7 @@ internal fun ProjectsBackupRestorePage(
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Backup, 1 = Restore
     // Projects list from IdeDaemonManager
-    val allProjects by IdeDaemonManager.projects.collectAsState()
+    val allProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
     var loadingProjects by remember { mutableStateOf(true) }
     val homeDir = remember { File(context.filesDir, "home").absolutePath.trimEnd('/') }
 

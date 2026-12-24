@@ -45,7 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +63,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun PluginsPage(deps: ClaudeSettingsDeps) {
     val catalogText = AgentCatalogText.current()
-    val data by deps.config.plugins.collectAsState()
-    val pluginsError by deps.config.pluginsError.collectAsState()
-    val ops by deps.config.pluginOps.collectAsState()
+    val data by deps.config.plugins.collectAsStateWithLifecycle()
+    val pluginsError by deps.config.pluginsError.collectAsStateWithLifecycle()
+    val ops by deps.config.pluginOps.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var marketSource by remember { mutableStateOf("") }

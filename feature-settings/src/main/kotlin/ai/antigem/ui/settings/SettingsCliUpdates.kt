@@ -23,7 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -232,12 +232,11 @@ internal fun AgentCliUpdateAction(
 ) {
     val context = LocalContext.current
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
-    val hub by auth.agyHubUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val hub by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
     val remote = remember(remoteMode, endpoint, hub) { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
-    val headers by remember(auth) { auth.observeRemoteRequestHeaders() }.collectAsState(
-        initial = ai.antigem.data.preferences.AuthPreferences.currentFramedHeader to
+    val headers by remember(auth) { auth.observeRemoteRequestHeaders() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentFramedHeader to
             ai.antigem.data.preferences.AuthPreferences.edgeHeader())
     val (header, edge) = headers
     val identity = runtime.identity

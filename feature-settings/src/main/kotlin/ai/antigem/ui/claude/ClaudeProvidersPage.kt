@@ -57,7 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,9 +120,9 @@ private val PRESETS = listOf(
 fun ProvidersPage(deps: ClaudeSettingsDeps) {
     val backend = deps.backend
     val context = LocalContext.current
-    val providers by backend.providers.collectAsState()
-    val settingsEndpoint by backend.settingsEndpoint.collectAsState()
-    val conflicts by backend.settingsConflicts.collectAsState()
+    val providers by backend.providers.collectAsStateWithLifecycle()
+    val settingsEndpoint by backend.settingsEndpoint.collectAsStateWithLifecycle()
+    val conflicts by backend.settingsConflicts.collectAsStateWithLifecycle()
     var showAddCard by remember { mutableStateOf(false) }
     var selectedPreset by remember { mutableStateOf<Preset?>(null) }
     var editing by remember { mutableStateOf<ClaudeProvider?>(null) }

@@ -226,10 +226,14 @@ object BridgeInfo {
             var consecutiveFailures = 0
             while (true) {
                 delay(1500)
-                val snap = runCatching {
+                val snap = try {
                     val req = Request.Builder().url("${base()}/api/agy/cli").get().build()
                     AgyBridgeService.instance.client.newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty()) }
-                }.getOrNull()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 val j = snap?.let { parseJob(it.optJSONObject("job")) }
                 if (snap == null || j == null) {
                     if (++consecutiveFailures >= 20) {

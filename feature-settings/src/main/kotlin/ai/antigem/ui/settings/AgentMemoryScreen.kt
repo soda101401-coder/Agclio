@@ -47,6 +47,7 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
@@ -74,7 +75,7 @@ private fun AgentMemoryScopedScreen(
 ) {
     val isDotNamespace = namespace == MemoryBridgeClient.DOT_NAMESPACE
     val resources = LocalResources.current
-    val changes by AgentMemory.changes.collectAsState()
+    val changes by AgentMemory.changes.collectAsStateWithLifecycle()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     var reload by remember { mutableIntStateOf(0) }
@@ -111,7 +112,7 @@ private fun AgentMemoryScopedScreen(
         search = search.finish(query, response)
     }
 
-    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val knownProjects = remember(memories, activeProject?.path) {
         (memories.filter { it.isProject && it.project.isNotBlank() }.map { it.project } +
             listOfNotNull(activeProject?.path?.takeIf { it.startsWith("/") && it != "/" })).distinct()
@@ -140,10 +141,10 @@ private fun AgentMemoryScopedScreen(
 
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val memEnabled by AgentMemory.enabled.collectAsState()
-    val memAgents by AgentMemory.agents.collectAsState()
-    val memWriteAgents by AgentMemory.writeAgents.collectAsState()
-    val memLimit by AgentMemory.listLimit.collectAsState()
+    val memEnabled by AgentMemory.enabled.collectAsStateWithLifecycle()
+    val memAgents by AgentMemory.agents.collectAsStateWithLifecycle()
+    val memWriteAgents by AgentMemory.writeAgents.collectAsStateWithLifecycle()
+    val memLimit by AgentMemory.listLimit.collectAsStateWithLifecycle()
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var previewLoading by remember { mutableStateOf(false) }

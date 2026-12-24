@@ -50,6 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // ==========================================
 // SUB-SCREEN: BACKUPS & RESTORE
@@ -69,7 +70,7 @@ internal fun BackupsSettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val systemConnectionState by ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.collectAsState()
+    val systemConnectionState by ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.collectAsStateWithLifecycle()
     val isAnyServerRunning = systemConnectionState !is ai.antigem.data.remote.SystemConnectionState.Offline
 
     var activeScriptExecution by remember { mutableStateOf<ScriptExecutionInfo?>(null) }

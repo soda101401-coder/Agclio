@@ -51,6 +51,7 @@ import ai.antigem.theme.AppColors
 import java.io.File
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsMorphingContent
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal const val AGCLIO_PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
 
@@ -62,7 +63,7 @@ fun AppUpdateDialog(
 ) {
     val context = LocalContext.current
     val updateManager = remember(context) { AppUpdateManager(context) }
-    val transfer by AppUpdateManager.apkDownload.collectAsState()
+    val transfer by AppUpdateManager.apkDownload.collectAsStateWithLifecycle()
     val downloadState = transfer?.takeIf { it.matches(updateInfo) }?.state ?: DownloadState.Idle
     var installRequest by remember(updateInfo.versionCode, updateInfo.downloadUrl) {
         mutableStateOf<AppUpdateManager.ApkInstallRequest?>(null)

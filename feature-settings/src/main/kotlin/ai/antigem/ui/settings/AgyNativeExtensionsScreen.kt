@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun AgyNativeExtensionsScreen(initialTab: Int = 0) {
@@ -55,8 +56,8 @@ private fun AgyNativeCustomizationsScreen() {
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
-    val project by IdeDaemonManager.activeProject.collectAsState()
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val project by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val projectPath = project?.path?.takeIf { it.isNotBlank() }
     key(runtime.id, projectPath) {
         var workspaceScope by remember { mutableStateOf(false) }
@@ -228,8 +229,8 @@ private fun AgyNativeAgentDefinitionsScreen() {
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
-    val project by IdeDaemonManager.activeProject.collectAsState()
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val project by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val projectPath = project?.path?.takeIf { it.isNotBlank() }
     key(runtime.id, projectPath) {
         var workspaceScope by remember { mutableStateOf(projectPath != null) }

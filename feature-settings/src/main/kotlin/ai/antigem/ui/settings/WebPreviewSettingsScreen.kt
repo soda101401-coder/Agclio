@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,7 +25,7 @@ import androidx.compose.ui.res.stringResource
 internal fun WebPreviewSettingsScreen() {
     val context = LocalContext.current
     LaunchedEffect(context) { WebPreviewPrefs.ensureInit(context) }
-    val settings by WebPreviewPrefs.settings.collectAsState()
+    val settings by WebPreviewPrefs.settings.collectAsStateWithLifecycle()
 
     DsSettingsSubPage {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {

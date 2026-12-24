@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.sp
 fun StemRenderingScreen() {
     val context = LocalContext.current
     remember { RenderBundle.init(context) }
-    val active by RenderBundle.active.collectAsState()
-    val tellAgents by RenderBundle.tellAgents.collectAsState()
+    val active by RenderBundle.active.collectAsStateWithLifecycle()
+    val tellAgents by RenderBundle.tellAgents.collectAsStateWithLifecycle()
     var showPrompt by remember { mutableStateOf(false) }
 
     val components = remember {

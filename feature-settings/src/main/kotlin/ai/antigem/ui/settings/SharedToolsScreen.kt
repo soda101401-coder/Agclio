@@ -53,7 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -72,10 +72,10 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val states by SharedTools.states.collectAsState()
+    val states by SharedTools.states.collectAsStateWithLifecycle()
     LaunchedEffect(context) { SharedTools.restoreRepositoryJobs(context) }
     val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-    val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val runtime by runtimeFlow.collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     // Completion revisions survive StateFlow conflation for very short version changes.
     val revisions = states.mapValues { it.value.inventoryRevision }
     var inventoryRetry by remember { mutableStateOf(0) }

@@ -53,7 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,7 +87,7 @@ fun FullScreenLocalToolsInstaller(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val debian = LinuxTerminalRuntime.DEBIAN
-    val linuxStates by LinuxEnvironmentManager.states.collectAsState()
+    val linuxStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val linuxAvailable = remember(context) { LinuxEnvironmentManager.supported(context) }
 
     val preferred = remember(context) {

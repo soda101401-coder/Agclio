@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.AGY -> "Antigravity"
@@ -75,7 +76,7 @@ internal fun SharedMcpContent(
     val bridge = AndroidLocalBridgeServer.instance
     val phone = bridge.androidAutomationPreset()
     val scope = rememberCoroutineScope()
-    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val projectPath = project?.path?.takeIf { it.isNotBlank() }
     val nativeAgy = usesNativeAgySettings()
     var workspaceScope by remember(projectPath, nativeAgy) { mutableStateOf(false) }

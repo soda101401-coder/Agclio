@@ -50,7 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,13 +82,13 @@ internal fun CommandsSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke?
 ) {
-    val defaultApprovalScope by authPrefs.defaultApprovalScope.collectAsState(initial = "PERMISSION_SCOPE_ONCE")
+    val defaultApprovalScope by authPrefs.defaultApprovalScope.collectAsStateWithLifecycle(initialValue = "PERMISSION_SCOPE_ONCE")
 
-    val globalSecuritySettings by securityManager.globalSecuritySettings.collectAsState()
-    val globalSettingsError by securityManager.globalSettingsError.collectAsState()
-    val isGlobalSettingsLoading by securityManager.isGlobalSettingsLoading.collectAsState()
-    val projectsList by securityManager.projectsList.collectAsState()
-    val isProjectsLoading by securityManager.isProjectsLoading.collectAsState()
+    val globalSecuritySettings by securityManager.globalSecuritySettings.collectAsStateWithLifecycle()
+    val globalSettingsError by securityManager.globalSettingsError.collectAsStateWithLifecycle()
+    val isGlobalSettingsLoading by securityManager.isGlobalSettingsLoading.collectAsStateWithLifecycle()
+    val projectsList by securityManager.projectsList.collectAsStateWithLifecycle()
+    val isProjectsLoading by securityManager.isProjectsLoading.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { securityManager.loadSecurityAndProjectSettings() }
 

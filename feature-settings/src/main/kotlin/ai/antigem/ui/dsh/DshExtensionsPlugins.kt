@@ -45,7 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,8 +67,8 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 @Composable
 internal fun DshPluginsPageContent(backend: DshChatBackend) {
     val resources = LocalResources.current
-    val connected by backend.connected.collectAsState()
-    val pluginDownloadActive by backend.pluginDownloadActive.collectAsState()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val pluginDownloadActive by backend.pluginDownloadActive.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 

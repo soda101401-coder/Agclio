@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -66,10 +66,10 @@ internal fun TokenStatsFullListScreen(
         PublicModelPricingCatalog.init(context)
     }
 
-    val ledger by TokenUsageStatsStore.ledger.collectAsState()
-    val pricing by PublicModelPricingCatalog.snapshot.collectAsState()
-    val fxRate by PublicModelPricingCatalog.fxRate.collectAsState()
-    val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsState()
+    val ledger by TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
+    val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
+    val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
+    val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
 
     val isDark = isAppInDarkTheme()
     val dataPrimary = if (isDark) FullListBlueDark else FullListBlueLight

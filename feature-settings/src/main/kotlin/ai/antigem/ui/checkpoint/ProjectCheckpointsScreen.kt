@@ -82,6 +82,7 @@ import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -106,8 +107,8 @@ private fun ProjectCheckpointsScopedScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val settings by ProjectCheckpoints.settings.collectAsState()
-    val changes by ProjectCheckpoints.changes.collectAsState()
+    val settings by ProjectCheckpoints.settings.collectAsStateWithLifecycle()
+    val changes by ProjectCheckpoints.changes.collectAsStateWithLifecycle()
     var projects by remember { mutableStateOf<List<CheckpointProjectInfo>?>(null) }
     var settingsError by remember { mutableStateOf<String?>(null) }
     var projectsError by remember { mutableStateOf<String?>(null) }
@@ -609,7 +610,7 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
 @Composable
 private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, onBack: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val changes by ProjectCheckpoints.changes.collectAsState()
+    val changes by ProjectCheckpoints.changes.collectAsStateWithLifecycle()
     var items by remember { mutableStateOf<List<CheckpointSummary>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<CheckpointSummary?>(null) }

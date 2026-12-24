@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +44,7 @@ internal fun TerminalSettingsScreen(
     val remoteMode = AuthPreferences.currentRemoteMode
     val coroutineScope = rememberCoroutineScope()
 
-    val sshSettings = authPrefs.sshSettings.collectAsState(initial = null).value
+    val sshSettings = authPrefs.sshSettings.collectAsStateWithLifecycle(initialValue = null).value
     val useSshTerminal = sshSettings?.useSshTerminal == true
 
     var isTestingSsh by remember(sshSettings) { mutableStateOf(false) }

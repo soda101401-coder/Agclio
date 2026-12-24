@@ -21,7 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +62,9 @@ fun DshEngineSettingsPage(
     backend: DshChatBackend,
     onBack: () -> Unit = {}
 ) {
-    val connected by backend.connected.collectAsState()
-    val modelCatalog by backend.modelCatalog.collectAsState()
-    val defaultPermissionPreset by backend.defaultPermissionPreset.collectAsState()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val modelCatalog by backend.modelCatalog.collectAsStateWithLifecycle()
+    val defaultPermissionPreset by backend.defaultPermissionPreset.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 

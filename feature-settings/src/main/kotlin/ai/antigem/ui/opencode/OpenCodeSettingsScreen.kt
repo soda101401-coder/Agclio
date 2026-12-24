@@ -52,7 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,10 +82,10 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 /** Settings → OpenCode: one row per page, each with its current state. */
 @Composable
 fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (OpenCodeSettingsPage) -> Unit) {
-    val state by backend.state.collectAsState()
-    val status by backend.status.collectAsState()
-    val connected by backend.connectedProviders.collectAsState()
-    val models by backend.availableModels.collectAsState()
+    val state by backend.state.collectAsStateWithLifecycle()
+    val status by backend.status.collectAsStateWithLifecycle()
+    val connected by backend.connectedProviders.collectAsStateWithLifecycle()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
     var endpoints by remember { mutableStateOf<Int?>(null) }
     var mcp by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
@@ -182,20 +182,20 @@ fun OpenCodeSettingsScreen(
         return
     }
     val scope = rememberCoroutineScope()
-    val state by backend.state.collectAsState()
-    val status by backend.status.collectAsState()
+    val state by backend.state.collectAsStateWithLifecycle()
+    val status by backend.status.collectAsStateWithLifecycle()
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
-    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val settingsRuntime by remember(settingsContext) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(settingsContext) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(settingsContext))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(settingsContext))
     val settingsAuth = remember(settingsContext) { ai.antigem.data.preferences.AuthPreferences.getInstance(settingsContext) }
-    val settingsRemote by remember(settingsAuth) { settingsAuth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val settingsEndpoint by settingsAuth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val settingsRemote by remember(settingsAuth) { settingsAuth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val settingsEndpoint by settingsAuth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val permissionDirectory = activeProject?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }?.let {
         if (settingsRemote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(settingsContext, settingsRuntime, it)
     }
-    val models by backend.availableModels.collectAsState()
-    val connectedProviders by backend.connectedProviders.collectAsState()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
+    val connectedProviders by backend.connectedProviders.collectAsStateWithLifecycle()
     var customs by remember { mutableStateOf<List<OpenCodeCustomProvider>>(emptyList()) }
     var connectedProviderCount by remember(settingsRuntime.id, settingsRemote, settingsEndpoint) { mutableStateOf(0) }
     val hasConnectedAccount = connectedProviders.isNotEmpty() || connectedProviderCount > 0 || customs.isNotEmpty()
@@ -203,7 +203,7 @@ fun OpenCodeSettingsScreen(
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
     var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
     var webConsoleSession by remember { mutableStateOf<OpenCodeWebConsoleSession?>(null) }
-    val bindingRevision by ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collectAsState()
+    val bindingRevision by ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collectAsStateWithLifecycle()
 
     suspend fun reload() {
         loading = true
@@ -228,10 +228,10 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.SERVER) backend.refreshCliJob()
         reload()
     }
-    val observedJob by backend.cliJob.collectAsState()
+    val observedJob by backend.cliJob.collectAsStateWithLifecycle()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val selectedJob by remember(settingsRuntime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(settingsRuntime.id, "opencode") }.collectAsState(initial = null)
+    val selectedJob by remember(settingsRuntime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(settingsRuntime.id, "opencode") }.collectAsStateWithLifecycle(initialValue = null)
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == settingsRuntime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
@@ -359,7 +359,7 @@ fun OpenCodeSettingsScreen(
             val optionsFlow = remember(backend, settingsRuntime.id, settingsRemote, settingsEndpoint) {
                 backend.observeDefaultChatOptions()
             }
-            val options by optionsFlow.collectAsState(initial = emptyList())
+            val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
             ai.antigem.ui.components.AgentCapabilitySettings(options, backend::selectDefaultChatOption)
             androidx.compose.runtime.key(settingsRuntime.id, settingsRemote, settingsEndpoint, permissionDirectory) {
                 OpenCodeSavedPermissionsPanel(backend, permissionDirectory)

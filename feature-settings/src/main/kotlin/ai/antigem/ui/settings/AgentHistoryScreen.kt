@@ -53,6 +53,7 @@ import java.util.Locale
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsGroupedCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Longer than this, a saved chat is shown read-only (a text field that big is too slow to edit). */
 private const val HISTORY_EDIT_LIMIT = 300_000
@@ -71,7 +72,7 @@ fun AgentHistoryScreen() {
 
 @Composable
 private fun AgentHistoryScopedScreen(storageScope: String) {
-    val changes by AgentMemory.changes.collectAsState()
+    val changes by AgentMemory.changes.collectAsStateWithLifecycle()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
 

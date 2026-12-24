@@ -15,7 +15,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +27,7 @@ import androidx.compose.ui.res.stringResource
 internal fun CodexNativeQuickActions(runtime: RuntimeEnvironment, enabled: Boolean) {
     val navigator = LocalAppNavigator.current
     val context = LocalContext.current
-    val project by IdeDaemonManager.activeProject.collectAsState()
+    val project by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     fun resolve(path: String?): String? = path?.removePrefix("file://")?.takeIf { it.isNotBlank() }?.let {
         RuntimeEnvironments.projectPathForRuntime(context, runtime, it)
     }?.takeIf { it.startsWith("/") && it != "/" && it.none { ch -> ch.isISOControl() } }

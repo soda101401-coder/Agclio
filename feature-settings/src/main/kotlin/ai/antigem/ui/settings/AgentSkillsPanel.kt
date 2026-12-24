@@ -30,7 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,10 +117,10 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val auth = remember(context) { AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
     key(agent, runtime.id, remote, endpoint) {
         val target = remember(runtime.id, remote, endpoint) {
             AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)

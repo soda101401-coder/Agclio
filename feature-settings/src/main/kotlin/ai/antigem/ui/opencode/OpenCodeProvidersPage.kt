@@ -74,7 +74,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -165,10 +165,10 @@ fun OpenCodeProvidersPage(
 ) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
     key(backend, runtime.id, remote, endpoint) {
         OpenCodeProvidersContent(backend, onCustomProviderSaved, onConnectedCountChanged)
     }
@@ -183,9 +183,9 @@ private fun OpenCodeProvidersContent(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val loginStates by backend.providerSignIns.collectAsState()
+    val loginStates by backend.providerSignIns.collectAsStateWithLifecycle()
     var providerLocation by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
-    val models by backend.availableModels.collectAsState()
+    val models by backend.availableModels.collectAsStateWithLifecycle()
     var integrations by remember { mutableStateOf<List<OpenCodeAuth.Integration>>(emptyList()) }
     var credentials by remember { mutableStateOf<List<OpenCodeAuth.Credential>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -262,9 +262,9 @@ private fun OpenCodeProvidersContent(
         }
     }
 
-    val allModels by backend.allModels.collectAsState()
-    val hiddenModels by backend.hiddenModels.collectAsState()
-    val hiddenProviders by backend.hiddenProviders.collectAsState()
+    val allModels by backend.allModels.collectAsStateWithLifecycle()
+    val hiddenModels by backend.hiddenModels.collectAsStateWithLifecycle()
+    val hiddenProviders by backend.hiddenProviders.collectAsStateWithLifecycle()
     val modelGroupsById = remember(allModels) { allModels.groupBy { backend.providerOf(it.id) } }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
 
@@ -492,9 +492,9 @@ private fun ModelsCard(
     editingProviderId: String? = null,
     onEditProvider: (String?) -> Unit = {}
 ) {
-    val all by backend.allModels.collectAsState()
-    val hiddenModels by backend.hiddenModels.collectAsState()
-    val hiddenProviders by backend.hiddenProviders.collectAsState()
+    val all by backend.allModels.collectAsStateWithLifecycle()
+    val hiddenModels by backend.hiddenModels.collectAsStateWithLifecycle()
+    val hiddenProviders by backend.hiddenProviders.collectAsStateWithLifecycle()
     if (all.isEmpty()) return
     val allGroups = all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
     val visibleGroups = allGroups.filter { (providerId, _) -> providerId !in excludeProviderIds }

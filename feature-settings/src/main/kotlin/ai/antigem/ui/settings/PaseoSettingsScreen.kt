@@ -52,7 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -73,19 +73,19 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 
 @Composable
 fun PaseoSettingsScreen(backend: PaseoV2Controller) {
-    val saved by backend.connectionConfig.collectAsState()
-    val diagnostic by backend.diagnostic.collectAsState()
-    val connectionTest by backend.connectionTest.collectAsState()
-    val connected by backend.connected.collectAsState()
-    val startupPhase by backend.startupPhase.collectAsState()
-    val startupError by backend.startupError.collectAsState()
-    val toolsInjected by backend.toolsInjected.collectAsState()
-    val error by backend.error.collectAsState()
-    val hosts by backend.hosts.collectAsState()
+    val saved by backend.connectionConfig.collectAsStateWithLifecycle()
+    val diagnostic by backend.diagnostic.collectAsStateWithLifecycle()
+    val connectionTest by backend.connectionTest.collectAsStateWithLifecycle()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val startupPhase by backend.startupPhase.collectAsStateWithLifecycle()
+    val startupError by backend.startupError.collectAsStateWithLifecycle()
+    val toolsInjected by backend.toolsInjected.collectAsStateWithLifecycle()
+    val error by backend.error.collectAsStateWithLifecycle()
+    val hosts by backend.hosts.collectAsStateWithLifecycle()
     val selection = saved.selection
-    val providers by backend.providers.collectAsState()
-    val profiles by backend.profiles.collectAsState()
-    val workspaces by backend.workspaces.collectAsState()
+    val providers by backend.providers.collectAsStateWithLifecycle()
+    val profiles by backend.profiles.collectAsStateWithLifecycle()
+    val workspaces by backend.workspaces.collectAsStateWithLifecycle()
     val startupLabel = when (startupPhase) {
         PaseoStartupPhase.IDLE -> stringResource(R.string.agclio_paseo_idle)
         PaseoStartupPhase.STARTING -> stringResource(R.string.agclio_paseo_starting)
@@ -198,7 +198,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
                 paseoContext,
                 ai.antigem.data.local.LocalCliSandboxAgent.PASEO
             )
-        }.collectAsState()
+        }.collectAsStateWithLifecycle()
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_paseo_ui_sandbox),

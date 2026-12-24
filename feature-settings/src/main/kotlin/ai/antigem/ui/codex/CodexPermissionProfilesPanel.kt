@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun CodexPermissionProfilesPanel(backend: CodexSessionFacade) {
     val res = LocalResources.current
-    val conversation by backend.currentConversation.collectAsState()
+    val conversation by backend.currentConversation.collectAsStateWithLifecycle()
     val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
     if (active == null) {
         DsEmptyState(
@@ -35,9 +36,9 @@ fun CodexPermissionProfilesPanel(backend: CodexSessionFacade) {
 private fun CodexPermissionContent(backend: CodexSessionFacade, active: Conversation) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    val mode by backend.permissionMode.collectAsState()
+    val mode by backend.permissionMode.collectAsStateWithLifecycle()
     val selected = CodexPreferences.nativeProfileId(mode)
-    val effective by backend.effectivePermission.collectAsState()
+    val effective by backend.effectivePermission.collectAsStateWithLifecycle()
     var profiles by remember { mutableStateOf<List<CodexSessionFacade.NativePermissionProfile>?>(null) }
     var legacyModes by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }

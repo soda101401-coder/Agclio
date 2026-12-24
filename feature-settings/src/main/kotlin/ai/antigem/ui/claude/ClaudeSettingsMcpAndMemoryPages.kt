@@ -57,7 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,12 +80,12 @@ private fun activeProjectPath(): String? =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.model.Conversation?) {
-    val cachedServers by deps.config.mcpServers.collectAsState()
-    val cachedLoading by deps.config.mcpLoading.collectAsState()
-    val cachedOps by deps.config.mcpOps.collectAsState()
-    val cachedAddError by deps.config.mcpAddError.collectAsState()
-    val cachedMcpError by deps.config.mcpError.collectAsState()
-    val loadedTarget by deps.config.mcpTarget.collectAsState()
+    val cachedServers by deps.config.mcpServers.collectAsStateWithLifecycle()
+    val cachedLoading by deps.config.mcpLoading.collectAsStateWithLifecycle()
+    val cachedOps by deps.config.mcpOps.collectAsStateWithLifecycle()
+    val cachedAddError by deps.config.mcpAddError.collectAsStateWithLifecycle()
+    val cachedMcpError by deps.config.mcpError.collectAsStateWithLifecycle()
+    val loadedTarget by deps.config.mcpTarget.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val runtimeId = conversation?.id?.let(deps.backend::nativeRuntimeId)
@@ -408,11 +408,11 @@ private data class ClaudeMcpPreset(
 
 @Composable
 internal fun MemoryPage(deps: ClaudeSettingsDeps) {
-    val memory by deps.config.memory.collectAsState()
-    val memoryError by deps.config.memoryError.collectAsState()
-    val auto by deps.config.autoMemory.collectAsState()
-    val settings by deps.config.settings.collectAsState()
-    val settingsError by deps.config.settingsError.collectAsState()
+    val memory by deps.config.memory.collectAsStateWithLifecycle()
+    val memoryError by deps.config.memoryError.collectAsStateWithLifecycle()
+    val auto by deps.config.autoMemory.collectAsStateWithLifecycle()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
+    val settingsError by deps.config.settingsError.collectAsStateWithLifecycle()
     // the project Claude chats run in: the open project, otherwise the bridge's default workspace
     val cwd = activeProjectPath()
     val projectName = cwd?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.claude_memory_settings_default_workspace)

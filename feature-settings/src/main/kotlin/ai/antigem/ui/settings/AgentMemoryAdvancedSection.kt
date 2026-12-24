@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun AgentMemoryAdvancedSection(
@@ -53,26 +54,26 @@ internal fun AgentMemoryAdvancedSection(
     val resources = LocalResources.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
-    val autoInjectMemoryMcp by acpPreferences.memoryMcpAutoInjectState.collectAsState()
+    val autoInjectMemoryMcp by acpPreferences.memoryMcpAutoInjectState.collectAsStateWithLifecycle()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remoteMode by remember(auth) { auth.observeRemoteMode() }
-        .collectAsState(initial = AuthPreferences.currentRemoteMode)
-    val bridgeUrl by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    val hubUrl by auth.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+        .collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val bridgeUrl by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val remoteEndpoint = AuthPreferences.isRemoteEndpoint(remoteMode, bridgeUrl, hubUrl)
     val mcpEndpoint = bridgeUrl.trimEnd('/') + "/api/mcp/memory"
     var mcpCopied by remember(mcpEndpoint, remoteEndpoint) { mutableStateOf(false) }
 
-    val extractMode by AgentMemory.extractMode.collectAsState()
-    val opencodeModel by AgentMemory.opencodeModel.collectAsState()
-    val opencodeFallback by AgentMemory.opencodeFallback.collectAsState()
-    val extractInterval by AgentMemory.extractIntervalTurns.collectAsState()
-    val extractFormat by AgentMemory.extractFormat.collectAsState()
-    val extractBaseUrl by AgentMemory.extractBaseUrl.collectAsState()
-    val extractApiKey by AgentMemory.extractApiKey.collectAsState()
-    val extractModel by AgentMemory.extractModel.collectAsState()
-    val lastExtractStatus by AgentMemory.lastExtractStatus.collectAsState()
+    val extractMode by AgentMemory.extractMode.collectAsStateWithLifecycle()
+    val opencodeModel by AgentMemory.opencodeModel.collectAsStateWithLifecycle()
+    val opencodeFallback by AgentMemory.opencodeFallback.collectAsStateWithLifecycle()
+    val extractInterval by AgentMemory.extractIntervalTurns.collectAsStateWithLifecycle()
+    val extractFormat by AgentMemory.extractFormat.collectAsStateWithLifecycle()
+    val extractBaseUrl by AgentMemory.extractBaseUrl.collectAsStateWithLifecycle()
+    val extractApiKey by AgentMemory.extractApiKey.collectAsStateWithLifecycle()
+    val extractModel by AgentMemory.extractModel.collectAsStateWithLifecycle()
+    val lastExtractStatus by AgentMemory.lastExtractStatus.collectAsStateWithLifecycle()
     var testingExtract by remember { mutableStateOf(false) }
     var testExtractResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showCustomCloudEndpoint by remember { mutableStateOf(false) }

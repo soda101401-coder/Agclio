@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
 
@@ -137,7 +138,7 @@ internal fun AboutSubScreen(
     }
     if (showBuild) {
         SettingsSubPage(title = buildTitle, onBack = { showBuild = false }) {
-            val bridgeVersion by BridgeInfo.version.collectAsState()
+            val bridgeVersion by BridgeInfo.version.collectAsStateWithLifecycle()
             val bv = bridgeVersion
             val values = listOf(
                 stringResource(R.string.agclio_about_version) to AppBuildConfig.versionName,

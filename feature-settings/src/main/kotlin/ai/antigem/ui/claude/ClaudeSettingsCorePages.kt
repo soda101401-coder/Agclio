@@ -50,7 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,17 +78,17 @@ private val prettyJson = Json { prettyPrint = true }
 internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val context = LocalContext.current
     val navigator = LocalAppNavigator.current
-    val status by deps.account.status.collectAsState()
-    val statusError by deps.account.statusError.collectAsState()
-    val usage by deps.account.usage.collectAsState()
-    val busy by deps.account.isBusy.collectAsState()
-    val observedJob by deps.config.cliJob.collectAsState()
+    val status by deps.account.status.collectAsStateWithLifecycle()
+    val statusError by deps.account.statusError.collectAsStateWithLifecycle()
+    val usage by deps.account.usage.collectAsStateWithLifecycle()
+    val busy by deps.account.isBusy.collectAsStateWithLifecycle()
+    val observedJob by deps.config.cliJob.collectAsStateWithLifecycle()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
-    val state by deps.account.state.collectAsState()
+    val state by deps.account.state.collectAsStateWithLifecycle()
     var showLogin by remember { mutableStateOf(false) }
 
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     OnAppResume { deps.account.refreshStatus() }
     LaunchedEffect(runtime.id, ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
         deps.config.refreshCliJob()
@@ -97,7 +97,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     }
 
     val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsStateWithLifecycle(initialValue = null)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
     val running = nativeJob?.running ?: (job?.running == true)
     val managedVersion = if (managed) ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
@@ -113,7 +113,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     if (!cliMissing) SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
-            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsState()
+            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
             val claudeAvatarUrl = remember(rustAuthStatuses) {
                 ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.CLAUDE)
             }
@@ -173,9 +173,9 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     }
 
     // 2. Primary user task: Plan Usage
-    val usageRefreshing by deps.account.isRefreshingUsage.collectAsState()
-    val usageError by deps.account.usageError.collectAsState()
-    val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsState()
+    val usageRefreshing by deps.account.isRefreshingUsage.collectAsStateWithLifecycle()
+    val usageError by deps.account.usageError.collectAsStateWithLifecycle()
+    val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsStateWithLifecycle()
     val observedUsage = deps.account.observedDefaultUsage(usage)
     if (!cliMissing && (observedUsage != null || usageRefreshing || usageError != null)) {
         val usageSubtitle = when {
@@ -341,12 +341,12 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
-    val settings by deps.config.settings.collectAsState()
-    val models by deps.backend.modelInfos.collectAsState()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
+    val models by deps.backend.modelInfos.collectAsStateWithLifecycle()
     val controlsFlow = remember(deps.backend, deps.config, deps.account) {
         deps.backend.observeDefaultChatOptions(deps.config, deps.account)
     }
-    val controls by controlsFlow.collectAsState(initial = emptyList())
+    val controls by controlsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     LaunchedEffect(Unit) {
         deps.config.loadSettings()
         if (models.isEmpty()) deps.backend.refreshInfo(force = false)
@@ -386,7 +386,7 @@ internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
 
 @Composable
 internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
-    val settings by deps.config.settings.collectAsState()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { deps.config.loadSettings() }
     var newRule by remember { mutableStateOf("") }
     var behavior by remember { mutableStateOf("allow") }
@@ -398,7 +398,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
             context,
             ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE
         )
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
     if (!AuthPreferences.currentRemoteMode) {
         SettingsSection(
             footer = stringResource(R.string.cli_panel_claude_sandbox_hint)
@@ -432,7 +432,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
     }
     if (AuthPreferences.currentRemoteMode || localSandboxEnabled) {
         // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
-        val sandbox by deps.config.sandbox.collectAsState()
+        val sandbox by deps.config.sandbox.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { deps.config.loadSandbox() }
         val sandboxUnconfirmed = !AuthPreferences.currentRemoteMode && sandbox?.verified != true
         val sandboxEnabled = !sandboxUnconfirmed && settings != null && (sandbox?.available == true || sandbox?.enabled == true)
@@ -541,9 +541,9 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
 /** Edit the user-level hooks object through the structured visual/JSON editor. */
 @Composable
 internal fun HooksPage(deps: ClaudeSettingsDeps) {
-    val settings by deps.config.settings.collectAsState()
-    val path by deps.config.settingsPath.collectAsState()
-    val error by deps.config.settingsError.collectAsState()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
+    val path by deps.config.settingsPath.collectAsStateWithLifecycle()
+    val error by deps.config.settingsError.collectAsStateWithLifecycle()
     val hooks = settings?.get("hooks") ?: JsonObject(emptyMap())
     var saving by remember(settings) { mutableStateOf(false) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -596,9 +596,9 @@ internal fun HooksPage(deps: ClaudeSettingsDeps) {
 @Composable
 internal fun AdvancedPage(deps: ClaudeSettingsDeps) {
     val resources = LocalResources.current
-    val settings by deps.config.settings.collectAsState()
-    val path by deps.config.settingsPath.collectAsState()
-    val error by deps.config.settingsError.collectAsState()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
+    val path by deps.config.settingsPath.collectAsStateWithLifecycle()
+    val error by deps.config.settingsError.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf("") }
     var parseError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { deps.config.loadSettings() }

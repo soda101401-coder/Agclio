@@ -68,6 +68,7 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Settings → Agents → Global context: the app's editable built-in context and the user's own
@@ -75,8 +76,8 @@ import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
  */
 @Composable
 fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? = null) {
-    val builtInOn by GlobalContext.builtInEnabled.collectAsState()
-    val entries by GlobalContext.entries.collectAsState()
+    val builtInOn by GlobalContext.builtInEnabled.collectAsStateWithLifecycle()
+    val entries by GlobalContext.entries.collectAsStateWithLifecycle()
     var showBuiltIn by remember { mutableStateOf(false) }
     var showDeliveryPreview by remember { mutableStateOf(false) }
     var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
@@ -182,13 +183,13 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
 private fun DeliveryContextPreview(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     // Subscribe to the actual composition inputs; this preview does not mark a chat as having received context.
-    val enabled by GlobalContext.builtInEnabled.collectAsState()
-    val template by GlobalContext.builtInTemplate.collectAsState()
-    val entries by GlobalContext.entries.collectAsState()
-    val active by ai.antigem.data.render.RenderBundle.active.collectAsState()
-    val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
+    val enabled by GlobalContext.builtInEnabled.collectAsStateWithLifecycle()
+    val template by GlobalContext.builtInTemplate.collectAsStateWithLifecycle()
+    val entries by GlobalContext.entries.collectAsStateWithLifecycle()
+    val active by ai.antigem.data.render.RenderBundle.active.collectAsStateWithLifecycle()
+    val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsStateWithLifecycle()
     val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
     SettingsSubPage(title = stringResource(R.string.agclio_context_ui_injection_title), onBack = onDismiss) {
         if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_context_ui_injection_empty))
@@ -198,7 +199,7 @@ private fun DeliveryContextPreview(onDismiss: () -> Unit) {
 
 @Composable
 private fun BuiltInContextEditor(onDismiss: () -> Unit) {
-    val custom by GlobalContext.builtInTemplate.collectAsState()
+    val custom by GlobalContext.builtInTemplate.collectAsStateWithLifecycle()
     val original = custom ?: GlobalContext.defaultBuiltInTemplate()
     var draft by remember { mutableStateOf(original) }
     var previewMode by remember { mutableStateOf(true) }
@@ -263,7 +264,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -482,9 +483,9 @@ internal fun EntryEditor(
 private fun NativeGlobalContextPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val publisher = remember(context) { NativeGlobalContextPublisher(context) }
-    val entries by GlobalContext.entries.collectAsState()
+    val entries by GlobalContext.entries.collectAsStateWithLifecycle()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     key(runtime.id) {
         NativeGlobalContextRuntimePage(runtime.id, publisher, entries, onBack)
     }

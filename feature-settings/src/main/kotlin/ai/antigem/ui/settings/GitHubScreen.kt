@@ -69,6 +69,7 @@ import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsInsetBlock
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -87,7 +88,7 @@ fun GitHubScreen(
         GitHubManager.init(context)
         GitHubManager.refresh()
     }
-    val state by GitHubManager.state.collectAsState()
+    val state by GitHubManager.state.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableStateOf(0) }
     var cloneUrl by remember { mutableStateOf<String?>(null) }
     var skippedInitialResume by remember { mutableStateOf(false) }

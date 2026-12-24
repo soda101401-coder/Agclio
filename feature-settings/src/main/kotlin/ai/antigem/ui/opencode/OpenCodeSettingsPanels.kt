@@ -34,7 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,15 +56,15 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 @Composable
 internal fun OpenCodeRegisteredSkills(backend: OpenCodeSessionFacade, inventoryRevision: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val endpoint = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
     val directory = project?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }?.let {
         if (remote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
     }
-    val state by backend.state.collectAsState()
+    val state by backend.state.collectAsStateWithLifecycle()
     var expanded by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(false) }
     var skills by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<List<Pair<String, String>>?>(null) }
     var failure by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<String?>(null) }
@@ -168,11 +168,11 @@ internal fun OpenCodeDefaultShellPanel(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }
-        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val scope = rememberCoroutineScope()
     var location by remember(client, runtime.id, remote, endpoint) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation?>(null)

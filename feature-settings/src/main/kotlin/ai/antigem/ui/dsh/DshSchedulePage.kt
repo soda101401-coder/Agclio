@@ -45,7 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,11 +66,11 @@ import java.util.TimeZone
 
 @Composable
 internal fun DshSchedulePage(backend: DshChatBackend) {
-    val legacyConnected by backend.connected.collectAsState()
-    val nativeConnected by backend.chatConnected.collectAsState()
+    val legacyConnected by backend.connected.collectAsStateWithLifecycle()
+    val nativeConnected by backend.chatConnected.collectAsStateWithLifecycle()
     val connected = legacyConnected || (backend.usesNativeChat() && nativeConnected)
-    val schedules by backend.schedules.collectAsState()
-    val currentConv by backend.currentConversation.collectAsState()
+    val schedules by backend.schedules.collectAsStateWithLifecycle()
+    val currentConv by backend.currentConversation.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var loading by remember { mutableStateOf(false) }

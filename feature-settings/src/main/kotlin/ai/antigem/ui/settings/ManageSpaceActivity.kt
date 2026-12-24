@@ -49,7 +49,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -123,7 +123,7 @@ class ManageSpaceActivity : ComponentActivity() {
 
         setContent {
             val initialThemeMode = remember { authPreferences.getThemeModeSync() }
-            val themeMode by authPreferences.themeMode.collectAsState(initial = initialThemeMode)
+            val themeMode by authPreferences.themeMode.collectAsStateWithLifecycle(initialValue = initialThemeMode)
             val useDarkTheme = resolveAppDarkTheme(themeMode)
 
             GeminiTheme(darkTheme = useDarkTheme, groupedSystemBars = true) {

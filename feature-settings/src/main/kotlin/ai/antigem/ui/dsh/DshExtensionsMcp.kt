@@ -40,7 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,8 +66,8 @@ private class DshMcpProbeAttempt(val result: Result<DshMcpProbeResult>? = null)
 @Composable
 internal fun DshMcpPageContent(backend: DshChatBackend) {
     val resources = LocalResources.current
-    val connected by backend.connected.collectAsState()
-    val liveServers by backend.mcpServers.collectAsState()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val liveServers by backend.mcpServers.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var configured by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }

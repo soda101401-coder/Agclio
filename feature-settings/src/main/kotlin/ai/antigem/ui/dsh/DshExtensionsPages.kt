@@ -20,7 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,8 +39,8 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
 
 @Composable
 internal fun DshSkillsPage(backend: DshChatBackend) {
-    val connected by backend.connected.collectAsState()
-    val runtimeSkills by backend.runtimeSkills.collectAsState()
+    val connected by backend.connected.collectAsStateWithLifecycle()
+    val runtimeSkills by backend.runtimeSkills.collectAsStateWithLifecycle()
 
     LaunchedEffect(connected) {
         if (connected) backend.refreshSlashCommands()
@@ -100,7 +100,7 @@ internal fun DshNotConnectedCard(
     subtitle: String? = null,
 ) {
     val connectionHint = subtitle ?: stringResource(R.string.chat_cli_wakes_on_send)
-    val runtimeStatus by backend.runtimeStatus.collectAsState()
+    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
     val isStarting = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING
     val isInstalling = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING
     SettingsContentCard {

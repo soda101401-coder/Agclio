@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun PhoneAutomationSettings(
@@ -26,7 +27,7 @@ internal fun PhoneAutomationSettings(
     val context = LocalContext.current
     val controller = AutomationControl
     LaunchedEffect(context) { controller.initialize(context) }
-    val status by controller.status.collectAsState()
+    val status by controller.status.collectAsStateWithLifecycle()
     val ready = shizuku == ShizukuAutomation.Status.READY
     var prompt by remember { mutableStateOf<Int?>(null) }
 

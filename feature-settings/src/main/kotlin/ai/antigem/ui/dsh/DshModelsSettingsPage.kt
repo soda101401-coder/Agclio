@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +60,7 @@ fun DshModelsSettingsPage(
     onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val connected by backend.connected.collectAsState()
+    val connected by backend.connected.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var loading by remember(backend, connected) { mutableStateOf(false) }

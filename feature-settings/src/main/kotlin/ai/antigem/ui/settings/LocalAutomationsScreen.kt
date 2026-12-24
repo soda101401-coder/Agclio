@@ -59,7 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,10 +90,10 @@ import java.util.Locale
 internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val failed by LocalAutomationScheduler.error.collectAsState()
-    val tasks by LocalAutomationScheduler.tasks.collectAsState()
-    val runs by LocalAutomationScheduler.runs.collectAsState()
-    val runningTaskId by LocalAutomationScheduler.runningTaskId.collectAsState()
+    val failed by LocalAutomationScheduler.error.collectAsStateWithLifecycle()
+    val tasks by LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
+    val runs by LocalAutomationScheduler.runs.collectAsStateWithLifecycle()
+    val runningTaskId by LocalAutomationScheduler.runningTaskId.collectAsStateWithLifecycle()
 
     var permStatus by remember { mutableStateOf(LocalAutomationPermissions.check(context)) }
     var permsExpanded by remember { mutableStateOf(false) }
@@ -637,7 +637,7 @@ private fun LocalAutomationRunRow(
 private fun inspectionSummary(run: LocalAutomationRun): String {
     if ('\n' !in run.summary) return run.summary.ifBlank { runStatusLabel(run.status) }
     val context = LocalContext.current.applicationContext
-    val tasks by LocalAutomationScheduler.tasks.collectAsState()
+    val tasks by LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
     val task = tasks.singleOrNull { it.id == run.taskId } ?: return run.summary.substringBefore('\n')
     val verified by produceState<String?>(null, task, run.id) {
         value = withContext(Dispatchers.IO) {

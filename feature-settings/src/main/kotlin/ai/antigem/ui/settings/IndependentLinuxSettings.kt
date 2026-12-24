@@ -50,7 +50,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +77,7 @@ internal fun IndependentLinuxSettings(
     onOpenTerminal: () -> Unit
 ) {
     val context = LocalContext.current
-    val states by LinuxEnvironmentManager.states.collectAsState()
+    val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<LinuxTerminalRuntime?>(null) }
     val currentRuntime = RuntimeEnvironments.current(context)
     val currentDistro = RuntimeEnvironments.independentDistro(currentRuntime)
@@ -197,9 +197,9 @@ internal fun LinuxExecutorQuickSection(
     onChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val states by LinuxEnvironmentManager.states.collectAsState()
+    val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val selectedStatus = states[selected]
-    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsState()
+    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
     val preference = remember(selected, executorRevision) {
         LinuxEnvironmentManager.executorPreference(context, selected)
     }
@@ -457,7 +457,7 @@ private fun IndependentLinuxDetail(
     onOpenFiles: () -> Unit,
 ) {
     val context = LocalContext.current
-    val states by LinuxEnvironmentManager.states.collectAsState()
+    val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     var preference by remember(selected) {
         mutableStateOf(LinuxEnvironmentManager.executorPreference(context, selected))
     }

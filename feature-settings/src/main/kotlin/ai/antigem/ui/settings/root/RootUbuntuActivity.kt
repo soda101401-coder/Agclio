@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +50,7 @@ class RootUbuntuActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) model.start()
         setContent {
-            val ui by model.ui.collectAsState()
+            val ui by model.ui.collectAsStateWithLifecycle()
             val terminal = ui.terminal
             val darkTheme = isSystemInDarkThemeRobust()
             GeminiTheme(

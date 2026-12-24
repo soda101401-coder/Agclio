@@ -14,7 +14,7 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -27,7 +27,7 @@ internal fun ExternalMcpSettings(cardBg: Color) {
     LaunchedEffect(Unit) {
         gateway.configure(context = app)
     }
-    val state by gateway.state.collectAsState()
+    val state by gateway.state.collectAsStateWithLifecycle()
     val url = state.url
     fun copy(value: String, sensitive: Boolean = false) {
         val clip = ClipData.newPlainText("Agclio MCP", value)

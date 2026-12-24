@@ -61,7 +61,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.RuntimeEnvironments
@@ -133,11 +133,11 @@ private fun friendly(e: Throwable, oldCodexMessage: String, noResponse: String):
 fun CodexPluginsPage(backend: CodexSessionFacade, entry: CodexPluginEntry? = null) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val auth = remember(context) { AuthPreferences.getInstance(context) }
-    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    val hubUrl by auth.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val remote = AuthPreferences.isRemoteEndpoint(remoteMode, endpoint, hubUrl)
     val validEntry = when (entry) {
         is CodexPluginEntry.Source -> entry.takeIf { it.matches(runtime.id, remote, endpoint) }

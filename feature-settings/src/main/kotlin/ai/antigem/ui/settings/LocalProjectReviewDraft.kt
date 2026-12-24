@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -78,12 +78,12 @@ private fun LocalProjectReviewDraft(cardBg: Color, codex: CodexSessionFacade?) {
     val prefs = remember(context) { AuthPreferences.getInstance(context) }
     val remoteFlow = remember(prefs) { prefs.observeRemoteMode() }
     val runtimeFlow = remember(prefs) { prefs.observeEnvironmentType() }
-    val remote by remoteFlow.collectAsState(AuthPreferences.currentRemoteMode)
-    val runtime by runtimeFlow.collectAsState(prefs.getEnvironmentTypeSync())
-    val projects by IdeDaemonManager.projects.collectAsState()
-    val model = codex?.selectedModelId?.collectAsState()?.value.orEmpty()
-    val effort = codex?.effort?.collectAsState()?.value.orEmpty()
-    val mode = codex?.permissionMode?.collectAsState()?.value.orEmpty()
+    val remote by remoteFlow.collectAsStateWithLifecycle(AuthPreferences.currentRemoteMode)
+    val runtime by runtimeFlow.collectAsStateWithLifecycle(prefs.getEnvironmentTypeSync())
+    val projects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
+    val model = codex?.selectedModelId?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val effort = codex?.effort?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val mode = codex?.permissionMode?.collectAsStateWithLifecycle()?.value.orEmpty()
     val agentId = codex?.let { codexDraftId(model, effort, mode) }
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (remote || AuthPreferences.isRemoteEndpoint()) {
@@ -184,7 +184,7 @@ private fun ProjectDraftSelection(
 private fun InspectionActions(cardBg: Color, target: DraftTarget) {
     val context = LocalContext.current.applicationContext
     val coroutine = rememberCoroutineScope()
-    val tasks by LocalAutomationScheduler.tasks.collectAsState()
+    val tasks by LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
     val task = tasks.singleOrNull { it.matchesInspection(target.scope) }
     val busy = task != null && (task.activeRun.isNotEmpty() || task.manualPending)
     var minutes by remember(task?.revision) { mutableStateOf(if (task?.enabled == true) task.intervalMinutes else 0) }
@@ -300,8 +300,8 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexSessionFacade, target
             }
         )
     }
-    val tasks by LocalAutomationScheduler.tasks.collectAsState()
-    val runs by LocalAutomationScheduler.runs.collectAsState()
+    val tasks by LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
+    val runs by LocalAutomationScheduler.runs.collectAsStateWithLifecycle()
     val inspection = tasks.singleOrNull { it.matchesInspection(target.scope.copy(agentId = LOCAL_REVIEW)) }
     val report = runs.firstOrNull { it.taskId == inspection?.id && it.engine == AutomationEngine.INSPECTION }
     if (draft != null && report != null && report.summary.isNotBlank()) {

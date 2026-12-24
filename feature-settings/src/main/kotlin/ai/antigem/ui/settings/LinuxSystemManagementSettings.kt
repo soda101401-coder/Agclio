@@ -29,6 +29,10 @@ import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
 import ai.antigem.ui.designsystem.DsExpandableContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class SystemSection(val label: Int) {
     OVERVIEW(R.string.linux_system_overview), PACKAGES(R.string.linux_system_packages),
@@ -89,10 +93,10 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     var selectedPackageJob by remember { mutableStateOf<String?>(null) }
     var confirmation by remember { mutableStateOf<PackageConfirmation?>(null) }
     var requested by remember { mutableStateOf<String?>(null) }
-    val snapshot by RuntimeHostClient.snapshot.collectAsState()
-    val connected by RuntimeHostClient.connected.collectAsState()
+    val snapshot by RuntimeHostClient.snapshot.collectAsStateWithLifecycle()
+    val connected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
     var local by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
-    val tabs by LocalTerminalManager.sessions.collectAsState()
+    val tabs by LocalTerminalManager.sessions.collectAsStateWithLifecycle()
     val busy = work != null
     val packageJobs = snapshot?.sessions.orEmpty().filter { it.environment == distro.container && it.packageAction != null }
     val activePackage = packageJobs.any { it.phase.active && connected }
@@ -124,7 +128,8 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         } else confirmation = prepared
     }
 
-    LaunchedEffect(section) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, section) {
         when (section) {
             SystemSection.OVERVIEW -> perform { overview = LinuxSystemManagement.overview(context, distro, policy) }
             SystemSection.PACKAGES -> {
@@ -145,9 +150,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { error = failure.message }
-                while (true) {
-                    local = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot().filter { it.runtimeId == "app:linux:" + distro.container } }
-                    delay(1000)
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        local = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot().filter { it.runtimeId == "app:linux:" + distro.container } }
+                        delay(1000)
+                    }
                 }
             }
             SystemSection.PATHS -> Unit
@@ -273,7 +280,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     style = AgclioDesign.typography.rowSubtitle)
             }
             tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
-                val exited by tab.isExited.collectAsState()
+                val exited by tab.isExited.collectAsStateWithLifecycle()
                 Text(stringResource(R.string.agclio_linux_panel_terminal_label, stringResource(if (exited) R.string.agclio_linux_panel_terminal_exited else R.string.agclio_linux_panel_phase_running)), style = AgclioDesign.typography.rowSubtitle)
             }
         }

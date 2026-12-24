@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings
 
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
@@ -361,14 +360,14 @@ internal fun ExtensionsMenuScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(if (openInstalled) 1 else 0) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }
-        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl
-        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val hubUrl by auth.agyHubUrl
-        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
     val codexRemote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint(remote, endpoint, hubUrl)
     val openCodexSource = { source: String ->
         onOpenCodexSource(ai.antigem.ui.codex.CodexPluginEntry.Source(source, runtime.id, codexRemote, endpoint))

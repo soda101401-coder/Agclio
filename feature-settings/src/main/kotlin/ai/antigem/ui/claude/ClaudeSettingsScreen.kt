@@ -19,7 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -51,14 +51,14 @@ class ClaudeSettingsDeps(
 /** Claude Code's own settings page: a list of rows, each opening one page (Settings → Claude Code). */
 @Composable
 fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (ClaudeSettingsPage) -> Unit) {
-    val status by deps.account.status.collectAsState()
-    val settings by deps.config.settings.collectAsState()
-    val mcp by deps.config.mcpServers.collectAsState()
+    val status by deps.account.status.collectAsStateWithLifecycle()
+    val settings by deps.config.settings.collectAsStateWithLifecycle()
+    val mcp by deps.config.mcpServers.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (status == null) deps.account.refreshStatus()
         if (settings == null) deps.config.loadSettings()
     }
-    val state by deps.account.state.collectAsState()
+    val state by deps.account.state.collectAsStateWithLifecycle()
     val auth = status?.auth
     val accountBadge = when (state) {
         ClaudeStatus.READY -> auth?.subscriptionType?.let { ai.antigem.ui.agents.claudePlanLabel(it) } ?: "已登录"
@@ -66,7 +66,7 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
         else -> state.label
     }
     val accountColor = agentStatusColor(state)
-    val providers by deps.backend.providers.collectAsState()
+    val providers by deps.backend.providers.collectAsStateWithLifecycle()
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     @Composable
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
@@ -160,10 +160,10 @@ fun ClaudeSettingsScreen(
         deps.config.messages.collect { AppToastHelper.showToast(it) }
     }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     // the plugin catalog is a lazy list of its own (thousands of entries); every other page scrolls as a whole
     if (page == ClaudeSettingsPage.PLUGINS) {
         androidx.compose.runtime.key(runtime.id, remote, endpoint) { PluginsPage(deps) }
@@ -180,7 +180,7 @@ fun ClaudeSettingsScreen(
                 ClaudeSettingsPage.PLUGINS -> Unit
                 ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
                 ClaudeSettingsPage.MEMORY -> {
-                    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+                    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
                     androidx.compose.runtime.key(project?.path) { MemoryPage(deps) }
                 }
                 ClaudeSettingsPage.HOOKS -> HooksPage(deps)

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal enum class OpenCodePluginLoadStatus { LOADED, FAILED, UNCONFIRMED }
 
@@ -39,11 +40,11 @@ internal fun openCodePluginLoadStatus(state: String): OpenCodePluginLoadStatus =
 internal fun OpenCodeNativePluginsPanel(backend: OpenCodeSessionFacade) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }
-        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     key(backend, runtime.id, remote, endpoint) {
         OpenCodeNativePluginsContent(backend, canInstall = !remote)
     }
@@ -52,8 +53,8 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeSessionFacade) {
 @Composable
 private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInstall: Boolean) {
     val resources = LocalResources.current
-    val project by IdeDaemonManager.activeProject.collectAsState()
-    val revision by backend.nativePluginRevision.collectAsState()
+    val project by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+    val revision by backend.nativePluginRevision.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var inventory by remember(backend, project?.path) { mutableStateOf<OpenCodeSessionFacade.NativePluginInventory?>(null) }
     val pageOperation = rememberSettingsOperation(backend, project?.path)

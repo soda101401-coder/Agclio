@@ -33,6 +33,7 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun AgyNativePluginsScreen() {
@@ -42,7 +43,7 @@ internal fun AgyNativePluginsScreen() {
     val manager = remember(context) { AgyNativePluginManager(context) }
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     // Flat single-level sections: 0 = Google, 1 = Partners, 2 = Installed (eliminates nested sliding selectors)
     var selectedSection by remember { mutableIntStateOf(0) }
     var snapshot by remember(runtime.id) { mutableStateOf<AgyNativePluginSnapshot?>(null) }

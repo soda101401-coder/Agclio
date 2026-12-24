@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.DshLocalRuntime
@@ -146,7 +146,7 @@ internal fun DshEngineWorkStatus(
 
 @Composable
 internal fun DshInstallTransfer(status: DshLocalRuntime.Status, modifier: Modifier = Modifier) {
-    val progress by DshLocalRuntime.installProgress.collectAsState()
+    val progress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
     val live = progress?.takeIf { it.runtimeId == status.runtimeId }
     val stage = when (live?.stage) {
         DshLocalRuntime.InstallStage.CACHE -> R.string.dsh_install_progress_cache
@@ -171,7 +171,7 @@ internal fun DshInstallTransfer(status: DshLocalRuntime.Status, modifier: Modifi
 @Composable
 private fun DshInstalledVersion(status: DshLocalRuntime.Status) {
     val context = LocalContext.current
-    val progress by DshLocalRuntime.installProgress.collectAsState()
+    val progress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
     val runtimeId = status.runtimeId ?: return
     val executable = status.binaryPath ?: return
     val installedPackage = progress?.takeIf { it.runtimeId == runtimeId }?.packageVersion

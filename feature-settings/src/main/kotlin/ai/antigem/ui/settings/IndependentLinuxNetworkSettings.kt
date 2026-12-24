@@ -34,13 +34,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsKeyValueCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class DnsAction { AUTO, ANDROID, TAKEOVER, RESTORE }
 
 @Composable
 internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTerminalRuntime) {
     val context = LocalContext.current.applicationContext
-    val states by LinuxEnvironmentManager.dnsStates.collectAsState()
+    val states by LinuxEnvironmentManager.dnsStates.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val pageOperation = rememberSettingsOperation()
     val busy by pageOperation.busy

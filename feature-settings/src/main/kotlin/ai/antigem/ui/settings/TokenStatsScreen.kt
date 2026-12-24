@@ -36,7 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,11 +82,11 @@ internal fun TokenStatsScreen(
         PublicModelPricingCatalog.refreshIfStale()
     }
 
-    val ledger by TokenUsageStatsStore.ledger.collectAsState()
-    val pricing by PublicModelPricingCatalog.snapshot.collectAsState()
-    val fxRate by PublicModelPricingCatalog.fxRate.collectAsState()
-    val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsState()
-    val collectionStart by TokenUsageStatsStore.collectionStart.collectAsState()
+    val ledger by TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
+    val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
+    val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
+    val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
+    val collectionStart by TokenUsageStatsStore.collectionStart.collectAsStateWithLifecycle()
     val isDark = isAppInDarkTheme()
     val dataPrimary = if (isDark) DataBlueDark else DataBlueLight
     val dataSuccess = AppColors.success

@@ -17,12 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
     val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val account by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsState()
+    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+    val account by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsStateWithLifecycle()
     var catalog by remember(endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, account.status) {
         mutableStateOf<AgyHubDiscovery.Catalog?>(null)
     }
@@ -120,7 +121,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
 @Composable
 internal fun AgyRemoteControlStatus(online: Boolean) {
     val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     var result by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) {
         mutableStateOf<AgyHubDiscovery.RemoteControl?>(null)
     }

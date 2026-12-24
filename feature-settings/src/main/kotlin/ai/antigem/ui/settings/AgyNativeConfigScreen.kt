@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun usesNativeAgySettings(): Boolean {
@@ -41,7 +42,7 @@ internal fun AgyNativeConfigScreen(
     val uri = LocalUriHandler.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val historical = targetRuntimeId != null && targetRuntimeId != runtime.id
     key(targetRuntimeId ?: runtime.id, target) {
         val scope = rememberCoroutineScope()
@@ -167,7 +168,7 @@ internal fun AgyNativeConfigScreen(
                         kind = DsEmptyStateKind.INLINE)
                 }
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
-                    val acpFullAccess by remember(context) { AcpPreferences.get(context).agyFullAccessState }.collectAsState()
+                    val acpFullAccess by remember(context) { AcpPreferences.get(context).agyFullAccessState }.collectAsStateWithLifecycle()
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }

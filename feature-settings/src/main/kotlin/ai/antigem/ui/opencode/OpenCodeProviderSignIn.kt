@@ -56,7 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +79,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsInsetBlock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 internal fun showOpenCodeProviderToast(msg: String, ok: Boolean = true) = AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
 
@@ -114,7 +117,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
         // in server mode the device code works best; on the phone the browser sign-in is as good
         when { m.isOAuth && m.looksLikeDeviceCode -> 0; m.isOAuth -> if (remote) 2 else 0; m.isExternal -> 1; else -> 3 }
     }
-    val loginStates by backend.providerSignIns.collectAsState()
+    val loginStates by backend.providerSignIns.collectAsStateWithLifecycle()
     val login = backend.providerSignIn(location, integ.id, loginStates)
     var method by remember { mutableStateOf(methods.firstOrNull { it.id == login?.methodId } ?: methods.singleOrNull()) }
     val answers = remember { mutableStateMapOf<String, String>() }
@@ -158,11 +161,14 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
             }
         }
     }
-    LaunchedEffect(attempt?.id) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, attempt?.id) {
         if (attempt == null) return@LaunchedEffect
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000)
+            }
         }
     }
 

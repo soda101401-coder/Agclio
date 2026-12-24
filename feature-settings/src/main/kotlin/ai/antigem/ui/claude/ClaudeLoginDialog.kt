@@ -29,7 +29,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +50,9 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 @Composable
 fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val login by account.login.collectAsState()
-    val busy by account.isBusy.collectAsState()
-    val status by account.status.collectAsState()
+    val login by account.login.collectAsStateWithLifecycle()
+    val busy by account.isBusy.collectAsStateWithLifecycle()
+    val status by account.status.collectAsStateWithLifecycle()
     var useCode by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var observedAttempt by remember { mutableStateOf(false) }

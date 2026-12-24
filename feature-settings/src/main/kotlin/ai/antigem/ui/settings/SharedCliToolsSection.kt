@@ -39,7 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +71,9 @@ internal fun CliRepositoryImportSection(
     val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val dshStatus by DshLocalRuntime.status.collectAsState()
-    val dshProgress by DshLocalRuntime.installProgress.collectAsState()
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val dshStatus by DshLocalRuntime.status.collectAsStateWithLifecycle()
+    val dshProgress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
     val dshCompletion = dshProgress?.takeIf { it.finished && it.runtimeId == runtime.id }
     var dshRequestError by remember(runtime.id, dshCompletion) { mutableStateOf<String?>(null) }
     val dshInstallError = dshRequestError ?: dshCompletion?.error
