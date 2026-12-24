@@ -510,8 +510,11 @@ internal class RustManagedDaemon(
                 }
             }
 
+            val node = runCatching { runtime.resolveExecutable("node", runtime.homePath, installEnv) }.getOrNull()
             val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
-                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm 或 pnpm，请安装当前 CLI 支持的 Node.js 和包管理器"))
+            if (node.isNullOrBlank() || npm.isNullOrBlank()) {
+                return@withUse Result.failure(IOException("未在运行环境中找到 Node.js 或 npm，请先在组件与工具中安装 Node.js（含 npm）后重试"))
+            }
             var lastNpmFailure: String? = null
             var npmInstalled = false
             for ((idx, registry) in registries.withIndex()) {

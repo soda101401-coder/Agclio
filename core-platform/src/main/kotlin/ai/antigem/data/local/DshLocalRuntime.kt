@@ -441,8 +441,11 @@ object DshLocalRuntime {
                 put("NODE_OPTIONS", "--max-old-space-size=2048")
             }
         }
+        val node = runCatching { runtime.resolveExecutable("node", runtime.homePath, installEnv) }.getOrNull()
         val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
-            ?: return Result.failure(IOException(app.getString(ai.antigem.core.platform.R.string.dsh_install_npm_required)))
+        if (node.isNullOrBlank() || npm.isNullOrBlank()) {
+            return Result.failure(IOException(app.getString(ai.antigem.core.platform.R.string.dsh_install_npm_required)))
+        }
 
         val guestStagePath = "${runtime.homePath}/.cache/agclio-dsh-stage-${UUID.randomUUID()}"
         val hostStageDir = RuntimeEnvironments.guestHostFile(app, runtime, guestStagePath)

@@ -243,6 +243,16 @@ private fun LinuxEnvironmentManager.maintainInternal(context: Context, distro: L
                     }
                 }
                 terminalStatus = LinuxInstallStatus(LinuxInstallPhase.READY, 100)
+                if ((operation == LinuxMaintenanceOperation.INSTALL || operation == LinuxMaintenanceOperation.RESET) &&
+                    distro.libc == RuntimeLibc.GLIBC && SharedTools.supported(app)
+                ) {
+                    runCatching {
+                        val runtime = RuntimeEnvironments.independentLinux(app, distro)
+                        SharedTools.installFromRepository(
+                            app, SharedTool.NODE, licenseAccepted = false, requestedVersion = null, origin = runtime.identity,
+                        )
+                    }.onFailure { android.util.Log.w("LinuxEnvironmentManager", "Unable to queue Node.js installation", it) }
+                }
             } catch (cancelled: CancellationException) {
                 terminalStatus = LinuxInstallStatus(LinuxInstallPhase.CANCELLED)
                 throw cancelled

@@ -14,8 +14,8 @@ import kotlin.coroutines.coroutineContext
 /** Kotlin observes the local Rust repository owner and performs the Android environment handoff only. */
 internal fun SharedTools.installFromRepository(
     app: Context, tool: SharedTool, licenseAccepted: Boolean, requestedVersion: String?,
+    origin: RuntimeEnvironmentIdentity = RuntimeEnvironments.current(app).identity,
 ) {
-    val origin=RuntimeEnvironments.current(app).identity
     val failure = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
     startJob(tool, failure) {
         val host = LocalServerManager.ensureRustHost(app)
