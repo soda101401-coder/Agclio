@@ -234,6 +234,10 @@ internal fun ChatViewModel.workspaceRuntimeIdImpl(conversation: Conversation): S
     if (conversation.isCloud || conversation.paseo ||
         AuthPreferences.isRemoteEndpoint()) return null
     val app = getApplication<Application>()
+    backendRegistry.rustBackendFor(conversation)?.let { rust ->
+        return if (rust.isDraft(conversation.id)) RuntimeEnvironments.current(app).id
+        else rust.sessionRuntimeId(conversation.id)?.takeIf { it.isNotBlank() }
+    }
     return when {
         conversation.acpProvider != null -> null
         conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)

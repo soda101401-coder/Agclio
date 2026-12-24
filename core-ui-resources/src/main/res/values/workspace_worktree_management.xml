@@ -1,0 +1,7 @@
+<resources>
+    <string name="workspace_worktree_missing">Worktree missing; restore it in Git</string>
+    <string name="workspace_worktree_locked">Locked worktree</string>
+    <string name="workspace_worktree_leased">%1$d active workspace leases</string>
+    <string name="workspace_worktree_native_location_hint">Git chooses the checkout directory beside the primary project. An established chat keeps its own directory.</string>
+    <string name="workspace_worktree_select_runtime_first">Select the worktree’s execution environment before starting a new chat.</string>
+</resources>

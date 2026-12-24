@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -18,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -32,19 +35,25 @@ internal fun agyCloudExecutionRoute(): String {
 private fun ChatViewModel.chatActionTarget(
     gitPath: String? = null,
 ): ChatActionTarget? {
-    val chat = currentConversation.value?.let(ChatActionConversation::from)
+    val conversation = currentConversation.value
+    val chat = conversation?.let(ChatActionConversation::from)
     val app = getApplication<Application>()
     val destination = currentSendOrigin().snapshot().copy(attachmentIds = emptySet())
     return if (gitPath == null) {
         if (chat == null || chat.readOnly || chat.agent != AgentKind.AGY || chat.acpProvider != null || chat.paseo || chat.cloudProjectId == null) return null
         ChatActionTarget(chat, destination)
     } else {
-        if (chat?.cloudProjectId != null || chat?.paseo == true || AuthPreferences.isRemoteEndpoint()) return null
-        fun appPath(raw: String?): String = RuntimeEnvironments.appWorkspacePath(app, raw)
+        if (chat?.cloudProjectId != null || chat?.paseo == true || currentConversation.value?.readOnly == true) return null
+        val remote=AuthPreferences.isRemoteEndpoint()
+        if(remote&&!ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1"))return null
+        fun appPath(raw:String?):String=if(remote)raw.orEmpty().removePrefix("file://").trimEnd('/') else RuntimeEnvironments.appWorkspacePath(app,raw)
         val workspace = appPath(chat?.workspaceUri).ifBlank { appPath(IdeDaemonManager.activeProject.value?.path) }
         if (workspace.isBlank() || appPath(gitPath) != workspace) return null
+        val runtimeId = if (remote || conversation == null) RuntimeEnvironments.current(app).id
+            else workspaceRuntimeId(conversation) ?: return null
+        if (RuntimeEnvironments.byId(app, runtimeId) == null) return null
         ChatActionTarget(chat, destination, ChatActionTarget.GitRuntime(
-            RuntimeEnvironments.current(app).id, LinuxEnvironmentManager.executorChanges.value, gitPath,
+            runtimeId, LinuxEnvironmentManager.executorChanges.value, gitPath,
         ))
     }
 }
@@ -65,7 +74,14 @@ internal fun ChatViewModel.openChatGitWorkbench(expected: Conversation?, path: S
 
 internal fun ChatViewModel.selectChatGitWorktree(expected: Conversation?, path: String, target: String, name: String) {
     val scope = chatActionTarget(path) ?: return
-    if (expected != null && ChatActionConversation.from(expected) == scope.chat) selectChatWorkspace(ProjectItem(name, target))
+    if(expected?.let(ChatActionConversation::from)==scope.chat){
+        val app=getApplication<Application>();val runtime=RuntimeEnvironments.byId(app,scope.gitRuntime?.id ?: return) ?: return
+        viewModelScope.launch{
+            ai.antigem.data.git.WorkspaceGitRepository.selectWorktree(app,path,target,runtime).onSuccess{confirmed->
+                if(chatActionTarget(path)==scope)selectVerifiedWorktree(ProjectItem(name,confirmed.path),runtime.id)
+            }.onFailure{if(chatActionTarget(path)==scope)agentUiHooks.onErrorMessage(it.message?:"Worktree selection unavailable")}
+        }
+    }
 }
 
 @Composable
@@ -105,11 +121,12 @@ internal fun ChatBoundActionDialogs(viewModel: ChatViewModel, onUserSentMessage:
             )
             is ChatBoundAction.GitWorkbench -> GitWorkbenchSheet(
                 workspacePath = checkNotNull(gitPath),
-                openWorktreesInitially = action.openWorktrees,
+                openWorktreesInitially = action.openWorktrees||AuthPreferences.isRemoteEndpoint(),
+                worktreesOnly=AuthPreferences.isRemoteEndpoint(),
                 isTargetCurrent = ::isCurrent,
-                boundRuntime = remember(action) { RuntimeEnvironments.current(app) },
-                onSelectWorkspace = if (action.target.chat == null) null else { targetPath, targetName ->
-                    isCurrent() && viewModel.selectChatWorkspace(ProjectItem(targetName, targetPath))
+                boundRuntime = remember(action) { RuntimeEnvironments.byId(app, checkNotNull(action.target.gitRuntime).id) },
+                onSelectWorkspace = { targetPath, targetName ->
+                    isCurrent() && viewModel.selectVerifiedWorktree(ProjectItem(targetName, targetPath),checkNotNull(action.target.gitRuntime).id)
                 },
                 onDismiss = ::close,
             )

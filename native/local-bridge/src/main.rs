@@ -560,7 +560,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             agy_hub_cleanup=Some(cleanup);
             capabilities.push("agy-hub-remote-v1");
         }
-        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone())
+        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone()).with_workspace_root(projects_dir.clone())
             .with_shutdown(shutdown_requested.subscribe());
         if let Some(path)=std::env::var_os("AGCLIO_HOST_CONTROL_FILE") {
             let secret=std::fs::read_to_string(&path)?;
@@ -728,6 +728,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 })
             }));
         }
+        if let Some(plane)=team_control_plane.as_ref(){session_builder=session_builder.with_team_workspace_leases(plane.workspace_lease_reader());}
         let session_rt = session_builder.build();
         session_store_cleanup = Some(session_rt.store().clone());
         runtime_lifecycle = Some(session_rt.lifecycle_handle());
@@ -735,7 +736,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
-        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1", "voice-service-v1"]);
+        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1"]);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }

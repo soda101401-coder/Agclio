@@ -6,7 +6,9 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Context
 import kotlinx.coroutines.CancellationException
-import java.io.File
+import ai.antigem.data.session.WorkspaceWorktreesClient
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.serialization.json.*
 
 data class GitFileChange(
     val path: String,
@@ -23,6 +25,11 @@ data class GitWorktreeEntry(
     val head: String,
     val isMain: Boolean,
     val isCurrent: Boolean,
+    val worktreeId:String="",
+    val repositoryId:String="",
+    val locked:Boolean=false,
+    val prunable:Boolean=false,
+    val leases:Int=0,
 )
 
 data class GitRepoSnapshot(
@@ -32,6 +39,8 @@ data class GitRepoSnapshot(
     val behind: Int,
     val changes: List<GitFileChange>,
     val worktrees: List<GitWorktreeEntry>,
+    val repositoryId:String="",
+    val statusKnown:Boolean=true,
 )
 
 /** Typed failure for [WorkspaceGitRepository.inspect] so UI can present targeted guidance. */
@@ -63,33 +72,31 @@ object WorkspaceGitRepository {
             lower.contains("no such file")
     }
 
-    fun siblingWorktreePath(repoRoot: String, branchName: String): String {
-        val cleanRoot = repoRoot.trimEnd('/')
-        val parent = cleanRoot.substringBeforeLast('/', "")
-        val repoName = cleanRoot.substringAfterLast('/').ifBlank { "repo" }
-        val slug = branchName.trim()
-            .replace(Regex("[^a-zA-Z0-9._-]+"), "-")
-            .trim('-')
-            .ifBlank { "branch" }
-        return if (parent.isBlank()) "/$repoName-wt-$slug" else "$parent/$repoName-wt-$slug"
-    }
+    fun isValidBranchName(branch:String):Boolean=branch.isNotBlank()&&!branch.startsWith('-')&&branch.none(Char::isISOControl)
 
-    fun isValidBranchName(branch: String): Boolean {
-        val trimmed = branch.trim()
-        return trimmed.isNotEmpty() &&
-            BRANCH_VALID.matches(trimmed) &&
-            !trimmed.startsWith("-") &&
-            !trimmed.startsWith("/") &&
-            !trimmed.endsWith("/") &&
-            !trimmed.contains("..") &&
-            !trimmed.endsWith(".lock")
+    private fun row(raw:JsonObject)=GitWorktreeEntry(
+        path=raw.getValue("path").jsonPrimitive.content,branch=raw.getValue("branch").jsonPrimitive.content,head=raw.getValue("head").jsonPrimitive.content,
+        isMain=raw.getValue("isMain").jsonPrimitive.boolean,isCurrent=raw.getValue("isCurrent").jsonPrimitive.boolean,
+        worktreeId=raw.getValue("worktreeId").jsonPrimitive.content,repositoryId=raw.getValue("repositoryId").jsonPrimitive.content,
+        locked=raw.getValue("locked").jsonPrimitive.boolean,prunable=raw.getValue("prunable").jsonPrimitive.boolean,leases=raw.getValue("leases").jsonPrimitive.int)
+    private suspend fun worktreeList(context:Context,path:String,runtime:RuntimeEnvironment):Pair<JsonObject,List<GitWorktreeEntry>> {
+        val reply=WorkspaceWorktreesClient.request(context,runtime,"list",path)
+        return reply to reply.getValue("worktrees").jsonArray.map{row(it.jsonObject)}
     }
+    suspend fun selectWorktree(context:Context,repoRoot:String,target:String,runtime:RuntimeEnvironment,repositoryId:String?=null):Result<GitWorktreeEntry> = runCatching{
+        val path=if(AuthPreferences.isRemoteEndpoint())repoRoot.removePrefix("file://") else RuntimeEnvironments.projectPathForRuntime(context,runtime,repoRoot)
+        row(WorkspaceWorktreesClient.request(context,runtime,"select",path,path=target,repositoryId=repositoryId).getValue("worktree").jsonObject)
+    }.onFailure { if(it is CancellationException)throw it }
 
     suspend fun inspect(context: Context, workspacePath: String): Result<GitRepoSnapshot> =
         inspect(context, workspacePath, RuntimeEnvironments.current(context))
 
     /** Keep every read in the same runtime; Git previews can run before the tab is selected. */
     suspend fun inspect(context: Context, workspacePath: String, runtime: RuntimeEnvironment): Result<GitRepoSnapshot> = runCatching {
+        if(AuthPreferences.isRemoteEndpoint()){
+            val (reply,worktrees)=worktreeList(context,workspacePath.removePrefix("file://"),runtime)
+            return@runCatching GitRepoSnapshot(reply.getValue("repoRoot").jsonPrimitive.content,worktrees.firstOrNull{it.isCurrent}?.branch.orEmpty(),0,0,emptyList(),worktrees,reply.getValue("repositoryId").jsonPrimitive.content,statusKnown=false)
+        }
         suspend fun read(subcommand: List<String>, workingDir: String) =
             runtime.executeArgv(
                 listOf("git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null") + subcommand,
@@ -195,8 +202,8 @@ object WorkspaceGitRepository {
             )
         }
 
-        val wtRes = read(listOf("worktree", "list", "--porcelain", "-z"), repoRoot)
-        val worktrees = if (wtRes.exitCode == 0) parseWorktrees(wtRes.output, repoRoot) else emptyList()
+        val (worktreeDirectory,worktrees)=worktreeList(context,repoRoot,runtime)
+        check(worktreeDirectory.getValue("repoRoot").jsonPrimitive.content==repoRoot){"Repository identity changed"}
 
         GitRepoSnapshot(
             repoRoot = repoRoot,
@@ -205,6 +212,7 @@ object WorkspaceGitRepository {
             behind = behind,
             changes = changes,
             worktrees = worktrees,
+            repositoryId=worktreeDirectory.getValue("repositoryId").jsonPrimitive.content,
         )
     }.onFailure { if (it is CancellationException) throw it }
 
@@ -294,64 +302,12 @@ object WorkspaceGitRepository {
         context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun createWorktree(
-        context: Context, repoRoot: String, branchName: String,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
-    ): Result<GitWorktreeEntry> = runCatching {
-        val branch = branchName.trim()
-        require(isValidBranchName(branch)) { context.getString(R.string.agclio_git_workbench_invalid_branch) }
-        val targetPath = siblingWorktreePath(repoRoot, branch)
-        require(!File(targetPath).exists()) { context.getString(R.string.agclio_git_workbench_target_exists, targetPath) }
-        val existsRes = runtime.executeArgv(listOf("git", "show-ref", "--verify", "--quiet", "refs/heads/$branch"), timeoutSeconds = 10, workingDir = repoRoot)
-        val argv = if (existsRes.exitCode == 0) {
-            listOf("git", "worktree", "add", targetPath, branch)
-        } else {
-            listOf("git", "worktree", "add", "-b", branch, targetPath)
-        }
-        val addRes = runtime.executeArgv(argv, timeoutSeconds = 30, workingDir = repoRoot)
-        if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_create_failed) })
-        GitWorktreeEntry(
-            path = targetPath,
-            branch = branch,
-            head = "",
-            isMain = false,
-            isCurrent = false,
-        )
-    }.onFailure { if (it is CancellationException) throw it }
+    suspend fun createWorktree(context:Context,repoRoot:String,branchName:String,runtime:RuntimeEnvironment=RuntimeEnvironments.current(context),repositoryId:String?=null):Result<GitWorktreeEntry> = runCatching {
+        require(isValidBranchName(branchName));row(WorkspaceWorktreesClient.request(context,runtime,"create",repoRoot,branch=branchName.trim(),repositoryId=repositoryId).getValue("worktree").jsonObject)
+    }.onFailure{if(it is CancellationException)throw it}
 
-    suspend fun removeWorktree(
-        context: Context, repoRoot: String, worktreePath: String,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
-    ): Result<Unit> = runCatching {
-        val res = runtime.executeArgv(listOf("git", "worktree", "remove", worktreePath), timeoutSeconds = 30, workingDir = repoRoot)
-        if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_worktree_remove_failed) })
-    }.onFailure { if (it is CancellationException) throw it }
-
-    private fun parseWorktrees(porcelain: String, currentRoot: String): List<GitWorktreeEntry> {
-        val blocks = porcelain.split("\u0000\u0000").filter { it.isNotBlank() }
-        val normalizedCurrent = currentRoot.trimEnd('/')
-        return blocks.mapIndexedNotNull { idx, block ->
-            var path = ""
-            var head = ""
-            var branch = ""
-            var bare = false
-            for (line in block.split('\u0000')) {
-                when {
-                    line.startsWith("worktree ") -> path = line.removePrefix("worktree ")
-                    line.startsWith("HEAD ") -> head = line.removePrefix("HEAD ").trim()
-                    line.startsWith("branch ") -> branch = line.removePrefix("branch ").trim().removePrefix("refs/heads/")
-                    line == "bare" -> bare = true
-                    line == "detached" && branch.isBlank() -> branch = "detached@${head.take(7).ifBlank { "HEAD" }}"
-                }
-            }
-            if (path.isBlank() || bare) return@mapIndexedNotNull null
-            GitWorktreeEntry(
-                path = path,
-                branch = branch.ifBlank { head.ifBlank { "HEAD" } },
-                head = head,
-                isMain = idx == 0,
-                isCurrent = path.trimEnd('/') == normalizedCurrent,
-            )
-        }
-    }
+    suspend fun removeWorktree(context:Context,repoRoot:String,worktreePath:String,runtime:RuntimeEnvironment=RuntimeEnvironments.current(context),repositoryId:String,expectedHead:String):Result<Unit> = runCatching {
+        val reply=WorkspaceWorktreesClient.request(context,runtime,"remove",repoRoot,path=worktreePath,repositoryId=repositoryId,expectedHead=expectedHead)
+        check(reply.getValue("removedPath").jsonPrimitive.content==worktreePath){"Native worktree removal unconfirmed"};Unit
+    }.onFailure{if(it is CancellationException)throw it}
 }

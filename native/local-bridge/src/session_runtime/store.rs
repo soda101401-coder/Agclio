@@ -448,6 +448,12 @@ impl SessionStore {
         Ok(())
     }
 
+    pub(crate) fn workspace_claims(&self,runtime_id:Option<&str>)->std::io::Result<Vec<Option<String>>>{
+        use std::collections::HashMap;
+        let mut snapshots:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).iter().map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
+        if let Some(dir)=self.persist_dir.as_ref(){match fs::read_dir(dir){Ok(entries)=>for item in entries{let path=item?.path();if path.extension().and_then(|v|v.to_str())!=Some("json"){continue}let snapshot=read_snapshot(&path).ok_or_else(||std::io::Error::other("Unknown persisted workspace lease"))?;snapshots.entry(snapshot.key.clone()).or_insert(snapshot);},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}}
+        Ok(snapshots.into_values().filter(|s|!s.canonical_meta.archived&&!s.canonical_meta.runtime_id.as_deref().zip(runtime_id).is_some_and(|(a,b)|a!=b)).filter_map(|s|match s.canonical_meta.cwd{Some(cwd)=>Some(Some(cwd)),None if matches!(s.run_state.phase,super::types::RunPhase::Starting|super::types::RunPhase::Running|super::types::RunPhase::WaitingApproval|super::types::RunPhase::Cancelling)=>Some(None),_=>None}).collect())
+    }
     pub fn list_keys_for(&self, profile: &str, provider: Option<super::types::ProviderId>) -> Vec<SessionKey> {
         let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
         guard

@@ -141,6 +141,26 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daem
 }
 
 
+/** An existing native session keeps its original cwd; switching worktree creates a new draft. */
+internal fun ChatViewModel.selectVerifiedWorktree(project:ai.antigem.data.daemon.ProjectItem,runtimeId:String):Boolean{
+    val app=getApplication<Application>()
+    if(!AuthPreferences.isRemoteEndpoint() && ai.antigem.data.local.RuntimeEnvironments.current(app).id!=runtimeId){
+        agentUiHooks.onErrorMessage(app.getString(R.string.workspace_worktree_select_runtime_first))
+        return false
+    }
+    val previous=store.currentConversation.value
+    val rust=previous?.let(backendRegistry::rustBackendFor)
+    if(previous?.readOnly==true)return false
+    if(previous!=null&&rust!=null&&!rust.isDraft(previous.id)&&previous.workspaceUri.removePrefix("file://").trimEnd('/')!=project.path.trimEnd('/')){
+        saveCurrentAttachments();clearPendingThreadContexts();restoreAttachmentsFor(null)
+        backendRegistry.detachAllExceptProvider(rust.provider)
+        rust.startNewDraft(workspace=project.path,acpProvider=previous.acpProvider,paseoProvider=previous.paseoProvider,modelId=previous.modelId,paseoWorkspaceId=previous.paseoWorkspaceId)
+        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
+        return true
+    }
+    return selectChatWorkspace(project)
+}
+
 internal fun ChatViewModel.startNewChatDefaultImpl() {
     startNewChat(newChatAgent.value.takeIf { it in enabledAgents.value }
         ?: if (AgentKind.AGY in enabledAgents.value) AgentKind.AGY else enabledAgents.value.firstOrNull() ?: AgentKind.AGY)

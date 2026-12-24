@@ -141,6 +141,9 @@ pub struct SessionRuntime {
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
     voice: crate::voice_service::VoiceService,
+    workspace_root:Option<std::path::PathBuf>,
+    workspace_gate:Arc<tokio::sync::RwLock<()>>,
+    team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
 }
 
 impl Default for SessionRuntime {
@@ -158,7 +161,7 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),
             runtime_status: None,
-            host_requests: None,
+            host_requests: None,workspace_root:None,team_workspace_leases:None,
         }
     }
 
@@ -170,10 +173,14 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::from_env())),
             runtime_status: None,
-            host_requests: None,
+            host_requests: None,workspace_root:None,team_workspace_leases:None,
         }
     }
 
+    pub(crate) fn host_requests_handle(&self)->Option<host_requests::HostRequests>{self.host_requests.clone()}
+    pub(crate) async fn workspace_read_guard(&self)->tokio::sync::OwnedRwLockReadGuard<()>{self.workspace_gate.clone().read_owned().await}
+    pub(crate) async fn workspace_write_guard(&self)->tokio::sync::OwnedRwLockWriteGuard<()>{self.workspace_gate.clone().write_owned().await}
+    pub(crate) fn team_workspace_claimed(&self,runtime_id:Option<&str>,path:&str)->bool{self.team_workspace_leases.as_ref().is_some_and(|check|check(runtime_id,path))}
     pub fn lifecycle_handle(&self) -> Arc<std::sync::RwLock<RuntimeLifecyclePolicy>> {
         self.lifecycle.clone()
     }
@@ -293,6 +300,7 @@ impl SessionRuntime {
             )
             .merge(auth.routes())
             .merge(provider_selection::routes(self.store.provider_selection_path(),self.host_requests.clone()))
+            .merge(crate::services::worktrees::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
             .merge(self.voice.routes(self.host_requests.clone()))
             .merge(crate::services::agy_extras::native_extension_routes(self.host_requests.clone()));
@@ -301,6 +309,8 @@ impl SessionRuntime {
 }
 
 pub struct SessionRuntimeBuilder {
+    workspace_root:Option<std::path::PathBuf>,
+    team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
     store: SessionStore,
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
     auth: auth_catalog::AuthCatalog,
@@ -311,6 +321,8 @@ pub struct SessionRuntimeBuilder {
 }
 
 impl SessionRuntimeBuilder {
+    pub fn with_workspace_root(mut self,root:std::path::PathBuf)->Self{self.workspace_root=Some(root);self}
+    pub(crate) fn with_team_workspace_leases(mut self,leases:Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>)->Self{self.team_workspace_leases=Some(leases);self}
     pub fn store(&self) -> SessionStore {
         self.store.clone()
     }
@@ -347,7 +359,7 @@ impl SessionRuntimeBuilder {
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,
             runtime_status: self.runtime_status,
-            host_requests: self.host_requests,
+            host_requests: self.host_requests,workspace_root:self.workspace_root,workspace_gate:Arc::new(tokio::sync::RwLock::new(())),team_workspace_leases:self.team_workspace_leases,
             session_locks: new_session_locks(),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
             voice: crate::voice_service::VoiceService::default(),
@@ -912,6 +924,7 @@ async fn dispatch_command(
             return err_response(DriverError::conflict("Session belongs to another runtime"));
         }
     }
+    let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
             let voice_txn=match voice_turns::take_voice(&mut params){Ok(v)=>v,Err(e)=>return err_response(e)};

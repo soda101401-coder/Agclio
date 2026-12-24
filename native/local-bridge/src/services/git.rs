@@ -66,7 +66,7 @@ fn is_allowed_git_url(raw: &str) -> bool {
     false
 }
 
-fn validate_standalone_path(raw: &str, allow_nonexistent_leaf: bool) -> Result<(), String> {
+pub(super) fn validate_standalone_path(raw: &str, allow_nonexistent_leaf: bool) -> Result<(), String> {
     let Some(root) = super::git_runtime::standalone_root() else {
         return Err("projects root unavailable".to_owned());
     };
@@ -115,7 +115,8 @@ fn validate_standalone_path(raw: &str, allow_nonexistent_leaf: bool) -> Result<(
     Ok(())
 }
 
-async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
+pub(super) async fn run_git(dir: &str,args:&[&str])->Result<(bool,String,String),String>{run_git_output(dir,args,false).await}
+pub(super) async fn run_git_output(dir: &str, args: &[&str], strict:bool) -> Result<(bool, String, String), String> {
     let mut literal_args = vec!["--no-optional-locks", "--literal-pathspecs"];
     literal_args.extend_from_slice(args);
     let args = literal_args.as_slice();
@@ -165,8 +166,9 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
         .output()
         .await
         .map_err(|e| format!("failed to execute git: {e}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if strict && output.stdout.len()+output.stderr.len()>2*1024*1024{return Err("Native Git output exceeds capture limit".into())}
+    let stdout = if strict {String::from_utf8(output.stdout).map_err(|_|"Git stdout is not valid UTF-8".to_owned())?}else{String::from_utf8_lossy(&output.stdout).into_owned()};
+    let stderr = if strict {String::from_utf8(output.stderr).map_err(|_|"Git stderr is not valid UTF-8".to_owned())?}else{String::from_utf8_lossy(&output.stderr).into_owned()};
     Ok((output.status.success(), stdout, stderr))
 }
 

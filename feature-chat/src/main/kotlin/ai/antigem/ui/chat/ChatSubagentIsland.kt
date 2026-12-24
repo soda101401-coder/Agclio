@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ExecutionState
@@ -477,12 +478,13 @@ internal fun ChatTopBarWorkspaceButton(
     val keyboardController = LocalSoftwareKeyboardController.current
     var expanded by remember { mutableStateOf(false) }
     val workspaceTrigger = rememberDsPopupTriggerState()
-    val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
+    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && ((showLocalRuntime && workspaceRuntimeId != null) || (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() && ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
     var activeTab by remember(showLocalRuntime, showGitTab) { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
     val reducedMotion = AgclioDesign.reducedMotion
     val gitPreview = if (showGitTab) {
         rememberWorkspaceGitPreview(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
+            runtimeId = workspaceRuntimeId,
             expanded = expanded,
             delayMs = AppMotion.Durations.resolve(240, reducedMotion).toLong(),
             isGitTabSelected = { activeTab == WorkspacePopoverTab.GIT },
@@ -530,16 +532,16 @@ internal fun ChatTopBarWorkspaceButton(
             scrollContent = false
         ) {
             Box(Modifier.fillMaxWidth().heightIn(max = panelHeight)) {
-                if (showLocalRuntime) {
+                if (showLocalRuntime || showGitTab) {
                     val projectsLabel = stringResource(R.string.agy_cloud_ui_projects)
                     val runtimeLabel = stringResource(R.string.workspace_tab_runtime)
-                    val tabs = remember(showGitTab, projectsLabel, runtimeLabel) {
+                    val tabs = remember(showLocalRuntime, showGitTab, projectsLabel, runtimeLabel) {
                         buildList {
                             add(DsSegmentOption(WorkspacePopoverTab.PROJECTS, projectsLabel))
                             if (showGitTab) {
                                 add(DsSegmentOption(WorkspacePopoverTab.GIT, "Git"))
                             }
-                            add(DsSegmentOption(WorkspacePopoverTab.RUNTIME, runtimeLabel))
+                            if (showLocalRuntime) add(DsSegmentOption(WorkspacePopoverTab.RUNTIME, runtimeLabel))
                         }
                     }
                     Column {

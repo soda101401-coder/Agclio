@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.WorkspaceGitRepository
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.AgclioDesign
@@ -62,14 +63,21 @@ internal class WorkspaceGitPreviewKey(val runtimeBinding: Any, val path: String)
 @Composable
 internal fun rememberWorkspaceGitPreview(
     workspacePath: String,
+    runtimeId: String?,
     expanded: Boolean,
     delayMs: Long,
     isGitTabSelected: () -> Boolean,
 ): Result<GitRepoSnapshot>? {
     val context = LocalContext.current
     val runtimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
-    val runtime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = null)
-    val key = runtime?.let { WorkspaceGitPreviewKey(it, workspacePath) }
+    val selectedRuntime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = null)
+    val executorRevision by ai.antigem.data.local.LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val remote=ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val runtime=remember(context,selectedRuntime,runtimeId,executorRevision,remote){
+        if(remote) selectedRuntime else runtimeId?.let{RuntimeEnvironments.byId(context,it)}
+    }
+    val bridgeScope=ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
+    val key = runtime?.let { WorkspaceGitPreviewKey(it, workspacePath+"\u0000"+bridgeScope) }
     var result by remember(expanded, key) { mutableStateOf<Result<GitRepoSnapshot>?>(null) }
     LaunchedEffect(expanded, key) {
         val boundRuntime = runtime ?: return@LaunchedEffect
@@ -78,7 +86,7 @@ internal fun rememberWorkspaceGitPreview(
         if (delayMs > 0) {
             withTimeoutOrNull(delayMs) { snapshotFlow(isGitTabSelected).first { it } }
         }
-        val snapshot = WorkspaceGitRepository.inspect(context, key.path, boundRuntime)
+        val snapshot = WorkspaceGitRepository.inspect(context, workspacePath, boundRuntime)
         currentCoroutineContext().ensureActive()
         result = snapshot
     }
@@ -120,7 +128,7 @@ internal fun WorkspaceGitTabPanel(
                     else stringResource(R.string.workspace_tab_git_clean)
                 val summary = buildString {
                     append(snap.branch)
-                    append(" · $changes")
+                    if(snap.statusKnown)append(" · $changes")
                     if (snap.ahead > 0) append(" · ↑${snap.ahead}")
                     if (snap.behind > 0) append(" · ↓${snap.behind}")
                 }
@@ -136,7 +144,7 @@ internal fun WorkspaceGitTabPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (!wt.isCurrent) {
+                                        if (!wt.isCurrent&&!wt.prunable) {
                                             val name = wt.path.substringAfterLast('/').ifBlank { wt.branch }
                                             onSelectWorktree(wt.path, name)
                                         }
@@ -204,7 +212,7 @@ internal fun WorkspaceGitTabPanel(
                     secondaryLabel = stringResource(R.string.workspace_tab_git_create),
                     primaryLabel = if (changeCount > 0) stringResource(R.string.workspace_tab_git_review, changeCount) else stringResource(R.string.workspace_tab_git_open),
                     onSecondary = { onOpenWorkbench(true) },
-                    onPrimary = { onOpenWorkbench(false) },
+                    onPrimary = { onOpenWorkbench(!snap.statusKnown) },
                 )
             }
         }

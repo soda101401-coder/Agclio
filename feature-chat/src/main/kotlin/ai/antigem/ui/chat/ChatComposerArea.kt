@@ -466,7 +466,7 @@ internal fun ChatComposerArea(
         } else executionStatus,
         workspaceAction = if (showBottomWorkspace) {
             {
-                val activeLocalWsPath = state.currentConv
+                val activeLocalWsPath = if(state.currentConv?.let{it.isCloud||it.paseo}==true) null else state.currentConv
                     ?.takeIf { !it.isCloud && !it.paseo }
                     ?.workspaceUri
                     ?.removePrefix("file://")

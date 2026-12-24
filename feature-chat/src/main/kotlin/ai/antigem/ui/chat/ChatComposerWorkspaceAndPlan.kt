@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
@@ -204,8 +205,9 @@ internal fun ChatComposerWorkspaceControl(
     var openedFromDot by remember { mutableStateOf(false) }
     val workspaceTrigger = rememberDsFluidPopupTrigger()
     val fluidAnimation = isJellyPopupMotionEnabled()
-    val showGitTab = showLocalRuntime && !activeLocalWorkspacePath.isNullOrBlank()
-    val activeTab = if (workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) {
+    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && ((showLocalRuntime && workspaceRuntimeId != null) || (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() && ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
+    val activeTab = if ((workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) ||
+        (workspaceTab == WorkspacePopoverTab.RUNTIME && !showLocalRuntime)) {
         WorkspacePopoverTab.PROJECTS
     } else {
         workspaceTab
@@ -223,6 +225,7 @@ internal fun ChatComposerWorkspaceControl(
     val gitPreview = if (showGitTab) {
         rememberWorkspaceGitPreview(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
+            runtimeId = workspaceRuntimeId,
             expanded = workspaceExpanded,
             delayMs = AppMotion.Durations.resolve(240, reducedMotion).toLong(),
             isGitTabSelected = { activeTab == WorkspacePopoverTab.GIT },
@@ -362,16 +365,16 @@ internal fun ChatComposerWorkspaceControl(
                         cornerRadius = AgclioDesign.radii.composer,
                         backdrop = true
                     ) {
-                        if (showLocalRuntime) {
+                        if (showLocalRuntime || showGitTab) {
                             val projectsLabel = stringResource(R.string.agy_cloud_ui_projects)
                             val runtimeLabel = stringResource(R.string.workspace_tab_runtime)
-                            val tabs = remember(showGitTab, projectsLabel, runtimeLabel) {
+                            val tabs = remember(showLocalRuntime, showGitTab, projectsLabel, runtimeLabel) {
                                 buildList {
                                     add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.PROJECTS, projectsLabel))
                                     if (showGitTab) {
                                         add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.GIT, "Git"))
                                     }
-                                    add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.RUNTIME, runtimeLabel))
+                                    if (showLocalRuntime) add(ai.antigem.ui.designsystem.DsSegmentOption(WorkspacePopoverTab.RUNTIME, runtimeLabel))
                                 }
                             }
                             Column {

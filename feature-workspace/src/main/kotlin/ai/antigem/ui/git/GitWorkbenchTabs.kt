@@ -276,6 +276,9 @@ internal fun GitWorktreesTabContent(
                                 )
                             }
                         }
+                        if(wt.locked||wt.prunable||wt.leases>0){
+                            Text(text=when{wt.prunable->stringResource(R.string.workspace_worktree_missing);wt.locked->stringResource(R.string.workspace_worktree_locked);else->stringResource(R.string.workspace_worktree_leased,wt.leases)},style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Text(
                             text = wt.path,
                             style = AgclioDesign.typography.rowSubtitle,
@@ -292,7 +295,7 @@ internal fun GitWorktreesTabContent(
                             enabled = !busy,
                             onClick = { onReviewWorktree(wt) },
                         )
-                    } else if (!wt.isCurrent && canSwitch) {
+                    } else if (!wt.isCurrent && !wt.prunable && canSwitch) {
                         DsButton(
                             text = stringResource(R.string.agclio_git_workbench_switch),
                             kind = DsButtonKind.SECONDARY,
@@ -300,7 +303,7 @@ internal fun GitWorktreesTabContent(
                             onClick = { onSelectWorktree(wt) },
                         )
                     }
-                    if (!wt.isMain && reviewBase == null) {
+                    if (!wt.isMain && !wt.isCurrent && reviewBase == null && !wt.locked && !wt.prunable && wt.leases==0) {
                         DsButton(
                             text = stringResource(R.string.agclio_git_workbench_remove),
                             kind = DsButtonKind.DANGER,
@@ -327,18 +330,7 @@ internal fun GitWorktreesTabContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            val preview = WorkspaceGitRepository.siblingWorktreePath(
-                snap.repoRoot,
-                newBranch.ifBlank { "feat-branch" },
-            )
-            Text(
-                text = stringResource(R.string.agclio_git_workbench_sibling_path, preview),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(stringResource(R.string.workspace_worktree_native_location_hint),style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.size(2.dp))
             DsButton(
                 text = if (canSwitch) stringResource(R.string.agclio_git_workbench_create_switch) else stringResource(R.string.agclio_git_workbench_create),

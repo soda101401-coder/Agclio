@@ -204,6 +204,7 @@ fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"success": false, "error": message}))).into_response()
 }
 
+pub(super) async fn standalone_scope<F:std::future::Future>(root:PathBuf,future:F)->F::Output{STANDALONE_ROOT.scope(root,future).await}
 pub(super) fn standalone_root() -> Option<PathBuf> {
     STANDALONE_ROOT.try_with(Clone::clone).ok()
 }

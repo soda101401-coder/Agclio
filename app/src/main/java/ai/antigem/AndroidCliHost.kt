@@ -27,6 +27,10 @@ internal object AndroidCliHost {
         val result = JSONObject().put("runtimeId", runtime.id)
         var release: suspend () -> Unit = {}
         when (kind) {
+            "workspaceGit"->{
+                val native=WorkspaceGitHost.execute(runtime,profile,ownerGeneration,intent,::current)
+                for(key in native.keys()) result.put(key,native.get(key))
+            }
             "providerSelection"->{
                 LocalServerManager.projectProviderSelection(app,intent.getJSONArray("enabled"));check(current()){ "Provider selection scope changed" };result.put("revision",intent.getLong("revision")).put("projected",true)
             }

@@ -22,6 +22,7 @@ pub(crate) mod extensions_gateway;
 mod fs_guest;
 pub mod git;
 mod git_runtime;
+pub(crate) mod worktrees;
 pub mod mcp_memory;
 mod mcp_protocol;
 pub mod mcp_team;

@@ -1,0 +1,56 @@
+package ai.antigem.data.local
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import org.json.JSONObject
+
+/** Actual platform Git capability requested by the Rust worktree authority. No branch or lease state. */
+object WorkspaceGitHost {
+    suspend fun execute(runtime:RuntimeEnvironment,profile:String,hostGeneration:String,intent:JSONObject,stillCurrent:()->Boolean):JSONObject=withContext(Dispatchers.IO){
+        val revision=LinuxEnvironmentManager.executorChanges.value
+        val binding=listOf(profile,runtime.identity.toString(),hostGeneration,revision.toString()).joinToString("|")
+        check(intent.isNull("binding")||intent.optString("binding")==binding){"Workspace execution binding changed"}
+        fun current()=stillCurrent()&&LinuxEnvironmentManager.executorChanges.value==revision
+        fun path(value:String)=value.also{require(it.startsWith('/')&&it.none(Char::isISOControl)){"Invalid workspace path"}}
+        val project=path(intent.getString("project"));val args=intent.getJSONObject("args")
+        fun branch()=args.getString("branch").also{require(it.isNotBlank()&&!it.startsWith('-')&&it.none(Char::isISOControl)){"Invalid branch"}}
+        val command=when(intent.getString("operation")){
+            "identity"->listOf("rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir")
+            "list"->listOf("worktree","list","--porcelain","-z")
+            "check_branch"->listOf("check-ref-format","--branch",branch())
+            "branch_exists"->listOf("show-ref","--verify","--quiet","refs/heads/${branch()}")
+            "status"->listOf("status","--porcelain=v1","-z","--untracked-files=all","--ignored=matching","--ignore-submodules=none")
+            "contains_head"->listOf("for-each-ref","--contains=HEAD","--format=%(refname)")
+            "remove"->listOf("worktree","remove","--",path(args.getString("target")))
+            "add"->{val target=path(args.getString("target"));val name=branch();if(args.getBoolean("existing"))listOf("worktree","add","--",target,name)else{
+                val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdefABCDEF"});listOf("worktree","add","-b",name,"--",target,base)
+            }}
+            else->error("Unsupported workspace Git capability")
+        }
+        check(current()){"Workspace execution binding changed"}
+        // Discard inherited Git directory/index overrides: actual process working directory is the selected checkout.
+        val cleanEnv=listOf("GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS")
+        val argv=listOf("env")+cleanEnv.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")+command
+        val execution=runtime.start(RuntimeLaunchRequest(argv,project,mapOf("GIT_TERMINAL_PROMPT" to "0","LC_ALL" to "C"),redirectErrorStream=false))
+        val process=execution.process
+        val stdout=ByteArrayOutputStream();val stderr=ByteArrayOutputStream();val buffer=ByteArray(8192)
+        fun drain(stream:java.io.InputStream,out:ByteArrayOutputStream):Int{
+            val available=stream.available();if(available<=0)return 0
+            val n=stream.read(buffer,0,minOf(available,buffer.size));if(n<=0)return 0
+            check(stdout.size()+stderr.size()+n<=2*1024*1024){"Native Git output exceeds capture limit"};out.write(buffer,0,n);return n
+        }
+        fun decode(bytes:ByteArray)=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        try{
+            process.outputStream.close()
+            withTimeout(90_000L){while(true){check(current()){"Workspace execution binding changed"};val n=drain(process.inputStream,stdout)+drain(process.errorStream,stderr);if(n==0){if(!process.isAlive)break;delay(20)}}}
+            check(current()){"Workspace execution binding changed"}
+            val exit=process.exitValue();val output=decode((if(exit==0)stdout else stderr).toByteArray())
+            JSONObject().put("binding",binding).put("exitCode",exit).put("output",output)
+        }finally{try{if(process.isAlive)execution.terminateTree()}finally{runCatching{process.inputStream.close()};runCatching{process.errorStream.close()};runCatching{process.outputStream.close()}}}
+    }
+}

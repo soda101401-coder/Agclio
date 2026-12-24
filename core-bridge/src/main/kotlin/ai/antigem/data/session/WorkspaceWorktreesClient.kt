@@ -1,0 +1,36 @@
+package ai.antigem.data.session
+
+import android.content.Context
+import ai.antigem.data.local.*
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+
+/** One scoped worktree contract for local Android, remote Rust and any future shell. */
+object WorkspaceWorktreesClient {
+    private val http by lazy{SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).connectTimeout(10,TimeUnit.SECONDS).readTimeout(240,TimeUnit.SECONDS).retryOnConnectionFailure(false).build()}
+    suspend fun request(context:Context,runtime:RuntimeEnvironment,operation:String,project:String,branch:String?=null,path:String?=null,repositoryId:String?=null,expectedHead:String?=null):JsonObject=withContext(Dispatchers.IO){
+        val remote=AuthPreferences.isRemoteEndpoint();val scope=RustPublicServices.sharedBridgeScope();val base=AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val profile=if(remote)"default" else AgentPersistentStorage.activeProfile(context);val revision=LinuxEnvironmentManager.executorChanges.value
+        fun selected()=scope==RustPublicServices.sharedBridgeScope()&&remote==AuthPreferences.isRemoteEndpoint()&&(if(remote)base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/')else profile==AgentPersistentStorage.activeProfile(context)&&revision==LinuxEnvironmentManager.executorChanges.value&&RuntimeEnvironments.byId(context,runtime.id)?.identity==runtime.identity)
+        check(selected()){"Workspace connection changed"}
+        if(!remote)LocalServerManager.prepareLocalChatHost(context)
+        val generation=if(remote)null else LocalServerManager.rustHostConnection().generation
+        fun current()=selected()&&(remote||generation!=null&&generation==LocalServerManager.rustHostConnection().generation)
+        val data=buildJsonObject{put("operation",operation);put("project",project);put("profile",profile);if(!remote)put("runtimeId",runtime.id);branch?.let{put("branch",it)};path?.let{put("path",it)};repositoryId?.let{put("repositoryId",it)};expectedHead?.let{put("expectedHead",it)}}
+        val req=Request.Builder().url("$base/api/v2/workspaces/worktrees").header(AgclioV2ServicesClient.PROFILE_HEADER,profile).post(data.toString().toRequestBody("application/json".toMediaType())).build()
+        check(current()){"Workspace connection changed"};val exact=RustPublicServices.routeSharedBridge(req,scope,"workspace-worktrees-v1");check(current()){"Workspace connection changed"}
+        http.newCall(exact).execute().use{response->
+            val raw=SessionRuntimeJson.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+            if(!response.isSuccessful||raw["success"]?.jsonPrimitive?.booleanOrNull!=true)error((raw["error"] as? JsonPrimitive)?.contentOrNull?:"Native worktree operation failed")
+            check(current()){"Workspace connection changed"};raw
+        }
+    }
+}

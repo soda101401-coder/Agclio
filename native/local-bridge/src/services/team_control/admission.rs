@@ -9,7 +9,7 @@ pub(crate) struct RootScope {pub profile:String,pub runtime_id:String,pub receip
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
 pub(crate) struct NativeOwner {pub profile:String,pub provider:ProviderId,pub conversation_id:String,pub runtime_id:Option<String>,pub generation:Option<String>,pub execution_id:Option<String>}
 #[derive(Debug,Clone,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
-pub(crate) struct Attempt {pub attempt_id:String,pub task_id:String,pub scope:String,pub root:String,pub caller:String,pub epoch:String,pub request_key:Option<String>,pub fingerprint:String,pub profile_id:String,pub agent_kind:String,pub model_id:String,pub title:String,pub read_only:bool,pub state:String,pub observed_at_ms:u64,pub owner:Option<NativeOwner>}
+pub(crate) struct Attempt {pub attempt_id:String,pub task_id:String,pub scope:String,pub root:String,pub caller:String,pub epoch:String,pub request_key:Option<String>,pub fingerprint:String,pub profile_id:String,pub agent_kind:String,pub model_id:String,pub title:String,pub read_only:bool,pub state:String,pub observed_at_ms:u64,pub owner:Option<NativeOwner>,#[serde(default)]pub workspace_path:Option<String>}
 #[derive(Deserialize)] #[serde(tag="action",rename_all="snake_case")]
 pub(super) enum Action {
  RegisterRoot{node:TeamNodeRecord,owner:NativeOwner,receipt_scope:String},
@@ -68,7 +68,7 @@ fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<V
    let active_children=state.nodes.values().filter(|n|n.parent_session_id.as_deref()==Some(caller.as_str())&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.caller==caller&&a.epoch==epoch&&a.state=="reserved").count();
    let active_total=state.nodes.values().filter(|n|n.root_session_id==root&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.root==root&&a.epoch==epoch&&a.state=="reserved").count();
    if active_children>=32||active_total>=64{return Err(conflict("Team active delegation capacity reached"))}
-   let a=Attempt{attempt_id:attempt_id.clone(),task_id,scope:receipt_scope,root:root.clone(),caller,epoch,request_key,fingerprint,profile_id,agent_kind,model_id,title,read_only,state:"reserved".into(),observed_at_ms:ts,owner:None};let mut attempts=state.attempts.clone();attempts.insert(attempt_id,a.clone());
+   let a=Attempt{attempt_id:attempt_id.clone(),task_id,scope:receipt_scope,root:root.clone(),caller,epoch,request_key,fingerprint,profile_id,agent_kind,model_id,title,read_only,state:"reserved".into(),observed_at_ms:ts,owner:None,workspace_path:request.get("worktree_path").or_else(||request.get("workspace")).and_then(Value::as_str).filter(|v|!v.is_empty()).map(str::to_owned)};let mut attempts=state.attempts.clone();attempts.insert(attempt_id,a.clone());
    let mut terminal_unkeyed=attempts.values().filter(|a|a.request_key.is_none()&&matches!(a.state.as_str(),"rejected"|"completed"|"failed"|"cancelled")).map(|a|(a.observed_at_ms,a.attempt_id.clone())).collect::<Vec<_>>();terminal_unkeyed.sort();let drop_count=terminal_unkeyed.len().saturating_sub(128);for(_,id)in terminal_unkeyed.into_iter().take(drop_count){attempts.remove(&id);}
    if serde_json::to_vec(&attempts).map_err(|_|offline("Team receipt serialization failed"))?.len()>384*1024{return Err(offline("Existing durable Team receipt budget exhausted"))}state.attempts=attempts;event=Some(("attempt_reserved",root,json!(a)));json!({"replayed":false,"attempt":a})
   }
@@ -91,6 +91,7 @@ fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<V
  plane.persist_locked_mutation(&mut inner,before,ts).map_err(|_|offline("Team authority could not be durably committed"))?;if let Some((kind,root,payload))=event{inner.events.emit(kind,Some(root),payload,ts,Some(&plane.ws_hub));}Ok(value)
 }
 pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Json<Action>)->Response {
+ let _workspace_guard=if matches!(&action,Action::Reserve{..}|Action::RegisterRoot{..}|Action::Commit{..}){if let Some(runtime)=plane.session_runtime(){Some(runtime.workspace_read_guard().await)}else{None}}else{None};
  if let Action::Commit{owner,..}|Action::RegisterRoot{owner,..}=&action{if let Err((code,msg))=pin_owner(&plane,owner).await{return err_json(code,msg)}}
  let depth=if let Action::Reserve{caller,epoch,..}=&action{let profile={let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());match caller_scope(&inner.state,caller,epoch){Ok((_,scope))=>scope.profile.clone(),Err((code,msg))=>return err_json(code,msg)}};match roles::current_depth(&plane.store,&profile){Ok(n)=>Some(n),Err(_)=>return err_json(StatusCode::SERVICE_UNAVAILABLE,"Team role depth unavailable")}}else{None};
  match tokio::task::spawn_blocking(move||mutate(&plane,action,depth)).await{Ok(Ok(value))=>ok_json(value),Ok(Err((code,msg)))=>err_json(code,msg),Err(_)=>err_json(StatusCode::SERVICE_UNAVAILABLE,"Team authority unavailable")}

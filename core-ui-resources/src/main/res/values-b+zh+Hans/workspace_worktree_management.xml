@@ -1,0 +1,7 @@
+<resources>
+    <string name="workspace_worktree_missing">工作树缺失，请通过 Git 恢复</string>
+    <string name="workspace_worktree_locked">工作树已锁定</string>
+    <string name="workspace_worktree_leased">%1$d 个会话或团队正在占用</string>
+    <string name="workspace_worktree_native_location_hint">Git 在主项目旁创建工作树，已建立的会话保留自己的目录。</string>
+    <string name="workspace_worktree_select_runtime_first">请先切换到此工作树所属的运行环境，再新建会话。</string>
+</resources>
