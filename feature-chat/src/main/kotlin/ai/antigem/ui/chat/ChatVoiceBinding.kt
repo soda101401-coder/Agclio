@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.team.TeamDotConfig
 import ai.antigem.core.resources.R
+import kotlinx.coroutines.CancellationException
 import ai.antigem.core.voice.*
 import ai.antigem.data.agent.VoiceLiveSessionBridge
 import ai.antigem.data.session.RustAgentChatBackend

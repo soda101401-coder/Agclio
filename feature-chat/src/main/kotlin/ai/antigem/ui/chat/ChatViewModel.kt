@@ -1,4 +1,5 @@
 package ai.antigem.ui.chat
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.captureBackgroundTurn as captureCodexTurn
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
 import ai.antigem.data.agent.codex.readBackgroundTurn
