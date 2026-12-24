@@ -450,18 +450,6 @@ class PaseoV2Controller(
                 .onFailure { _error.value = it.message }
         }
     }
-    suspend fun readDefaultProviderControls(
-        @Suppress("UNUSED_PARAMETER") provider: String,
-        @Suppress("UNUSED_PARAMETER") model: String?,
-        @Suppress("UNUSED_PARAMETER") cwd: String,
-    ): List<PaseoOptionControl> = emptyList()
-    fun setDefaultProviderOption(
-        @Suppress("UNUSED_PARAMETER") provider: String,
-        @Suppress("UNUSED_PARAMETER") model: String?,
-        @Suppress("UNUSED_PARAMETER") key: String,
-        @Suppress("UNUSED_PARAMETER") value: Any,
-    ) = Unit
-
     fun close() = Unit
 
     private suspend fun refreshStatusAndConfig() {

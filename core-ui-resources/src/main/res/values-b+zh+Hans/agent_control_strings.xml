@@ -33,10 +33,6 @@
     <string name="agent_control_desc_agy_default">按当前权限设置，在编辑文件和执行命令前先询问确认。</string>
     <string name="agent_control_profile">Agent 配置</string>
     <string name="agent_control_select_provider_model">请先选择此提供方的模型</string>
-    <string name="agent_control_provider_options">原生提供方选项</string>
-    <string name="agent_control_provider_options_hint">选择 Paseo 工作区后可读取该提供方的原生选项。</string>
-    <string name="agent_control_provider_options_failed">无法读取提供方的原生选项。</string>
-    <string name="agent_control_provider_options_empty">当前提供方未返回额外选项。</string>
     <string name="codex_control_execute">执行</string>
     <string name="codex_control_next_turn_speed">下一轮速度</string>
     <string name="codex_control_fast_description">1.5 倍生成速度，消耗更多额度。</string>

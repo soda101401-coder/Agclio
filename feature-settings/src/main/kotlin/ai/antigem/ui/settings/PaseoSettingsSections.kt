@@ -1,21 +1,16 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.paseo.PaseoAuthMode
 import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
-import ai.antigem.data.agent.paseo.PaseoOptionControl
-import ai.antigem.data.agent.paseo.PaseoSelectionState
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.AgentCapabilitySettings
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
@@ -30,20 +25,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -227,61 +218,6 @@ internal fun PaseoToolsSetting(backend: PaseoV2Controller, connected: Boolean) {
 internal fun isValidWsEndpoint(endpoint: String): Boolean {
     val uri = runCatching { URI(endpoint.trim()) }.getOrNull() ?: return false
     return uri.scheme in setOf("ws", "wss") && !uri.host.isNullOrBlank()
-}
-
-/** The daemon supplies both the control definitions and their effective values. */
-@Composable
-internal fun PaseoNativeProviderOptions(
-    backend: PaseoV2Controller,
-    provider: String,
-    model: String?,
-    cwd: String,
-    selection: PaseoSelectionState,
-    endpoint: String?,
-) {
-    val result by produceState<Result<List<PaseoOptionControl>>?>(null, backend, provider, model, cwd, selection, endpoint) {
-        value = null
-        value = try {
-            Result.success(backend.readDefaultProviderControls(provider, model, cwd))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-        DsSectionHeader(stringResource(R.string.agent_control_provider_options))
-        if (cwd.isNotBlank()) {
-            Text(
-                text = cwd,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-    }
-    val response = result?.getOrNull()
-    if (result == null) {
-        DsLoadingRow(stringResource(R.string.agclio_paseo_ui_loading_options))
-        return
-    }
-    result?.exceptionOrNull()?.let {
-        DsHintBanner(text = it.message ?: stringResource(R.string.agent_control_provider_options_failed), tone = DsStatusTone.WARNING)
-    }
-    if (response != null && response.isEmpty()) {
-        Text(stringResource(R.string.agent_control_provider_options_empty), style = AgclioDesign.typography.rowSubtitle)
-    }
-    if (!response.isNullOrEmpty()) {
-        val nativeById = response.associateBy { it.key }
-        AgentCapabilitySettings(
-            controls = response.mapNotNull { it.toAgentControl(AgentControlScope.GLOBAL) },
-            onSelect = { id, choice ->
-                nativeById[id]?.nativeChoiceValue(choice)?.let { value ->
-                    backend.setDefaultProviderOption(provider, model, id, value)
-                }
-            },
-        )
-    }
 }
 
 @Composable

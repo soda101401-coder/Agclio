@@ -1,9 +1,5 @@
 package ai.antigem.data.agent.paseo
 
-import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.AgentControlScope
-import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AgentKind
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,65 +80,6 @@ data class PaseoHost(
             targetDescription = json.optString("targetDescription"),
             error = json.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
         )
-    }
-}
-
-/** Native daemon option controls, shared by draft settings and running-agent controls. */
-data class PaseoOptionChoice(val value: String, val label: String, val description: String? = null)
-
-data class PaseoOptionControl(
-    val key: String,
-    val label: String,
-    val description: String?,
-    val type: String,
-    val value: Any?,
-    val choices: List<PaseoOptionChoice>
-) {
-    private fun choiceValues(): List<Pair<Any, String>> = when (type) {
-        "toggle" -> listOf(true to "开启", false to "关闭")
-        "select" -> choices.map { it.value to it.label }
-        else -> emptyList()
-    }
-
-    /** Preserve the actual native value type, including JSON booleans. */
-    fun nativeChoiceValue(id: String): Any? = choiceValues().singleOrNull { it.first.toString() == id }?.first
-
-    fun toAgentControl(scope: AgentControlScope): AgentControl? {
-        val values = choiceValues()
-        if (values.isEmpty()) return null
-        // Unknown values remain unselected. The shared renderer offers choices instead of
-        // pretending an unknown native toggle is on or off.
-        return AgentControl(key, label, values.singleOrNull { it.first == value }?.first?.toString(),
-            values.map { (value, label) -> AgentControlChoice(value.toString(), label,
-                choices.firstOrNull { it.value == value }?.description.orEmpty()) },
-            scope = scope, type = if (type == "toggle") AgentControlType.TOGGLE else AgentControlType.SELECT,
-            description = description.orEmpty())
-    }
-}
-
-internal fun paseoOptionControls(payload: JSONObject): List<PaseoOptionControl> {
-    val controls = payload.optJSONArray("controls") ?: return emptyList()
-    val options = payload.optJSONObject("options")
-    return (0 until controls.length()).mapNotNull { index ->
-        val control = controls.optJSONObject(index) ?: return@mapNotNull null
-        val key = control.optString("key").takeIf(String::isNotBlank) ?: return@mapNotNull null
-        val type = control.optString("type")
-        if (type != "toggle" && type != "select") return@mapNotNull null
-        val choices = control.optJSONArray("choices")
-        val nativeChoices = (0 until (choices?.length() ?: 0)).mapNotNull { n ->
-            val choice = choices?.optJSONObject(n) ?: return@mapNotNull null
-            val value = choice.opt("value") as? String ?: return@mapNotNull null
-            PaseoOptionChoice(value, (choice.opt("label") as? String) ?: value, choice.opt("description") as? String)
-        }
-        val reported = options?.opt(key)
-        val default = control.opt("defaultValue")
-        // Match the daemon client's native option presentation, including descriptor defaults.
-        val effective = if (type == "toggle") (reported as? Boolean) ?: (default as? Boolean) ?: false
-            else (reported as? String)?.takeIf { value -> nativeChoices.any { it.value == value } }
-                ?: (default as? String)
-        PaseoOptionControl(key, control.optString("label", key),
-            (control.opt("description") as? String) ?: (control.opt("tooltip") as? String), type, effective,
-            nativeChoices)
     }
 }
 

@@ -125,8 +125,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
     val selectedProviderId = provider.ifBlank { profile?.provider.orEmpty() }
         .ifBlank { providers.firstOrNull { it.available }?.id.orEmpty() }
     val selectedProvider = providers.firstOrNull { it.id == selectedProviderId }
-    val defaultWorkspace = workspaces.firstOrNull { it.id == selection.workspaceId }
-    val defaultCwd = defaultWorkspace?.let { it.workspaceDirectory.ifBlank { it.projectRootPath } }?.takeIf(String::isNotBlank)
 
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
     LaunchedEffect(saved.enabled) { if (!saved.enabled) page = null }
@@ -531,16 +529,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller) {
                         }
                     )
                 }
-                }
-                if (connected && selectedProvider?.available == true) {
-                    val cwd = defaultCwd
-                    if (cwd != null) {
-                        PaseoNativeProviderOptions(backend, selectedProviderId,
-                            model.ifBlank { profile?.model.orEmpty() }.takeIf(String::isNotBlank),
-                            cwd, selection, diagnostic?.endpoint)
-                    } else {
-                        Text(text = stringResource(R.string.agent_control_provider_options_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-                    }
                 }
             }
         }

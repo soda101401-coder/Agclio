@@ -602,7 +602,6 @@
     <string name="agclio_paseo_ui_data_dir_example">e.g. ~/.paseo</string>
     <string name="agclio_paseo_ui_host_name_example">e.g. Studio Linux</string>
     <string name="agclio_paseo_ui_host_address_example">e.g. 192.168.1.10:8787 or https://…</string>
-    <string name="agclio_paseo_ui_loading_options">Loading native options…</string>
     <plurals name="agclio_paseo_ui_host_count">
         <item quantity="one">%1$d host</item>
         <item quantity="other">%1$d hosts</item>
