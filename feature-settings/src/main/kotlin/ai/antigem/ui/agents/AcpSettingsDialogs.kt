@@ -51,7 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -191,7 +191,7 @@ internal fun AcpAccountDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
     var busy by remember(provider.id) { mutableStateOf(false) }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }

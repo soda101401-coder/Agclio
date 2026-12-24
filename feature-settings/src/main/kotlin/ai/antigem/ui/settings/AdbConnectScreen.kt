@@ -57,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 import ai.antigem.ui.designsystem.DsInsetBlock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal val Amber: Color get() = AppColors.warning
 
@@ -70,22 +74,25 @@ private enum class AdbConnectPage(@StringRes val titleRes: Int) {
 fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { AdbConnectManager.init(context) }
-    val state by AdbConnectManager.state.collectAsState()
+    val state by AdbConnectManager.state.collectAsStateWithLifecycle()
 
     // System settings can change while the user is away in Developer options; keep them live
     var devOptionsOn by remember { mutableStateOf(AdbConnectManager.isDeveloperOptionsOn(context)) }
     var wirelessOn by remember { mutableStateOf(AdbConnectManager.isWirelessDebuggingOn(context)) }
     var notificationsOn by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
-    LaunchedEffect(Unit) {
-        AdbConnectManager.refreshAndConnect()
-        var tick = 0
-        while (true) {
-            delay(1500)
-            devOptionsOn = AdbConnectManager.isDeveloperOptionsOn(context)
-            wirelessOn = AdbConnectManager.isWirelessDebuggingOn(context)
-            notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
-            val s = AdbConnectManager.state.value
-            if (++tick % 4 == 0 && s.adbInstalled == true && s.busy == null && !s.installing) AdbConnectManager.refresh(quiet = true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            AdbConnectManager.refreshAndConnect()
+            var tick = 0
+            while (true) {
+                devOptionsOn = AdbConnectManager.isDeveloperOptionsOn(context)
+                wirelessOn = AdbConnectManager.isWirelessDebuggingOn(context)
+                notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                delay(1500)
+                val s = AdbConnectManager.state.value
+                if (++tick % 4 == 0 && s.adbInstalled == true && s.busy == null && !s.installing) AdbConnectManager.refresh(quiet = true)
+            }
         }
     }
 
@@ -94,7 +101,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val wirelessReady = devOptionsOn && wirelessOn
     var page by remember { mutableStateOf<AdbConnectPage?>(null) }
     val auth = remember(context) { AuthPreferences.getInstance(context) }
-    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     var showConnectCard by remember(remoteMode) { mutableStateOf(false) }
     var showManualPairingCard by remember { mutableStateOf(false) }
 

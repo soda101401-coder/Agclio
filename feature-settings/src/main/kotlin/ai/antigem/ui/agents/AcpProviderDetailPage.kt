@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,7 +100,7 @@ internal fun AcpProviderDetailPage(
         add(installLabel)
     }.joinToString(" · ")
 
-    val sessions by backend.sessions.collectAsState()
+    val sessions by backend.sessions.collectAsStateWithLifecycle()
     val init = remember(sessions, provider.id) {
         sessions.values
             .filter { it.transcript.provider.id == provider.id }

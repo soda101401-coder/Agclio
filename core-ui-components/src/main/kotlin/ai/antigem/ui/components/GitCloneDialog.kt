@@ -59,6 +59,7 @@ import ai.antigem.data.daemon.ProjectItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
 private val GIT_ANSI_REGEX = Regex("\u001B\\[[;\\d]*m")
@@ -125,7 +126,7 @@ fun GitCloneDialog(
     val scope = rememberCoroutineScope()
     var repoUrl by remember { mutableStateOf(initialUrl) }
     // Signed in to GitHub (Settings → GitHub): private repositories clone too, and can be picked from a list
-    val github by ai.antigem.data.github.GitHubManager.state.collectAsState()
+    val github by ai.antigem.data.github.GitHubManager.state.collectAsStateWithLifecycle()
     val githubSignedIn = github.signedIn
     var showRepoPicker by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

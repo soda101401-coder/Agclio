@@ -9,7 +9,7 @@ import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +35,7 @@ fun <T : Any> AppPageNavDisplay(
 ) {
     val context = LocalContext.current
     LaunchedEffect(context) { BackTransitionStylePrefs.ensureInit(context) }
-    val backStyle by BackTransitionStylePrefs.style.collectAsState()
+    val backStyle by BackTransitionStylePrefs.style.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
     val currentTopRoute = backStack.lastOrNull()

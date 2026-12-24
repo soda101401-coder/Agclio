@@ -46,7 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,14 +83,14 @@ internal fun AgentTeamManagementScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val repository = AgentTeamRepository.get(context)
-    val roles by repository.roles.collectAsState()
-    val teamSettings by repository.teamSettings.collectAsState()
-    val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsState()
-    val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
+    val roles by repository.roles.collectAsStateWithLifecycle()
+    val teamSettings by repository.teamSettings.collectAsStateWithLifecycle()
+    val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsStateWithLifecycle()
+    val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val teamRuntime = remember(context) {
         (context.applicationContext as? Application)?.let(NativeTeamRuntime::get)
     }
-    val controlHealth = teamRuntime?.controlHealth?.collectAsState()?.value
+    val controlHealth = teamRuntime?.controlHealth?.collectAsStateWithLifecycle()?.value
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 

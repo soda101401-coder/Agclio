@@ -28,7 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -111,7 +111,7 @@ fun DsToastCollector(
         AppToastHelper.registerHost(hostToken)
         onDispose { AppToastHelper.unregisterHost(hostToken) }
     }
-    val activeHost by AppToastHelper.activeHost.collectAsState()
+    val activeHost by AppToastHelper.activeHost.collectAsStateWithLifecycle()
     val isTopHost = activeHost === hostToken
     LaunchedEffect(state, hostToken, isTopHost) {
         if (isTopHost) {

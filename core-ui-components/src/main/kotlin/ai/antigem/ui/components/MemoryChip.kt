@@ -28,7 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,8 +116,8 @@ object MemoryBlocks {
 fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifier) {
     val info = remember(body) { MemoryBlocks.parse(body) }
     val key = remember(body) { MemoryBridgeClient.blockKey(body) }
-    val enabled by AgentMemory.enabled.collectAsState()
-    val changes by AgentMemory.changes.collectAsState()
+    val enabled by AgentMemory.enabled.collectAsStateWithLifecycle()
+    val changes by AgentMemory.changes.collectAsStateWithLifecycle()
     val currentScope = observedPersistenceStorageScope()
     val storageScope = remember(key) { currentScope }
     val scopeMatches = storageScope == currentScope && MemoryBridgeClient.canUndoLegacyBlock(storageScope)

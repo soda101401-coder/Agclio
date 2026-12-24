@@ -31,6 +31,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
     val title: String get() = distro?.let { it.title + " · " + when (policy) {
@@ -48,8 +52,8 @@ private fun RuntimeHostPhase.runtimeHostStatusRes(connected: Boolean): Int =
 internal fun RuntimeHostSettings(cardBg: Color) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snapshot by RuntimeHostClient.snapshot.collectAsState()
-    val connected by RuntimeHostClient.connected.collectAsState()
+    val snapshot by RuntimeHostClient.snapshot.collectAsStateWithLifecycle()
+    val connected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
     val pageOperation = rememberSettingsOperation()
     val busy by pageOperation.busy
     var initialConnecting by remember { mutableStateOf(true) }
@@ -65,16 +69,19 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
-    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val hostGeneration = remember(rustHostStatus) { LocalServerManager.rustHostConnection().generation }
-    val hubStatus by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val hubStatus by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var nativeInventory by remember(hostGeneration) { mutableStateOf<NativeServiceInventory?>(null) }
-    LaunchedEffect(hostGeneration) {
+    LaunchedEffect(lifecycleOwner, hostGeneration) {
         if (hostGeneration == null) return@LaunchedEffect
-        while (true) {
-            val observed = LocalServerManager.nativeServiceInventory()
-            nativeInventory = observed.takeIf { it.hostGeneration == hostGeneration }
-            delay(5000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val observed = LocalServerManager.nativeServiceInventory()
+                nativeInventory = observed.takeIf { it.hostGeneration == hostGeneration }
+                delay(5000)
+            }
         }
     }
 
@@ -95,12 +102,14 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_connect_error) }
         finally { initialConnecting = false }
     }
-    LaunchedEffect(app) {
-        // Observe the existing in-process registry only while this page is present.
+    LaunchedEffect(lifecycleOwner, app) {
+        // Observe the existing in-process registry only while this page is active in the foreground.
         // Never open protocol streams or probe a CLI merely to render a list.
-        while (true) {
-            localExecutions = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot() }
-            delay(1000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                localExecutions = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot() }
+                delay(1000)
+            }
         }
     }
     val unknownLabel = stringResource(R.string.runtime_host_request_unknown)

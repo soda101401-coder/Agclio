@@ -54,7 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,7 +137,7 @@ internal fun AgentTeamRoleEditorScreen(
         if (hasUnsavedChanges) confirmDiscard = true else onDismiss()
     }
 
-    val allAcpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsState()
+    val allAcpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val customAcpProviders = remember(allAcpProviders) {
         allAcpProviders.filter { it.enabled && it.id != "agy" && !it.usesAgyAccount }
     }

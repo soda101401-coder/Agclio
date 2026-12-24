@@ -39,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class AgyAccountRowItem(
     val title: String,
@@ -59,15 +60,15 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
-    val selectedJob by remember(runtime.id) { LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val selectedJob by remember(runtime.id) { LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsStateWithLifecycle(initialValue = null)
     val installJob = selectedJob?.takeIf { it.runtimeId == runtime.id }
     val installing = installJob?.running == true
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
-    val hubStatuses by LocalServerManager.agyHubStatuses.collectAsState()
+    val hubStatuses by LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
     val hub = hubStatuses[runtime.id]
     var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
-    val observedAccount by backend.agyAcpAccount.collectAsState()
+    val observedAccount by backend.agyAcpAccount.collectAsStateWithLifecycle()
     val account = observedAccount?.takeIf { it.runtimeId == runtime.id && cliAvailable == true && !AuthPreferences.currentRemoteMode }
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -77,7 +78,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var alternateLogin by remember(runtime.id) { mutableStateOf(false) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var terminalOperation by remember { mutableStateOf<String?>(null) }
-    val loginUrl by backend.agyLoginUrl.collectAsState()
+    val loginUrl by backend.agyLoginUrl.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     var releases by remember(runtime.id) { mutableStateOf<SharedToolInventory?>(null) }
     var confirmVersion by remember(runtime.id) { mutableStateOf<String?>(null) }

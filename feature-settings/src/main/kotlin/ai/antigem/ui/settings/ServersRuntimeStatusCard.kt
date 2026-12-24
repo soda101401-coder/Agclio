@@ -13,7 +13,7 @@ import ai.antigem.ui.designsystem.DsStatusHeroCard
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +45,7 @@ internal fun ServersRuntimeStatusCard(
             RuntimeEnvironments.independentLinux(context, activeLocalDistro).health()
         } else null
     }
-    val localForwards by RemoteServerManager.localForwards.collectAsState()
+    val localForwards by RemoteServerManager.localForwards.collectAsStateWithLifecycle()
     val configuredForwardsCount = remember(context, runtimePage) { authPrefs.getPortForwardsSync().size }
     val activeForwardsCount = localForwards.values.count { it.opened }
     val hostVisual = rustHostStatus.toVisualStatus()

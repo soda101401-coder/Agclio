@@ -52,7 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,8 +87,8 @@ internal fun PortForwardsCard(
     var name by remember { mutableStateOf("") }
     var serverError by remember { mutableStateOf<Int?>(null) }
     var localError by remember { mutableStateOf<Int?>(null) }
-    val forwards by RemoteServerManager.localForwards.collectAsState()
-    val ssh by RemoteServerManager.sshState.collectAsState()
+    val forwards by RemoteServerManager.localForwards.collectAsStateWithLifecycle()
+    val ssh by RemoteServerManager.sshState.collectAsStateWithLifecycle()
     val live = AuthPreferences.currentRemoteMode
     val persistScope = rememberCoroutineScope()
     val scrollToTop = LocalDsScrollToTop.current
@@ -245,10 +245,10 @@ internal fun PortForwardsCard(
 internal fun RustHostControls() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val status by LocalServerManager.rustHostStatus.collectAsState()
+    val status by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val connection = LocalServerManager.rustHostConnection()
-    val lifecyclePolicy by ai.antigem.data.session.RustBridgeControlStore.lifecyclePolicy.collectAsState()
-    val runtimeSlots by ai.antigem.data.session.RustBridgeControlStore.runtimeSlots.collectAsState()
+    val lifecyclePolicy by ai.antigem.data.session.RustBridgeControlStore.lifecyclePolicy.collectAsStateWithLifecycle()
+    val runtimeSlots by ai.antigem.data.session.RustBridgeControlStore.runtimeSlots.collectAsStateWithLifecycle()
     var updatingLifecycle by remember { mutableStateOf(false) }
     var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.generation, status) {
@@ -348,10 +348,10 @@ internal fun RustHostControls() {
 @Composable
 internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit) {
     val context = LocalContext.current
-    val status by LocalServerManager.status.collectAsState()
-    val ssh by RemoteServerManager.sshState.collectAsState()
-    val detail by RemoteServerManager.detail.collectAsState()
-    val tunnels by RemoteServerManager.tunnels.collectAsState()
+    val status by LocalServerManager.status.collectAsStateWithLifecycle()
+    val ssh by RemoteServerManager.sshState.collectAsStateWithLifecycle()
+    val detail by RemoteServerManager.detail.collectAsStateWithLifecycle()
+    val tunnels by RemoteServerManager.tunnels.collectAsStateWithLifecycle()
 
     val errorMessage = (status as? LocalServerStatus.Error)?.message
     val label = when (status) {

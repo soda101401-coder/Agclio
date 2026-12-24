@@ -47,6 +47,7 @@ import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsSoftPopoverShadow
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.theme.AgclioDesign
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Floating in-app controller for active YouTube playback across Chat, IDE, Browser, and Terminal.
@@ -56,7 +57,7 @@ import ai.antigem.theme.AgclioDesign
 fun FloatingVideoPlayerOverlay(
     modifier: Modifier = Modifier
 ) {
-    val playback by YouTubeMediaSessionManager.playbackState.collectAsState()
+    val playback by YouTubeMediaSessionManager.playbackState.collectAsStateWithLifecycle()
     val activeState = playback ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbnailRequest = remember(context, activeState.thumbnailUrl) {

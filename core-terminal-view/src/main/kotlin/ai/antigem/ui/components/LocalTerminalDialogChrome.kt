@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun LocalTerminalSessionHeader(
@@ -70,7 +71,7 @@ internal fun LocalTerminalSessionHeader(
     onRetry: (() -> Unit)?,
     onClose: () -> Unit
 ) {
-    val activeTitle by activeSession.title.collectAsState()
+    val activeTitle by activeSession.title.collectAsStateWithLifecycle()
     val currentOnDragDelta by rememberUpdatedState(onDragDelta)
     Surface(
         color = backgroundColor,
@@ -289,7 +290,7 @@ internal fun LocalTerminalFloatingTabPill(
         ) {
             // Active Tab Name & Switcher Dropdown Anchor
             Box {
-                val activeTitle by activeSession.title.collectAsState()
+                val activeTitle by activeSession.title.collectAsStateWithLifecycle()
                 val tabSwitchShape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier
@@ -328,10 +329,10 @@ internal fun LocalTerminalFloatingTabPill(
                 ) {
                     sessions.forEach { sess ->
                         val isSelected = sess.id == activeSession.id
-                        val sessExited by sess.isExited.collectAsState()
-                        val sessTitle by sess.title.collectAsState()
-                        val sessExitCode by sess.exitCode.collectAsState()
-                        val sessDetail by sess.hostStatus.collectAsState()
+                        val sessExited by sess.isExited.collectAsStateWithLifecycle()
+                        val sessTitle by sess.title.collectAsStateWithLifecycle()
+                        val sessExitCode by sess.exitCode.collectAsStateWithLifecycle()
+                        val sessDetail by sess.hostStatus.collectAsStateWithLifecycle()
                         val sessTone = terminalSessionTone(sessExited, sessExitCode, sess.serviceOwned, terminalConnected, sessDetail != null)
                         DsActionItem(
                             text = { Text(sessTitle, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
@@ -576,7 +577,7 @@ internal fun LocalTerminalCloseSessionDialog(
 ) {
     if (sessionToClose != null) {
         val targetSession = sessionToClose
-        val sessTitle by targetSession.title.collectAsState()
+        val sessTitle by targetSession.title.collectAsStateWithLifecycle()
         ai.antigem.ui.designsystem.DsConfirmDialog(
             title = stringResource(R.string.local_terminal_dialog_close_tab),
             message = stringResource(R.string.local_terminal_dialog_are_you_sure_you_want_to_close, sessTitle.toString()),

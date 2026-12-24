@@ -223,13 +223,23 @@ object BridgeInfo {
             }
             _agyError.value = null
             _job.value = parseJob(o.optJSONObject("job"))
+            var consecutiveFailures = 0
             while (true) {
                 delay(1500)
                 val snap = runCatching {
                     val req = Request.Builder().url("${base()}/api/agy/cli").get().build()
                     AgyBridgeService.instance.client.newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty()) }
-                }.getOrNull() ?: continue
-                val j = parseJob(snap.optJSONObject("job")) ?: continue
+                }.getOrNull()
+                val j = snap?.let { parseJob(it.optJSONObject("job")) }
+                if (snap == null || j == null) {
+                    if (++consecutiveFailures >= 20) {
+                        _agyError.value = "$label 状态轮询中断，请检查桥接连接后重试"
+                        onFinished(false)
+                        break
+                    }
+                    continue
+                }
+                consecutiveFailures = 0
                 _job.value = j
                 if (!j.running) {
                     _agyCli.value = AgyCli(snap.optBoolean("installed"), snap.optString("path"), agyVersionOf(snap.optString("version")))

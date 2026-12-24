@@ -27,6 +27,10 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.theme.*
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class LocalServerDialogMode {
     REMOTE,
@@ -47,28 +51,31 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val preferences = remember(context) { AuthPreferences.getInstance(context) }
-    val remote by preferences.observeRemoteMode().collectAsState(initial = AuthPreferences.currentRemoteMode)
-    val bridgeUrl by preferences.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
-    val hubUrl by preferences.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+    val remote by preferences.observeRemoteMode().collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val bridgeUrl by preferences.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by preferences.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val external = remember(remote, bridgeUrl, hubUrl) { AuthPreferences.isRemoteEndpoint() }
     val local = !external
-    val remoteStatus by LocalServerManager.status.collectAsState()
-    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
-    val hub by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val remoteStatus by LocalServerManager.status.collectAsStateWithLifecycle()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val hub by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     val status = if (external) remoteStatus else hostStatus
-    val remoteLog by RemoteServerManager.log.collectAsState()
-    val sshState by RemoteServerManager.sshState.collectAsState()
+    val remoteLog by RemoteServerManager.log.collectAsStateWithLifecycle()
+    val sshState by RemoteServerManager.sshState.collectAsStateWithLifecycle()
     val connection = LocalServerManager.rustHostConnection()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var inventory by remember(local, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
-    LaunchedEffect(remote, local, bridgeUrl, hubUrl, hostStatus, connection.generation) {
-        while (true) {
-            if (remote) RemoteServerManager.refreshLog(context)
-            else if (local) {
-                val result = LocalServerManager.nativeServiceInventory()
-                ensureActive()
-                inventory = result
+    LaunchedEffect(lifecycleOwner, remote, local, bridgeUrl, hubUrl, hostStatus, connection.generation) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (remote) RemoteServerManager.refreshLog(context)
+                else if (local) {
+                    val result = LocalServerManager.nativeServiceInventory()
+                    ensureActive()
+                    inventory = result
+                }
+                delay(3000)
             }
-            delay(3000)
         }
     }
     val statusText = when (val s = status) {

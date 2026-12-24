@@ -38,7 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -257,7 +257,7 @@ fun AgentsSettingsPage(
     val canTurnOff = enabled.size > 1
     val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var pendingTarget by remember(enabled) { mutableStateOf<Set<AgentKind>?>(null) }
-    val paseoConfigState = paseo?.connectionConfig?.collectAsState()
+    val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
     var fallbackPaseoEnabled by remember(context) {
         mutableStateOf(ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled)
     }

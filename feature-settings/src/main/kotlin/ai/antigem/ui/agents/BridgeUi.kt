@@ -44,7 +44,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +73,8 @@ private val Warn: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.Ap
 fun BridgeVersionDialog() {
     if (!AuthPreferences.isRemoteEndpoint()) return
     val context = LocalContext.current
-    val bridge by BridgeInfo.version.collectAsState()
-    val snoozed by BridgeInfo.snoozedFor.collectAsState()
+    val bridge by BridgeInfo.version.collectAsStateWithLifecycle()
+    val snoozed by BridgeInfo.snoozedFor.collectAsStateWithLifecycle()
     val b = bridge ?: return
     val cmp = BridgeInfo.compareBridgeToApp(b)
     // "Later" hides it until the app is opened again: an outdated bridge must not be forgotten
@@ -106,8 +106,8 @@ fun BridgeVersionDialog() {
 /** One line for the Servers screen: the connected bridge's version and whether it matches the app. */
 @Composable
 fun BridgeVersionLine(modifier: Modifier = Modifier) {
-    val bridge by BridgeInfo.version.collectAsState()
-    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val bridge by BridgeInfo.version.collectAsStateWithLifecycle()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val remote = AuthPreferences.isRemoteEndpoint()
     LaunchedEffect(remote, hostStatus) {
         if (!remote) {
@@ -130,15 +130,15 @@ fun BridgeVersionLine(modifier: Modifier = Modifier) {
 /** Settings > Antigravity > Antigravity CLI: the agy CLI on the bridge's machine (this phone or the server): version and install. */
 @Composable
 fun AgyCliCard(modifier: Modifier = Modifier) {
-    val cli by BridgeInfo.agyCli.collectAsState()
-    val error by BridgeInfo.agyError.collectAsState()
-    val remoteJob by BridgeInfo.job.collectAsState()
+    val cli by BridgeInfo.agyCli.collectAsStateWithLifecycle()
+    val error by BridgeInfo.agyError.collectAsStateWithLifecycle()
+    val remoteJob by BridgeInfo.job.collectAsStateWithLifecycle()
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsStateWithLifecycle(initialValue = null)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && !remote }
     val job = remoteJob.takeIf { remote }
     LaunchedEffect(remote, runtime.id, runtime.isInstalled, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
@@ -180,7 +180,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
         }
         if (installed) {
-            val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
+            val updatedTo by BridgeInfo.agyUpdatedTo.collectAsStateWithLifecycle()
             DsHairlineDivider()
             ai.antigem.ui.settings.AgentCliUpdateAction(
                 "agy", runtime, cli?.version,
@@ -241,7 +241,7 @@ fun AgyAccountCard(
     modifier: Modifier = Modifier,
     showSignOutRow: Boolean = false,
 ) {
-    val cli by BridgeInfo.agyCli.collectAsState()
+    val cli by BridgeInfo.agyCli.collectAsStateWithLifecycle()
     val action = entry?.action
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {

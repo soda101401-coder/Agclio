@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +47,7 @@ fun ModelSelectorBottomSheet(
     }
     val context = LocalContext.current
     remember { ModelGroupPrefs.init(context) }
-    val overrides by ModelGroupPrefs.overrides(QuotaAgent.AGY).collectAsState()
+    val overrides by ModelGroupPrefs.overrides(QuotaAgent.AGY).collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
 
     val groups = remember(quotaSummary) { AgyQuotaGroups.groups(quotaSummary) }

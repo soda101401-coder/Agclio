@@ -45,6 +45,10 @@ import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSpacedColumn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Android Automation has no on/off switch: it is "on" once the user grants the Accessibility service here,
@@ -59,17 +63,20 @@ fun AndroidAutomationScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AdbConnectManager.init(context); AdbConnectManager.refresh() }
-    val adb by AdbConnectManager.state.collectAsState()
+    val adb by AdbConnectManager.state.collectAsStateWithLifecycle()
 
     var running by remember { mutableStateOf(AndroidAutomation.isServiceRunning()) }
     var enabledInSettings by remember { mutableStateOf(AndroidAutomation.isServiceEnabledInSettings(context)) }
     var shizuku by remember { mutableStateOf(ShizukuAutomation.status()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            running = AndroidAutomation.isServiceRunning()
-            enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
-            shizuku = ShizukuAutomation.status()
-            delay(1000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                running = AndroidAutomation.isServiceRunning()
+                enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
+                shizuku = ShizukuAutomation.status()
+                delay(1000)
+            }
         }
     }
     var enablingViaAdb by remember { mutableStateOf(false) }

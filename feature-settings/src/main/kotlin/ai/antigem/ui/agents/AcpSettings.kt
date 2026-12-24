@@ -44,7 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -129,8 +129,8 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     if (options.size <= 1) return
 
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
-    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
     val managedAgy = LocalCliJobs.available(context) &&
         RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
     var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
@@ -185,12 +185,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
-    val allProviders by preferences.providers.collectAsState()
-    val sessions by backend.sessions.collectAsState()
-    val installStates by AcpAgentInstaller.states.collectAsState()
-    val sharedToolStates by SharedTools.states.collectAsState()
+    val allProviders by preferences.providers.collectAsStateWithLifecycle()
+    val sessions by backend.sessions.collectAsStateWithLifecycle()
+    val installStates by AcpAgentInstaller.states.collectAsStateWithLifecycle()
+    val sharedToolStates by SharedTools.states.collectAsStateWithLifecycle()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = RuntimeEnvironments.current(context))
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val providers = allProviders.filter { it.detectedRuntimeId == null || it.detectedRuntimeId == currentRuntime.id }
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]
@@ -590,7 +590,7 @@ fun AgyAcpPermissionControl() {
     if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
-    val fullAccess by preferences.agyFullAccessState.collectAsState()
+    val fullAccess by preferences.agyFullAccessState.collectAsStateWithLifecycle()
     val canChange = false
     var confirmEnable by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

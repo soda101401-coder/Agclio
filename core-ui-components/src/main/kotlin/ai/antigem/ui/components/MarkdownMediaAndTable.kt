@@ -340,7 +340,7 @@ fun YouTubeVideoView(
         ai.antigem.data.media.YouTubeMediaSessionManager.playbackState
             .map { it?.videoId }
             .distinctUntilChanged()
-    }.collectAsState(initial = null)
+    }.collectAsStateWithLifecycle(initialValue = null)
     val isPlaying = activeVideoId == video.videoId
     val onStartPlay: () -> Unit = {
         ai.antigem.data.media.YouTubeMediaSessionManager.getOrCreatePlayer(

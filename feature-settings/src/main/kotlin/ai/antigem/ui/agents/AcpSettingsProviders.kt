@@ -52,7 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -94,8 +94,8 @@ internal fun AcpBuiltInModesCard(
             DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
 
             val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-                .collectAsState(initial = RuntimeEnvironments.current(context))
-            val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+                .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+            val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
             val managedAgy = LocalCliJobs.available(context) &&
                 RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
             enabledList.forEachIndexed { index, agent ->

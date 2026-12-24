@@ -64,7 +64,7 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,10 +122,10 @@ internal fun OnAppResume(onResume: () -> Unit) {
  */
 @Composable
 fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
-    val enabled by ai.antigem.data.session.RustBridgeControlStore.agyCloudEnabled.collectAsState()
-    val projects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsState()
-    val loading by ai.antigem.data.session.RustBridgeControlStore.agyCloudLoading.collectAsState()
-    val cloudError by ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsState()
+    val enabled by ai.antigem.data.session.RustBridgeControlStore.agyCloudEnabled.collectAsStateWithLifecycle()
+    val projects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
+    val loading by ai.antigem.data.session.RustBridgeControlStore.agyCloudLoading.collectAsStateWithLifecycle()
+    val cloudError by ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle()
     /** The projects dialog on screen: its tab (0 projects, 1 connections), or null. */
     var dialogTab by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(enabled, dialogTab) {
@@ -240,10 +240,10 @@ fun CloudProjectsDialog(
 ) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val projects by AgyCloud.projects.collectAsState()
-    val loading by AgyCloud.loading.collectAsState()
-    val error by AgyCloud.error.collectAsState()
-    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val projects by AgyCloud.projects.collectAsStateWithLifecycle()
+    val loading by AgyCloud.loading.collectAsStateWithLifecycle()
+    val error by AgyCloud.error.collectAsStateWithLifecycle()
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     val origin = AgyCloud.resourceOrigin()
     var tab by remember { mutableIntStateOf(initialTab) }
     var editor by remember(origin, owner.accountRevision) { mutableStateOf<EditorTarget?>(if (startWithCreate) EditorTarget.New else null) }
@@ -592,7 +592,7 @@ private fun CloudProjectEditor(
 private fun ConnectionsTab(modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     val origin = AgyCloud.resourceOrigin()
     var plugins by remember(origin, owner.accountRevision) { mutableStateOf<List<AgyCloud.CloudPlugin>?>(null) }
     var error by remember(origin) { mutableStateOf<String?>(null) }
@@ -689,8 +689,8 @@ fun CloudEnvironmentPausedBanner(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val envStates by AgyCloud.environmentStates.collectAsState()
-    val envErrors by AgyCloud.environmentErrors.collectAsState()
+    val envStates by AgyCloud.environmentStates.collectAsStateWithLifecycle()
+    val envErrors by AgyCloud.environmentErrors.collectAsStateWithLifecycle()
     val isZh = (LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language).startsWith("zh")
     val resuming = envStates[conversationId] == AgyCloud.CloudEnvironmentState.RESUMING
     val activeError = envErrors[conversationId] ?: errorMessage
@@ -731,7 +731,7 @@ fun CloudChatStrip(
     modifier: Modifier = Modifier, conversationId: String? = null, environmentPaused: Boolean? = null,
     onEnvironmentResumed: (() -> Unit)? = null
 ) {
-    val envStates by AgyCloud.environmentStates.collectAsState()
+    val envStates by AgyCloud.environmentStates.collectAsStateWithLifecycle()
     val envState = conversationId?.let { envStates[it] }
     val showPaused = environmentPaused ?: (envState == AgyCloud.CloudEnvironmentState.PAUSED || envState == AgyCloud.CloudEnvironmentState.RESUMING)
     Column(modifier.fillMaxWidth()) {

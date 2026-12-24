@@ -95,6 +95,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.theme.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Measured composer surface width, provided to the chat's modal model picker. */
 val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
@@ -306,7 +307,7 @@ fun ChatInputBar(
             remember(context) {
                 ai.antigem.data.preferences.ComposerGlowPrefs.init(context)
             }
-            val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
+            val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AgclioDesign.radii.composer
             val composerShape = remember(composerRadius) { RoundedCornerShape(composerRadius) }

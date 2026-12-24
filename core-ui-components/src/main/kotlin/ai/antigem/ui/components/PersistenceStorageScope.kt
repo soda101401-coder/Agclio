@@ -5,7 +5,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -35,5 +35,5 @@ private fun observedStorageScope(resolve: () -> String): String {
             .flowOn(Dispatchers.IO)
     }
     val initial = remember(context, resolve) { resolve() }
-    return scopes.collectAsState(initial = initial).value
+    return scopes.collectAsStateWithLifecycle(initialValue = initial).value
 }

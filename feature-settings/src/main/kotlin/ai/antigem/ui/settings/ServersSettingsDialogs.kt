@@ -25,7 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 @Composable
 internal fun ServersUnsavedDialog(
@@ -229,13 +232,16 @@ internal fun ServersDeleteProfileDialog(
 
 @Composable
 internal fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
-    val log by RemoteServerManager.log.collectAsState()
-    val ssh by RemoteServerManager.sshState.collectAsState()
-    LaunchedEffect(ssh.connected) {
+    val log by RemoteServerManager.log.collectAsStateWithLifecycle()
+    val ssh by RemoteServerManager.sshState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, ssh.connected) {
         if (!ssh.connected) return@LaunchedEffect
-        while (true) {
-            RemoteServerManager.refreshLog(context)
-            kotlinx.coroutines.delay(2500L)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                RemoteServerManager.refreshLog(context)
+                kotlinx.coroutines.delay(2500L)
+            }
         }
     }
     SettingsSheet(
