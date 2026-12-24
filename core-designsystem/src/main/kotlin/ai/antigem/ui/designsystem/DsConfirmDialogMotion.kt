@@ -176,7 +176,6 @@ internal fun DsConfirmDialogImpl(
             contentAlignment = Alignment.Center,
         ) {
             val cardShape = RoundedCornerShape(Ios27Motion.AlertCornerRadius)
-            val frostedBackdrop = dsFrostedCardBackdrop()
             // Intercept clicks on the card so they never fall through to the scrim.
             val cardInteraction = remember { MutableInteractionSource() }
             Surface(
@@ -200,10 +199,9 @@ internal fun DsConfirmDialogImpl(
                     )
                     .dsSurfaceInnerRim(
                         shape = cardShape,
-                        tier = DsSurfaceRimTier.FLOATING,
-                        enabled = frostedBackdrop == null,
+                        tier = DsSurfaceRimTier.TACTILE,
+                        enabled = true,
                     )
-                    .dsFrostedSurface(frostedBackdrop, cardShape, cardColor, darkTheme)
                     .clickable(
                         interactionSource = cardInteraction,
                         indication = null,
@@ -211,7 +209,7 @@ internal fun DsConfirmDialogImpl(
                         onClick = {},
                     ),
                 shape = cardShape,
-                color = if (frostedBackdrop == null) cardColor else Color.Transparent,
+                color = cardColor,
                 contentColor = androidx.compose.material3.contentColorFor(cardColor),
                 shadowElevation = AgclioDesign.elevation.flat,
                 tonalElevation = AgclioDesign.elevation.flat,

@@ -640,8 +640,8 @@ fun DsFloatingPopover(
     val shape = RoundedCornerShape(cornerRadius)
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
-    val frostedBackdrop = if (base.alpha > 0f) dsFrostedCardBackdrop() else null
-    val materialColor = if (fixedDark || opaque) {
+    val frostedBackdrop = if (backdrop && !opaque && base.alpha > 0f) dsFrostedCardBackdrop() else null
+    val materialColor = if (fixedDark || opaque || !backdrop) {
         base.copy(alpha = 1f)
     } else {
         dsExpandedSurfaceColor(base = base, isDark = isDark)
@@ -659,6 +659,7 @@ fun DsFloatingPopover(
             popoverCornerRadius = cornerRadius,
             popoverElevation = resolvedShadow,
             shadowAlphaScale = materialColor.alpha.coerceIn(0f, 1f),
+            rimTier = if (backdrop && !opaque) DsSurfaceRimTier.FLOATING else DsSurfaceRimTier.TACTILE,
             rimEnabled = frostedBackdrop == null && base.alpha > 0.01f,
             elevationEnabled = !jellyOwnsShadow,
         )

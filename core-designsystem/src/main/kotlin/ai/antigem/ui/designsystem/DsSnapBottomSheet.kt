@@ -664,7 +664,6 @@ fun DsSnapBottomSheet(
                 ) {
                     LookaheadScope {
                         val sheetIsDark = ai.antigem.theme.isAppInDarkTheme()
-                        val frostedBackdrop = dsFrostedCardBackdrop()
                         Surface(
                             modifier = modifier
                                 .fillMaxWidth()
@@ -676,10 +675,9 @@ fun DsSnapBottomSheet(
                                 )
                                 .dsSurfaceInnerRim(
                                     shape = sheetShape,
-                                    tier = DsSurfaceRimTier.FLOATING,
-                                    enabled = frostedBackdrop == null,
+                                    tier = DsSurfaceRimTier.TACTILE,
+                                    enabled = true,
                                 )
-                                .dsFrostedSurface(frostedBackdrop, sheetShape, containerColor, sheetIsDark)
                                 .semantics {
                                     if (dismissible) dismiss {
                                         requestAnimatedDismiss()
@@ -738,7 +736,7 @@ fun DsSnapBottomSheet(
                                     }
                                 },
                             shape = sheetShape,
-                            color = if (frostedBackdrop == null) containerColor else Color.Transparent,
+                            color = containerColor,
                             contentColor = contentColor,
                             tonalElevation = AgclioDesign.elevation.flat,
                         ) {
