@@ -50,23 +50,6 @@ fun mergeProjects(
     return projects.values.toList()
 }
 
-data class FsItemNode(
-    val name: String,
-    val path: String,
-    val isDir: Boolean,
-    val size: Long = 0,
-    val modTime: Long = 0,
-    val ext: String = ""
-)
-
-data class FileNode(
-    val name: String,
-    val path: String,
-    val isDir: Boolean,
-    val size: Long = 0,
-    val children: List<FileNode> = emptyList()
-)
-
 data class FileReadResult(
     val content: String,
     val category: String = "text", // "text", "image", "binary"
@@ -74,14 +57,6 @@ data class FileReadResult(
     val homeMarker: String? = null,
     val hash: String = "",
     val editorScope: String? = null
-)
-
-data class FsBrowseResult(
-    val currentPath: String = "",
-    val parentPath: String = "",
-    val homePath: String = "",
-    val directories: List<ProjectItem> = emptyList(),
-    val items: List<FsItemNode> = emptyList()
 )
 
 sealed class FileSaveResult {
@@ -98,16 +73,13 @@ fun computeSha256(content: String): String {
 
 object IdeApiClient {
     private const val TAG = "IdeApiClient"
-    var baseUrl: String
-        get() = AuthPreferences.currentBridgeHttpUrl
-        set(value) { AuthPreferences.currentBridgeHttpUrl = value }
+    private val baseUrl: String get() = AuthPreferences.currentBridgeHttpUrl
 
-    val okHttpClient: OkHttpClient get() = ai.antigem.data.remote.BridgeHttpClient.client
     private var cachedClientBase: OkHttpClient? = null
     private var cachedClient: OkHttpClient? = null
     private val client: OkHttpClient
         get() {
-            val base = okHttpClient
+            val base = ai.antigem.data.remote.BridgeHttpClient.client
             return synchronized(this) {
                 val recheck = cachedClient
                 if (recheck != null && cachedClientBase === base) return@synchronized recheck
@@ -129,21 +101,6 @@ object IdeApiClient {
         }
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-
-    suspend fun checkHealth(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val request = Request.Builder()
-                .url("$baseUrl/api/health")
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                response.isSuccessful
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "checkHealth failed: ${e.message}")
-            false
-        }
-    }
 
     suspend fun getProjects(scope: String): List<ProjectItem>? = withContext(Dispatchers.IO) {
         try {
@@ -215,72 +172,6 @@ object IdeApiClient {
         } catch (e: Exception) {
             Log.e(TAG, "Error creating project", e)
             null
-        }
-    }
-
-    suspend fun browseDirectory(dir: String? = null): FsBrowseResult? = withContext(Dispatchers.IO) {
-        try {
-            val url = if (!dir.isNullOrBlank()) {
-                "$baseUrl/api/fs/browse?dir=${java.net.URLEncoder.encode(dir, "UTF-8")}"
-            } else {
-                "$baseUrl/api/fs/browse"
-            }
-            val request = Request.Builder().url(url).get().build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val bodyStr = response.body?.string() ?: return@withContext null
-                val obj = JSONObject(bodyStr)
-                val current = obj.optString("currentPath", "")
-                val parent = obj.optString("parentPath", "")
-                val home = obj.optString("homePath", "")
-                val dirsArr = obj.optJSONArray("directories") ?: JSONArray()
-                val dirs = mutableListOf<ProjectItem>()
-                for (i in 0 until dirsArr.length()) {
-                    val d = dirsArr.getJSONObject(i)
-                    dirs.add(ProjectItem(d.optString("name"), d.optString("path")))
-                }
-                val itemsArr = obj.optJSONArray("items") ?: JSONArray()
-                val items = mutableListOf<FsItemNode>()
-                for (i in 0 until itemsArr.length()) {
-                    val itemObj = itemsArr.getJSONObject(i)
-                    items.add(
-                        FsItemNode(
-                            name = itemObj.optString("name"),
-                            path = itemObj.optString("path"),
-                            isDir = itemObj.optBoolean("isDir"),
-                            size = itemObj.optLong("size", 0),
-                            modTime = itemObj.optLong("modTime", 0),
-                            ext = itemObj.optString("ext", "")
-                        )
-                    )
-                }
-                FsBrowseResult(current, parent, home, dirs, items)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "browseDirectory failed: ${e.message}")
-            null
-        }
-    }
-
-    suspend fun createDirectory(path: String): Boolean {
-        val marker = ideHomeMarker(listOf(path))
-        return withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("path", path)
-            }.toString()
-            val request = Request.Builder()
-                .url("$baseUrl/api/fs/mkdir")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(request).execute().use { response ->
-                response.isSuccessful
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "createDirectory failed: ${e.message}")
-            false
-        }
         }
     }
 

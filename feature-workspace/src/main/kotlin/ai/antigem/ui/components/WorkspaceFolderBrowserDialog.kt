@@ -27,8 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.files.FileExplorerApi
 import ai.antigem.data.files.PhoneSource
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
@@ -63,7 +65,11 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.files.copyText
 
-private class FolderListingRequest(val path: String?, val external: Boolean)
+private class FolderListingRequest(
+    val path: String?,
+    val external: Boolean,
+    val editorScope: String = RustPublicServices.editorConnectionScope(),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,16 +129,18 @@ fun WorkspaceFolderBrowserDialog(
                     errorMessage = it.message ?: fallbackError
                 }
             } else {
-                val result = IdeApiClient.browseDirectory(request.path)
+                val result = FileExplorerApi.listWorkspaceFolders(request.path, request.editorScope)
                 ensureActive()
                 if (listingRequest !== request) return@LaunchedEffect
-                if (result != null) {
-                    currentPath = result.currentPath
-                    parentPath = result.parentPath
-                    directories = result.directories
-                } else {
+                if (request.editorScope != RustPublicServices.editorConnectionScope()) {
                     errorMessage = fallbackError
+                    return@LaunchedEffect
                 }
+                result.onSuccess { listing ->
+                    currentPath = listing.path
+                    parentPath = listing.parent
+                    directories = listing.entries.map { ProjectItem(name = it.name, path = it.path) }
+                }.onFailure { errorMessage = fallbackError }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -282,7 +290,7 @@ fun WorkspaceFolderBrowserDialog(
                         scope.launch {
                             try {
                                 val ok = if (external) PhoneSource.create(parent, trimmed, isDir = true).ok
-                                else IdeApiClient.createDirectory(target)
+                                else FileExplorerApi.createWorkspaceFolder(target, request.editorScope)
                                 ensureActive()
                                 if (!ok) {
                                     unconfirmedCreateParent = parent to external

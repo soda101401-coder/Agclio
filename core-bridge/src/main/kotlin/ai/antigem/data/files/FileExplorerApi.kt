@@ -1,7 +1,9 @@
 package ai.antigem.data.files
 
 import android.util.Log
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.remote.BridgeHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -92,7 +94,7 @@ object FileExplorerApi {
     private var cachedClient: OkHttpClient? = null
     private val client: OkHttpClient
         get() {
-            val baseClient = ai.antigem.data.daemon.IdeApiClient.okHttpClient
+            val baseClient = BridgeHttpClient.client
             return synchronized(this) {
                 val recheck = cachedClient
                 if (recheck != null && cachedClientBase === baseClient) return@synchronized recheck
@@ -102,9 +104,11 @@ object FileExplorerApi {
                     }
                     retryOnConnectionFailure(false)
                     interceptors().add(0, okhttp3.Interceptor { chain ->
-                        chain.proceed(chain.request().newBuilder().tag(
-                            ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
-                            ai.antigem.data.local.RustPublicServices.ExplorerRequest).build())
+                        val request = chain.request()
+                        // Workspace selection still has the original IDE project/HOME scope.
+                        chain.proceed(if (request.tag(RustPublicServices.IdeRequest::class.java) != null) request
+                        else request.newBuilder().tag(
+                            RustPublicServices.ExplorerRequest::class.java, RustPublicServices.ExplorerRequest).build())
                     })
                 }.build().also {
                     cachedClientBase = baseClient
@@ -235,13 +239,23 @@ object FileExplorerApi {
         return ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
     }
 
-    private suspend fun post(path: String, body: JSONObject, scope: String? = null, marker: String? = mutationMarker(path, body)): Pair<Int, JSONObject?> {
+    private fun Request.Builder.bindFileRequest(scope: String?, marker: String?, workspacePicker: Boolean) {
+        if (marker != null) header("X-Agclio-Home-Mutation", marker)
+        if (scope != null) tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
+        if (workspacePicker) tag(RustPublicServices.IdeRequest::class.java, RustPublicServices.IdeRequest)
+    }
+
+    private suspend fun post(
+        path: String,
+        body: JSONObject,
+        scope: String? = null,
+        marker: String? = mutationMarker(path, body),
+        workspacePicker: Boolean = false,
+    ): Pair<Int, JSONObject?> {
         return withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url("$base$path").apply {
-                if (marker != null) header("X-Agclio-Home-Mutation", marker)
-                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
-                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+                bindFileRequest(scope, marker, workspacePicker)
             }.post(body.toString().toRequestBody(JSON)).build()
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string()
@@ -258,12 +272,13 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun get(path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null): Pair<Int, JSONObject?> =
+    private suspend fun get(
+        path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null,
+        workspacePicker: Boolean = false,
+    ): Pair<Int, JSONObject?> =
         suspendCancellableCoroutine { cont ->
             val call = c.newCall(Request.Builder().url("$base$path").apply {
-                if (marker != null) header("X-Agclio-Home-Mutation", marker)
-                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
-                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+                bindFileRequest(scope, marker, workspacePicker)
             }.get().build())
             fun failure(e: Exception): Pair<Int, JSONObject?> {
                 if (!call.isCanceled()) Log.w(TAG, "GET $path failed: ${e.message}")
@@ -309,17 +324,42 @@ object FileExplorerApi {
     /** Lists a folder. Returns the error text on failure. */
     suspend fun list(dir: String): Result<ExplorerListing> = listScoped(dir, null, null)
 
-    suspend fun listScoped(dir: String, scope: String?, marker: String?): Result<ExplorerListing> {
+    suspend fun listScoped(dir: String, scope: String?, marker: String?): Result<ExplorerListing> =
+        listDirectory(dir, scope, marker, workspacePicker = false)
+
+    suspend fun listWorkspaceFolders(dir: String?, scope: String): Result<ExplorerListing> =
+        listDirectory(dir.orEmpty(), scope, null, workspacePicker = true)
+
+    private suspend fun listDirectory(
+        dir: String, scope: String?, marker: String?, workspacePicker: Boolean,
+    ): Result<ExplorerListing> {
         val q = if (dir.isBlank()) "" else "?dir=${enc(dir)}"
-        val (code, o) = get("/api/fs/browse$q", scope = scope, marker = marker)
+        val (code, o) = get("/api/fs/browse$q", scope = scope, marker = marker, workspacePicker = workspacePicker)
         if (code != 200 || o == null || !o.has("currentPath")) {
             return Result.failure(Exception(o?.err(code) ?: "无法打开文件夹"))
         }
-        val arr = o.optJSONArray("items") ?: JSONArray()
-        val entries = withContext(Dispatchers.Default) {
-            (0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) }
+        return Result.success(withContext(Dispatchers.Default) { decodeListing(o, workspacePicker) })
+    }
+
+    internal fun decodeListing(body: JSONObject, workspacePicker: Boolean): ExplorerListing {
+        val dirs = if (workspacePicker) body.optJSONArray("directories") else null
+        val arr = dirs ?: body.optJSONArray("items") ?: JSONArray()
+        val entries = (0 until arr.length()).mapNotNull { index ->
+            val item = parseEntry(arr.getJSONObject(index))
+            if (dirs != null) item.copy(isDir = true)
+            else item.takeIf { !workspacePicker || item.isDir }
         }
-        return Result.success(ExplorerListing(o.optString("currentPath"), o.optString("parentPath"), o.optString("homePath"), entries))
+        return ExplorerListing(body.optString("currentPath"), body.optString("parentPath"), body.optString("homePath"), entries)
+    }
+
+    /** Same idempotent mkdir route (not the explorer's different /api/fs/new). */
+    suspend fun createWorkspaceFolder(path: String, scope: String): Boolean {
+        val marker = RustPublicServices.homeMutationMarker(listOf(path))
+        // The existing scoped HOME bridge maps mkdir to the typed IDE create
+        // operation, which needs a directory flag (shared mkdir ignores it).
+        val body = JSONObject().put("path", path).put("isDir", true)
+        val (code, _) = post("/api/fs/mkdir", body, scope, marker, workspacePicker = true)
+        return code in 200..299
     }
 
     suspend fun roots(): Pair<String, List<ExplorerRoot>> {
