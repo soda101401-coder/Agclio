@@ -7,28 +7,22 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.SystemConnectionState
+import ai.antigem.domain.model.Conversation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
-
-enum class DaemonStatus {
-    STOPPED,
-    STARTING,
-    RUNNING,
-    ERROR
-}
 
 data class OpenTab(
     val path: String,
@@ -62,16 +56,6 @@ enum class TabDiskUpdateResult {
 object IdeDaemonManager {
 
     private const val TAG = "IdeDaemonManager"
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-
-    private val _status = MutableStateFlow(DaemonStatus.STOPPED)
-    val status: StateFlow<DaemonStatus> = _status.asStateFlow()
-
-    private val _statusMessage = MutableStateFlow("Offline")
-    val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
-
-    private val _logs = MutableStateFlow<List<String>>(emptyList())
-    val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
     private val _projects = MutableStateFlow<List<ProjectItem>>(emptyList())
     val projects: StateFlow<List<ProjectItem>> = _projects.asStateFlow()
@@ -112,10 +96,11 @@ object IdeDaemonManager {
     @Volatile private var projectListScope: String? = null
     private val projectRead = AtomicLong()
 
-    suspend fun loadProjects(conversations: List<ai.antigem.domain.model.Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
+    suspend fun loadProjects(conversations: List<Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
         val read = projectRead.incrementAndGet()
         val connection = RustPublicServices.editorConnectionScope()
         val registry = IdeApiClient.getProjects(connection)
+        currentCoroutineContext().ensureActive()
         val current = RustPublicServices.editorConnectionScope()
         if (read != projectRead.get() || connection != current) {
             return@withContext _projects.value.takeIf { projectListScope == current }.orEmpty()
@@ -142,6 +127,7 @@ object IdeDaemonManager {
                 }.getOrDefault("")
             }
         }
+        currentCoroutineContext().ensureActive()
         val settled = RustPublicServices.editorConnectionScope()
         if (read != projectRead.get() || connection != settled) {
             return@withContext _projects.value.takeIf { projectListScope == settled }.orEmpty()
@@ -172,9 +158,6 @@ object IdeDaemonManager {
         }
     )
 
-    private val _serverReconnectedEvent = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
-    val serverReconnectedEvent: SharedFlow<Unit> = _serverReconnectedEvent.asSharedFlow()
-
     private var prefs: android.content.SharedPreferences? = null
     @Volatile private var appContext: Context? = null
 
@@ -190,45 +173,28 @@ object IdeDaemonManager {
             _activeProject.value = ProjectItem(savedName,
                 ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(app, savedPath))
         }
+    }
 
-        // Observe only the actual connection owner. Local workspace status must
-        // not instantiate or subscribe to the AGY-specific transport.
-        scope.launch {
-            val auth = AuthPreferences.getInstance(app)
-            combine(auth.observeRemoteMode(), auth.agyBridgeHttpUrl, auth.agyHubUrl) { _, _, _ ->
-                AuthPreferences.isRemoteEndpoint()
-            }.distinctUntilChanged().collectLatest { remote ->
-                if (!remote) {
-                    LocalServerManager.rustHostStatus.collect { host ->
-                        _status.value = when (host) {
-                            is LocalServerStatus.Running -> DaemonStatus.RUNNING
-                            LocalServerStatus.Starting -> DaemonStatus.STARTING
-                            is LocalServerStatus.Error -> DaemonStatus.ERROR
-                            else -> DaemonStatus.STOPPED
-                        }
-                        _statusMessage.value = when (host) {
-                            is LocalServerStatus.Running -> "本地 Rust 公共服务运行中"
-                            LocalServerStatus.Starting -> "本地 Rust 公共服务启动中"
-                            is LocalServerStatus.Error -> host.message
-                            else -> "本地 Rust 公共服务已停止"
-                        }
-                    }
-                } else {
-                    ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.collect { state ->
-                        val endpoint = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-                        when (state) {
-                            is ai.antigem.data.remote.SystemConnectionState.Connected -> {
-                                _status.value = DaemonStatus.RUNNING
-                                _statusMessage.value = "运行于 $endpoint"
-                            }
-                            is ai.antigem.data.remote.SystemConnectionState.Offline,
-                            is ai.antigem.data.remote.SystemConnectionState.Error -> {
-                                _status.value = DaemonStatus.ERROR
-                                _statusMessage.value = "服务器离线（$endpoint）"
-                            }
-                        }
-                    }
+    /** One lifecycle-bound reader of the actual project connection owner.
+     * Remote Hub auth/model changes on the same Bridge do not reload projects.
+     */
+    suspend fun refreshProjectsOnConnectionChanges(context: Context, conversations: () -> List<Conversation>) {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) { init(app) }
+        val auth = AuthPreferences.getInstance(app)
+        combine(auth.observeRemoteMode(), auth.observeBridgeEndpoints()) { _, _ ->
+            RustPublicServices.editorConnectionScope()
+        }.distinctUntilChanged().collectLatest { scope ->
+            val readiness: Flow<Any?> = if (scope.startsWith("remote:")) {
+                AgyBridgeService.instance.systemConnectionState.map { state ->
+                    (state as? SystemConnectionState.Connected)?.bridgeUrl?.trimEnd('/')
+                        ?.takeIf { "remote:$it" == scope }
                 }
+            } else {
+                LocalServerManager.rustHostStatus.map { it as? LocalServerStatus.Running }
+            }
+            readiness.reloadWorkspaceOnConnection {
+                if (scope == RustPublicServices.editorConnectionScope()) loadProjects(conversations())
             }
         }
     }
@@ -518,15 +484,16 @@ object IdeDaemonManager {
             _activeTabPath.value = diffPath
         }
     }
+}
 
-    private fun log(message: String) {
-        val timestamped = "[${timeFormat.format(Date())}] $message"
-        Log.d(TAG, message)
-        _logs.value = _logs.value + timestamped
+/** Initial load may start the local service; subsequent loads require a confirmed reconnect.
+ * A disconnected or replaced owner cancels any in-flight read before it can render stale data.
+ */
+internal suspend fun Flow<Any?>.reloadWorkspaceOnConnection(reload: suspend () -> Unit) {
+    var initial = true
+    distinctUntilChanged().collectLatest { owner ->
+        val shouldReload = initial || owner != null
+        initial = false
+        if (shouldReload) reload()
     }
-
-    fun clearLogs() {
-        _logs.value = emptyList()
-    }
-
 }

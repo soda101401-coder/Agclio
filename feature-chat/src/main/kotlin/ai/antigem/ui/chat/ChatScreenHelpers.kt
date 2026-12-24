@@ -47,7 +47,6 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 
 @Stable
@@ -475,9 +474,7 @@ internal fun ChatScreenGlobalEffects(
             }
         }
     }
-    LaunchedEffect(viewModel) {
-        IdeDaemonManager.serverReconnectedEvent.onSubscription { emit(Unit) }.collect {
-            IdeDaemonManager.loadProjects(viewModel.conversations.value)
-        }
+    LaunchedEffect(viewModel, context) {
+        IdeDaemonManager.refreshProjectsOnConnectionChanges(context) { viewModel.conversations.value }
     }
 }
