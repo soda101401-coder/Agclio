@@ -178,13 +178,26 @@ internal data class ComposerOptionGroup(
  * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule
  * across both routed (ACP/Paseo) and native-options (AGY Hub/Codex/Claude/OpenCode) paths.
  */
+private fun composerControlOrder(category: AgentControlCategory): Int = when (category) {
+    AgentControlCategory.MODE -> 0
+    AgentControlCategory.SPEED -> 1
+    AgentControlCategory.MODEL -> 2
+    AgentControlCategory.REASONING -> 3
+    AgentControlCategory.PERMISSION -> 4
+    AgentControlCategory.REVIEW -> 5
+    AgentControlCategory.MODEL_CONFIG -> 6
+    AgentControlCategory.OTHER -> 7
+}
+
 internal fun projectComposerControlGroups(
     controls: List<AgentControl>,
     localize: (AgentControl) -> AgentControl,
     acpSessionKey: String? = null,
     pendingOf: (AgentControl) -> AgentControlMutation? = { null },
     onSelect: (AgentControl, String) -> Unit,
-): List<ComposerOptionGroup> = controls.filter { it.isChatControl }.map { raw ->
+): List<ComposerOptionGroup> = controls.filter { it.isChatControl }
+    .sortedBy { composerControlOrder(it.semantic) }
+    .map { raw ->
     val display = localize(raw)
     val pending = pendingOf(raw)
     val transition = pending?.transition?.takeUnless { it.state == AgentControlWriteState.Accepted } ?: raw.transition
@@ -206,7 +219,7 @@ internal fun projectComposerControlGroups(
                 onSelect = { onSelect(raw, choice.id) },
             )
         },
-        advanced = raw.placement == AgentControlPlacement.MORE,
+        advanced = raw.placement == AgentControlPlacement.MORE || raw.semantic == AgentControlCategory.MODEL_CONFIG,
         id = raw.id,
         type = raw.type,
         transition = transition,

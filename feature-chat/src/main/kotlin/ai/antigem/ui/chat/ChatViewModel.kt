@@ -233,6 +233,33 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }?.takeIf { it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * Unified composer controls across all 7 Rust providers (`ProviderControlCatalog` + live session snapshot).
+     * Zero per-provider UI branches: emits whichever Rust backend owns the focused conversation.
+     */
+    val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
+        listOf(displayRoute) + ai.antigem.data.session.ProviderId.entries.map { pid ->
+            backendRegistry.rustBackend(pid)?.acpControls ?: flowOf(null)
+        }
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val route = values[0] as Triple<AgentBackendRegistry.Owner, AgentKind?, String?>
+        val id = route.third ?: return@combine null
+        val targetProvider = when (route.first) {
+            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
+            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
+            AgentBackendRegistry.Owner.NATIVE -> when (route.second) {
+                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
+                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
+                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
+                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
+                AgentKind.AGY, null -> ai.antigem.data.session.ProviderId.AGY
+            }
+        }
+        val controls = values[targetProvider.ordinal + 1] as? AgentChatControls
+        controls?.takeIf { it.conversationId == id && it.options.any { o -> o.choices.isNotEmpty() } }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */

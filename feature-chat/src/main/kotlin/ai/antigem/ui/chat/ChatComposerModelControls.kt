@@ -180,17 +180,25 @@ internal fun ChatComposerModelControls(
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
+    val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
+    val effectiveControls = activeControls ?: unifiedControls
     val source = composerControlSource(
         activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
         nativeOptionsBackend != null
     )
-    val sections = when (source) {
+    val baseSections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
         ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(
             viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota
         )
     }
+    val unifiedGroups = if (source == ComposerControlSource.NATIVE_OPTIONS && unifiedControls != null) {
+        val unifiedSurface = viewModel.routedControlSurface(unifiedControls!!)
+        if (unifiedSurface != null) liveComposerControlGroups(viewModel, unifiedSurface, unifiedControls!!.options)
+        else emptyList()
+    } else emptyList()
+    val sections = if (unifiedGroups.isNotEmpty()) baseSections.copy(controlGroups = unifiedGroups) else baseSections
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
     val teamSwitchScope = rememberCoroutineScope()
@@ -291,7 +299,7 @@ internal fun ChatComposerModelControls(
                     )
                 )
             )
-        } else if (state.isActivelyRunning && activeControls?.canSteer == true && activeControls.canQueue) {
+        } else if (state.isActivelyRunning && effectiveControls?.canSteer == true && effectiveControls.canQueue) {
             add(
                 ComposerOptionGroup(
                     category = AgentControlCategory.OTHER,

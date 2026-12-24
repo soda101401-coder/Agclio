@@ -987,7 +987,6 @@ class RustAgentChatBackend(
         sendMessageWithAttachments(content = content, attachments = attachments, conversationId = conversationId)
 
     override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? {
-        if (provider != ProviderId.ACP && provider != ProviderId.PASEO) return null
         val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return null
         val projected = controls(conversationId)?.takeIf { it.connection == AgentConnection.READY } ?: return null
         if (projected.options.none { it.id == option.id && it.scope == option.scope }) return null
@@ -996,7 +995,7 @@ class RustAgentChatBackend(
             conversation.workspaceUri, projected.modelId)
     }
 
-    private fun selectPaseoControl(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+    private fun selectUnifiedControl(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
         val owner = request.binding.owner as? Focus
         fun offered(): AgentControl? = owner?.let {
             controls(it.key.conversationId)?.options?.firstOrNull { o -> o.id == request.optionId }
@@ -1015,8 +1014,16 @@ class RustAgentChatBackend(
                 return@launch
             }
             val patch = buildJsonObject {
-                put("configId", request.optionId)
-                put("value", request.choiceId)
+                if (provider == ProviderId.PASEO) {
+                    put("configId", request.optionId)
+                    put("value", request.choiceId)
+                } else if (option?.type == AgentControlType.TOGGLE &&
+                    (request.choiceId.equals("true", ignoreCase = true) || request.choiceId.equals("false", ignoreCase = true))
+                ) {
+                    put(request.optionId, request.choiceId.equals("true", ignoreCase = true))
+                } else {
+                    put(request.optionId, request.choiceId)
+                }
             }
             client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key)).fold(
                 onSuccess = {
@@ -1031,12 +1038,8 @@ class RustAgentChatBackend(
     }
 
     override fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
-        if (provider == ProviderId.PASEO) {
-            selectPaseoControl(request, onComplete)
-            return
-        }
         if (provider != ProviderId.ACP) {
-            super<AgentChatControlBackend>.selectOption(request, onComplete)
+            selectUnifiedControl(request, onComplete)
             return
         }
         val owner = request.binding.owner as? Focus
@@ -1072,15 +1075,16 @@ class RustAgentChatBackend(
     }
 
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
-        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {
-            val option = controls(conversationId)?.options?.firstOrNull { it.id == optionId } ?: return
-            val binding = controlBinding(conversationId, option) ?: return
+        val option = controls(conversationId)?.options?.firstOrNull { it.id == optionId }
+        val binding = option?.let { controlBinding(conversationId, it) }
+        if (option != null && binding != null) {
             selectOption(AgentControlRequest(binding, optionId, choiceId, option.semantic)) { result ->
                 if (result is AgentControlWriteState.Rejected && !result.reason.isNullOrBlank() &&
                     activeKey?.conversationId == conversationId) store.conversationError.value = result.reason
             }
             return
         }
+        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) return
         val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
         scope.launch {
             client.setConfig(
@@ -1354,10 +1358,10 @@ class RustAgentChatBackend(
         _plans.value = emptyList()
         _nativeExt.value = JsonNull
         _lastSettledTurnId.value = null
+        _acpControls.value = null
         if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""
-            _acpControls.value = null
         }
     }
     private fun refreshAcpControls() {
