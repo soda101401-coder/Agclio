@@ -89,12 +89,36 @@ impl OpenCodeDriver {
         }
     }
 
+    fn resolved_context(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<DriverContext, DriverError> {
+        if !self.proxy.requires_generation() { return Ok(ctx.clone()); }
+        let saved = key.and_then(|key| self.store.inspect_snapshot(key, |snap| {
+            snap.native_ext["openCodeRuntimeId"].as_str().map(str::to_owned)
+        }).flatten());
+        let cached = key.and_then(|key| self.owners.lock().unwrap().get(key).and_then(|o| o.runtime_id.clone()));
+        let retained = saved.or(cached);
+        if retained.as_deref().zip(ctx.runtime_selection()).is_some_and(|(owner, requested)| owner != requested) {
+            return Err(DriverError::conflict("OpenCode session belongs to another runtime"));
+        }
+        let runtime = retained.or_else(|| ctx.runtime_selection().map(str::to_owned)).or_else(|| {
+            ctx.opencode_generation.as_deref().and_then(|generation| self.proxy.runtime_for_generation(generation))
+        }).ok_or_else(|| DriverError::unavailable("OpenCode session owner has not been established"))?;
+        let generation = self.proxy.generation_for_runtime(&runtime)
+            .ok_or_else(|| DriverError::unavailable("OpenCode upstream is not active"))?;
+        if ctx.opencode_generation.as_deref().is_some_and(|expected| expected != generation) {
+            return Err(DriverError::conflict("OpenCode native generation changed"));
+        }
+        let mut resolved = ctx.clone();
+        resolved.instance_id = Some(runtime);
+        resolved.opencode_generation = Some(generation);
+        Ok(resolved)
+    }
+
     fn owner_is_live(&self, owner: &OpenCodeOwner) -> bool {
         self.proxy.resolve_upstream_auth(Some(&owner.generation)).is_some()
     }
 
     fn owner_matches(owner: &OpenCodeOwner, ctx: &DriverContext) -> bool {
-        match (owner.runtime_id.as_deref(), ctx.instance_id.as_deref()) {
+        match (owner.runtime_id.as_deref(), ctx.runtime_selection()) {
             (Some(owner_id), Some(request_id)) => owner_id == request_id,
             _ => ctx.opencode_generation.as_deref().is_none_or(|generation| generation == owner.generation),
         }
@@ -104,7 +128,7 @@ impl OpenCodeDriver {
         let Some(generation) = ctx.opencode_generation.as_ref() else { return true; };
         let mut owners = self.owners.lock().unwrap();
         if owners.get(key).is_some_and(|owner| self.owner_is_live(owner) && !Self::owner_matches(owner, ctx)) { return false; }
-        let runtime_id = ctx.instance_id.clone()
+        let runtime_id = ctx.runtime_selection().map(str::to_owned)
             .or_else(|| owners.get(key).and_then(|owner| owner.runtime_id.clone()));
         owners.insert(key.clone(), OpenCodeOwner { generation: generation.clone(), runtime_id });
         true
@@ -119,10 +143,12 @@ impl OpenCodeDriver {
 
     fn runtime_for(&self, ctx: &DriverContext, key: &SessionKey) -> Option<String> {
         self.owners.lock().unwrap().get(key).and_then(|owner| owner.runtime_id.clone())
-            .or_else(|| ctx.instance_id.clone())
+            .or_else(|| ctx.runtime_selection().map(str::to_owned))
     }
 
     fn upstream_with_sse(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<(String, OpenCodeAuth, Client, tokio::sync::watch::Receiver<bool>), DriverError> {
+        let resolved = self.resolved_context(ctx, key)?;
+        let ctx = &resolved;
         let bound = key
             .and_then(|key| self.owners.lock().unwrap().get(key).cloned())
             .filter(|owner| self.owner_is_live(owner));
@@ -136,6 +162,9 @@ impl OpenCodeDriver {
         }
         let (port, username, password, client) = self.proxy.resolve_upstream_auth(generation)
             .ok_or_else(|| DriverError::unavailable("OpenCode upstream is not active"))?;
+        if let Some(generation) = generation.filter(|_| self.proxy.requires_generation()) {
+            if !self.proxy.pin_managed(generation) { return Err(DriverError::unavailable("OpenCode native generation changed")); }
+        }
         let auth = OpenCodeAuth { username, password };
         let sse_ready = self.ensure_sse_bridge(port, &auth, &client, &ctx.profile, generation);
         Ok((format!("http://127.0.0.1:{port}/api"), auth, client, sse_ready))

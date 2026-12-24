@@ -22,6 +22,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
+import ai.antigem.data.session.ProviderAuthStatus
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -43,25 +46,29 @@ fun RustProviderAuthControlsCard(
     refreshKey: Any? = Unit,
     onAfterSync: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    runtimeId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     val authStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
     val preflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val refreshing by RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
-    var probing by remember { mutableStateOf(false) }
-    var probeError by remember { mutableStateOf<String?>(null) }
+    val routeScope = RustPublicServices.sharedBridgeScope()
+    var probing by remember(kind, runtimeId, routeScope) { mutableStateOf(false) }
+    var probeError by remember(kind, runtimeId, routeScope) { mutableStateOf<String?>(null) }
+    var observedStatus by remember(kind, runtimeId, routeScope) { mutableStateOf<ProviderAuthStatus?>(null) }
 
     val providerId = remember(kind) { RustBridgeControlStore.providerIdFor(kind) }
-    val status = authStatuses[providerId]
+    val status = observedStatus ?: authStatuses[providerId].takeIf { runtimeId == null }
     val preflightProvider = preflight?.providers?.firstOrNull {
         it.provider.equals(providerId.wire, ignoreCase = true)
     }
     val effectivePhase = status?.phase?.takeUnless { it == AuthPhase.UNKNOWN }
-        ?: preflightProvider?.authPhase
+        ?: preflightProvider?.authPhase.takeIf { runtimeId == null && observedStatus == null }
         ?: AuthPhase.UNKNOWN
 
-    LaunchedEffect(kind, refreshKey) {
-        RustBridgeControlStore.refreshAuthStatuses()
+    LaunchedEffect(kind, refreshKey, runtimeId, routeScope) {
+        if (runtimeId != null) RustBridgeControlStore.readScopedAuthStatus(providerId, runtimeId).onSuccess { observedStatus = it }
+        else RustBridgeControlStore.refreshAuthStatuses()
     }
 
     val (phaseLabel, phaseTone) = when (effectivePhase) {
@@ -122,8 +129,9 @@ fun RustProviderAuthControlsCard(
                             AuthStatusUpdateRequest(
                                 provider = providerId,
                                 probeOnly = true,
-                            )
+                            ), runtimeId = runtimeId,
                         )
+                        res.onSuccess { observedStatus = it }
                         res.onFailure { err ->
                             probeError = err.message
                         }

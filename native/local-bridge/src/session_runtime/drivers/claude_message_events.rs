@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn project_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+pub(super) fn project_stream_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let inner = &ev["event"];
     let parent_id = extract_parent_tool_use_id(ev);
     let msg_id = ev["uuid"]
@@ -85,7 +85,7 @@ pub(super) fn project_stream_event(store: &SessionStore, key: &SessionKey, ev: &
 }
 
 pub(super) fn accumulate_input_json_delta(
-    store: &SessionStore,
+    store: &ClaudeEventStore<'_>,
     key: &SessionKey,
     msg_id: &str,
     block_index: Option<u64>,
@@ -162,7 +162,7 @@ pub(super) fn find_tool_for_block<'a>(
     tools.iter().rev().find(|t| t.status == "RUNNING")
 }
 
-pub(super) fn project_assistant_message(store: &SessionStore, key: &SessionKey, ev: &Value) {
+pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let parent_id = extract_parent_tool_use_id(ev);
     let msg = &ev["message"];
     let id = msg["id"]
@@ -260,7 +260,7 @@ pub(super) fn project_assistant_message(store: &SessionStore, key: &SessionKey, 
     );
 }
 
-pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let parent_id = extract_parent_tool_use_id(ev);
     let content = &ev["message"]["content"];
     let mut saw_tool_result = false;
@@ -409,7 +409,7 @@ pub(super) fn project_user_event(store: &SessionStore, key: &SessionKey, ev: &Va
     );
 }
 
-pub(super) fn project_task_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+pub(super) fn project_task_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let Some(task_id) = ev["task_id"].as_str().filter(|s| !s.is_empty()) else {
         return;
     };

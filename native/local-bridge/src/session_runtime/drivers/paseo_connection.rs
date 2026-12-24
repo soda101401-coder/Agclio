@@ -9,7 +9,8 @@ use crate::{
     },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -56,7 +57,27 @@ pub(crate) struct PaseoServerInfo {
     pub binary_chunking_v1: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PaseoOwner {
+    pub(super) runtime_id: String,
+    server_id: Option<String>,
+    execution_id: String,
+    endpoint_hash: String,
+    bridge_epoch: u64,
+}
+
+impl PaseoOwner {
+    pub(super) fn same_origin(&self, other: &Self) -> bool {
+        self.runtime_id == other.runtime_id && match (&self.server_id, &other.server_id) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.execution_id == other.execution_id && self.endpoint_hash == other.endpoint_hash && self.bridge_epoch == other.bridge_epoch,
+        }
+    }
+}
+
 pub(crate) struct Connection {
+    pub(super) owner: PaseoOwner,
     writer: Arc<AsyncMutex<WsWriter>>,
     pub(super) timeline: Arc<super::timeline::TimelineSync>,
     pending: PendingRequests,
@@ -172,6 +193,15 @@ impl Connection {
                     };
                 }
             };
+            let owner = PaseoOwner {
+                runtime_id: endpoint.runtime_id.clone(), server_id: server_info.server_id.clone(),
+                execution_id: endpoint.execution_id.clone(), endpoint_hash: hex::encode(Sha256::digest(endpoint.url.as_bytes())),
+                bridge_epoch: store.as_ref().map_or(0, SessionStore::bridge_epoch),
+            };
+            if let (Some(store), Some(key)) = (&store, &key) {
+                let expected = super::saved_owner(store, key).ok_or_else(|| DriverError::unavailable("Refresh the Paseo agent directory before opening this session"))?;
+                if !expected.same_origin(&owner) { return Err(DriverError::conflict("Paseo session belongs to another daemon")); }
+            }
             let binary_upload = server_info.binary_chunking_v1;
             let pending: PendingRequests = Arc::default();
             let reader_pending = pending.clone();
@@ -223,7 +253,7 @@ impl Connection {
                     }
                 }
             });
-            Ok(Self { writer, pending, reader_task, timeline, execution_id: endpoint.execution_id, binary_upload, server_info })
+            Ok(Self { writer, pending, reader_task, timeline, execution_id: endpoint.execution_id, binary_upload, server_info, owner })
         }).await.unwrap_or_else(|_| Err(DriverError::unavailable("Paseo handshake timed out")))
     }
 

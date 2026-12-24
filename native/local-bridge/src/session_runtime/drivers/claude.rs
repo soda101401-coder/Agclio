@@ -123,6 +123,36 @@ impl ClaudeDriver {
         Ok(())
     }
 
+    // Local Android sessions get owner identity only from the live native host.
+    // Standalone remote and test host sessions already have a fixed storage owner.
+    async fn confirm_runtime_owner(&self, ctx: &DriverContext, key: &SessionKey, recover: bool) -> Result<Option<u64>, DriverError> {
+        self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+        if key.profile != ctx.profile { return Err(DriverError::conflict("Claude storage profile changed")); }
+        let previous = self.store.inspect_snapshot(key, |s| Some((s.native_ext["claudeOwner"]["runtimeId"].as_str()?.to_owned(), s.native_ext["claudeOwner"]["generation"].as_u64()?))).flatten();
+        if previous.as_ref().is_some_and(|(runtime, _)| ctx.runtime_id.as_deref().is_some_and(|id| id != runtime)) {
+            return Err(DriverError::conflict("Claude session belongs to another runtime"));
+        }
+        let Some((runtime, generation)) = self.host().live_session_identity(&key.conversation_id).await else { return Ok(None); };
+        let Some(runtime) = runtime else {
+            if previous.is_some() { return Err(DriverError::conflict("Claude native runtime ownership unavailable")); }
+            return Ok(Some(generation)); // Standalone remote/test owner is the actual fixed native host.
+        };
+        if ctx.runtime_id.as_deref().is_some_and(|id| id != runtime) || previous.as_ref().is_some_and(|(old, _)| *old != runtime) {
+            return Err(DriverError::conflict("Claude session belongs to another runtime"));
+        }
+        if !recover && previous.as_ref().is_some_and(|(_, old)| *old != generation) {
+            return Err(DriverError::conflict("Reopen the Claude session before dispatching"));
+        }
+        let current = (runtime.clone(), generation);
+        if previous.as_ref() != Some(&current) {
+            self.store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch: json!({"claudeOwner":{"runtimeId":runtime,"generation":generation}}) }, |s| {
+                let known = s.and_then(|s| Some((s.native_ext["claudeOwner"]["runtimeId"].as_str()?.to_owned(), s.native_ext["claudeOwner"]["generation"].as_u64()?)));
+                known == previous || known.as_ref() == Some(&current)
+            }).ok_or_else(|| DriverError::conflict("Claude native owner changed"))?;
+        }
+        Ok(Some(generation))
+    }
+
     async fn resolve_config_dir(
         &self,
         profile: &str,
@@ -228,7 +258,7 @@ impl ClaudeDriver {
         if self.assert_managed_live_owner(&key.profile, &key.conversation_id).await.is_err() {
             return;
         }
-        let Ok((generation, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
+        let Ok((generation, runtime_id, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
             return;
         };
         let guard_key = (generation, key.clone());
@@ -243,7 +273,8 @@ impl ClaudeDriver {
         let session_key = key.clone();
         tokio::spawn(async move {
             while let Some(ev) = rx.recv().await {
-                project_claude_stream_event(&store, &session_key, &ev);
+                super::claude_projection::project_claude_stream_event_owned(&store, &session_key, &ev,
+                    runtime_id.as_deref().map(|runtime| (runtime, generation)));
             }
             attached.lock().unwrap().remove(&guard_key);
         });
@@ -255,6 +286,7 @@ impl ClaudeDriver {
         params: Option<&Value>,
         full: bool,
     ) -> SessionSnapshot {
+        let revision = self.store.snapshot_or_empty(key).revision;
         let mut history_entries = Vec::new();
         let mut model_ref = String::new();
         if let Ok(dir) = self
@@ -297,7 +329,11 @@ impl ClaudeDriver {
             }
             snap.native_ext["modelRef"] = json!(model_ref);
         }
-        self.store.replace_snapshot(snap)
+        if let Some(owner) = self.store.inspect_snapshot(key, |s| s.native_ext.get("claudeOwner").cloned()).flatten() {
+            if !snap.native_ext.is_object() { snap.native_ext = json!({}); }
+            snap.native_ext["claudeOwner"] = owner;
+        }
+        self.store.replace_snapshot_at_revision(snap, Some(revision)).unwrap_or_else(|| self.store.snapshot_or_empty(key))
     }
 }
 
@@ -561,6 +597,13 @@ fn native_session_config_patch(snapshot: &SessionSnapshot, patch: &Value) -> Res
     }
     let id = patch["configId"].as_str()
         .ok_or_else(|| DriverError::bad_request("Claude configId is required"))?;
+    if id=="thinking_budget" { if !snapshot.config_options.iter().any(|o|o.id==id){return Err(DriverError::bad_request("Claude option is unavailable in this session"));} let budget=patch["value"].as_u64().ok_or_else(||DriverError::bad_request("Claude thinking budget must be unsigned"))?;return Ok(json!({"thinkingBudget":budget})); }
+    if id=="fast_mode" {if let Some(enabled)=patch["value"].as_bool(){
+        let choice=if enabled{"on"}else{"off"};
+        let option=snapshot.config_options.iter().find(|o|o.id==id).ok_or_else(||DriverError::bad_request("Claude fast mode is unavailable"))?;
+        if !option.choices.iter().any(|v|v.as_str()==Some(choice)){return Err(DriverError::bad_request("Claude did not advertise fast mode"));}
+        return Ok(json!({"fastMode":enabled}));
+    }}
     let value = patch["value"].as_str()
         .ok_or_else(|| DriverError::bad_request("Claude option value is required"))?;
     let option = snapshot.config_options.iter().find(|option| option.id == id)
@@ -777,6 +820,8 @@ impl BadRequestIo for DriverError {
 fn map_io_err(err: std::io::Error) -> DriverError {
     if err.kind() == std::io::ErrorKind::NotFound {
         DriverError::unavailable(err.to_string())
+    } else if err.kind() == std::io::ErrorKind::InvalidInput {
+        DriverError::conflict(err.to_string())
     } else {
         DriverError::internal(err.to_string())
     }

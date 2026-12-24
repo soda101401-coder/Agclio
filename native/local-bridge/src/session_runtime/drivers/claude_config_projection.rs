@@ -1,10 +1,10 @@
 //! Native Claude configuration projection.
 
-use super::{PERMISSION_MODE_CHOICES, upsert_config_option};
-use crate::session_runtime::{store::SessionStore, types::{ConfigOption, SessionKey}};
+use super::{ClaudeEventStore, PERMISSION_MODE_CHOICES, upsert_config_option};
+use crate::session_runtime::types::{ConfigOption, SessionKey};
 use serde_json::{Value, json};
 
-pub(super) fn build_config_options(store: &SessionStore, key: &SessionKey, ev: &Value) -> Vec<ConfigOption> {
+pub(super) fn build_config_options(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) -> Vec<ConfigOption> {
     let mut options = store
         .snapshot(key)
         .map(|s| s.config_options)

@@ -188,7 +188,7 @@ object RustClaudeRuntime {
      * of its previous manager. Reconnect never invokes this operation.
      * Returns true only when a new native generation was bound.
      */
-    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean, expectedProfile: String? = null): Boolean {
+    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean, expectedProfile: String? = null, expectedRuntimeId: String? = null): Boolean {
         if (AuthPreferences.isRemoteEndpoint()) return false
         val context = checkNotNull(app) { "Claude local runtime is not initialized" }
         fun checkProfile() {
@@ -197,12 +197,17 @@ object RustClaudeRuntime {
             }
         }
         checkProfile()
-        val origin = if (existing) sessionRuntime(context, id)
+        val origin = if (expectedRuntimeId != null) {
+            // Rust's confirmed session owner selects this host target. The host
+            // still validates actual process receipts/guest mappings below.
+            selected(context, expectedRuntimeId) ?: error("Claude 会话所属运行环境不可用。")
+        } else if (existing) sessionRuntime(context, id)
             ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
             else sessionRuntime(context, id) ?: selected(context) ?: error("Claude Rust 运行环境不可用。")
         return withContext(Dispatchers.IO) {
             gate.withLock {
                 val runtime = selected(context, origin.id) ?: error("Claude 会话所属运行环境不可用。")
+                check(bindings[id]?.runtime?.id?.let { it == runtime.id } != false) { "Claude 原运行环境未清理。" }
                 check(localEnabled(context)) { "Claude Rust 运行环境不可用。" }
                 val host = LocalServerManager.ensureRustHost(context)
                 checkProfile()
@@ -327,7 +332,7 @@ object RustClaudeRuntime {
         val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.agclio/uploads", "$guestHome/.agclio/memory").distinct()
         shared.forEach { directDir(hostPath(context, runtime, it)) }
         plan.put("shared_dirs", JSONArray(shared))
-        for (key in listOf("model", "permission_mode", "effort", "thinking", "system_prompt", "setting_sources")) {
+        for (key in listOf("model", "effort", "thinking", "system_prompt", "setting_sources")) {
             options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
                 ?.let { plan.put(key, it) }
         }
@@ -335,11 +340,10 @@ object RustClaudeRuntime {
         if (options.optBoolean("disable_slash_commands", false)) {
             plan.put("disable_slash_commands", true)
         }
-        if (!plan.has("permission_mode")) {
-            val stored = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))
-                .optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
-            plan.put("permission_mode", stored?.takeIf { it in setOf("default", "acceptEdits", "plan", "auto", "dontAsk") } ?: "default")
-        }
+        // Preserve the user's explicit intent; Rust resolves a missing native
+        // default against its existing authenticated settings reader.
+        options.optString("permissionMode").ifBlank { options.optString("permission_mode") }
+            .takeIf(String::isNotBlank)?.let { plan.put("permissionMode", it) }
         val state = RustClaudeLinux.bind(context, runtime, host, id, plan) {
             publishRecord(context, runtime, id, host.generation, it)
         }

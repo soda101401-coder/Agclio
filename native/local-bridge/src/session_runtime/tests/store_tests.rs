@@ -148,6 +148,7 @@ async fn delete_reports_native_accept_and_local_unlink_failure_separately() {
         let response = super::super::dispatch_command(
             State(runtime.clone()),
             headers,
+            axum::extract::Query(super::super::CommandQuery { profile: None, runtime_id: None }),
             Json(SessionCommand::Delete { provider: ProviderId::Codex, conversation_id: id.into() }),
         ).await;
         let status = response.status();
@@ -474,4 +475,26 @@ fn recovery_snapshot_cannot_overwrite_a_newer_live_revision() {
 
     assert!(store.replace_snapshot_at_revision(stale, Some(revision)).is_none());
     assert_eq!(store.snapshot_or_empty(&key).run_state.phase, RunPhase::Running);
+}
+
+
+#[test]
+fn evicted_owner_is_not_available_for_rebinding() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf());
+    let key = SessionKey::validated("work", ProviderId::Codex, "owned").unwrap();
+    let mut snap = SessionSnapshot::empty(key.clone());
+    snap.native_ext = json!({"codexOwner":{"runtimeId":"app:linux:a"}});
+    let stored = store.replace_snapshot(snap);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    for index in 0..258 {
+        let k = SessionKey::validated("work", ProviderId::Codex, format!("evict-{index}")).unwrap();
+        let (_rx, _) = store.subscribe(&k, None);
+    }
+    assert!(!store.list_keys_for("work", Some(ProviderId::Codex)).contains(&key));
+    let conflict = store.apply_delta_if(&key, SessionDelta::NativeExtPatched { patch: json!({"codexOwner":{"runtimeId":"app:linux:b"}}) }, |current| current.is_none_or(|s| s.native_ext.pointer("/codexOwner/runtimeId").and_then(Value::as_str).is_none()));
+    assert!(conflict.is_none());
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.revision, stored.revision);
+    assert_eq!(after.canonical_meta.runtime_id.as_deref(), Some("app:linux:a"));
 }

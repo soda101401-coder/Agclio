@@ -26,6 +26,7 @@ data class SessionScreenView(
     val slashCommands: List<SlashCommand> = emptyList(),
     val plans: List<SessionPlan> = emptyList(),
     val updatedAtMs: Long = 0L,
+    val runtimeId: String? = null,
 )
 
 @Serializable

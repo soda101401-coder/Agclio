@@ -457,7 +457,7 @@ fn save_config(path: &Path, cfg: &PaseoConnectionConfig) -> io::Result<()> {
     Ok(())
 }
 
-async fn fetch_providers(
+pub(crate) async fn fetch_providers(
     conn: &Connection,
     cwd: Option<&str>,
     refresh: bool,

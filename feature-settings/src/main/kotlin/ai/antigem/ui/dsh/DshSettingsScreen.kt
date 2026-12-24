@@ -580,6 +580,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             ai.antigem.ui.agents.RustProviderAuthControlsCard(
                 kind = AgentKind.DSH,
                 refreshKey = accountState.phase,
+                runtimeId = runtimeStatus.runtimeId,
                 onAfterSync = { backend.refreshAccountInfo() },
             )
         }

@@ -62,6 +62,8 @@ pub struct QuotaWindow {
 pub struct ProviderAuthStatus {
     pub provider: ProviderId,
     pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
     pub phase: AuthPhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_label: Option<String>,
@@ -89,6 +91,7 @@ impl ProviderAuthStatus {
         Self {
             provider,
             profile: profile.into(),
+            runtime_id: None,
             phase: AuthPhase::Unknown,
             account_label: None,
             email: None,
@@ -163,7 +166,7 @@ pub struct AuthLogoutRequest {
     pub native_ext: Option<Value>,
 }
 
-type AuthKey = (String, ProviderId);
+type AuthKey = (String, ProviderId, Option<String>);
 
 /// Profile-isolated in-memory catalog of provider auth & quota snapshots.
 #[derive(Clone, Default)]
@@ -178,7 +181,11 @@ impl AuthCatalog {
     }
 
     pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
-        let key = (profile.to_owned(), provider);
+        self.get_for_runtime(profile, provider, None)
+    }
+
+    pub fn get_for_runtime(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Option<ProviderAuthStatus> {
+        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
         let started = self
             .signing_in_started
             .read()
@@ -202,14 +209,23 @@ impl AuthCatalog {
         profile: &str,
         provider: Option<ProviderId>,
     ) -> Vec<ProviderAuthStatus> {
+        self.list_for_runtime(profile, provider, None)
+    }
+
+    pub fn list_for_runtime(&self, profile: &str, provider: Option<ProviderId>, runtime_id: Option<&str>) -> Vec<ProviderAuthStatus> {
         if let Some(provider) = provider {
-            return vec![self.get_or_unknown(profile, provider)];
+            let status = self.get_for_runtime(profile, provider, runtime_id).unwrap_or_else(|| {
+                let mut unknown = ProviderAuthStatus::unknown(profile, provider);
+                unknown.runtime_id = runtime_id.map(str::to_owned);
+                unknown
+            });
+            return vec![status];
         }
         let raw_items: Vec<(AuthKey, ProviderAuthStatus)> = {
             let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
             guard
                 .iter()
-                .filter(|((p, _), _)| p == profile)
+                .filter(|((p, _, scope), _)| p == profile && scope.as_deref() == runtime_id)
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect()
         };
@@ -230,7 +246,7 @@ impl AuthCatalog {
             status.updated_at_ms = now_ms();
         }
         status.native_ext = scrub_native_ext(status.native_ext);
-        let key = (status.profile.clone(), status.provider);
+        let key = (status.profile.clone(), status.provider, status.runtime_id.clone());
         {
             let mut timers = self
                 .signing_in_started
@@ -248,13 +264,20 @@ impl AuthCatalog {
     }
 
     pub fn apply_update(&self, profile: &str, update: AuthStatusUpdate) -> ProviderAuthStatus {
+        self.apply_update_for_runtime(profile, None, update)
+    }
+
+    pub fn apply_update_for_runtime(&self, profile: &str, runtime_id: Option<&str>, update: AuthStatusUpdate) -> ProviderAuthStatus {
         if update.probe_only {
-            return self.get_or_unknown(profile, update.provider);
+            return self.list_for_runtime(profile, Some(update.provider), runtime_id).remove(0);
         }
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        let entry = guard
-            .entry((profile.to_owned(), update.provider))
-            .or_insert_with(|| ProviderAuthStatus::unknown(profile, update.provider));
+        let entry = guard.entry((profile.to_owned(), update.provider, runtime_id.map(str::to_owned)))
+            .or_insert_with(|| {
+                let mut unknown = ProviderAuthStatus::unknown(profile, update.provider);
+                unknown.runtime_id = runtime_id.map(str::to_owned);
+                unknown
+            });
 
         if let Some(phase) = update.phase {
             entry.phase = phase;
@@ -301,7 +324,7 @@ impl AuthCatalog {
         entry.updated_at_ms = now_ms();
         let result = entry.clone();
         drop(guard);
-        let key = (profile.to_owned(), update.provider);
+        let key = (profile.to_owned(), update.provider, runtime_id.map(str::to_owned));
         let mut timers = self
             .signing_in_started
             .write()
@@ -317,7 +340,7 @@ impl AuthCatalog {
     pub fn begin_login(&self, profile: &str, req: AuthLoginRequest) -> ProviderAuthStatus {
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         let entry = guard
-            .entry((profile.to_owned(), req.provider))
+            .entry((profile.to_owned(), req.provider, None))
             .or_insert_with(|| ProviderAuthStatus::unknown(profile, req.provider));
         entry.phase = AuthPhase::SigningIn;
         entry.error = None;
@@ -331,7 +354,7 @@ impl AuthCatalog {
         self.signing_in_started
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert((profile.to_owned(), req.provider), Instant::now());
+            .insert((profile.to_owned(), req.provider, None), Instant::now());
         result
     }
 
@@ -348,9 +371,9 @@ impl AuthCatalog {
         self.signing_in_started
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&(profile.to_owned(), provider));
+            .remove(&(profile.to_owned(), provider, None));
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        guard.insert((profile.to_owned(), provider), next.clone());
+        guard.insert((profile.to_owned(), provider, None), next.clone());
         next
     }
 
@@ -358,7 +381,7 @@ impl AuthCatalog {
         Router::new()
             .route(
                 "/api/v2/auth/status",
-                get(get_auth_status).post(post_auth_status),
+                get(get_auth_status),
             )
             .route("/api/v2/auth/login", post(post_auth_login))
             .route("/api/v2/auth/logout", post(post_auth_logout))
@@ -420,7 +443,7 @@ fn is_sensitive_ext_key(key: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-fn scrub_native_ext(value: Value) -> Value {
+pub(super) fn scrub_native_ext(value: Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
             map.into_iter()
@@ -454,7 +477,7 @@ fn merge_native_ext(target: &mut Value, patch: Value) {
     }
 }
 
-fn no_store_response(body: Value) -> Response {
+pub(super) fn no_store_response(body: Value) -> Response {
     (
         StatusCode::OK,
         [(header::CACHE_CONTROL, "no-store, private")],
@@ -487,6 +510,7 @@ fn bad_request(message: &str) -> Response {
 struct StatusQuery {
     profile: Option<String>,
     provider: Option<String>,
+    runtime_id: Option<String>,
 }
 
 async fn get_auth_status(
@@ -505,25 +529,14 @@ async fn get_auth_status(
         },
         None => None,
     };
-    let statuses = catalog.list_for_profile(&profile, provider);
+    if query.runtime_id.as_deref().is_some_and(|id| id.trim().is_empty() || id.trim()!=id || id.chars().any(char::is_control)) { return bad_request("Invalid runtimeId"); }
+    let statuses = catalog.list_for_runtime(&profile, provider, query.runtime_id.as_deref());
     let body = if provider.is_some() {
         json!({ "success": true, "profile": profile, "status": statuses.first(), "statuses": statuses })
     } else {
         json!({ "success": true, "profile": profile, "statuses": statuses })
     };
     no_store_response(body)
-}
-
-async fn post_auth_status(
-    State(catalog): State<AuthCatalog>,
-    headers: HeaderMap,
-    Json(req): Json<AuthStatusUpdate>,
-) -> Response {
-    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
-        return bad_request("Invalid profile");
-    };
-    let status = catalog.apply_update(&profile, req);
-    no_store_response(json!({ "success": true, "profile": profile, "status": status }))
 }
 
 async fn post_auth_login(

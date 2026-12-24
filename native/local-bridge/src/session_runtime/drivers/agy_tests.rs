@@ -784,3 +784,22 @@ async fn agy_queue_keeps_original_and_disallows_second_send_when_native_delete_f
     assert_eq!(calls.iter().filter(|(method,_)| method == "SendUserCascadeMessage").count(),1);
     server.abort();
 }
+
+#[tokio::test]
+async fn provider_catalog_requires_runtime_not_a_fake_cascade() {
+    let state = MockHubState::default();
+    let (target,server)=spawn_mock_hub(state.clone()).await;
+    let store=SessionStore::new();
+    let driver=AgyDriver::with_resolver(store.clone(),Arc::new(StaticResolver{target}));
+    let key=SessionKey::validated("work",ProviderId::Agy,"catalog").unwrap();
+    let ctx=DriverContext{profile:"work".into(),..Default::default()};
+    assert!(driver.native_action(&ctx,&key,"GetAvailableModels",json!({})).await.is_err());
+    let scoped=DriverContext{runtime_id:Some("app:termux".into()),..ctx.clone()};
+    for action in ["GetAvailableModels","GetCascadeModelConfigs","GetUserStatus","RetrieveUserQuotaSummary","GetMcpServerStates"] { driver.native_action(&scoped,&key,action,json!({})).await.unwrap(); }
+    assert!(store.snapshot(&key).is_none());
+    assert_eq!(state.calls.lock().unwrap().len(),5);
+    assert!(driver.native_action(&scoped,&key,"GetAvailableModels",json!({"runtimeId":"app:linux:debian"})).await.is_err());
+    assert!(driver.native_action(&scoped,&key,"DeleteAgentMessage",json!({"messageId":"x"})).await.is_err());
+    assert_eq!(state.calls.lock().unwrap().len(),5);
+    server.abort();
+}

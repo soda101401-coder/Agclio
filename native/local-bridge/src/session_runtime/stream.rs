@@ -9,7 +9,6 @@ use super::{
     },
 };
 use std::sync::Arc;
-use crate::services::storage::resolve_profile;
 use axum::{
     extract::{
         ws::{close_code, CloseFrame, Message, WebSocket, WebSocketUpgrade},
@@ -56,17 +55,10 @@ pub(super) async fn serve_ws(
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let default_profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": err.to_string()})),
-            )
-                .into_response();
-        }
+    let profile = match super::transport_context(&headers, query.profile, None) {
+        Ok(ctx) => ctx.profile,
+        Err(err) => return super::err_response(err),
     };
-    let profile = query.profile.unwrap_or(default_profile);
     let Some(provider) = ProviderId::parse(&query.provider) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -179,6 +171,9 @@ fn try_merge_append(base: &mut SessionEventEnvelope, next: &SessionEventEnvelope
     if merged {
         base.revision = next.revision;
         base.ts_ms = next.ts_ms;
+        if next.canonical_meta.is_some() {
+            base.canonical_meta = next.canonical_meta.clone();
+        }
     }
     merged
 }
@@ -459,6 +454,7 @@ mod tests {
             revision,
             ts_ms,
             delta,
+            canonical_meta: None,
         })
     }
 

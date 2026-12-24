@@ -24,7 +24,7 @@ internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.deleteSession(key, extraHeaders = extraHeadersProvider())
+        client.deleteSession(key, extraHeaders = headersForSession(key))
             .onSuccess {
                 if (!isCurrentRoute(route)) return@onSuccess
                 _conversations.value = _conversations.value.filterNot { it.id == id }
@@ -52,7 +52,7 @@ internal fun RustAgentChatBackend.forkNativeConversation(id: String) {
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.forkSession(key, extraHeaders = extraHeadersProvider())
+        client.forkSession(key, extraHeaders = headersForSession(key))
             .onSuccess { forked ->
                 if (!isCurrentRoute(route)) return@onSuccess
                 if (focus === owner && draftId == originalDraft &&
@@ -84,7 +84,7 @@ internal fun RustAgentChatBackend.renameNativeConversation(id: String, title: St
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.renameSession(key, title = title, extraHeaders = extraHeadersProvider())
+        client.renameSession(key, title = title, extraHeaders = headersForSession(key))
             .onSuccess {
                 if (!isCurrentRoute(route)) return@onSuccess
                 _conversations.value = _conversations.value.map { row ->
@@ -115,7 +115,7 @@ internal fun RustAgentChatBackend.archiveNativeConversation(id: String, archived
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.archiveSession(key, archived = archived, extraHeaders = extraHeadersProvider())
+        client.archiveSession(key, archived = archived, extraHeaders = headersForSession(key))
             .onSuccess {
                 if (!isCurrentRoute(route)) return@onSuccess
                 _conversations.value = _conversations.value.map { row ->
@@ -146,7 +146,7 @@ internal fun RustAgentChatBackend.compactNativeConversation(
     }
     scope.launch {
         if (!isCurrentFocus(owner)) return@launch
-        client.compactSession(owner.key, params = params, extraHeaders = extraHeadersProvider())
+        client.compactSession(owner.key, params = params, extraHeaders = headersForSession(owner.key))
             .onFailure { err ->
                 if (err is CancellationException) throw err
                 if (!isCurrentFocus(owner)) return@onFailure
@@ -172,7 +172,7 @@ internal fun RustAgentChatBackend.revertNativeConversation(id: String, params: J
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.revertSession(key, params = params, extraHeaders = extraHeadersProvider())
+        client.revertSession(key, params = params, extraHeaders = headersForSession(key))
             .onFailure { err ->
                 if (err is CancellationException) throw err
                 if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
@@ -194,7 +194,7 @@ internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, a
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.nativeAction(key, action = action, params = params, extraHeaders = extraHeadersProvider())
+        client.nativeAction(key, action = action, params = params, extraHeaders = headersForSession(key))
             .onFailure { err ->
                 if (err is CancellationException) throw err
                 if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
@@ -254,7 +254,7 @@ internal suspend fun RustAgentChatBackend.readNativeClaudeHistory(conversationId
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = conversationId)
     if (!isCurrentRoute(route)) return emptyList()
     val result = client.resumeSession(key, params = buildJsonObject { put("full", true) },
-        extraHeaders = extraHeadersProvider())
+        extraHeaders = headersForSession(key))
     result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
     val snap = result.getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) } ?: return emptyList()
     return snap.messages.map { it.toChatMessage(conversationId) }
@@ -268,7 +268,7 @@ internal fun RustAgentChatBackend.dispatchFocusedAgyNativeAction(id: String, act
         store.conversationError.value = it
         return false
     }
-    scope.launchNativeSessionAction(client, owner.key, action, params, extraHeadersProvider, isOwner, isOwner, onResult) {
+    scope.launchNativeSessionAction(client, owner.key, action, params, { headersForSession(owner.key) }, isOwner, isOwner, onResult) {
         store.conversationError.value = it
     }
     return true
@@ -282,7 +282,7 @@ internal fun RustAgentChatBackend.configureFocusedClaudeNative(ownerToken: Any, 
     fun current() = claudeInteractionOwner(conversationId) === owner
     scope.launch {
         if (!current()) return@launch onResult(changed)
-        val result = client.setConfig(owner.key, patch, extraHeadersProvider())
+        val result = client.setConfig(owner.key, patch, headersForSession(owner.key))
         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         onResult(if (current()) result else changed)
     }

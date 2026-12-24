@@ -14,6 +14,28 @@ class SessionRuntimeModelsTest {
     private val keyB = SessionKey(profile = "personal", provider = ProviderId.CODEX, conversationId = "same-id")
 
     @Test
+    fun ownerProjectionAndNativeEventShareRevision() {
+        val base = SessionSnapshot(key = keyA, revision = 5L)
+        val canonical = SessionCanonicalMeta(runtimeId = "app:linux:debian", title = "Native title")
+        val next = base.applyEnvelope(SessionEventEnvelope(
+            key = keyA, revision = 6L, tsMs = 100L,
+            delta = SessionDelta.NativeExtPatched(JsonObject(emptyMap())), canonicalMeta = canonical,
+        ))
+        assertEquals(canonical, next.canonicalMeta)
+        assertEquals(6L, next.revision)
+        val foreign = next.applyEnvelope(SessionEventEnvelope(
+            key = keyB, revision = 7L, tsMs = 101L,
+            delta = SessionDelta.NativeExtPatched(JsonObject(emptyMap())), canonicalMeta = SessionCanonicalMeta(),
+        ))
+        assertEquals(next, foreign)
+        val cleared = next.applyEnvelope(SessionEventEnvelope(
+            key = keyA, revision = 7L, tsMs = 102L,
+            delta = SessionDelta.NativeExtPatched(JsonObject(emptyMap())), canonicalMeta = SessionCanonicalMeta(),
+        ))
+        assertEquals(null, cleared.canonicalMeta.runtimeId)
+    }
+
+    @Test
     fun dropsForeignKeyAndStaleRevisionEnvelopes() {
         val base = SessionSnapshot(key = keyA, revision = 5L)
 

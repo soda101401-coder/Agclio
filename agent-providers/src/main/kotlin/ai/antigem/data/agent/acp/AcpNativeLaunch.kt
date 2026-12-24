@@ -30,6 +30,7 @@ suspend fun prepareAcpNativeLaunch(
         else checkNotNull(RuntimeEnvironments.byId(app, retainedRuntimeId)) { "Saved ACP runtime is not installed" }
     val runtime = selectedRuntime()
     check(runtime.isInstalled && runtime.supportsStdio) { "The selected ACP runtime cannot run stdio" }
+    AcpPreferences.get(app).ensureLegacyRegistryImported()
     val provider = v2Services.resolveAcpProvider(providerId, runtime.id).getOrThrow()
     check(provider.id == providerId && provider.enabled &&
         (provider.detectedRuntimeId == null || provider.detectedRuntimeId == runtime.id)) {

@@ -124,6 +124,22 @@ data class UsageSummary(
 )
 
 @Serializable
+data class ProviderControlCatalog(
+    val provider: ProviderId,
+    val configOptions: List<ConfigOption> = emptyList(),
+    val nativeExt: JsonElement = JsonNull,
+)
+
+@Serializable
+data class ProviderControlCatalogResponse(
+    val success: Boolean,
+    val profile: String,
+    val catalog: ProviderControlCatalog,
+    val source: String,
+    val catalogError: String? = null,
+)
+
+@Serializable
 data class ApprovalOption(
     val id: String,
     val label: String,
@@ -197,6 +213,7 @@ data class SessionCanonicalMeta(
     val planMode: Boolean = false,
     val canSteer: Boolean = false,
     val queuedCount: Int = 0,
+    val runtimeId: String? = null,
 )
 
 @Serializable
@@ -418,6 +435,7 @@ data class SessionEventEnvelope(
     val revision: Long,
     val tsMs: Long,
     val delta: SessionDelta,
+    val canonicalMeta: SessionCanonicalMeta? = null,
 )
 
 @Serializable
@@ -740,7 +758,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             updatedAtMs = ts,
         )
     }
-    return updated.copy(bridgeEpoch = nextEpoch)
+    return updated.copy(bridgeEpoch = nextEpoch, canonicalMeta = envelope.canonicalMeta ?: updated.canonicalMeta)
 }
 
 @Serializable

@@ -311,7 +311,7 @@ async fn pending_restore_and_lagged_events_share_one_native_order() {
 
     codex.receive(add(11)).await;
     let old_add = parse(events.recv().await.unwrap());
-    project_owned_codex_frame(&store, "default", &requests, &old_add).await;
+    project_owned_codex_frame(&store, "default", &requests, &old_add, None).await;
     assert_eq!(store.snapshot(&key).unwrap().pending_approvals.len(), 1);
     // History was materialized while the old request was still pending.
     let history = build_codex_snapshot(&key, &json!({"thread":{"id":"thread"}}));
@@ -321,9 +321,9 @@ async fn pending_restore_and_lagged_events_share_one_native_order() {
     let new_add = parse(events.recv().await.unwrap());
     // This stale pair can be received after a snapshot has already captured
     // the new request; neither replay may alter ownership or publish a duplicate.
-    let resumed = publish_codex_resume(&store, &requests, history).await.unwrap();
+    let resumed = publish_codex_resume(&store, &requests, history, None).await.unwrap();
     for stale in [&old_add, &old_end, &new_add] {
-        project_owned_codex_frame(&store, "default", &requests, stale).await;
+        project_owned_codex_frame(&store, "default", &requests, stale, None).await;
     }
     let projected = store.snapshot(&key).unwrap();
     assert_eq!(resumed.revision, projected.revision);
@@ -331,6 +331,6 @@ async fn pending_restore_and_lagged_events_share_one_native_order() {
     assert_eq!(Some(projected.pending_approvals[0].request_id.as_str()), new_add["key"].as_str());
     codex.receive(resolve(12)).await;
     let new_end = parse(events.recv().await.unwrap());
-    project_owned_codex_frame(&store, "default", &requests, &new_end).await;
+    project_owned_codex_frame(&store, "default", &requests, &new_end, None).await;
     assert!(store.snapshot(&key).unwrap().pending_approvals.is_empty());
 }

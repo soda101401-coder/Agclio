@@ -307,6 +307,17 @@ impl Host {
         super::FixtureStdin(rx)
     }
 
+    pub(crate) fn native_auth_execution(&self,profile:&str,runtime_id:Option<&str>,execution_id:Option<&str>)->io::Result<String>{let channels=self.channels.lock().unwrap_or_else(|e|e.into_inner());let mut matches=channels.values().filter(|ch|ch.profile==profile&&execution_id.is_none_or(|id|ch.execution_id==id)&&ch.native.as_ref().is_some_and(|owner|owner.ready.load(Ordering::Acquire)&&!*owner.stop.borrow()&&runtime_id.is_none_or(|id|owner.runtime_id==id)));let found=matches.next().ok_or_else(||io::Error::new(io::ErrorKind::NotConnected,"No matching ACP native engine"))?.execution_id.clone();if matches.next().is_some(){return Err(io::Error::new(io::ErrorKind::NotConnected,"Select an ACP execution for authentication"))}Ok(found)}
+    pub(crate) fn native_ready_execution(&self, profile: &str, runtime_id: &str, provider_id: &str, cwd: &str) -> io::Result<String> {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        let mut matching = channels.values().filter(|ch| ch.profile == profile && ch.native.as_ref().is_some_and(|owner| {
+            owner.ready.load(Ordering::Acquire) && !*owner.stop.borrow() && owner.runtime_id == runtime_id && owner.provider_id == provider_id && owner.cwd == cwd
+        }));
+        let execution = matching.next().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "ACP provider has not been initialized"))?.execution_id.clone();
+        if matching.next().is_some() { return Err(io::Error::new(io::ErrorKind::NotConnected, "ACP native owner is ambiguous")); }
+        Ok(execution)
+    }
+
     pub(crate) fn verify_native_owner(
         &self,
         profile: &str,

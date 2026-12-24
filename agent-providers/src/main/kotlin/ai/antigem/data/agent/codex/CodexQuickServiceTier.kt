@@ -48,13 +48,12 @@ internal fun CodexSessionFacade.observeQuickSpeed(model: String) = combine(
     val choices = options.map { AgentControlChoice(it.id, it.name, it.description) }
     val ids = choices.map { it.id }
     val defaultId = options.firstOrNull { it.catalogDefault }?.id
-    combine(configured, nativeServiceTierChoice, sessionControls) { config, choice, sessions ->
+    combine(configured, nativeServiceTierChoice, rustBackend.configOptions) { config, choice, optionsFromRust ->
         val override = choice?.takeIf { it.modelId == model && it.scope.matches(id, owner, target.third, target.second) }?.tierId
-        val inherited = if (isDraft) config else sessions[CodexSessionControlsKey(id, owner)]?.tier
+        val inherited = if (isDraft) config else optionsFromRust.firstOrNull { it.id == "serviceTier" }?.value
         val inheritedId = codexQuickTier(inherited, defaultId, ids)
-        val follow = AgentControlChoice(CODEX_FOLLOW_TIER, application.getString(R.string.agclio_native_chat_codex_follow_session))
         AgentControl("speed", application.getString(R.string.codex_control_next_turn_speed),
-            inheritedId, listOf(follow) + choices, category = "speed",
+            inheritedId, choices, category = "speed",
             transition = codexPreparedTransition(override?.takeIf { it in ids }))
     }
 }

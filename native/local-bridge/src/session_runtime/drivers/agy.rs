@@ -90,10 +90,11 @@ impl AgyHubResolver for DefaultAgyHubResolver {
         params: &'a Value,
     ) -> BoxFuture<'a, Result<AgyHubTarget, DriverError>> {
         Box::pin(async move {
-            let runtime_id = params["runtimeId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .or(ctx.instance_id.as_deref());
+            let param_runtime = params["runtimeId"].as_str().filter(|s| !s.is_empty());
+            if param_runtime.zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a != b) {
+                return Err(DriverError::conflict("Conflicting AGY runtime intent"));
+            }
+            let runtime_id = param_runtime.or(ctx.runtime_selection());
             let generation = params["generation"].as_u64();
             agy_hub_host::live_endpoint(runtime_id, generation, Some(&ctx.profile))
                 .await
@@ -199,6 +200,21 @@ impl AgyDriver {
         true
     }
 
+    async fn resolve_catalog_target(&self, ctx: &DriverContext, key: &SessionKey, params: &Value) -> Result<AgyHubTarget, DriverError> {
+        if ctx.profile != key.profile { return Err(DriverError::conflict("AGY storage profile changed")); }
+        let bound = self.persisted_binding(key).is_some() || self.session_configs.lock().unwrap_or_else(|e|e.into_inner()).get(key).is_some_and(|config|config.discovered_hub.is_some());
+        if bound { return self.resolve_session_target(ctx,key,params,false).await; }
+        let explicit = params["runtimeId"].as_str().filter(|s|!s.is_empty());
+        let route = ctx.runtime_selection();
+        if explicit.zip(route).is_some_and(|(a,b)|a!=b) { return Err(DriverError::conflict("AGY catalog runtime selections disagree")); }
+        let wanted = explicit.or(route).ok_or_else(||DriverError::bad_request("AGY catalog requires the selected runtime"))?;
+        let target = self.resolve_target(ctx,params).await?;
+        if target.runtime_binding.as_ref().is_none_or(|(id,generation)|id!=wanted || params["generation"].as_u64().is_some_and(|expected|expected!=*generation)) {
+            return Err(DriverError::conflict("AGY catalog runtime changed"));
+        }
+        Ok(target)
+    }
+
     async fn resolve_session_target(
         &self, ctx: &DriverContext, key: &SessionKey, params: &Value, resuming: bool,
     ) -> Result<AgyHubTarget, DriverError> {
@@ -211,7 +227,8 @@ impl AgyDriver {
             if resuming { return self.resolve_target(ctx, params).await; }
             return Err(DriverError::conflict("Open the AGY session before sending a command"));
         };
-        if params["runtimeId"].as_str().is_some_and(|explicit| explicit != runtime) {
+        if params["runtimeId"].as_str().is_some_and(|explicit| explicit != runtime)
+            || ctx.runtime_id.as_deref().is_some_and(|requested| requested != runtime) {
             return Err(DriverError::conflict("AGY session belongs to another Hub runtime"));
         }
         let mut pinned = params.as_object().cloned().unwrap_or_default();

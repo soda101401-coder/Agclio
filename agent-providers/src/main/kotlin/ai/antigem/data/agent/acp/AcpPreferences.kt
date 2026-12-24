@@ -2,6 +2,28 @@ package ai.antigem.data.agent.acp
 
 import android.content.Context
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironmentIdentity
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.AcpProviderConfigDto
+import ai.antigem.data.session.AcpProviderSource
+import ai.antigem.data.session.AcpRegistryResponse
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.AgclioV2ServicesClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import ai.antigem.domain.model.AgentKind
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,40 +55,151 @@ data class AcpProvider(
 class AcpPreferences private constructor(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("acp_providers", Context.MODE_PRIVATE)
-    private var configuredProviders = decodeProviders(prefs.getString("providers", null), prefs.getString("custom", null))
-    private var localProviders = emptyList<AcpProvider>()
-    private val mutableProviders = MutableStateFlow(configuredProviders)
+    private val registryMutex = Mutex()
+    private val registryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutableProviders = MutableStateFlow(emptyList<AcpProvider>())
     val providers = mutableProviders.asStateFlow()
 
-    @Synchronized
-    fun save(provider: AcpProvider) {
+    data class RegistrySelection internal constructor(
+        val scope: String,
+        val baseUrl: String,
+        val remote: Boolean,
+        val runtimeId: String,
+        val runtimeIdentity: RuntimeEnvironmentIdentity,
+    )
+
+    private data class RegistryProjection(val selection: RegistrySelection, val providers: List<AcpProvider>)
+    @Volatile private var registryProjection: RegistryProjection? = null
+
+    fun captureRegistrySelection(): RegistrySelection {
+        val runtime = RuntimeEnvironments.current(app)
+        return RegistrySelection(RustPublicServices.sharedBridgeScope(), AuthPreferences.currentBridgeHttpUrl,
+            AuthPreferences.isRemoteEndpoint(), runtime.id, runtime.identity)
+    }
+
+    fun requireRegistrySelection(selection: RegistrySelection, localOnly: Boolean = false) {
+        check(selection == captureRegistrySelection() && (!localOnly || !selection.remote)) {
+            "ACP 注册表运行环境或连接已切换，请重试。"
+        }
+    }
+
+    private fun AcpProvider.toDto() = AcpProviderConfigDto(
+        id = id, name = name, command = command, directory = directory, environment = environment,
+        mcpServers = mcpServers, enabled = enabled, registryId = registryId, usesAgyAccount = usesAgyAccount,
+        iconUrl = iconUrl, version = version, managedInstallDir = managedInstallDir, detectedRuntimeId = detectedRuntimeId,
+        source = if (managedInstallDir.isNullOrBlank()) AcpProviderSource.MANUAL else AcpProviderSource.MANAGED,
+    )
+
+    private fun AcpProviderConfigDto.toProvider() = AcpProvider(
+        id = id, name = name, command = command, directory = directory, environment = environment,
+        mcpServers = mcpServers, enabled = enabled, registryId = registryId, usesAgyAccount = usesAgyAccount,
+        iconUrl = iconUrl, version = version, managedInstallDir = managedInstallDir, detectedRuntimeId = detectedRuntimeId,
+    )
+
+    private fun project(selection: RegistrySelection, response: AcpRegistryResponse) {
+        requireRegistrySelection(selection)
+        check(response.success) { "ACP 注册表未确认更新。" }
+        val confirmed = response.providers.map { it.toProvider() }
+        registryProjection = RegistryProjection(selection, confirmed)
+        mutableProviders.value = confirmed
+    }
+
+    /** The Rust receipt is the only writable registry. A scope switch cannot publish another host's response. */
+    private suspend fun <T> registry(
+        selection: RegistrySelection,
+        operation: suspend (AgclioV2ServicesClient, AcpRegistryResponse, () -> Unit) -> T,
+    ): T = registryMutex.withLock {
+        requireRegistrySelection(selection)
+        var generation = if (selection.remote) null else LocalServerManager.rustHostConnection().generation
+        fun validate() {
+            requireRegistrySelection(selection)
+            if (!selection.remote && generation != null) {
+                check(LocalServerManager.rustHostConnection().generation == generation) { "ACP Rust 服务已重启，请重试。" }
+            }
+        }
+        val client = AgclioV2ServicesClient(
+            baseUrlProvider = { selection.baseUrl },
+            requestAuthorizer = { request ->
+                validate()
+                val authorized = RustPublicServices.routeSharedBridge(request, selection.scope, AgclioSessionClient.CAPABILITY)
+                if (!selection.remote) {
+                    val host = LocalServerManager.rustHostConnection()
+                    val endpoint = checkNotNull(host.baseUrl).toHttpUrl()
+                    check(authorized.url.scheme == endpoint.scheme && authorized.url.host == endpoint.host && authorized.url.port == endpoint.port) {
+                        "ACP Rust 服务已切换。"
+                    }
+                    if (generation == null) generation = checkNotNull(host.generation)
+                    check(host.generation == generation) { "ACP Rust 服务已重启，请重试。" }
+                }
+                validate()
+                authorized
+            },
+        )
+        val legacy = !selection.remote && (prefs.contains("providers") || prefs.contains("custom"))
+        val current = if (legacy) {
+            // Do not silently erase a malformed legacy registry. The native import is atomic/idempotent.
+            val saved = prefs.getString("providers", null)
+            val old = if (saved != null) Json.decodeFromString<List<AcpProvider>>(saved)
+                else listOfNotNull(prefs.getString("custom", null)?.let { Json.decodeFromString<AcpProvider>(it).copy(id = "custom") })
+            client.importLegacyAcpProviders(old.map { it.toDto() }).getOrThrow().also {
+                validate()
+                check(it.success && it.legacyAndroidImported) { "ACP 注册表迁移未确认。" }
+                prefs.edit().remove("providers").remove("custom").commit()
+            }
+        } else client.getAcpRegistry().getOrThrow()
+        validate()
+        project(selection, current)
+        operation(client, current, ::validate)
+    }
+
+    suspend fun ensureLegacyRegistryImported() {
+        if (!AuthPreferences.isRemoteEndpoint() && (prefs.contains("providers") || prefs.contains("custom"))) refreshRegistry()
+    }
+
+    suspend fun refreshRegistry(discover: Boolean = false, selection: RegistrySelection = captureRegistrySelection()): List<AcpProvider> {
+        return registry(selection) { client, current, validate ->
+            if (!discover) current.providers.map { it.toProvider() }
+            else {
+                val discovered = client.discoverAcpProviders(runtimeId = selection.runtimeId.takeUnless { selection.remote }).getOrThrow()
+                validate()
+                discovered.providers.map { it.toProvider() }
+            }
+        }
+    }
+
+    suspend fun save(provider: AcpProvider, selection: RegistrySelection = captureRegistrySelection()) {
         require(provider.id == "custom" || provider.id.startsWith("provider:"))
-        val current = configuredProviders
-        store(if (current.any { it.id == provider.id }) current.map {
-            if (it.id == provider.id) provider else it
-        } else current + provider)
+        registry(selection) { client, _, validate ->
+            val response = client.upsertAcpProvider(provider.toDto()).getOrThrow()
+            validate()
+            project(selection, response)
+        }
     }
 
-    @Synchronized
-    fun remove(id: String) {
-        localProviders = localProviders.filterNot { it.id == id }
-        store(configuredProviders.filterNot { it.id == id })
+    suspend fun remove(id: String, selection: RegistrySelection = captureRegistrySelection()) {
+        registry(selection) { client, current, validate ->
+            // Already absent is an authoritative native read (including a lost delete receipt).
+            val response = if (current.providers.none { it.id == id }) current else client.deleteAcpProvider(id).getOrThrow()
+            validate()
+            project(selection, response)
+        }
     }
 
-    @Synchronized
-    internal fun publishLocalDiscovery(runtimeId: String, found: List<AcpProvider>) {
-        localProviders = detectedAcpProviders(runtimeId, found)
-        publishProviders()
-    }
-
-    private fun publishProviders() {
-        mutableProviders.value = mergeAcpProviders(configuredProviders, localProviders)
-    }
-
-    private fun store(providers: List<AcpProvider>) {
-        prefs.edit().putString("providers", Json.encodeToString(providers)).remove("custom").apply()
-        configuredProviders = providers
-        publishProviders()
+    init {
+        val auth = AuthPreferences.getInstance(app)
+        registryScope.launch {
+            combine(auth.observeBridgeEndpoints(), auth.observeRemoteMode(), auth.observeRemoteRequestHeaders(),
+                LocalServerManager.rustHostStatus, RuntimeEnvironments.observeCurrent(app)) { _, _, _, _, _ -> Unit }
+                .collectLatest {
+                    val selected = captureRegistrySelection()
+                    if (registryProjection?.selection != selected) mutableProviders.value = emptyList()
+                    if (RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
+                        try { refreshRegistry() }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { /* Keep only the confirmed projection; explicit retry reports the error. */ }
+                    }
+                }
+        }
     }
 
     private val mutableAgyFullAccess = MutableStateFlow(prefs.getBoolean("agy_full_access", false))
@@ -122,7 +255,7 @@ class AcpPreferences private constructor(context: Context) {
         prefs.edit().putString(agent.name, provider).apply()
     }
 
-    fun registered(id: String): AcpProvider? = providers.value.firstOrNull { it.id == id && it.enabled }
+    fun registered(id: String): AcpProvider? = registryProjection?.takeIf { it.selection == captureRegistrySelection() }?.providers?.firstOrNull { it.id == id && it.enabled }
         ?.takeIf { it.detectedRuntimeId == null || it.detectedRuntimeId == RuntimeEnvironments.current(app).id }
 
     fun provider(agent: AgentKind): AcpProvider? = when (val selection = selection(agent)) {

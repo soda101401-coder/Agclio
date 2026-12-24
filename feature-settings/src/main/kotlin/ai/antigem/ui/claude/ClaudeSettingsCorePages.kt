@@ -165,6 +165,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
         ai.antigem.ui.agents.RustProviderAuthControlsCard(
             kind = ai.antigem.domain.model.AgentKind.CLAUDE,
             refreshKey = runtime.id,
+            runtimeId = runtime.id,
             onAfterSync = {
                 deps.account.refreshStatus()
                 deps.account.refreshUsage(force = true)

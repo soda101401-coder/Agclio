@@ -1,10 +1,11 @@
 //! Native Claude Code `TodoWrite` and `TaskCreate` / `TaskUpdate` projection into `SessionPlan`.
 
 use crate::session_runtime::{
-    store::SessionStore,
+
     types::{PlanEntry, SessionDelta, SessionKey, SessionPlan},
 };
 use serde_json::{Map, Value, json};
+use super::ClaudeEventStore;
 
 const TODO_PLAN_ID: &str = "claude-todos";
 const TASK_PLAN_ID: &str = "claude-tasks";
@@ -23,7 +24,7 @@ fn normalize_status(raw: Option<&str>) -> &'static str {
 /// Projects a Claude Code `TodoWrite`, `TaskCreate`, or `TaskUpdate` `tool_use` input
 /// into `SessionDelta::PlanUpdated` / `SessionDelta::PlanRemoved`.
 pub(super) fn project_tool_use_plan(
-    store: &SessionStore,
+    store: &ClaudeEventStore<'_>,
     key: &SessionKey,
     tool_use_id: &str,
     tool_name: &str,
@@ -40,7 +41,7 @@ pub(super) fn project_tool_use_plan(
 /// Reconciles a paired `TaskCreate` `tool_result` so its canonical server-assigned `task.id`
 /// replaces the provisional `tool_use_id` key stored when `TaskCreate` was emitted.
 pub(super) fn project_tool_result_plan(
-    store: &SessionStore,
+    store: &ClaudeEventStore<'_>,
     key: &SessionKey,
     tool_use_id: &str,
     is_error: bool,
@@ -87,7 +88,7 @@ pub(super) fn project_tool_result_plan(
     commit_tracked_tasks(store, key, tasks);
 }
 
-fn project_todo_write(store: &SessionStore, key: &SessionKey, input: &Value) {
+fn project_todo_write(store: &ClaudeEventStore<'_>, key: &SessionKey, input: &Value) {
     let Some(items) = input.get("todos").and_then(Value::as_array) else {
         return;
     };
@@ -152,7 +153,7 @@ fn project_todo_write(store: &SessionStore, key: &SessionKey, input: &Value) {
     }
 }
 
-fn project_task_create(store: &SessionStore, key: &SessionKey, tool_use_id: &str, input: &Value) {
+fn project_task_create(store: &ClaudeEventStore<'_>, key: &SessionKey, tool_use_id: &str, input: &Value) {
     let Some(obj) = input.as_object() else {
         return;
     };
@@ -203,7 +204,7 @@ fn project_task_create(store: &SessionStore, key: &SessionKey, tool_use_id: &str
     commit_tracked_tasks(store, key, tasks);
 }
 
-fn project_task_update(store: &SessionStore, key: &SessionKey, input: &Value) {
+fn project_task_update(store: &ClaudeEventStore<'_>, key: &SessionKey, input: &Value) {
     let Some(obj) = input.as_object() else {
         return;
     };
@@ -271,14 +272,14 @@ fn project_task_update(store: &SessionStore, key: &SessionKey, input: &Value) {
     commit_tracked_tasks(store, key, tasks);
 }
 
-fn read_tracked_tasks(store: &SessionStore, key: &SessionKey) -> Vec<Value> {
+fn read_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey) -> Vec<Value> {
     store
         .snapshot(key)
         .and_then(|snap| snap.native_ext.get("claudeTasks").and_then(Value::as_array).cloned())
         .unwrap_or_default()
 }
 
-fn commit_tracked_tasks(store: &SessionStore, key: &SessionKey, tasks: Vec<Value>) {
+fn commit_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey, tasks: Vec<Value>) {
     store.apply_delta(
         key,
         SessionDelta::NativeExtPatched {

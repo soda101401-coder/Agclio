@@ -3,6 +3,7 @@
 use super::*;
 #[path = "claude_config.rs"]
 mod config;
+pub(super) use config::default_permission_mode;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 

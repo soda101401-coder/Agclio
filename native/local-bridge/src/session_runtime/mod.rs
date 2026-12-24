@@ -251,6 +251,8 @@ impl SessionRuntime {
         let auth = self.auth.clone();
         Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
+            .route("/api/v2/providers/controls", get(get_provider_controls))
+            .route("/api/v2/auth/status", post(post_provider_auth_status))
             .route("/api/v2/preflight", get(get_preflight))
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
@@ -350,7 +352,42 @@ pub(crate) fn extract_context(headers: &HeaderMap, profile_override: Option<Stri
         codex_generation,
         opencode_generation,
         instance_id,
+        runtime_id: None,
     })
+}
+
+// The HTTP/WS transport carries selection, not provider-specific execution authority.
+// A host header and public route must never disagree about the target.
+fn transport_context(headers: &HeaderMap, profile: Option<String>, runtime_id: Option<String>) -> Result<DriverContext, DriverError> {
+    // Public query and private header must share the same profile validator.
+    let requested = profile.as_deref().map(|value| {
+        let mut query_header = HeaderMap::new();
+        let value = axum::http::HeaderValue::from_str(value)
+            .map_err(|_| DriverError::bad_request("Invalid profile"))?;
+        query_header.insert(crate::services::storage::ENV_HEADER, value);
+        resolve_profile(&query_header).map_err(|e| DriverError::bad_request(e.to_string()))
+    }).transpose()?;
+    let mut ctx = extract_context(headers, requested)?;
+    if profile.is_some() && headers.contains_key(crate::services::storage::ENV_HEADER) {
+        let header_profile = resolve_profile(headers).map_err(|e| DriverError::bad_request(e.to_string()))?;
+        if ctx.profile != header_profile {
+            return Err(DriverError::conflict("Conflicting session profile"));
+        }
+    }
+    if let Some(id) = runtime_id {
+        if id.trim().is_empty() || id.trim() != id || id.chars().any(char::is_control) {
+            return Err(DriverError::bad_request("Invalid runtimeId"));
+        }
+        ctx.runtime_id = Some(id);
+    }
+    Ok(ctx)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommandQuery {
+    profile: Option<String>,
+    runtime_id: Option<String>,
 }
 
 pub(crate) fn err_response(err: DriverError) -> Response {
@@ -373,8 +410,10 @@ pub(crate) fn err_response(err: DriverError) -> Response {
 #[serde(rename_all = "camelCase")]
 struct ListQuery {
     profile: Option<String>,
+    runtime_id: Option<String>,
     provider: Option<String>,
     conversation_id: Option<String>,
+    cwd: Option<String>,
 }
 
 async fn list_provider_capabilities(
@@ -389,12 +428,12 @@ async fn list_provider_capabilities(
         },
         None => None,
     };
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+        Ok(ctx) => ctx,
+        Err(err) => return err_response(err),
+    };
     let mut providers = runtime.provider_capabilities(filter);
     if let (Some(provider), Some(id)) = (filter, query.conversation_id) {
-        let ctx = match extract_context(&headers, query.profile) {
-            Ok(ctx) => ctx,
-            Err(err) => return err_response(err),
-        };
         let key = match SessionKey::validated(ctx.profile, provider, id) {
             Ok(key) => key,
             Err(err) => return err_response(DriverError::bad_request(err)),
@@ -412,11 +451,86 @@ async fn list_provider_capabilities(
     .into_response()
 }
 
+/// Shared discovery resource: native adapter supplies the actual candidate
+/// catalog, while the current session's durable native selection is the value.
+async fn get_provider_controls(
+    State(runtime): State<SessionRuntime>, headers: HeaderMap, Query(query): Query<ListQuery>,
+) -> Response {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+        Ok(ctx) => ctx, Err(err) => return err_response(err),
+    };
+    let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
+        return err_response(DriverError::bad_request("provider is required"));
+    };
+    let driver = match runtime.driver(provider) { Ok(driver) => driver, Err(err) => return err_response(err) };
+    let key = match query.conversation_id.map(|id| SessionKey::validated(&ctx.profile, provider, id)).transpose() {
+        Ok(key) => key, Err(err) => return err_response(DriverError::bad_request(err)),
+    };
+    let before = key.as_ref().and_then(|key| runtime.store.snapshot(key));
+    if ctx.runtime_id.as_deref().zip(before.as_ref().and_then(|snapshot| snapshot.canonical_meta.runtime_id.as_deref()))
+        .is_some_and(|(requested, owner)| requested != owner) {
+        return err_response(DriverError::conflict("Session belongs to another runtime"));
+    }
+    if query.cwd.as_deref().is_some_and(|cwd| cwd.is_empty() || cwd.chars().any(char::is_control)) { return err_response(DriverError::bad_request("Invalid catalog cwd")); }
+    let live = driver.control_catalog(&ctx, key.as_ref(), query.cwd.as_deref()).await;
+    let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
+    let (mut catalog, source, error) = match live {
+        Ok(catalog) => (catalog, "native", None),
+        Err(err) => {
+            let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) else { return err_response(err); };
+            (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null }, "sessionCached", Some(err.message))
+        }
+    };
+    if catalog.provider != provider { return err_response(DriverError::internal("Provider returned another control catalog")); }
+    if let Some(snapshot) = current.as_ref() {
+        if before.as_ref().and_then(|s| s.canonical_meta.runtime_id.as_ref()) != snapshot.canonical_meta.runtime_id.as_ref() {
+            return err_response(DriverError::conflict("Session runtime changed during catalog read"));
+        }
+        for option in &snapshot.config_options {
+            if let Some(entry) = catalog.config_options.iter_mut().find(|candidate| candidate.id == option.id) {
+                entry.value = option.value.clone();
+            } else { catalog.config_options.push(option.clone()); }
+        }
+    }
+    Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"catalogError":error})).into_response()
+}
+
+async fn post_provider_auth_status(
+    State(runtime): State<SessionRuntime>, headers: HeaderMap, Query(query): Query<CommandQuery>,
+    Json(req): Json<auth_catalog::AuthStatusUpdate>,
+) -> Response {
+    if query.profile.as_deref().zip(req.profile.as_deref()).is_some_and(|(query,body)| query.trim_start_matches("shared:") != body.trim_start_matches("shared:")) {
+        return err_response(DriverError::conflict("Conflicting auth profile"));
+    }
+    let ctx=match transport_context(&headers, req.profile.clone().or(query.profile), query.runtime_id) {
+        Ok(ctx)=>ctx, Err(err)=>return err_response(err),
+    };
+    let status=if req.probe_only {
+        let driver=match runtime.driver(req.provider) {Ok(driver)=>driver,Err(err)=>return err_response(err)};
+        let mut observed=match driver.probe_auth(&ctx).await {Ok(observed)=>observed,Err(err)=>return err_response(err)};
+        if observed.profile!=ctx.profile || observed.provider!=req.provider || observed.runtime_id.as_deref().zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a!=b) {
+            return err_response(DriverError::conflict("Provider auth owner changed"));
+        }
+        if observed.runtime_id.is_none() { observed.runtime_id = ctx.runtime_id.clone(); }
+        if req.provider == ProviderId::Acp && ctx.instance_id.is_some() || observed.runtime_id.is_none() && ctx.instance_id.is_some() {
+            observed.native_ext=auth_catalog::scrub_native_ext(observed.native_ext);
+            observed
+        } else { runtime.auth.upsert(observed) }
+    } else { runtime.auth.apply_update_for_runtime(&ctx.profile,ctx.runtime_id.as_deref(),req) };
+    auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"status":status}))
+}
+
 pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
-    let Some(snap) = store.snapshot(&summary.key) else { return };
+    let Some(snap) = store.snapshot(&summary.key) else {
+        summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
+        return;
+    };
     let pending = snap.pending_approvals.len();
     summary.pending_approval_count = pending.min(u32::MAX as usize) as u32;
     summary.canonical_meta = snap.canonical_meta.clone();
+    if summary.canonical_meta.runtime_id.is_none() {
+        summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
+    }
     if pending > 0 {
         summary.phase = types::RunPhase::WaitingApproval;
         if !summary.native_ext.is_object() {
@@ -435,7 +549,7 @@ async fn list_sessions(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let ctx = match extract_context(&headers, query.profile) {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
@@ -553,7 +667,7 @@ async fn get_preflight(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let ctx = match extract_context(&headers, query.profile) {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
@@ -629,7 +743,7 @@ async fn get_snapshot(
     headers: HeaderMap,
     Query(query): Query<SnapshotQuery>,
 ) -> Response {
-    let ctx = match extract_context(&headers, query.profile) {
+    let ctx = match transport_context(&headers, query.profile, None) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
@@ -652,7 +766,7 @@ async fn get_screen_view(
     headers: HeaderMap,
     Query(query): Query<SnapshotQuery>,
 ) -> Response {
-    let ctx = match extract_context(&headers, query.profile) {
+    let ctx = match transport_context(&headers, query.profile, None) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
@@ -702,15 +816,27 @@ async fn ingest_event(
 async fn dispatch_command(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
+    Query(query): Query<CommandQuery>,
     Json(command): Json<SessionCommand>,
 ) -> Response {
     if runtime.is_shutting_down() && !matches!(command, SessionCommand::Cancel { .. }) {
         return err_response(DriverError::unavailable("Bridge is shutting down"));
     }
-    let ctx = match extract_context(&headers, None) {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
+    if let (Some(requested), Some((provider, id))) = (ctx.runtime_id.as_deref(), command.session_target()) {
+        let key = match SessionKey::validated(&ctx.profile, provider, id) {
+            Ok(key) => key,
+            Err(err) => return err_response(DriverError::bad_request(err)),
+        };
+        if runtime.store.inspect_snapshot(&key, |snapshot| {
+            snapshot.canonical_meta.runtime_id.as_deref().is_some_and(|owner| owner != requested)
+        }).unwrap_or(false) {
+            return err_response(DriverError::conflict("Session belongs to another runtime"));
+        }
+    }
     match command {
         SessionCommand::Create { provider, params } => {
             let driver = match runtime.driver(provider) {

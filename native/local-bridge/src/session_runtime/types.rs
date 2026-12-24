@@ -243,6 +243,17 @@ pub struct ConfigOption {
     pub choices: Vec<Value>,
 }
 
+/// Provider's actual control catalog, independent of the shell. Common options
+/// use the same ConfigOption shape as snapshots and writes; native_ext preserves
+/// provider-specific non-secret capability/variant metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderControlCatalog {
+    pub provider: ProviderId,
+    #[serde(default)] pub config_options: Vec<ConfigOption>,
+    #[serde(default, skip_serializing_if = "Value::is_null")] pub native_ext: Value,
+}
+
 /// First-class typed slash command exposed by a provider session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -343,6 +354,8 @@ fn is_zero_u32(v: &u32) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct SessionCanonicalMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -360,7 +373,8 @@ pub struct SessionCanonicalMeta {
 
 impl SessionCanonicalMeta {
     pub fn is_empty(&self) -> bool {
-        self.title.is_none()
+        self.runtime_id.is_none()
+            && self.title.is_none()
             && self.cwd.is_none()
             && !self.archived
             && !self.compacting
@@ -499,6 +513,9 @@ pub struct SessionEventEnvelope {
     pub revision: u64,
     pub ts_ms: i64,
     pub delta: SessionDelta,
+    // Projection changes share the same revision as the underlying event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_meta: Option<SessionCanonicalMeta>,
 }
 
 /// Delivery semantics when submitting a user turn while a turn may already be active.
@@ -612,6 +629,26 @@ pub enum SessionCommand {
         #[serde(default)]
         params: Value,
     },
+}
+
+impl SessionCommand {
+    pub(super) fn session_target(&self) -> Option<(ProviderId, &str)> {
+        match self {
+            Self::Create { .. } => None,
+            Self::Resume { provider, conversation_id, .. }
+            | Self::Send { provider, conversation_id, .. }
+            | Self::Cancel { provider, conversation_id }
+            | Self::Approve { provider, conversation_id, .. }
+            | Self::SetConfig { provider, conversation_id, .. }
+            | Self::Delete { provider, conversation_id }
+            | Self::Rename { provider, conversation_id, .. }
+            | Self::Archive { provider, conversation_id, .. }
+            | Self::Fork { provider, conversation_id, .. }
+            | Self::Compact { provider, conversation_id, .. }
+            | Self::Revert { provider, conversation_id, .. }
+            | Self::Action { provider, conversation_id, .. } => Some((*provider, conversation_id)),
+        }
+    }
 }
 
 /// Server-to-client WebSocket frames for GET /api/v2/sessions/ws.

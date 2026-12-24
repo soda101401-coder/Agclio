@@ -17,6 +17,8 @@ mod store_tests;
 
 static MOCK_DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+fn fixture_effort(value: Value) -> super::types::ConfigOption { super::types::ConfigOption { id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:Some("select".into()),value,choices:vec![json!({"id":"low","value":"low","label":"Low"}),json!({"id":"high","value":"high","label":"High"})] } }
+
 struct MockDriver {
     provider: ProviderId,
     store: SessionStore,
@@ -27,6 +29,12 @@ impl ProviderDriver for MockDriver {
         self.provider
     }
 
+    fn control_catalog<'a>(&'a self,_ctx:&'a DriverContext,key:Option<&'a SessionKey>,_cwd:Option<&'a str>)->BoxFuture<'a,Result<super::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move { let value=key.and_then(|k|self.store.snapshot(k)).and_then(|s|s.config_options.into_iter().find(|o|o.id=="effort")).map(|o|o.value).unwrap_or(json!("low")); Ok(super::types::ProviderControlCatalog{provider:self.provider,config_options:vec![fixture_effort(value)],native_ext:Value::Null}) })
+    }
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<super::auth_catalog::ProviderAuthStatus,DriverError>> {
+        Box::pin(async move { let mut status=super::auth_catalog::ProviderAuthStatus::unknown(&ctx.profile,self.provider); status.runtime_id=ctx.runtime_id.clone(); status.phase=super::auth_catalog::AuthPhase::SignedIn; status.account_label=ctx.runtime_id.clone(); Ok(status) })
+    }
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -58,7 +66,9 @@ impl ProviderDriver for MockDriver {
             let id = params["id"].as_str().unwrap_or("conv-new");
             let key = SessionKey::validated(&ctx.profile, self.provider, id)
                 .map_err(DriverError::bad_request)?;
-            Ok(self.store.replace_snapshot(SessionSnapshot::empty(key)))
+            let mut snapshot=SessionSnapshot::empty(key);
+            if let Some(id)=ctx.runtime_id.as_ref() {snapshot.native_ext=match self.provider {ProviderId::Codex=>json!({"codexOwner":{"runtimeId":id}}),ProviderId::Claude=>json!({"claudeOwner":{"runtimeId":id}}),ProviderId::Agy=>json!({"agyHub":{"runtimeId":id}}),ProviderId::Dsh=>json!({"dshOwner":{"runtimeId":id}}),ProviderId::Opencode=>json!({"openCodeRuntimeId":id}),ProviderId::Acp=>json!({"runtimeId":id}),ProviderId::Paseo=>json!({"paseoOwner":{"runtimeId":id}})}; snapshot.config_options=vec![fixture_effort(json!("low"))];}
+            Ok(self.store.replace_snapshot(snapshot))
         })
     }
 
@@ -147,10 +157,10 @@ impl ProviderDriver for MockDriver {
     fn set_config<'a>(
         &'a self,
         _ctx: &'a DriverContext,
-        _key: &'a SessionKey,
+        key: &'a SessionKey,
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
-        Box::pin(async move { Ok(patch) })
+        Box::pin(async move { if patch["configId"]=="effort" { let value=patch["value"].clone(); self.store.apply_delta(key,SessionDelta::ConfigUpdated{config_options:vec![fixture_effort(value)]}); } Ok(patch) })
     }
 }
 
@@ -1120,6 +1130,7 @@ fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
     let rt = SessionRuntime::default();
     let key = SessionKey::validated("work", ProviderId::Codex, "conv-meta").unwrap();
     let meta = super::types::SessionCanonicalMeta {
+        runtime_id: None,
         title: Some("Renamed".to_owned()),
         cwd: Some("/repo".to_owned()),
         archived: false,
@@ -1141,4 +1152,95 @@ fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
     assert_eq!(rt.lookup_txn(&key, "txn-1"), Some(json!({ "turnId": "t-99" })));
     rt.clear_txns_for_session(&key);
     assert!(rt.lookup_txn(&key, "txn-1").is_none());
+}
+
+#[test]
+fn public_transport_scope_and_host_header_must_agree() {
+    use axum::http::HeaderMap;
+    let mut headers = HeaderMap::new();
+    let public = super::transport_context(&headers, Some("work".into()), Some("app:linux:debian".into())).unwrap();
+    assert_eq!(public.profile, "work");
+    assert_eq!(public.runtime_id.as_deref(), Some("app:linux:debian"));
+    assert_eq!(public.instance_id, None);
+    headers.insert(crate::services::storage::ENV_HEADER, "shared:work".parse().unwrap());
+    headers.insert("x-agclio-instance-id", "app:linux:debian".parse().unwrap());
+    assert!(super::transport_context(&headers, Some("work".into()), Some("app:linux:debian".into())).is_ok());
+    assert!(super::transport_context(&headers, Some("other".into()), None).is_err());
+    let distinct = super::transport_context(&headers, None, Some("app:linux:other".into())).unwrap();
+    assert_eq!(distinct.runtime_id.as_deref(), Some("app:linux:other"));
+    assert_eq!(distinct.instance_id.as_deref(), Some("app:linux:debian"));
+    assert_eq!(super::transport_context(&headers, None, None).unwrap().profile, "work");
+}
+
+#[test]
+fn server_owner_projection_is_carried_in_same_revision_and_not_guessed() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Codex, "owned").unwrap();
+    let event = store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"codexOwner":{"runtimeId":"app:linux:debian"},"title":"x"}) });
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.revision, event.revision);
+    assert_eq!(event.canonical_meta.as_ref(), Some(&snapshot.canonical_meta));
+    assert_eq!(snapshot.canonical_meta.runtime_id.as_deref(), Some("app:linux:debian"));
+    let event = store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"codexOwner":null}) });
+    assert_eq!(event.canonical_meta.as_ref().unwrap().runtime_id, None);
+    assert_eq!(store.snapshot(&key).unwrap().canonical_meta.runtime_id, None);
+    assert!(super::store::canonical_runtime_id(ProviderId::Paseo, &json!({"paseoOwner":{"runtimeId":"manual"}})).is_none());
+    assert!(super::store::canonical_runtime_id(ProviderId::Dsh, &json!({"runtimeId":"not-owner"})).is_none());
+}
+
+#[tokio::test]
+async fn shell_independent_wire_contract_all_seven_providers() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{client_async, tungstenite::{client::IntoClientRequest, Message}};
+    use std::time::Duration;
+    let providers=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh,ProviderId::Paseo];
+    let mut builder=SessionRuntime::builder(); let store=builder.store();
+    for provider in providers {builder=builder.register_driver(Arc::new(MockDriver{provider,store:store.clone()}));}
+    let runtime=builder.build(); let file=tempfile::NamedTempFile::new().unwrap(); std::fs::write(file.path(),"123456789abc").unwrap();
+    let auth=crate::auth::Auth::from_file(file.path()).unwrap();
+    let app:axum::Router=runtime.routes(); let app=app.layer(axum::middleware::from_fn_with_state(auth,crate::auth::require_auth));
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let addr=listener.local_addr().unwrap();
+    let server=tokio::spawn(async move {axum::serve(listener,app).await.unwrap();});
+    let http=reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    let url=format!("http://{addr}"); let token="x-ag123456789abc_9qx";
+    assert_eq!(http.get(format!("{url}/api/v2/providers")).send().await.unwrap().status().as_u16(),401);
+    let get=|path:&str|http.get(format!("{url}{path}")).header(token,"1");
+    let post=|scope:&str,body:Value|http.post(format!("{url}/api/v2/sessions/command?{scope}")).header(token,"1").json(&body);
+    let capabilities:Value=get("/api/v2/providers").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert!(capabilities.to_string().contains("paseo"));
+    for provider in providers {let wire=provider.as_str(); for profile in ["work","personal"] {
+        let scope=format!("profile={profile}&runtimeId=rt-{profile}");
+        let body=json!({"command":"create","provider":wire,"params":{"id":"same-id"}});
+        let created:Value=post(&scope,body).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(created["snapshot"]["key"]["profile"],profile);assert_eq!(created["snapshot"]["canonicalMeta"]["runtimeId"],format!("rt-{profile}"));
+    }}
+    let target=format!("ws://{addr}/api/v2/sessions/ws?profile=work&provider=codex&conversationId=same-id");
+    let mut req=target.into_client_request().unwrap();req.headers_mut().insert(token, "1".parse().unwrap());
+    let tcp=tokio::net::TcpStream::connect(addr).await.unwrap(); let (mut ws,_)=client_async(req,tcp).await.unwrap();
+    for (index,provider) in providers.into_iter().enumerate(){let wire=provider.as_str();
+        if index>0 {ws.send(Message::Text(json!({"type":"switch","profile":"work","provider":wire,"conversationId":"same-id"}).to_string().into())).await.unwrap();}
+        let initial=tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap(); let initial:Value=serde_json::from_str(initial.to_text().unwrap()).unwrap(); assert_eq!(initial["type"],"snapshot");assert_eq!(initial["snapshot"]["key"]["provider"],wire);
+        let path=format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&conversationId=same-id&cwd=%2Fwork");
+        let catalog:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap(); assert_eq!(catalog["source"],"native");assert_eq!(catalog["catalog"]["configOptions"][0]["choices"][1]["value"],"high");
+        let scope="profile=work&runtimeId=rt-work";
+        let keyed=|cmd:&str,extra:Value|{let mut body=json!({"command":cmd,"provider":wire,"conversationId":"same-id"});body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());body};
+        let cfg=keyed("setConfig",json!({"patch":{"configId":"effort","value":"high"}}));post(scope,cfg).send().await.unwrap().error_for_status().unwrap();
+        let updated:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(updated["catalog"]["configOptions"][0]["value"],"high");
+        post(scope,keyed("resume",json!({}))).send().await.unwrap().error_for_status().unwrap();
+        let send=keyed("send",json!({"input":wire,"clientTxnId":"same-txn"}));post(scope,send.clone()).send().await.unwrap().error_for_status().unwrap();
+        let retry:Value=post(scope,send.clone()).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(retry["deduplicated"],true);
+        let wrong=post("profile=work&runtimeId=rt-personal",send).send().await.unwrap();assert_eq!(wrong.status().as_u16(),409);
+        let work=SessionKey::validated("work",provider,"same-id").unwrap();
+        store.apply_delta(&work,SessionDelta::ApprovalAdded{approval:ApprovalItem{request_id:"approve-1".into(),kind:"fixture".into(),title:"test".into(),preview:None,options:vec![],payload:Value::Null}});
+        post(scope,keyed("approve",json!({"requestId":"approve-1","result":{"allow":true}}))).send().await.unwrap().error_for_status().unwrap();
+        post(scope,keyed("cancel",json!({}))).send().await.unwrap().error_for_status().unwrap();
+        let mut seen=std::collections::HashSet::new();let mut saw_text=false;
+        tokio::time::timeout(Duration::from_secs(5),async {loop{let msg=ws.next().await.unwrap().unwrap();let frame:Value=serde_json::from_str(msg.to_text().unwrap()).unwrap();assert_eq!(frame["type"],"delta");assert_eq!(frame["event"]["key"]["provider"],wire);assert_eq!(frame["event"]["key"]["profile"],"work"); let delta=&frame["event"]["delta"];if delta["kind"]=="messageAppend"{saw_text=delta["delta"]==format!("echo:{wire}");}let kind=delta["kind"].as_str().unwrap().to_owned();seen.insert(kind.clone());if kind=="runStateChanged"{break;}}}).await.unwrap();
+        assert!(saw_text);assert!(seen.contains("configUpdated"));assert!(seen.contains("approvalAdded"));assert!(seen.contains("approvalResolved"));
+        let snapshot:Value=get(&format!("/api/v2/sessions/snapshot?profile=work&provider={wire}&conversationId=same-id")).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(snapshot["snapshot"]["messages"][0]["text"],format!("echo:{wire}"));
+        let other:Value=get(&format!("/api/v2/sessions/snapshot?profile=personal&provider={wire}&conversationId=same-id")).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(other["snapshot"]["messages"].as_array().unwrap().len(),0);
+        for id in ["rt-work","rt-personal"] {let p=format!("{url}/api/v2/auth/status?profile=work&runtimeId={id}");let result:Value=http.post(&p).header(token,"1").json(&json!({"provider":wire,"probeOnly":true})).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(result["status"]["runtimeId"],id);}
+        for id in ["rt-work","rt-personal"] {let account:Value=get(&format!("/api/v2/auth/status?profile=work&provider={wire}&runtimeId={id}")).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(account["status"]["accountLabel"],id);}
+    }
+    let _=ws.close(None).await;server.abort();
 }

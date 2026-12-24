@@ -228,7 +228,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     var deleting by remember { mutableStateOf<AcpProvider?>(null) }
     val initialCatalog = remember { backend.cachedCatalog().orEmpty() }
     var discovered by remember(currentRuntime.id) {
-        mutableStateOf(backend.cachedDiscovered(currentRuntime.id).orEmpty())
+        mutableStateOf(emptyList<AcpProvider>())
     }
     var catalog by remember { mutableStateOf(initialCatalog) }
     var registryLoaded by remember { mutableStateOf(initialCatalog.isNotEmpty()) }
@@ -545,7 +545,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             provider = provider,
             onConfirm = {
                 AcpAgentInstaller.uninstall(context, provider)
-                backend.syncRegistryDelete(provider.id)
                 deleting = null
             },
             onDismiss = { deleting = null },
@@ -557,10 +556,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             custom = custom,
             expandAdvanced = editingExpandAdvanced,
             onSave = { updated ->
-                preferences.save(updated)
-                backend.syncRegistryUpsert(updated)
-                editing = null
-                editingExpandAdvanced = false
+                backend.saveRegistryProvider(updated) {
+                    if (editing?.id == updated.id) { editing = null; editingExpandAdvanced = false }
+                }
             },
             onDismiss = {
                 editing = null

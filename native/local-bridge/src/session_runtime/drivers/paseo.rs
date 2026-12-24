@@ -20,7 +20,7 @@ use crate::{
         },
     },
 };
-use connection::{Connection, REQUEST_TIMEOUT};
+use connection::{Connection, PaseoOwner, REQUEST_TIMEOUT};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -32,10 +32,15 @@ use workspace::workspace_target;
 
 type Connections = HashMap<(String, String, Option<SessionKey>), Arc<Connection>>;
 
+fn saved_owner(store: &SessionStore, key: &SessionKey) -> Option<PaseoOwner> {
+    store.inspect_snapshot(key, |snap| serde_json::from_value(snap.native_ext["paseoOwner"].clone()).ok()).flatten()
+}
+
 pub struct PaseoDriver {
     manager: PaseoConnectionManager,
     store: SessionStore,
     connections: Arc<Mutex<Connections>>,
+    owner_commit: std::sync::Mutex<()>,
 }
 
 impl PaseoDriver {
@@ -56,7 +61,18 @@ impl PaseoDriver {
             manager,
             store,
             connections,
+            owner_commit: std::sync::Mutex::new(()),
         }
+    }
+
+    fn record_owner(&self, key: &SessionKey, owner: &PaseoOwner) -> Result<(), DriverError> {
+        let _guard = self.owner_commit.lock().unwrap();
+        if let Some(previous) = saved_owner(&self.store, key) {
+            if !previous.same_origin(owner) { return Err(DriverError::conflict("Paseo session belongs to another daemon")); }
+            if &previous == owner { return Ok(()); }
+        }
+        self.store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({"paseoOwner": owner}) });
+        Ok(())
     }
 
     async fn connection(
@@ -64,11 +80,22 @@ impl PaseoDriver {
         ctx: &DriverContext,
         key: Option<&SessionKey>,
     ) -> Result<Arc<Connection>, DriverError> {
-        let endpoint = self
-            .manager
-            .resolve_endpoint(ctx.instance_id.as_deref())
-            .await
+        let owner = key.map(|key| {
+            if key.profile != ctx.profile || key.provider != ProviderId::Paseo {
+                return Err(DriverError::conflict("Paseo session belongs to another profile"));
+            }
+            saved_owner(&self.store, key).ok_or_else(|| DriverError::unavailable("Refresh the Paseo agent directory before opening this session"))
+        }).transpose()?;
+        let runtime_id = owner.as_ref().map(|o| o.runtime_id.as_str());
+        if runtime_id.zip(ctx.runtime_selection()).is_some_and(|(owner, requested)| owner != requested) {
+            return Err(DriverError::conflict("Paseo session belongs to another runtime"));
+        }
+        let runtime_id = runtime_id.or(ctx.runtime_selection());
+        let endpoint = self.manager.resolve_endpoint(runtime_id).await
             .map_err(|err| DriverError::unavailable(err.to_string()))?;
+        if runtime_id.is_some_and(|id| id != endpoint.runtime_id) {
+            return Err(DriverError::conflict("Paseo runtime changed"));
+        }
         let slot = (
             ctx.profile.clone(),
             endpoint.runtime_id.clone(),
@@ -78,7 +105,7 @@ impl PaseoDriver {
         connections.retain(|_, conn| conn.live());
         if let Some(conn) = connections
             .get(&slot)
-            .filter(|conn| conn.execution_id == endpoint.execution_id)
+            .filter(|conn| conn.execution_id == endpoint.execution_id && owner.as_ref().is_none_or(|owner| owner.same_origin(&conn.owner)))
         {
             return Ok(conn.clone());
         }
@@ -195,6 +222,19 @@ impl ProviderDriver for PaseoDriver {
         }
     }
 
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move {
+       use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};let cfg=self.manager.config_view().await;let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Paseo);out.runtime_id=ctx.runtime_id.clone();out.auth_mode=serde_json::to_value(cfg.auth_mode).ok().and_then(|v|v.as_str().map(str::to_owned)); if !cfg.enabled{out.native_ext=json!({"enabled":false});return Ok(out)} let conn=self.connection(ctx,None).await?;out.phase=AuthPhase::SignedIn;out.native_ext=json!({"daemonAuthenticated":true,"serverId":conn.server_info.server_id,"enabled":true});Ok(out)
+    })}
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {Box::pin(async move {
+use crate::session_runtime::types::{ProviderControlCatalog,ConfigOption}; let conn=self.connection(ctx,key).await?;let snap=key.and_then(|k|self.store.snapshot(k));let ext=snap.as_ref().map(|s|&s.native_ext).unwrap_or(&Value::Null);let providers=crate::services::paseo_connection::fetch_providers(&conn,if key.is_none(){_cwd}else{ext["cwd"].as_str()},false).await.map_err(DriverError::unavailable)?;
+let provider=ext["provider"].as_str().or_else(||ext["paseoProvider"].as_str());let model=ext["modelId"].as_str().or_else(||ext["model"].as_str());let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices};
+let mut provider_choices=Vec::new();let mut model_choices=Vec::new();let mut mode_choices=Vec::new();let mut thoughts=Vec::new();
+let choices=|v:&Value|->Vec<Value>{v.as_array().into_iter().flatten().filter_map(|row|{let id=row["id"].as_str()?;Some(json!({"id":id,"value":id,"label":row["label"].as_str().unwrap_or(id),"description":row["description"]}))}).collect()};
+for p in &providers {let Some(pid)=p["provider"].as_str().or_else(||p["id"].as_str())else{continue};let ready=p["enabled"]!=false&&(p["status"]=="ready"||p["available"]==true);let pmodes=choices(&p["modes"]);let mut pmodels=Vec::new();if ready{for m in p["models"].as_array().into_iter().flatten(){let Some(id)=m["id"].as_str()else{continue};if m["isSelectable"]==false{continue}let thinking=choices(&m["thinkingOptions"]);if provider==Some(pid)&&model==Some(id){thoughts=thinking.clone()}pmodels.push(json!({"id":id,"value":id,"label":m["label"].as_str().unwrap_or(id),"description":m["description"],"thinkingOptions":thinking,"defaultThinkingOptionId":m["defaultThinkingOptionId"]}));}}
+provider_choices.push(json!({"id":pid,"value":pid,"label":pid,"available":ready,"status":p["status"],"models":pmodels,"modes":pmodes,"defaultModeId":p["defaultModeId"]}));if provider==Some(pid){model_choices=pmodels;mode_choices=pmodes;} }
+let mut opts=Vec::new(); if key.is_none(){opts.push(option("provider","provider","Provider",Value::Null,provider_choices.clone()));} else {opts.push(option("model","model","Model",json!(model),model_choices)); if !mode_choices.is_empty(){opts.push(option("modeId","mode","Mode",ext["modeId"].clone(),mode_choices));} if !thoughts.is_empty(){opts.push(option("thinkingOptionId","thought_level","Thinking",ext["thinkingOptionId"].clone(),thoughts));}}
+Ok(ProviderControlCatalog{provider:ProviderId::Paseo,config_options:opts,native_ext:json!({"providers":provider_choices,"selectedProvider":provider})}) })}
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -226,6 +266,13 @@ impl ProviderDriver for PaseoDriver {
                     else {
                         continue;
                     };
+                    if self.record_owner(&key, &conn.owner).is_err() { continue; }
+                    if self.store.inspect_snapshot(&key,|snap|snap.native_ext["provider"].is_null() && snap.native_ext["paseoProvider"].is_null()).unwrap_or(true) {
+                        self.store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:agent.clone()});
+                        self.store.apply_delta(&key,SessionDelta::ConfigUpdated{config_options:paseo_selected_values(agent,Vec::new())});
+                    }
+                    let mut native_ext = agent.clone();
+                    native_ext["paseoOwner"] = json!(&conn.owner);
                     sessions.push(SessionSummary {
                         key,
                         title: agent["title"]
@@ -239,7 +286,7 @@ impl ProviderDriver for PaseoDriver {
                             .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
                             .map_or(0, |at| at.timestamp_millis()),
                         phase: native_phase(agent["status"].as_str()),
-                        native_ext: agent.clone(),
+                        native_ext,
                         pending_approval_count: 0,
                         canonical_meta: Default::default(),
                     });
@@ -336,8 +383,11 @@ impl ProviderDriver for PaseoDriver {
                 .ok_or_else(|| DriverError::internal("Paseo did not return a created agent ID"))?;
             let key = SessionKey::validated(&ctx.profile, ProviderId::Paseo, id.to_owned())
                 .map_err(DriverError::bad_request)?;
+            self.record_owner(&key, &conn.owner)?;
             let mut snapshot = SessionSnapshot::empty(key.clone());
+            snapshot.config_options=paseo_selected_values(agent,Vec::new());
             snapshot.native_ext = agent.clone();
+            snapshot.native_ext["paseoOwner"] = json!(&conn.owner);
             snapshot.run_state.phase = native_phase(agent["status"].as_str());
             let snapshot = self.store.replace_snapshot(snapshot);
             // The create receipt remains authoritative even if timeline hydration fails.
@@ -468,6 +518,7 @@ impl ProviderDriver for PaseoDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let patch=if let Some(id)=patch["configId"].as_str(){if !matches!(id,"model"|"modeId"|"thinkingOptionId"){return Err(DriverError::bad_request("Unknown Paseo config option"))}let snap=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Paseo session is not loaded"))?;let provider=snap.native_ext["provider"].as_str().or_else(||snap.native_ext["paseoProvider"].as_str()).ok_or_else(||DriverError::conflict("Paseo provider is not confirmed"))?;if patch["expectedProvider"].as_str().is_some_and(|p|p!=provider){return Err(DriverError::conflict("Paseo provider changed"))} let mut p=serde_json::Map::new();p.insert("expectedProvider".into(),json!(provider));p.insert(id.into(),patch.get("value").ok_or_else(||DriverError::bad_request("Missing Paseo config option value"))?.clone());Value::Object(p)}else{patch};
             let provider = patch["expectedProvider"]
                 .as_str()
                 .or_else(|| patch["provider"].as_str())
@@ -571,6 +622,14 @@ impl ProviderDriver for PaseoDriver {
     }
 }
 
+/// Preserve exact native selection observations; omitted fields leave prior values untouched.
+fn paseo_selected_values(agent:&Value, mut prior:Vec<crate::session_runtime::types::ConfigOption>)->Vec<crate::session_runtime::types::ConfigOption>{
+ use crate::session_runtime::types::ConfigOption;
+ for (id,key,category,label) in [("model","modelId","model","Model"),("modeId","modeId","mode","Mode"),("thinkingOptionId","thinkingOptionId","thought_level","Thinking")] {
+ let value=agent.get(key).or_else(||if id=="model"{agent.get("model")}else{None});if let Some(value)=value {if let Some(option)=prior.iter_mut().find(|o|o.id==id){option.value=value.clone()}else{prior.push(ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value:value.clone(),choices:vec![]})}}
+ } prior
+}
+
 fn native_phase(status: Option<&str>) -> RunPhase {
     match status {
         Some("initializing") => RunPhase::Starting,
@@ -623,7 +682,10 @@ fn project_daemon_message(store: &SessionStore, key: &SessionKey, msg: &Value) {
             .filter(|v| v.is_object())
             .cloned()
             .unwrap_or_else(|| payload.clone());
+        let prior=store.inspect_snapshot(key,|snap|snap.config_options.clone()).unwrap_or_default();
+        let options=paseo_selected_values(&patch,prior.clone());
         store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
+        if serde_json::to_value(&options).ok()!=serde_json::to_value(&prior).ok(){store.apply_delta(key,SessionDelta::ConfigUpdated{config_options:options});}
         return;
     }
     if payload["agentId"] != key.conversation_id {

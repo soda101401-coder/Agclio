@@ -79,6 +79,7 @@ pub(crate) async fn publish_codex_resume(
     store: &SessionStore,
     requests: &crate::codex_stdio::requests::NativeRequests,
     mut snapshot: SessionSnapshot,
+    expected: Option<u64>,
 ) -> Option<SessionSnapshot> {
     let thread = snapshot.key.conversation_id.clone();
     requests.with_open(&thread, |running, open| {
@@ -91,7 +92,7 @@ pub(crate) async fn publish_codex_resume(
         if !snapshot.pending_approvals.is_empty() {
             snapshot.run_state.phase = RunPhase::WaitingApproval;
         }
-        Some(store.replace_snapshot(snapshot))
+        store.replace_snapshot_at_revision(snapshot, expected)
     }).await.flatten()
 }
 
@@ -508,7 +509,7 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             choices: Vec::new(),
         });
     }
-    if let Some(tier) = obj.get("serviceTier").filter(|v| !v.is_null()) {
+    if let Some(tier) = obj.get("serviceTier") {
         out.push(ConfigOption {
             id: "serviceTier".to_owned(),
             category: "speed".to_owned(),
@@ -567,6 +568,9 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
 }
 
 pub(crate) fn merge_config_options(store: &SessionStore, key: &SessionKey, updates: Vec<ConfigOption>) {
+    merge_config_options_fenced(store, key, updates, None);
+}
+pub(crate) fn merge_config_options_fenced(store: &SessionStore, key: &SessionKey, updates: Vec<ConfigOption>, owner: Option<(&str,u64)>) {
     if updates.is_empty() {
         return;
     }
@@ -581,12 +585,7 @@ pub(crate) fn merge_config_options(store: &SessionStore, key: &SessionKey, updat
             merged.push(opt);
         }
     }
-    store.apply_delta(
-        key,
-        SessionDelta::ConfigUpdated {
-            config_options: merged,
-        },
-    );
+    let _ = store.apply_delta_if(key, SessionDelta::ConfigUpdated { config_options: merged }, |s| owner.is_none_or(|(runtime,generation)| s.is_some_and(|s| s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime) && s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation))));
 }
 
 fn codex_decision_option(decision: &str) -> Option<ApprovalOption> {

@@ -31,7 +31,7 @@ class RustSessionHub(
     private val scope: CoroutineScope,
     private val prepareChatHost: suspend () -> Unit = {},
     private val prepareAgySession: (suspend (String?) -> String?)? = null,
-    private val preparePaseoSession: (suspend () -> String?)? = null,
+    private val preparePaseoSession: (suspend (String?) -> String?)? = null,
     private val prepareDshSession: (suspend (String?) -> String?)? = null,
     private val dshRuntimeId: () -> String? = { null },
     private val dshRemoteIdentity: () -> Pair<String, String?>? = { null },
@@ -109,12 +109,10 @@ class RustSessionHub(
                 dshDraftOptions = dshDraftOptions.takeIf { provider == ProviderId.DSH },
                 prepareOpenCodeSession = prepareOpenCodeSession.takeIf { provider == ProviderId.OPENCODE },
                 openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
-                prepareClaudeSession = if (provider == ProviderId.CLAUDE) { key, params, existing ->
+                prepareClaudeSession = if (provider == ProviderId.CLAUDE) { key, params, existing, runtimeId ->
                     if (!AuthPreferences.isRemoteEndpoint()) {
                         val launch = JSONObject(params.toString())
-                        launch.optString("permissionMode").takeIf(String::isNotBlank)
-                            ?.let { launch.put("permission_mode", it) }
-                        RustClaudeRuntime.prepareSend(key.conversationId, launch, existing, expectedProfile = key.profile)
+                        RustClaudeRuntime.prepareSend(key.conversationId, launch, existing, expectedProfile = key.profile, expectedRuntimeId = runtimeId)
                     }
                 } else null,
                 acpLaunch = acpLaunch.takeIf { provider == ProviderId.ACP },

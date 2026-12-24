@@ -20,8 +20,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
-import ai.antigem.data.session.AcpProviderConfigDto
-import ai.antigem.data.session.AcpProviderSource
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.AuthLogoutRequest
@@ -91,13 +89,10 @@ class AcpSessionFacade private constructor(
     val draftModels = AcpDraftModels()
 
     private var catalogCache: List<AcpCatalogEntry>? = null
-    private val discoveredCache = mutableMapOf<String, List<AcpProvider>>()
 
     // ---- Registry & discovery (delegated to Rust /api/v2/acp) ----
 
     fun cachedCatalog(): List<AcpCatalogEntry>? = catalogCache ?: AcpRegistry.loadCachedCatalog(app)
-    fun cachedDiscovered(runtimeId: String = RuntimeEnvironments.current(app).id): List<AcpProvider>? =
-        discoveredCache[runtimeId]
 
     suspend fun fetchCatalog(forceRefresh: Boolean = false): AcpCatalogResult {
         if (!forceRefresh) {
@@ -128,55 +123,21 @@ class AcpSessionFacade private constructor(
 
     suspend fun scanLocalProviders(
         @Suppress("UNUSED_PARAMETER") entries: List<AcpCatalogEntry> = emptyList(),
-    ): List<AcpProvider> {
-        val runtimeId = RuntimeEnvironments.current(app).id
-        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) return emptyList()
-        val result = v2Services.discoverAcpProviders(runtimeId = runtimeId).getOrNull() ?: return emptyList()
-        val providers = result.providers.map { dto ->
-            AcpProvider(
-                id = dto.id,
-                name = dto.name,
-                command = dto.command,
-                directory = dto.directory,
-                environment = dto.environment,
-                enabled = dto.enabled,
-                registryId = dto.registryId,
-                usesAgyAccount = dto.usesAgyAccount,
-                iconUrl = dto.iconUrl,
-                version = dto.version,
-                managedInstallDir = dto.managedInstallDir,
-                detectedRuntimeId = dto.detectedRuntimeId ?: runtimeId,
-            )
+    ): List<AcpProvider> = AcpPreferences.get(app).refreshRegistry(discover = true)
+
+    fun saveRegistryProvider(provider: AcpProvider, onSaved: () -> Unit = {}) {
+        val preferences = AcpPreferences.get(app)
+        val selection = preferences.captureRegistrySelection()
+        scope.launch {
+            try {
+                preferences.save(provider, selection)
+                withContext(Dispatchers.Main) { onSaved() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ai.antigem.ui.components.AppToastHelper.showToast(failure.message ?: "ACP 注册表更新失败", ai.antigem.ui.components.ChatToastType.ERROR)
+            }
         }
-        discoveredCache[runtimeId] = providers
-        return providers
-    }
-
-    fun syncRegistryUpsert(provider: AcpProvider) {
-        if (provider.name.isBlank() || provider.command.firstOrNull().isNullOrBlank()) return
-        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) return
-        val dto = AcpProviderConfigDto(
-            id = provider.id,
-            name = provider.name,
-            command = provider.command,
-            directory = provider.directory,
-            environment = provider.environment,
-            enabled = provider.enabled,
-            registryId = provider.registryId,
-            usesAgyAccount = provider.usesAgyAccount,
-            iconUrl = provider.iconUrl,
-            version = provider.version,
-            managedInstallDir = provider.managedInstallDir,
-            detectedRuntimeId = provider.detectedRuntimeId,
-            source = if (!provider.managedInstallDir.isNullOrBlank()) AcpProviderSource.MANAGED else AcpProviderSource.MANUAL,
-        )
-        scope.launch { runCatching { v2Services.upsertAcpProvider(dto) } }
-    }
-
-    fun syncRegistryDelete(id: String) {
-        if (id.isBlank()) return
-        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) return
-        scope.launch { runCatching { v2Services.deleteAcpProvider(id) } }
     }
 
     suspend fun prepareNativeLaunch(

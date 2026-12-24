@@ -58,6 +58,15 @@ impl AcpDriver {
         }
     }
 
+    fn configured_mcp_servers(&self, params: &Value, provider: Option<&str>, runtime_id: Option<&str>) -> Result<Vec<Value>, DriverError> {
+        if let Some(explicit) = params.get("mcpServers") {
+            return explicit.as_array().cloned().ok_or_else(|| DriverError::bad_request("ACP mcpServers must be an array"));
+        }
+        let (Some(home), Some(provider), Some(runtime_id)) = (self.home_dir.as_ref(), provider, runtime_id) else { return Ok(Vec::new()) };
+        let registry = crate::services::acp_discovery::AcpDiscoveryService::new(home.clone()).load_registry().map_err(Self::map_io_err)?;
+        Ok(registry.providers.into_iter().find(|config| config.id == provider && config.enabled && config.detected_runtime_id.as_deref().is_none_or(|id| id == runtime_id)).map(|config| config.mcp_servers).unwrap_or_default())
+    }
+
     fn parse_initial_config(params: &Value) -> Result<Vec<AcpInitialConfigValue>, DriverError> {
         let Some(items) = params["configOptions"].as_array() else {
             return Ok(Vec::new());
@@ -417,6 +426,11 @@ impl ProviderDriver for AcpDriver {
     fn hydrate_offline_snapshot(&self, snapshot: &mut SessionSnapshot) {
         self.hydrate_panel_from_cache(snapshot);
     }
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{self.require_host()?.probe_provider_auth(&ctx.profile,ctx.runtime_id.as_deref(),ctx.instance_id.as_deref()).await.map_err(Self::map_io_err)})}
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move {use crate::session_runtime::types::ProviderControlCatalog; let key=key.ok_or_else(||DriverError::bad_request("ACP controls require a negotiated session"))?;let snap=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("ACP session is not loaded"))?;if key.profile!=ctx.profile||key.provider!=ProviderId::Acp||ctx.runtime_id.as_deref().is_some_and(|id|snap.native_ext["runtimeId"].as_str()!=Some(id)){return Err(DriverError::conflict("ACP session owner changed"))}Ok(ProviderControlCatalog{provider:ProviderId::Acp,config_options:snap.config_options,native_ext:Value::Null})})
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -512,12 +526,20 @@ impl ProviderDriver for AcpDriver {
         Box::pin(async move {
             let host = self.require_host()?;
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or("/");
-            let mcp_servers = params["mcpServers"].as_array().cloned().unwrap_or_default();
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
             let initial_config = Self::parse_initial_config(&params)?;
-            let process = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());
             let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty());
-            let runtime_id = params["runtimeId"].as_str().filter(|id| !id.is_empty());
+            let param_runtime = params["runtimeId"].as_str().filter(|id| !id.is_empty());
+            if param_runtime.zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a != b) {
+                return Err(DriverError::conflict("ACP runtime changed"));
+            }
+            let runtime_id = param_runtime.or(ctx.runtime_id.as_deref());
+            let resolved = match (provider_id, runtime_id, explicit) {
+                (Some(provider), Some(runtime), None) => Some(host.native_ready_execution(&ctx.profile, runtime, provider, cwd).map_err(Self::map_io_err)?),
+                _ => None,
+            };
+            let process = explicit.or(resolved.as_deref());
             if let Some(provider_id) = provider_id {
                 let runtime_id = runtime_id.ok_or_else(|| DriverError::bad_request("ACP create requires its runtimeId"))?;
                 let process = process.ok_or_else(|| DriverError::unavailable("ACP provider has not been initialized"))?;
@@ -526,6 +548,7 @@ impl ProviderDriver for AcpDriver {
             } else if process.is_none() {
                 return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
             }
+            let mcp_servers = self.configured_mcp_servers(&params, provider_id, runtime_id)?;
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
             let (exec_id, result) = host
@@ -566,8 +589,19 @@ impl ProviderDriver for AcpDriver {
             let ensure = params["ensureConnected"] == true;
             let saved = self.store.snapshot(key);
             let ext = saved.as_ref().map(|snap| &snap.native_ext);
-            let requested_exec = params["executionId"].as_str();
+            let expected_exec = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            let saved_runtime = ext.and_then(|e| e["runtimeId"].as_str());
+            let saved_provider = ext.and_then(|e| e["acpProvider"].as_str());
+            let saved_cwd = ext.and_then(|e| e["cwd"].as_str());
+            if saved_runtime.zip(params["runtimeId"].as_str().or(ctx.runtime_id.as_deref())).is_some_and(|(owner, requested)| owner != requested)
+                || saved_cwd.zip(params["cwd"].as_str()).is_some_and(|(owner, requested)| owner != requested) {
+                return Err(DriverError::conflict("ACP session owner changed"));
+            }
             let live = self.host.as_ref().is_some_and(|host| host.has_live_session(&ctx.profile, &key.conversation_id));
+            let resolved_exec = if !live && expected_exec.is_none() {
+                self.host.as_ref().and_then(|host| host.native_ready_execution(&ctx.profile, saved_runtime?, saved_provider?, saved_cwd?).ok())
+            } else { None };
+            let requested_exec = expected_exec.or(resolved_exec.as_deref());
             if ensure && live && requested_exec.is_none() {
                 return Ok(self.store.snapshot_or_empty(key));
             }
@@ -580,7 +614,7 @@ impl ProviderDriver for AcpDriver {
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty())
                 .or_else(|| ext.and_then(|e| e["cwd"].as_str()).filter(|s| !s.is_empty()))
                 .unwrap_or("/");
-            if ensure {
+            if ensure || saved_runtime.is_some() {
                 if let Some(execution) = requested_exec {
                     let provider_id = ext.and_then(|e| e["acpProvider"].as_str())
                         .ok_or_else(|| DriverError::unavailable("ACP session has no saved provider"))?;
@@ -593,12 +627,12 @@ impl ProviderDriver for AcpDriver {
                         .map_err(Self::map_io_err)?;
                 }
             }
-            let mcp_servers = params["mcpServers"].as_array().cloned().unwrap_or_default();
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
             let initial_config = Self::parse_initial_config(&params)?;
+            let mcp_servers = self.configured_mcp_servers(&params, ext.and_then(|e| e["acpProvider"].as_str()), ext.and_then(|e| e["runtimeId"].as_str()))?;
             let mut resumed_live = false;
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
-                let exec_hint = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+                let exec_hint = requested_exec;
                 let load_frame = encode_session_setup(
                     1, "session/load", cwd, mcp_servers.clone(), Some(&key.conversation_id), metadata.clone(), &initial_config,
                 ).map_err(|e| DriverError::bad_request(e.to_string()))?;
@@ -925,8 +959,11 @@ impl ProviderDriver for AcpDriver {
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
             let host = self.require_host()?;
-            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or("/");
-            let mcp_servers = params["mcpServers"].as_array().cloned().unwrap_or_default();
+            let ext = self.store.snapshot(key).map(|s| s.native_ext);
+            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).or_else(|| ext.as_ref().and_then(|e|e["cwd"].as_str()).filter(|s| !s.is_empty())).unwrap_or("/");
+            let provider_id=ext.as_ref().and_then(|e|e["acpProvider"].as_str());
+            let runtime_id=ext.as_ref().and_then(|e|e["runtimeId"].as_str());
+            let mcp_servers = self.configured_mcp_servers(&params, provider_id, runtime_id)?;
             let metadata = match params["agyForkStep"].as_str().filter(|s| !s.is_empty()) {
                 Some(step) => Some(agy_fork_metadata(step).map_err(|e| DriverError::bad_request(e.to_string()))?),
                 None => params.get("_meta").cloned(),
@@ -947,11 +984,12 @@ impl ProviderDriver for AcpDriver {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| DriverError::internal("ACP session/fork returned no sessionId"))?;
-            host.register_session_route(&ctx.profile, new_id, &exec_id);
             let new_key = SessionKey::validated(&ctx.profile, ProviderId::Acp, new_id)
                 .map_err(DriverError::bad_request)?;
+            if new_key == *key { return Err(DriverError::conflict("ACP fork reused the parent session")); }
+            host.register_session_route(&ctx.profile, new_id, &exec_id);
             self.store.replace_snapshot(SessionSnapshot::empty(new_key.clone()));
-            self.store.apply_delta(&new_key, SessionDelta::NativeExtPatched { patch: json!({ "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) });
+            self.store.apply_delta(&new_key, SessionDelta::NativeExtPatched { patch: json!({ "cwd":cwd, "executionId":exec_id, "acpProvider":provider_id, "runtimeId":runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) });
             self.apply_session_setup_response(&new_key, &res);
             Ok(self.store.snapshot_or_empty(&new_key))
         })

@@ -190,11 +190,22 @@ object RustBridgeControlStore {
         }
     }
 
-    suspend fun updateAuthStatus(request: AuthStatusUpdateRequest): Result<ProviderAuthStatus> {
+    suspend fun readScopedAuthStatus(provider: ProviderId, runtimeId: String): Result<ProviderAuthStatus> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return client.updateAuthStatus(request).onSuccess { status ->
-            updateSingleAuth(status)
+        val scope = RustPublicServices.sharedBridgeScope()
+        return client.getAuthStatus(provider, runtimeId = runtimeId).mapCatching { status ->
+            check(scope == RustPublicServices.sharedBridgeScope() && status.runtimeId == runtimeId && status.provider == provider) { "Auth scope changed" }
+            status
+        }
+    }
+    suspend fun updateAuthStatus(request: AuthStatusUpdateRequest, runtimeId: String? = null): Result<ProviderAuthStatus> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val scope = RustPublicServices.sharedBridgeScope()
+        return client.updateAuthStatus(request, runtimeId = runtimeId).mapCatching { status ->
+            check(scope == RustPublicServices.sharedBridgeScope() && status.provider == request.provider && (runtimeId == null || status.runtimeId == runtimeId)) { "Auth scope changed" }
+            if (status.runtimeId == null) updateSingleAuth(status)
             _lastUpdatedAtMs.value = System.currentTimeMillis()
+            status
         }
     }
 
@@ -380,6 +391,7 @@ object RustBridgeControlStore {
     }
 
     private fun updateSingleAuth(status: ProviderAuthStatus) {
+        if (status.runtimeId != null) return
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         next.putAll(_authStatuses.value)
         next[status.provider] = status

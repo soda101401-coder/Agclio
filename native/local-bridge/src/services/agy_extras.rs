@@ -32,6 +32,7 @@ use tokio::process::Command;
 
 #[path = "agy_extras/account.rs"]
 mod account;
+pub(crate) use account::project_models as project_native_models;
 
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";

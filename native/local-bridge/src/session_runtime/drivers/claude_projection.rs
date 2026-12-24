@@ -15,7 +15,36 @@ use serde_json::{json, Map, Value};
 
 const PERMISSION_MODE_CHOICES: &[&str] = &["default", "acceptEdits", "plan", "auto", "dontAsk"];
 
+// Bound to the subscription's actual native instance, not another lookup.
+struct ClaudeEventStore<'a> {
+    store: &'a SessionStore,
+    owner: Option<(&'a str, u64)>,
+}
+impl ClaudeEventStore<'_> {
+    fn accepts(&self, snapshot: &crate::session_runtime::types::SessionSnapshot) -> bool {
+        self.owner.is_none_or(|(runtime, generation)| {
+            let owner = &snapshot.native_ext["claudeOwner"];
+            owner["runtimeId"].as_str() == Some(runtime) && owner["generation"].as_u64() == Some(generation)
+        })
+    }
+    fn snapshot(&self, key: &SessionKey) -> Option<crate::session_runtime::types::SessionSnapshot> {
+        self.store.snapshot(key).filter(|snapshot| self.accepts(snapshot))
+    }
+    fn inspect_snapshot<T>(&self, key: &SessionKey, f: impl FnOnce(&crate::session_runtime::types::SessionSnapshot) -> T) -> Option<T> {
+        self.store.inspect_snapshot(key, |snapshot| self.accepts(snapshot).then(|| f(snapshot))).flatten()
+    }
+    fn apply_delta(&self, key: &SessionKey, delta: SessionDelta) {
+        let _ = self.store.apply_delta_if(key, delta, |current| self.owner.is_none() || current.is_some_and(|snapshot| self.accepts(snapshot)));
+    }
+}
+
 pub fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    project_claude_stream_event_owned(store, key, ev, None);
+}
+
+pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &SessionKey, ev: &Value, owner: Option<(&str, u64)>) {
+    let scoped = ClaudeEventStore { store, owner };
+    let store = &scoped;
     match ev["type"].as_str() {
         Some("stream_event") => project_stream_event(store, key, ev),
         Some("assistant") => project_assistant_message(store, key, ev),
@@ -40,7 +69,7 @@ pub fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &
     }
 }
 
-fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_system_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     match ev["subtype"].as_str() {
         Some("init") => {
             let options = build_config_options(store, key, ev);
@@ -200,7 +229,7 @@ fn project_system_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     }
 }
 
-fn project_permission_denied(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_permission_denied(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let raw_msg = ev["message"]
         .as_str()
         .or_else(|| ev["decision_reason"].as_str())
@@ -280,7 +309,7 @@ fn project_permission_denied(store: &SessionStore, key: &SessionKey, ev: &Value)
     }
 }
 
-fn project_command_lifecycle(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_command_lifecycle(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let state = ev["state"].as_str().unwrap_or("unknown");
     let uuid = ev["command_uuid"]
         .as_str()
@@ -364,7 +393,7 @@ fn project_command_lifecycle(store: &SessionStore, key: &SessionKey, ev: &Value)
     }
 }
 
-fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_control_request(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let Some(request_id) = ev["request_id"].as_str().filter(|s| !s.is_empty()) else {
         return;
     };
@@ -422,7 +451,7 @@ fn project_control_request(store: &SessionStore, key: &SessionKey, ev: &Value) {
     );
 }
 
-fn project_control_response(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_control_response(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let resp = &ev["response"];
     if resp["subtype"].as_str() != Some("success") {
         return;
@@ -470,14 +499,18 @@ fn project_control_response(store: &SessionStore, key: &SessionKey, ev: &Value) 
 // Serialize this short read/project/publish step; the SessionStore is still the owner.
 static CLAUDE_QUOTA_PROJECTION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn project_rate_limit(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    publish_quota_groups(store, key, None, Some(ev), false);
+fn project_rate_limit(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
+    publish_scoped_quota_groups(store, key, None, Some(ev), false);
 }
 
 /// A cached account observation and the live windows are separate. Never
 /// recalculate scoped model shares from a live event that carries only totals.
-pub(crate) fn publish_quota_groups(
-    store: &SessionStore,
+pub(crate) fn publish_quota_groups(store: &SessionStore, key: &SessionKey, usage: Option<&Value>, live: Option<&Value>, prefer_account: bool) -> Vec<Value> {
+    publish_scoped_quota_groups(&ClaudeEventStore { store, owner: None }, key, usage, live, prefer_account)
+}
+
+fn publish_scoped_quota_groups(
+    store: &ClaudeEventStore<'_>,
     key: &SessionKey,
     usage: Option<&Value>,
     live: Option<&Value>,
@@ -519,7 +552,7 @@ pub(crate) fn publish_quota_groups(
     groups
 }
 
-fn project_result(store: &SessionStore, key: &SessionKey, ev: &Value) {
+fn project_result(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let is_error = ev["is_error"].as_bool().unwrap_or(false);
     if let Some(usage) = ev["usage"].as_object() {
         let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
@@ -847,7 +880,7 @@ fn attach_parent_meta(meta: &mut Value, parent_id: Option<&str>) {
     obj.insert("parentToolUseId".to_owned(), json!(pid));
 }
 
-fn attach_parent_to_message(store: &SessionStore, key: &SessionKey, msg_id: &str, parent_id: &str) {
+fn attach_parent_to_message(store: &ClaudeEventStore<'_>, key: &SessionKey, msg_id: &str, parent_id: &str) {
     let Some(snap) = store.snapshot(key) else {
         return;
     };

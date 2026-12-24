@@ -47,6 +47,7 @@ pub struct AcpProviderConfig {
     pub command: Vec<String>,
     #[serde(default)] pub directory: String,
     #[serde(default)] pub environment: BTreeMap<String, String>,
+    #[serde(default)] pub mcp_servers: Vec<serde_json::Value>,
     #[serde(default = "default_true")] pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub registry_id: Option<String>,
     #[serde(default)] pub uses_agy_account: bool,
@@ -64,7 +65,7 @@ impl AcpProviderConfig {
     ) -> Self {
         Self {
             id: deterministic_local_id(runtime_id, registry_id), name: name.to_owned(), command,
-            directory: String::new(), environment: BTreeMap::new(), enabled: true,
+            directory: String::new(), environment: BTreeMap::new(), mcp_servers: Vec::new(), enabled: true,
             registry_id: Some(registry_id.to_owned()), uses_agy_account, icon_url: None, version,
             managed_install_dir: None, detected_runtime_id: Some(runtime_id.to_owned()), source,
         }
@@ -76,12 +77,13 @@ impl AcpProviderConfig {
 pub struct AcpRegistryFile {
     #[serde(default = "default_schema_version")] pub schema_version: u32,
     #[serde(default)] pub updated_at_ms: i64,
+    #[serde(default)] pub legacy_android_imported: bool,
     #[serde(default)] pub providers: Vec<AcpProviderConfig>,
 }
 
 impl Default for AcpRegistryFile {
     fn default() -> Self {
-        Self { schema_version: default_schema_version(), updated_at_ms: 0, providers: Vec::new() }
+        Self { schema_version: default_schema_version(), updated_at_ms: 0, legacy_android_imported: false, providers: Vec::new() }
     }
 }
 
@@ -251,6 +253,17 @@ impl AcpDiscoveryService {
         let _guard = self.write_lock.lock().unwrap_or_else(|err| err.into_inner());
         let mut registry = self.load_registry()?;
         match req.action.trim().to_ascii_lowercase().as_str() {
+            "importandroidlegacy" => {
+                if registry.legacy_android_imported { return Ok(registry); }
+                for mut provider in req.providers {
+                    if provider.id.trim().is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Legacy ACP provider id is required")); }
+                    provider.id = provider.id.trim().to_owned();
+                    if registry.providers.iter().any(|existing| existing.id == provider.id) { continue; }
+                    normalize_and_validate_provider(&mut provider)?;
+                    registry.providers.push(provider);
+                }
+                registry.legacy_android_imported = true;
+            }
             "upsert" | "add" | "update" => {
                 let mut provider = req.provider
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing provider payload"))?;
@@ -327,6 +340,7 @@ async fn handle_provider(State(s): State<AcpDiscoveryService>, Query(q): Query<P
 pub struct RegistryMutationReq {
     #[serde(default = "default_upsert_action")] pub action: String,
     #[serde(default)] pub provider: Option<AcpProviderConfig>,
+    #[serde(default)] pub providers: Vec<AcpProviderConfig>,
     #[serde(default)] pub id: Option<String>,
 }
 
@@ -334,6 +348,7 @@ fn registry_response(r: AcpRegistryFile) -> Response {
     (StatusCode::OK, Json(json!({
         "success": true, "schemaVersion": r.schema_version,
         "updatedAtMs": r.updated_at_ms, "providers": r.providers,
+        "legacyAndroidImported": r.legacy_android_imported,
     }))).into_response()
 }
 
@@ -362,6 +377,7 @@ async fn handle_post_registry(State(s): State<AcpDiscoveryService>, Json(req): J
 }
 
 fn normalize_and_validate_provider(provider: &mut AcpProviderConfig) -> io::Result<()> {
+    if provider.mcp_servers.iter().any(|server| !server.is_object()) { return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP MCP servers must be objects")); }
     provider.name = provider.name.trim().to_owned();
     if provider.name.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "provider name is required"));
@@ -516,7 +532,7 @@ mod tests {
         AcpProviderConfig {
             id: id.to_owned(), name: name.to_owned(),
             command: cmd.iter().map(|s| (*s).to_owned()).collect(),
-            directory: String::new(), environment: BTreeMap::new(), enabled: true,
+            directory: String::new(), environment: BTreeMap::new(), mcp_servers: Vec::new(), enabled: true,
             registry_id: reg_id.map(ToOwned::to_owned), uses_agy_account: false, icon_url: None,
             version: None, managed_install_dir: None, detected_runtime_id: None, source: ProviderSource::Manual,
         }
@@ -562,11 +578,11 @@ mod tests {
         let env = DiscoveryEnv { runtime_id: "linux-arm64".to_owned(), home_dir: tmp.path().to_path_buf(), path_dirs: vec![bin_dir], npm_roots: Vec::new() };
         let service = AcpDiscoveryService::with_env(tmp.path().to_path_buf(), env);
         let manual = manual_provider("provider:manual:custom-gemini", "My Gemini", &["/custom/gemini", "--acp"], Some("gemini"));
-        service.mutate_registry(RegistryMutationReq { action: "upsert".to_owned(), id: None, provider: Some(manual) }).unwrap();
+        service.mutate_registry(RegistryMutationReq { providers: Vec::new(), action: "upsert".to_owned(), id: None, provider: Some(manual) }).unwrap();
         let mut managed = manual_provider("provider:managed:codex", "Managed Codex", &["/opt/managed/codex-acp"], Some("codex-acp"));
         managed.managed_install_dir = Some("/opt/managed".to_owned());
         managed.detected_runtime_id = Some("linux-arm64".to_owned());
-        service.mutate_registry(RegistryMutationReq { action: "upsert".to_owned(), id: None, provider: Some(managed) }).unwrap();
+        service.mutate_registry(RegistryMutationReq { providers: Vec::new(), action: "upsert".to_owned(), id: None, provider: Some(managed) }).unwrap();
 
         let resp = service.discover_merged(None).unwrap();
         assert_eq!((resp.saved_count, resp.discovered_count, resp.providers.len()), (2, 1, 3));
@@ -583,7 +599,7 @@ mod tests {
         custom.directory = "/workspace".to_owned();
         custom.environment.insert("FOO".to_owned(), "bar".to_owned());
 
-        let created = service.mutate_registry(RegistryMutationReq { action: "upsert".to_owned(), id: None, provider: Some(custom) }).unwrap();
+        let created = service.mutate_registry(RegistryMutationReq { providers: Vec::new(), action: "upsert".to_owned(), id: None, provider: Some(custom) }).unwrap();
         let id = created.providers[0].id.clone();
         assert!(id.starts_with("provider:manual:") && service.registry_path().is_file());
         let reloaded = AcpDiscoveryService::new(tmp.path().to_path_buf()).load_registry().unwrap();
@@ -591,11 +607,36 @@ mod tests {
 
         let mut edited = reloaded.providers[0].clone();
         edited.name = "Custom ACP v2".to_owned();
-        let updated = service.mutate_registry(RegistryMutationReq { action: "upsert".to_owned(), id: None, provider: Some(edited) }).unwrap();
+        let updated = service.mutate_registry(RegistryMutationReq { providers: Vec::new(), action: "upsert".to_owned(), id: None, provider: Some(edited) }).unwrap();
         assert_eq!(updated.providers[0].name, "Custom ACP v2");
 
-        let after_delete = service.mutate_registry(RegistryMutationReq { action: "delete".to_owned(), id: Some(id), provider: None }).unwrap();
+        let after_delete = service.mutate_registry(RegistryMutationReq { providers: Vec::new(), action: "delete".to_owned(), id: Some(id), provider: None }).unwrap();
         assert!(after_delete.providers.is_empty());
         assert!(AcpDiscoveryService::new(tmp.path().to_path_buf()).load_registry().unwrap().providers.is_empty());
     }
+    #[test]
+    fn legacy_import_is_atomic_one_time_and_preserves_native_registry_and_mcp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let service = AcpDiscoveryService::new(tmp.path().to_path_buf());
+        let mut native = manual_provider("provider:existing", "Native", &["native-acp"], None);
+        native.mcp_servers = vec![serde_json::json!({"name":"files","command":"files-mcp","args":["--stdio"]})];
+        service.mutate_registry(RegistryMutationReq { action:"upsert".into(), provider:Some(native.clone()), id:None, providers:Vec::new() }).unwrap();
+        let stale = manual_provider("provider:existing", "Stale local", &["stale-cli"], None);
+        let new = manual_provider("provider:new", "New", &["new-cli"], None);
+        let mut invalid = manual_provider("provider:invalid", "Invalid", &["bad-cli"], None);
+        invalid.mcp_servers = vec![serde_json::json!("not an object")];
+        let request = |providers| RegistryMutationReq { action:"importAndroidLegacy".into(), provider:None, id:None, providers };
+        assert!(service.mutate_registry(request(vec![new.clone(),invalid])).is_err());
+        let unaffected = service.load_registry().unwrap();
+        assert!(!unaffected.legacy_android_imported);
+        assert_eq!(unaffected.providers, vec![native.clone()]);
+        let imported = service.mutate_registry(request(vec![stale,new])).unwrap();
+        assert!(imported.legacy_android_imported);
+        assert_eq!(imported.providers.len(), 2);
+        assert_eq!(imported.providers[0], native);
+        let again = service.mutate_registry(request(vec![manual_provider("provider:later", "Later", &["later-cli"], None)])).unwrap();
+        assert_eq!(again, imported);
+        assert_eq!(AcpDiscoveryService::new(tmp.path().to_path_buf()).load_registry().unwrap(), imported);
+    }
+
 }

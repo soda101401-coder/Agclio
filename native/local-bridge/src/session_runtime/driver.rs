@@ -105,7 +105,17 @@ pub struct DriverContext {
     pub profile: String,
     pub codex_generation: Option<u64>,
     pub opencode_generation: Option<String>,
+    // Native transport identity; ACP uses an execution ID, DSH direct uses a connection ID.
     pub instance_id: Option<String>,
+    // Public, logical host runtime selection, not proof of an executing process.
+    pub runtime_id: Option<String>,
+}
+
+impl DriverContext {
+    /// For adapters whose historic instance header selected a logical runtime.
+    pub(super) fn runtime_selection(&self) -> Option<&str> {
+        self.runtime_id.as_deref().or(self.instance_id.as_deref())
+    }
 }
 
 pub trait ProviderDriver: Send + Sync {
@@ -123,6 +133,21 @@ pub trait ProviderDriver: Send + Sync {
 
     fn session_capabilities(&self, _key: &SessionKey) -> Option<super::types::ProviderCapabilities> {
         None
+    }
+
+    /// Actual provider auth observation, never infer login from installation.
+    fn probe_auth<'a>(&'a self, _ctx: &'a DriverContext) -> BoxFuture<'a, Result<super::auth_catalog::ProviderAuthStatus, DriverError>> {
+        Box::pin(async { Err(DriverError::not_implemented("Provider auth status requires native observation")) })
+    }
+
+    /// A read-only native control catalog. No synthetic default choices.
+    fn control_catalog<'a>(
+        &'a self,
+        _ctx: &'a DriverContext,
+        _key: Option<&'a SessionKey>,
+        _cwd: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<super::types::ProviderControlCatalog, DriverError>> {
+        Box::pin(async { Err(DriverError::not_implemented("Provider control catalog requires native discovery")) })
     }
 
     fn list_sessions<'a>(

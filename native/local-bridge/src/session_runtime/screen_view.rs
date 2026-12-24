@@ -23,6 +23,8 @@ pub struct SessionScreenView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
     pub timeline: Vec<TimelineItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -403,6 +405,7 @@ pub fn build_screen_view(
         bridge_epoch: snapshot.bridge_epoch,
         revision: snapshot.revision,
         title: snapshot.canonical_meta.title.clone(),
+        runtime_id: snapshot.canonical_meta.runtime_id.clone(),
         cwd: snapshot.canonical_meta.cwd.clone(),
         timeline,
         active_interaction,

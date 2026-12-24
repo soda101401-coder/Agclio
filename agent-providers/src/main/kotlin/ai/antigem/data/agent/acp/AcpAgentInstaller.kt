@@ -57,6 +57,8 @@ object AcpAgentInstaller {
     fun install(context: Context, entry: AcpCatalogEntry) {
         val app = context.applicationContext
         if (activeJobs[entry.id]?.isActive == true) return
+        val preferences = AcpPreferences.get(app)
+        val selection = preferences.captureRegistrySelection()
         val job = scope.launch {
             updateState(entry.id) { prev ->
                 AcpInstallState(
@@ -66,7 +68,7 @@ object AcpAgentInstaller {
                 )
             }
             try {
-                performInstall(app, entry)
+                performInstall(app, entry, selection)
                 updateState(entry.id) { prev ->
                     AcpInstallState(
                         running = false,
@@ -116,39 +118,46 @@ object AcpAgentInstaller {
     fun uninstall(context: Context, provider: AcpProvider) {
         val app = context.applicationContext
         val key = provider.registryId ?: provider.id
+        val preferences = AcpPreferences.get(app)
+        val selection = preferences.captureRegistrySelection()
+        val prior = activeJobs[key]
         cancel(key)
         scope.launch {
-            val installDir = provider.managedInstallDir
-            if (!installDir.isNullOrBlank() && isManagedInstallPath(installDir)) {
-                val removed = try {
+            try {
+                prior?.join()
+                val installDir = provider.managedInstallDir
+                preferences.requireRegistrySelection(selection, localOnly = !installDir.isNullOrBlank())
+                if (!installDir.isNullOrBlank()) {
+                    check(isManagedInstallPath(installDir)) { "ACP 安装目录无法确认。" }
+                    check(provider.detectedRuntimeId == null || provider.detectedRuntimeId == selection.runtimeId) {
+                        "ACP 安装目录属于另一运行环境。"
+                    }
                     val runtime = RuntimeEnvironments.current(app)
                     val hostDir = resolveManagedHostDir(app, runtime, installDir)
-                    when {
-                        hostDir != null && hostDir.exists() -> hostDir.deleteRecursively()
+                    val removed = when {
+                        hostDir != null -> !hostDir.exists() || hostDir.deleteRecursively()
                         runtime.isInstalled && runtime.supportsStdio ->
                             runtime.executeArgv(listOf("rm", "-rf", installDir), timeoutSeconds = 30).exitCode == 0
-                        else -> true
+                        else -> false
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    false
+                    if (!removed) throw IOException(app.getString(R.string.agclio_acp_uninstall_incomplete))
                 }
-                if (!removed) {
-                    updateState(key) { prev ->
-                        AcpInstallState(error = app.getString(R.string.agclio_acp_uninstall_incomplete), revision = prev.revision + 1)
-                    }
-                    return@launch
-                }
-            }
-            AcpPreferences.get(app).remove(provider.id)
-            updateState(key) { prev ->
-                AcpInstallState(running = false, revision = prev.revision + 1)
+                preferences.requireRegistrySelection(selection, localOnly = !installDir.isNullOrBlank())
+                preferences.remove(provider.id, selection)
+                updateState(key) { prev -> AcpInstallState(running = false, revision = prev.revision + 1) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                updateState(key) { prev -> AcpInstallState(error = failure.message ?: app.getString(R.string.agclio_acp_uninstall_incomplete), revision = prev.revision + 1) }
             }
         }
     }
 
-    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry) {
+    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection) {
+        val prefs = AcpPreferences.get(app)
+        prefs.requireRegistrySelection(selection, localOnly = true)
+        prefs.refreshRegistry(selection = selection)
+        prefs.requireRegistrySelection(selection, localOnly = true)
         val runtime = RuntimeEnvironments.current(app)
         if (!runtime.isInstalled || !runtime.supportsStdio) {
             throw IOException("当前 Linux 运行环境未就绪，请先在「系统与环境」中安装并启用本地 Linux 环境。")
@@ -183,8 +192,8 @@ object AcpAgentInstaller {
                 throw IOException("${entry.name} 暂未提供 ARM64 Linux 或 npx/uvx 分发包。")
         }
 
-        val prefs = AcpPreferences.get(app)
-        val existing = prefs.providers.value.firstOrNull {
+        prefs.requireRegistrySelection(selection, localOnly = true)
+        val existing = prefs.refreshRegistry(selection = selection).firstOrNull {
             it.registryId == entry.id && (it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id)
         }
         val mergedEnv = (existing?.environment.orEmpty()) + installed.second
@@ -201,8 +210,9 @@ object AcpAgentInstaller {
             iconUrl = entry.iconUrl ?: existing?.iconUrl,
             version = entry.version.ifBlank { null },
             managedInstallDir = guestBaseDir,
+            detectedRuntimeId = runtime.id,
         )
-        prefs.save(provider)
+        prefs.save(provider, selection)
     }
 
     private fun selectBinary(entry: AcpCatalogEntry, libc: RuntimeLibc): AcpBinaryDist? {

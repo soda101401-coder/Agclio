@@ -261,8 +261,7 @@ internal fun AcpInstalledProvidersSection(
                             checked = provider.enabled,
                             onCheckedChange = {
                                 val updated = provider.copy(enabled = it)
-                                preferences.save(updated)
-                                backend.syncRegistryUpsert(updated)
+                                backend.saveRegistryProvider(updated)
                             },
                             enabled = !busy
                         )

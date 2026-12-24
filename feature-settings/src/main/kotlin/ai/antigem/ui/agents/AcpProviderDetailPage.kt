@@ -141,15 +141,13 @@ internal fun AcpProviderDetailPage(
                         checked = provider.enabled,
                         onCheckedChange = {
                             val updated = provider.copy(enabled = it)
-                            preferences.save(updated)
-                            backend.syncRegistryUpsert(updated)
+                            backend.saveRegistryProvider(updated)
                         },
                     )
                 },
                 onClick = {
                     val updated = provider.copy(enabled = !provider.enabled)
-                    preferences.save(updated)
-                    backend.syncRegistryUpsert(updated)
+                    backend.saveRegistryProvider(updated)
                 },
             )
         }

@@ -26,6 +26,9 @@ import ai.antigem.protocol.dsh.DshAccountStatus
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshModelCatalog
+import ai.antigem.protocol.dsh.DshModelSpec
+import ai.antigem.protocol.dsh.DshProviderCatalog
+import ai.antigem.protocol.dsh.DshModelSelection
 import ai.antigem.protocol.dsh.DshPermissionPreset
 import ai.antigem.protocol.dsh.DshProtocol
 import ai.antigem.protocol.dsh.DshQuestionAnswer
@@ -169,13 +172,18 @@ class DshNativeChat(
                 (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
             val settings = key("settings")
             coroutineScope {
-                val modelReply = async { client.nativeAction(settings, "list_models", extraHeaders = header(target)) }
-                val permReply = async { client.nativeAction(settings, "list_permission_presets", extraHeaders = header(target)) }
-                val agentReply = async { client.nativeAction(settings, "list_agent_presets", extraHeaders = header(target)) }
-                val accountReply = async { client.nativeAction(settings, "account_state", extraHeaders = header(target)) }
-                val nextCatalog = modelReply.await().mapCatching(DshProtocol::decodeModelCatalog)
-                val nextPermissions = permReply.await().mapCatching(DshExtensionsProtocol::decodePermissionPresets)
-                val nextAgents = agentReply.await().mapCatching(DshExtensionsProtocol::decodeAgentPresets)
+                val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
+                val accountReply=async { client.nativeAction(settings,"account_state",extraHeaders=header(target)) }
+                val controls=controlReply.await().mapCatching{check(it.source=="native"){it.catalogError?:"DSH native controls unavailable"};it.catalog.configOptions.associateBy{option->option.id}}
+                val nextCatalog=controls.mapCatching { opts ->
+                    val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
+                    val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }
+                    val providers=all.groupBy{it.providerId}.map{(id,models)->DshProviderCatalog(id,models.first().providerName,true,models)}
+                    val selectedModel=(model.value as? JsonPrimitive)?.contentOrNull?.let{cid->all.firstOrNull{it.compositeId==cid}}?.let{modelSpec->DshModelSelection(modelSpec.providerId,modelSpec.modelId,(opts["reasoningEffort"]?.value as? JsonPrimitive)?.contentOrNull)}
+                    DshModelCatalog(providers,selectedModel)
+                }
+                val nextPermissions=controls.mapCatching{ opts -> checkNotNull(opts["permissionPreset"]) { "DSH permission directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshPermissionPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty())} }
+                val nextAgents=controls.mapCatching{ opts -> checkNotNull(opts["agentPreset"]) { "DSH agent directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshAgentPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty(),row.bool("isDefault")==true)} }
                 val accountView = accountReply.await().mapCatching(DshProtocol::decodeAccountView)
                 if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
                 (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
@@ -480,6 +488,8 @@ private fun JsonObject?.orEmptyObject(): JsonObject = this ?: JsonObject(emptyMa
 private fun JsonObject?.array(key: String): List<JsonElement> = (this?.get(key) as? JsonArray).orEmpty()
 private fun JsonObject?.bool(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull
 private fun JsonObject?.str(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject?.int(key:String):Int?=(this?.get(key) as? JsonPrimitive)?.intOrNull
+private fun controlLabel(value:JsonElement?):String?=when(value){is JsonPrimitive->value.contentOrNull;is JsonObject->value.str("zh")?:value.str("zh-CN")?:value.str("en")?:value.values.firstNotNullOfOrNull{(it as? JsonPrimitive)?.contentOrNull};else->null}
 
 internal fun nativeQueue(wire: JsonElement): List<QueuedMessage> {
     return wire.objOrNull().array("dshQueue").mapNotNull { raw ->

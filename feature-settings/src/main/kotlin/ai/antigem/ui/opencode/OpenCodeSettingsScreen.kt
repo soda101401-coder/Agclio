@@ -377,6 +377,7 @@ fun OpenCodeSettingsScreen(
                 ai.antigem.ui.agents.RustProviderAuthControlsCard(
                     kind = ai.antigem.domain.model.AgentKind.OPENCODE,
                     refreshKey = settingsRuntime.id,
+                    runtimeId = settingsRuntime.id,
                     onAfterSync = { scope.launch { reload() } },
                 )
             }

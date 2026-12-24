@@ -29,9 +29,10 @@ impl CodexDriver {
 
     pub(super) async fn attach_team_projection(
         &self, codex: &Codex, snapshot: &mut SessionSnapshot, receipt: &Value, launch: TeamLaunch,
-    ) {
-        let marker = self.admit_team_root(codex, &snapshot.key, receipt, launch).await;
-        if marker.is_null() { return; }
+    ) -> Option<String> {
+        let (marker, newly_admitted) = self.admit_team_root(codex, &snapshot.key, receipt, launch).await;
+        if marker.is_null() { return None; }
+        let new_actor = newly_admitted.then(|| marker["actor"].as_str().map(str::to_owned)).flatten();
         let (denied, settings) = self.store.inspect_snapshot(&snapshot.key, |old| {
             if old.native_ext["codexTeamRoot"]["actor"] != marker["actor"] {
                 return (Value::Bool(true), Value::Null);
@@ -42,6 +43,16 @@ impl CodexDriver {
         snapshot.native_ext["codexTeamRoot"] = marker;
         snapshot.native_ext["codexTeamTurnDenied"] = denied;
         if !settings.is_null() { snapshot.native_ext["thread/settings/updated"] = settings; }
+        new_actor
+    }
+
+    pub(super) async fn release_unpublished_team_root(&self, codex: &Codex, key: &SessionKey, actor: Option<String>) {
+        let Some(actor) = actor else { return; };
+        let published = self.store.inspect_snapshot(key, |snap| {
+            snap.native_ext["codexTeamRoot"]["actor"].as_str() == Some(actor.as_str())
+                && snap.native_ext["codexTeamRoot"]["generation"].as_u64() == Some(codex.generation())
+        }).unwrap_or(false);
+        if !published { let _ = codex.release_team_root(key, &actor).await; }
     }
 
     pub(super) fn note_team_turn_policy(&self, ctx: &DriverContext, key: &SessionKey, params: &Value) {
@@ -89,12 +100,12 @@ impl CodexDriver {
 
     pub(super) async fn admit_team_root(
         &self, codex: &Codex, key: &SessionKey, receipt: &Value, launch: TeamLaunch,
-    ) -> Value {
+    ) -> (Value, bool) {
         let sandbox = receipt["sandbox"]["type"].as_str();
         if let Some(actor) = codex.team_actor(key).await {
-            return json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox });
+            return (json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox }), false);
         }
-        let Some(lease) = launch.lease else { return Value::Null; };
+        let Some(lease) = launch.lease else { return (Value::Null, false); };
         let id = &key.conversation_id;
         if !lease.received_native_handshake() {
             let _ = codex.dispatch("mcpServerStatus/list".to_owned(), json!({
@@ -102,13 +113,13 @@ impl CodexDriver {
             }), Duration::from_secs(5)).await;
         }
         if !lease.received_native_handshake() || !lease.bind(key, codex.generation()) {
-            return Value::Null;
+            return (Value::Null, false);
         }
         let queue = codex.dispatch("thread/queue/list".to_owned(), json!({ "threadId": id }), Duration::from_secs(5)).await;
-        if extract_rpc_result(&queue).is_err() { return Value::Null; }
+        if extract_rpc_result(&queue).is_err() { return (Value::Null, false); }
         let actor = lease.actor().to_owned();
-        if !codex.attach_team_root(key, lease).await { return Value::Null; }
-        json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox })
+        if !codex.attach_team_root(key, lease).await { return (Value::Null, false); }
+        (json!({ "actor": actor, "generation": codex.generation(), "sandbox": sandbox }), true)
     }
 
     pub(super) async fn team_action(

@@ -116,6 +116,30 @@ class AgclioSessionClient(
         }
     }
 
+    suspend fun providerControls(
+        profile: String,
+        provider: ProviderId,
+        conversationId: String? = null,
+        runtimeId: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+        cwd: String? = null,
+    ): Result<ProviderControlCatalogResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = (baseUrl() + "/api/v2/providers/controls").toHttpUrl().newBuilder()
+                .addQueryParameter("profile", profile)
+                .addQueryParameter("provider", provider.wire)
+                .apply {
+                    conversationId?.let { addQueryParameter("conversationId", it) }
+                    runtimeId?.let { addQueryParameter("runtimeId", it) }
+                    cwd?.let { addQueryParameter("cwd", it) }
+                }.build()
+            val req = Request.Builder().url(url).get().applyHeaders(profile, extraHeaders).build()
+            val response = SessionRuntimeJson.decodeFromJsonElement<ProviderControlCatalogResponse>(executeJson(req))
+            check(response.profile == profile && response.catalog.provider == provider) { "Provider control scope changed" }
+            response
+        }
+    }
+
     suspend fun listSessions(
         profile: String = "default",
         provider: ProviderId? = null,
@@ -124,7 +148,9 @@ class AgclioSessionClient(
         runCatching {
             val url = (baseUrl() + "/api/v2/sessions").toHttpUrl().newBuilder()
                 .addQueryParameter("profile", profile)
-                .apply { provider?.let { addQueryParameter("provider", it.wire) } }
+                .apply {
+                    provider?.let { addQueryParameter("provider", it.wire) }
+                }
                 .build()
             val req = Request.Builder().url(url).get()
                 .applyHeaders(profile, extraHeaders)
@@ -288,6 +314,7 @@ class AgclioSessionClient(
         key: SessionKey,
         patch: JsonElement,
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -296,7 +323,7 @@ class AgclioSessionClient(
                 put("conversationId", key.conversationId)
                 put("patch", patch)
             }
-            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
         }
     }
 
@@ -472,8 +499,11 @@ class AgclioSessionClient(
             JsonObject(body + ("params" to codex.params))
         } else body
         val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
+        val url = (destination + "/api/v2/sessions/command").toHttpUrl().newBuilder()
+            .addQueryParameter("profile", profile)
+            .build()
         val req = Request.Builder()
-            .url(destination + "/api/v2/sessions/command")
+            .url(url)
             .applyHeaders(profile, extraHeaders)
             .apply { codex?.let { header(CODEX_GENERATION_HEADER, it.generation.toString()) } }
             .post(raw.toRequestBody(JSON_MEDIA_TYPE))

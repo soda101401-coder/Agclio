@@ -289,6 +289,11 @@ fn read_settings(path:&FsPath)->io::Result<(Value,String)> {
     if !v.is_object() {return Err(invalid("Invalid Claude settings object"));}
     Ok((v,hex::encode(Sha256::digest(&bytes))))
 }
+pub(crate) fn default_permission_mode(dir: &FsPath) -> io::Result<String> {
+    let (settings, _) = read_settings(&settings_path(dir)?)?;
+    // Same native default behavior previously selected by the Android host.
+    Ok(settings["permissions"]["defaultMode"].as_str().filter(|mode| matches!(*mode,"default" | "acceptEdits" | "plan" | "auto" | "dontAsk")).unwrap_or("default").to_owned())
+}
 fn patch_object(target:&mut Value,patch:&Value) {
     if let Some(p)=patch.as_object() {
         if !target.is_object() {*target=json!({});}

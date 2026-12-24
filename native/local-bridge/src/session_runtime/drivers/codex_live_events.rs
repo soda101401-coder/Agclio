@@ -6,7 +6,9 @@ pub(crate) async fn project_owned_codex_frame(
     profile: &str,
     requests: &NativeRequests,
     frame: &Value,
+    owner: Option<(&str, u64)>,
 ) {
+    let apply = |key: &SessionKey, delta: SessionDelta| apply_frame_delta(store, key, delta, owner);
     let data = &frame["data"];
     let resolved = data["method"].as_str() == Some("serverRequest/resolved");
     if let Some(request_id) = frame["key"].as_str() {
@@ -20,22 +22,36 @@ pub(crate) async fn project_owned_codex_frame(
                 snapshot.pending_approvals.iter().any(|approval| approval.request_id == request_id));
             if resolved {
                 if native.is_none() && projected {
-                    store.apply_delta(&key, SessionDelta::ApprovalResolved { request_id: request_id.to_owned() });
+                    apply(&key, SessionDelta::ApprovalResolved { request_id: request_id.to_owned() });
                 }
             } else if let Some(req) = native.filter(|_| running && !projected) {
                 if let Some(method) = req["method"].as_str() {
                     let approval = codex_approval(request_id, method, &req["params"]);
-                    store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
+                    apply(&key, SessionDelta::ApprovalAdded { approval });
                 }
             }
         }).await;
         return;
     }
-    project_codex_bridge_frame(store, profile, frame);
+    project_codex_bridge_frame_fenced(store, profile, frame, owner);
+}
+
+fn apply_frame_delta(store: &SessionStore, key: &SessionKey, delta: SessionDelta, owner: Option<(&str, u64)>) {
+    let _ = store.apply_delta_if(key, delta, |current| owner.is_none_or(|(runtime, generation)| {
+        current.is_some_and(|snapshot| {
+            let stored = &snapshot.native_ext["codexOwner"];
+            stored["runtimeId"].as_str() == Some(runtime) && stored["generation"].as_u64() == Some(generation)
+        })
+    }));
 }
 
 /// Projects a raw `bridge_line` frame from `codex_stdio` directly into `SessionStore`.
 pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &Value) {
+    project_codex_bridge_frame_fenced(store, profile, frame, None);
+}
+
+fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame: &Value, owner: Option<(&str, u64)>) {
+    let apply = |key: &SessionKey, delta: SessionDelta| apply_frame_delta(store, key, delta, owner);
     if frame["type"].as_str() != Some("bridge_line") {
         return;
     }
@@ -61,7 +77,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
     if method != "serverRequest/resolved" {
         if let Some(request_id) = request_key {
             let approval = codex_approval(request_id, method, params);
-            store.apply_delta(&key, SessionDelta::ApprovalAdded { approval });
+            apply(&key, SessionDelta::ApprovalAdded { approval });
             return;
         }
     }
@@ -72,7 +88,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 .as_str()
                 .or_else(|| params["turnId"].as_str())
                 .map(str::to_owned);
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::RunStateChanged {
                     run_state: RunState {
@@ -102,12 +118,12 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             } else {
                 RunState::default()
             };
-            store.apply_delta(&key, SessionDelta::RunStateChanged { run_state });
+            apply(&key, SessionDelta::RunStateChanged { run_state });
             if store.inspect_snapshot(&key, |s| s.native_ext["compacting"] == true) == Some(true) {
-                store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"compacting": false}) });
+                apply(&key, SessionDelta::NativeExtPatched { patch: json!({"compacting": false}) });
             }
             if store.inspect_snapshot(&key, |s| s.native_ext["mcpToolProgress"].as_object().is_some_and(|m| !m.is_empty())) == Some(true) {
-                store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"mcpToolProgress": Value::Null}) });
+                apply(&key, SessionDelta::NativeExtPatched { patch: json!({"mcpToolProgress": Value::Null}) });
             }
         }
         "error" => {
@@ -120,7 +136,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 .as_str()
                 .or_else(|| params["message"].as_str())
                 .map(str::to_owned);
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::RunStateChanged {
                     run_state: RunState {
@@ -142,7 +158,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 .unwrap_or("assistant-live")
                 .to_owned();
             let turn_id = params["turnId"].as_str().map(str::to_owned);
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::MessageAppend {
                     message_id,
@@ -156,7 +172,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             let Some(delta) = params["delta"].as_str() else {
                 return;
             };
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::ThoughtAppend {
                     message_id: turn_message_id(params),
@@ -168,7 +184,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
         "item/started" => {
             let item = &params["item"];
             if item["type"].as_str() == Some("contextCompaction") {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::NativeExtPatched {
                         patch: json!({ "compacting": true }),
@@ -176,7 +192,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 );
             }
             if let Some(tool) = parse_codex_tool_item(item) {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ToolRecordUpsert {
                         message_id: turn_message_id(params),
@@ -193,7 +209,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             let Some(delta) = params["delta"].as_str() else {
                 return;
             };
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::ToolOutputAppend {
                     message_id: turn_message_id(params),
@@ -216,7 +232,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     .find(|m| m.id == message_id)
                     .is_some_and(|m| m.tool_calls.iter().any(|t| t.id == tool_id))
             });
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({
@@ -232,7 +248,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             );
             let line = format!("{msg}\n");
             if exists {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ToolOutputAppend {
                         message_id,
@@ -241,7 +257,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     },
                 );
             } else {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ToolRecordUpsert {
                         message_id,
@@ -265,7 +281,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 return;
             };
             let paths = extract_file_change_paths(&params["changes"]);
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::ToolRecordUpsert {
                     message_id: turn_message_id(params),
@@ -313,7 +329,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             } else {
                 json!({ "autoApprovalReviews": { &review_id: Value::Null } })
             };
-            store.apply_delta(&key, SessionDelta::NativeExtPatched { patch });
+            apply(&key, SessionDelta::NativeExtPatched { patch });
             let status = if started {
                 "RUNNING".to_owned()
             } else {
@@ -324,7 +340,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                         .or(Some("completed")),
                 )
             };
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::ToolRecordUpsert {
                     message_id: turn_message_id(params),
@@ -350,7 +366,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             let item = &params["item"];
             let turn_id = params["turnId"].as_str();
             if item["type"].as_str() == Some("contextCompaction") {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::NativeExtPatched {
                         patch: json!({ "compacting": false }),
@@ -359,7 +375,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             }
             if let Some(item_id) = item["id"].as_str().filter(|s| !s.is_empty()) {
                 if store.inspect_snapshot(&key, |s| s.native_ext["mcpToolProgress"].get(item_id).is_some()) == Some(true) {
-                    store.apply_delta(
+                    apply(
                         &key,
                         SessionDelta::NativeExtPatched {
                             patch: json!({ "mcpToolProgress": { item_id: Value::Null } }),
@@ -368,9 +384,9 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                 }
             }
             if let Some(msg) = parse_codex_text_item(item, turn_id) {
-                store.apply_delta(&key, SessionDelta::MessageUpsert { message: msg });
+                apply(&key, SessionDelta::MessageUpsert { message: msg });
             } else if let Some(tool) = parse_codex_tool_item(item) {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ToolRecordUpsert {
                         message_id: turn_message_id(params),
@@ -379,7 +395,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     },
                 );
             } else if let Some(id) = item["id"].as_str().filter(|s| !s.is_empty()) {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::MessageFinish {
                         message_id: id.to_owned(),
@@ -392,7 +408,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             let Some(to_model) = params["toModel"].as_str().filter(|s| !s.is_empty()) else {
                 return;
             };
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({
@@ -406,7 +422,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     }),
                 },
             );
-            merge_config_options(
+            merge_config_options_fenced(
                 store,
                 &key,
                 vec![ConfigOption {
@@ -417,11 +433,11 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     control_type: None,
                     value: json!(to_model),
                     choices: Vec::new(),
-                }],
+                }], owner,
             );
         }
         "thread/compacted" => {
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::MessageUpsert {
                     message: SessionMessage {
@@ -442,7 +458,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     },
                 },
             );
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({ "compacting": false }),
@@ -460,7 +476,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             } else {
                 normalize_status(params["status"].as_str().or(Some("completed")))
             };
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::ToolRecordUpsert {
                     message_id: turn_message_id(params),
@@ -490,7 +506,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             if let Some(request_id) = request_key.or_else(||
                 frame.get("data").is_none().then(|| params["requestKey"].as_str()).flatten()
             ) {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ApprovalResolved {
                         request_id: request_id.to_owned(),
@@ -504,10 +520,10 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             } else {
                 json!({ "goal": params })
             };
-            store.apply_delta(&key, SessionDelta::NativeExtPatched { patch });
+            apply(&key, SessionDelta::NativeExtPatched { patch });
         }
         "thread/settings/updated" => {
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({ method: params }),
@@ -518,11 +534,11 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             } else {
                 params
             };
-            merge_config_options(store, &key, extract_config_options(settings));
+            merge_config_options_fenced(store, &key, extract_config_options(settings), owner);
         }
         "thread/name/updated" => {
             if let Some(name) = params["threadName"].as_str().or_else(|| params["name"].as_str()) {
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::NativeExtPatched {
                         patch: json!({ "title": name }),
@@ -531,7 +547,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             }
         }
         "thread/archived" | "thread/unarchived" => {
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({ "archived": method == "thread/archived" }),
@@ -570,7 +586,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     })
                 })
                 .collect();
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::PlanUpdated {
                     plan: crate::session_runtime::types::SessionPlan {
@@ -583,7 +599,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
                     },
                 },
             );
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({ method: params }),
@@ -593,7 +609,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
         "turn/diff/updated"
         | "thread/queue/changed"
         | "model/safetyBuffering/updated" => {
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::NativeExtPatched {
                     patch: json!({ method: params }),
@@ -617,7 +633,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             let total_tokens = info["total"]["totalTokens"]
                 .as_u64()
                 .unwrap_or(input_tokens + output_tokens);
-            store.apply_delta(
+            apply(
                 &key,
                 SessionDelta::UsageUpdated {
                     usage: UsageSummary {
@@ -630,7 +646,7 @@ pub fn project_codex_bridge_frame(store: &SessionStore, profile: &str, frame: &V
             );
             if let Some(max_tokens) = info["modelContextWindow"].as_u64().filter(|&v| v > 0) {
                 let used = info["last"]["totalTokens"].as_u64().unwrap_or(total_tokens);
-                store.apply_delta(
+                apply(
                     &key,
                     SessionDelta::ContextUpdated {
                         context_state: ContextWindowState {

@@ -279,12 +279,17 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
 }
 
 impl Host {
+    pub(crate) fn runtime_for_generation(&self, generation: u64) -> Option<String> {
+        self.instances.read().unwrap().iter().find_map(|(id, slot)| {
+            slot.current().filter(|child| child.generation() == generation && child.is_running_fast()).map(|_| id.clone())
+        })
+    }
+
     pub(crate) fn resolve(&self, generation: Option<u64>, instance_id: Option<&str>, profile: &str) -> io::Result<Codex> {
         if let Some(generation) = generation {
-            return self
-                .by_generation(generation)
-                .map(|(_, child)| child)
-                .ok_or_else(stale_binding);
+            let child = self.by_generation(generation).map(|(_, child)| child).ok_or_else(stale_binding)?;
+            if child.profile() != profile || !child.is_running_fast() || instance_id.is_some_and(|id| self.runtime_for_generation(generation).as_deref() != Some(id)) { return Err(stale_binding()); }
+            return Ok(child);
         }
         let key = instance_id.unwrap_or(LEGACY_INSTANCE);
         if let Some(child) = self

@@ -2,6 +2,7 @@ package ai.antigem.data.session
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +46,7 @@ data class ProviderAuthStatus(
     val error: String? = null,
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
+    val runtimeId: String? = null,
 ) {
     val isRetryable: Boolean?
         get() = ((nativeExt as? JsonObject)?.get("retryable") as? JsonPrimitive)?.booleanOrNull
@@ -125,6 +127,7 @@ data class AcpProviderConfigDto(
     val command: List<String>,
     val directory: String = "",
     val environment: Map<String, String> = emptyMap(),
+    val mcpServers: JsonArray = JsonArray(emptyList()),
     val enabled: Boolean = true,
     val registryId: String? = null,
     val usesAgyAccount: Boolean = false,
@@ -149,6 +152,7 @@ data class AcpRegistryResponse(
     val success: Boolean = false,
     val schemaVersion: Int = 1,
     val updatedAtMs: Long = 0L,
+    val legacyAndroidImported: Boolean = false,
     val providers: List<AcpProviderConfigDto> = emptyList(),
 )
 
@@ -157,6 +161,7 @@ data class AcpRegistryMutationRequest(
     val action: String = "upsert",
     val provider: AcpProviderConfigDto? = null,
     val id: String? = null,
+    val providers: List<AcpProviderConfigDto> = emptyList(),
 )
 
 // 3. Prompt Pipeline (/api/v2/prompts) — snake_case wire schema

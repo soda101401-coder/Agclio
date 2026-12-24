@@ -77,6 +77,7 @@ struct Launch {
     fork_from: Option<String>,
     resume_session_at: Option<String>,
     model: Option<String>,
+    #[serde(alias="permissionMode")]
     permission_mode: Option<String>,
     effort: Option<String>,
     thinking: Option<String>,
@@ -349,6 +350,7 @@ fn request_id(value: &Value) -> io::Result<&str> {
 #[derive(Clone)]
 struct Instance {
     generation: u64,
+    runtime_id: Option<String>,
     stream: Arc<Mutex<Stream>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     stop: watch::Sender<bool>,
@@ -395,6 +397,13 @@ impl Instance {
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> Result<Self, (io::Error, bool)> {
         if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err((invalid("Conflicting Claude execution records"), false));}
         let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false).map_err(|e|(e,false))?)}else{plan.execution_id.as_deref().map(execution_record).transpose().map_err(|e|(e,false))?};
+        if record.is_some() && plan.permission_mode.is_none() {
+            if let Some(dir) = plan.provider_config.as_ref().map(|mapping| mapping.host_config_path().to_owned()) {
+                let default_mode = tokio::task::spawn_blocking(move || control::default_permission_mode(&dir)).await
+                    .map_err(|_| (invalid("Claude settings read stopped"), false))?.map_err(|e|(e,false))?;
+                plan.permission_mode = Some(default_mode);
+            }
+        }
         let official_config=if !plan.model.as_deref().is_some_and(|m|m.starts_with('@')) {plan.provider_config.as_ref().map(|p|p.host_config_path().to_owned())}else{None};
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
             let mapping=plan.provider_config.as_ref().ok_or_else(||(invalid("Claude custom provider mapping missing"), false))?;
@@ -413,7 +422,13 @@ impl Instance {
         }
         let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose().map_err(|e|(e,false))?;
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
-        let instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await.map_err(|e|(e,false))?;
+        // Runtime record has already been validated by runtime_record; only its
+        // actual environment-use lease, not HTTP route intent, identifies the owner.
+        let runtime_id = record.as_ref().and_then(|r| std::fs::read_to_string(r.join("environment-use")).ok())
+            .and_then(|lock| FsPath::new(&lock).parent()?.file_name()?.to_str().map(str::to_owned))
+            .map(|name| if name == "termux" { "app:termux".to_owned() } else { format!("app:linux:{name}") });
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await.map_err(|e|(e,false))?;
+        instance.runtime_id = runtime_id;
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
                 let cleanup_uncertain = instance.stop().await.is_err();
@@ -443,7 +458,7 @@ impl Instance {
         let mut stream = Stream::new();
         stream.session_id = session_id;
         let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
-            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history };
+            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None };
         let owner = instance.clone();
         tokio::spawn(async move {
             // Own the private provider settings for exactly this process lifetime.
@@ -660,6 +675,11 @@ impl Host {
     }
 
     pub(crate) async fn session_control(&self, id: &str, request: Value, duration: Duration) -> io::Result<Value> {
+        let generation = self.live_session_identity(id).await.map(|(_, generation)| generation);
+        self.session_control_at(id, generation, request, duration).await
+    }
+    pub(crate) async fn session_control_at(&self, id: &str, expected: Option<u64>, request: Value, duration: Duration) -> io::Result<Value> {
+        let expected = expected.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
         let instance = self
             .sessions
             .lock()
@@ -667,6 +687,7 @@ impl Host {
             .get(id)
             .cloned()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        if instance.generation != expected { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Claude native owner changed")); }
         control::session_request(&instance, request, duration).await
     }
 
@@ -677,6 +698,17 @@ impl Host {
             .get(id)
             .and_then(|inst| inst.history.as_ref())
             .and_then(|h| h.dir.parent().and_then(FsPath::parent).map(PathBuf::from))
+    }
+
+    pub(crate) async fn live_session_identity(&self, id: &str) -> Option<(Option<String>,u64)> {
+        let instance = self.sessions.lock().await.get(id).cloned()?;
+        let live = instance.stream.lock().await.live;
+        if !live || *instance.reaped.borrow() { return None; }
+        Some((instance.runtime_id.clone(), instance.generation))
+    }
+    pub(crate) async fn session_runtime_owner(&self, id: &str) -> Option<(String,u64)> {
+        let (runtime, generation) = self.live_session_identity(id).await?;
+        Some((runtime?, generation))
     }
 
     pub(crate) async fn has_live_session(&self, id: &str) -> bool {
@@ -712,6 +744,7 @@ impl Host {
         stream.session_id = Some(id.to_owned());
         let instance = Instance {
             generation: generation(),
+            runtime_id: None,
             stream: Arc::new(Mutex::new(stream)),
             writer: Arc::new(Mutex::new(Some(stdin))),
             stop,
@@ -823,6 +856,11 @@ impl Host {
     }
 
     pub(crate) async fn send_frame(&self, id: &str, frame: Value) -> io::Result<()> {
+        let generation = self.live_session_identity(id).await.map(|(_, generation)| generation);
+        self.send_frame_at(id, generation, frame).await
+    }
+    pub(crate) async fn send_frame_at(&self, id: &str, expected: Option<u64>, frame: Value) -> io::Result<()> {
+        let expected = expected.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
         let instance = self
             .sessions
             .lock()
@@ -830,6 +868,7 @@ impl Host {
             .get(id)
             .cloned()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
+        if instance.generation != expected { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Claude native owner changed")); }
         instance.send(frame).await
     }
 
@@ -848,7 +887,7 @@ impl Host {
     pub(crate) async fn watch_events(
         &self,
         id: &str,
-    ) -> io::Result<(u64, tokio::sync::mpsc::Receiver<Value>)> {
+    ) -> io::Result<(u64, Option<String>, tokio::sync::mpsc::Receiver<Value>)> {
         let instance = self
             .sessions
             .lock()
@@ -857,6 +896,7 @@ impl Host {
             .cloned()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
         let generation = instance.generation;
+        let runtime_id = instance.runtime_id.clone();
         let (tx, rx) = tokio::sync::mpsc::channel(256);
         tokio::spawn(async move {
             let mut cursor = 0u64;
@@ -886,7 +926,7 @@ impl Host {
                 }
             }
         });
-        Ok((generation, rx))
+        Ok((generation, runtime_id, rx))
     }
 
     pub(crate) fn active_count(&self) -> usize {

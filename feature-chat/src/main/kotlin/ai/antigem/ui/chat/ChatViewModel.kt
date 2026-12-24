@@ -72,6 +72,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private suspend fun prepareDshChat(runtimeId: String?, userInitiated: Boolean): String? {
         if (dshRemoteRoute.configured()) {
+            check(runtimeId == null || runtimeId.startsWith("dsh-remote-")) { "DSH 会话不属于当前远程连接" }
             return dshRemoteRoute.ensure()
         }
         val selected = selectedDshRuntimeId() ?: return null
@@ -83,7 +84,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     val rustSessionHub: ai.antigem.data.agent.RustSessionHub = ai.antigem.data.agent.RustSessionHub(
-        store, viewModelScope, preparePaseoSession = { paseoBackend.prepareLocalSession() },
+        store, viewModelScope, preparePaseoSession = { owner -> paseoBackend.prepareLocalSession(owner) },
         prepareChatHost = { ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(application) },
         prepareAgySession = { owner ->
             val runtimeId = owner ?: RuntimeEnvironments.current(application).id
@@ -206,7 +207,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return Triple(
             owner,
             if (owner == AgentBackendRegistry.Owner.NATIVE) backendRegistry.backendOf(conversation?.agent).kind else null,
-            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP }
+            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.PASEO }
         )
     }
 
@@ -223,8 +224,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val activeControls: StateFlow<AgentChatControls?> = combine(
         displayRoute,
         backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP)?.acpControls ?: flowOf(null),
-    ) { (owner, _, id), controls ->
-        controls?.takeIf { owner == AgentBackendRegistry.Owner.ACP && it.conversationId == id }
+        backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.PASEO)?.acpControls ?: flowOf(null),
+    ) { (owner, _, id), acp, paseo ->
+        (when(owner){AgentBackendRegistry.Owner.ACP->acp;AgentBackendRegistry.Owner.PASEO->paseo?.takeIf { it.options.any { option->option.choices.isNotEmpty() } };else->null})?.takeIf { it.conversationId==id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO

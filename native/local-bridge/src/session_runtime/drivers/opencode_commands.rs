@@ -237,11 +237,34 @@ impl ProviderDriver for OpenCodeDriver {
     }
 
     fn capabilities(&self) -> crate::session_runtime::types::ProviderCapabilities { crate::session_runtime::provider_capabilities::opencode() }
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{
+        use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
+        let(base,password,client)=self.upstream(ctx,None)?;
+        let raw=dispatch_simple(&client,Method::GET,format!("{base}/integration"),&password,None,"integration status").await?;
+        let rows=raw["data"].as_array().ok_or_else(||DriverError::internal("OpenCode integration directory missing"))?;
+        let mut connected=Vec::new();let mut accounts=Vec::new();for r in rows {let Some(id)=r["id"].as_str()else{continue};let conns:Vec<_>=r["connections"].as_array().into_iter().flatten().map(|c|json!({"id":c["id"],"label":c["label"].as_str().or_else(||c["name"].as_str()),"method":c["method"].as_str().or_else(||c["type"].as_str()),"status":c["status"].get("status").and_then(Value::as_str).or_else(||c["status"].as_str())})).collect();if r["connections"].as_array().into_iter().flatten().any(|c| c["status"].get("status").and_then(Value::as_str).or_else(||c["status"].as_str()).is_none_or(|s|s=="connected")){connected.push(r["name"].as_str().unwrap_or(id).to_owned())} accounts.push(json!({"id":id,"name":r["name"].as_str().unwrap_or(id),"connections":conns}));}
+        let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Opencode);out.runtime_id=ctx.runtime_id.clone();out.phase=if connected.is_empty(){AuthPhase::Unknown}else{AuthPhase::SignedIn};out.native_ext=json!({"connectedProviders":connected,"integrations":accounts});Ok(out)
+    })}
+    fn control_catalog<'a>(&'a self, ctx:&'a DriverContext,key:Option<&'a SessionKey>, cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move { use crate::session_runtime::types::ProviderControlCatalog;
+let (base,password,client)=self.upstream(ctx,key)?; let snap=key.and_then(|k|self.store.snapshot(k)); let dir=snap.as_ref().and_then(session_directory).or(cwd);
+let get=|path:&str|{let url=append_directory_query(&format!("{base}/{path}"),dir);dispatch_simple(&client,Method::GET,url,&password,None,"controls")};
+let (models,default,agents,providers,integrations)=tokio::join!(get("model"),get("model/default"),get("agent"),get("provider"),get("integration")); let models=models?; let default=default.unwrap_or(Value::Null); let agents=agents.unwrap_or(Value::Null); let providers=providers.unwrap_or(Value::Null); let integrations=integrations.unwrap_or(Value::Null);
+let cfg=key.and_then(|k|self.stored_config(k)).unwrap_or_default(); let saved=|id:&str|snap.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).and_then(|o|o.value.as_str()).map(str::to_owned);
+let default_id=default["data"]["providerID"].as_str().zip(default["data"]["id"].as_str()).map(|(p,m)|format!("{p}/{m}")); let selected=cfg.model.clone().or_else(||saved("model")).or(default_id.clone()); let mut variants=vec![json!({"id":"default","label":"Default","value":null})]; let mut choices=Vec::new();
+for m in models["data"].as_array().ok_or_else(||DriverError::internal("OpenCode model directory invalid"))? {if m["type"].as_str().unwrap_or("chat")!="chat"||m["enabled"]==false||m["status"]=="deprecated"{continue} let Some((p,id))=m["providerID"].as_str().zip(m["id"].as_str()) else{continue}; let composite=format!("{p}/{id}"); let name=m["name"].as_str().unwrap_or(id); let group=providers["data"].as_array().into_iter().flatten().find(|row|row["id"].as_str()==Some(p)).and_then(|row|row["name"].as_str()).unwrap_or(p); let variant_ids:Vec<_>=m["variants"].as_array().into_iter().flatten().filter_map(|v|v["id"].as_str()).collect();
+if selected.as_deref()==Some(composite.as_str()){for v in &variant_ids{variants.push(json!({"id":v,"value":v,"label":v}));}} choices.push(json!({"id":composite,"value":composite,"label":name,"provider":p,"providerLabel":group,"variants":variant_ids,"speedBase":m["experimental"]["speed"]["base"].as_str().map(|id|format!("{p}/{id}")),"supportsThinking":m["capabilities"]["reasoning"]==true||m["compatibility"]["reasoningField"].as_str().is_some(),"supportsImages":m["capabilities"]["input"].as_array().map(|a|a.iter().any(|v|v.as_str().is_some_and(|s|s.starts_with("image")))),"isDefault":default_id.as_deref()==Some(composite.as_str())})); }
+let agent_choices=agents["data"].as_array().into_iter().flatten().filter(|a|a["hidden"]!=true&&a["mode"]!="subagent").filter_map(|a|{let id=a["id"].as_str()?;Some(json!({"id":id,"value":id,"label":a["name"].as_str().unwrap_or(id),"description":a["description"]}))}).collect(); let connected:Vec<_>=integrations["data"].as_array().into_iter().flatten().filter(|i|i["connections"].as_array().is_some_and(|a|!a.is_empty())).filter_map(|i|i["name"].as_str().or_else(||i["id"].as_str())).collect();
+let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices}; let mut opts=vec![option("model","model","Model",json!(selected),choices),option("agent","mode","Agent",json!(cfg.agent.or_else(||saved("agent"))),agent_choices),option("permission","permission","Permission",json!(cfg.permission_mode.or_else(||saved("permission"))),opencode_perms::MODES.iter().map(|m|json!({"id":m,"value":m,"label":m})).collect())]; if variants.len()>1{opts.push(option("variant","thought_level","Variant",json!(cfg.variant.or_else(||saved("variant"))),variants));} Ok(ProviderControlCatalog{provider:ProviderId::Opencode,config_options:opts,native_ext:json!({"connectedProviders":connected})}) })
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
         Box::pin(async move {
+            let resolved = self.resolved_context(ctx, None)?;
+            let ctx = &resolved;
             let (base, password, client) = self.upstream(ctx, None)?;
             let (status, body) = Self::request_json(
                 &client,
@@ -290,7 +313,7 @@ impl ProviderDriver for OpenCodeDriver {
                         "archived": row["time"]["archived"].is_number() || row["archived"].as_bool() == Some(true),
                         "parentID": row["parentID"],
                         "agent": row["agent"],
-                        "model": row["model"], "openCodeRuntimeId": ctx.instance_id,
+                        "model": row["model"], "openCodeRuntimeId": ctx.runtime_selection(),
                     }),
                     pending_approval_count: 0,
                     canonical_meta: Default::default(),
@@ -306,6 +329,8 @@ impl ProviderDriver for OpenCodeDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let resolved = self.resolved_context(ctx, None)?;
+            let ctx = &resolved;
             let (base, password, client) = self.upstream(ctx, None)?;
             if !params.is_object() {
                 params = json!({});
@@ -344,7 +369,7 @@ impl ProviderDriver for OpenCodeDriver {
             self.configs.lock().unwrap().insert(key.clone(), config);
             let mut snap = SessionSnapshot::empty(key);
             snap.native_ext = created.clone();
-            if let Some(runtime) = ctx.instance_id.as_deref() { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
+            if let Some(runtime) = ctx.runtime_selection() { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
             snap.config_options = config_options;
             Ok(self.store.replace_snapshot(snap))
         })
@@ -357,6 +382,8 @@ impl ProviderDriver for OpenCodeDriver {
         _params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let resolved = self.resolved_context(ctx, Some(key))?;
+            let ctx = &resolved;
             let mut snap = self.store.snapshot_or_empty(key);
             let prior_pending = snap
                 .native_ext
@@ -391,6 +418,8 @@ impl ProviderDriver for OpenCodeDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let resolved = self.resolved_context(ctx, Some(key))?;
+            let ctx = &resolved;
             if attachments.is_empty() && input.as_str().is_some_and(|text| text.trim() == "/compact") {
                 return self.compact_session(ctx, key, params).await;
             }
@@ -540,6 +569,7 @@ impl ProviderDriver for OpenCodeDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let patch=if let Some(id)=patch["configId"].as_str(){ let field=match id{"permission"=>"permissionMode", "model"|"variant"|"agent"=>id,_=>return Err(DriverError::bad_request("Unknown OpenCode config option"))}; let v=patch.get("value").ok_or_else(||DriverError::bad_request("Missing config option value"))?.clone(); Value::Object([(field.to_owned(),v)].into_iter().collect()) } else {patch};
             let Some(obj) = patch.as_object() else {
                 return Err(DriverError::bad_request(
                     "OpenCode config patch must be a JSON object",
@@ -792,6 +822,8 @@ impl ProviderDriver for OpenCodeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let resolved = self.resolved_context(ctx, Some(key))?;
+            let ctx = &resolved;
             let (base, password, client) = self.upstream(ctx, Some(key))?;
             let payload = if params.is_object() {
                 params

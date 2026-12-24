@@ -316,6 +316,7 @@ impl SessionStore {
                 delta: SessionDelta::SnapshotReplaced {
                     snapshot: Box::new(snapshot.clone()),
                 },
+                canonical_meta: None,
             });
             slot.push_event(event);
             snapshot
@@ -364,16 +365,25 @@ impl SessionStore {
         let epoch = self.bridge_epoch;
         let (event, persisted_snap, checkpoint_needed) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-            if !accepts(guard.get(key).map(|slot| &slot.snapshot)) { return None; }
+            // A missing RAM slot is not proof that no durable owner exists.
+            let recovered = if guard.contains_key(key) { None } else { self.restore_snapshot(key) };
+            if !accepts(guard.get(key).map(|slot| &slot.snapshot).or(recovered.as_ref())) { return None; }
             evict_if_needed(&mut guard, key, self.persist_dir.is_some());
-            let slot = guard
-                .entry(key.clone())
-                .or_insert_with(|| self.restore_slot(key));
+            let slot = guard.entry(key.clone()).or_insert_with(|| match recovered {
+                Some(snapshot) => SessionSlot::from_snapshot(snapshot, self.bridge_epoch),
+                None => SessionSlot::new(key.clone(), self.bridge_epoch),
+            });
             let delta = bound_tool_delta(&slot.snapshot, delta);
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
+            let meta_before = matches!(&delta,
+                SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
+                SessionDelta::RunStateChanged { .. })
+                .then(|| slot.snapshot.canonical_meta.clone());
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
+            let canonical_meta = meta_before.filter(|before| *before != slot.snapshot.canonical_meta)
+                .map(|_| slot.snapshot.canonical_meta.clone());
             slot.last_touch_ms = ts;
             let mut checkpoint_needed = false;
             if delta_is_durable {
@@ -394,6 +404,7 @@ impl SessionStore {
                 revision: next_rev,
                 ts_ms: ts,
                 delta,
+                canonical_meta,
             });
             slot.push_event(event.clone());
             let snap = (delta_is_durable || checkpoint_needed).then(|| slot.snapshot.clone());
@@ -1098,6 +1109,21 @@ fn config_indicates_plan_mode(snapshot: &SessionSnapshot) -> bool {
     })
 }
 
+// Read only the original provider's proven runtime binding. These are
+// projections of native owner metadata, never a new owner registry.
+pub(super) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<String> {
+    let value = match provider {
+        ProviderId::Codex => ext.pointer("/codexOwner/runtimeId"),
+        ProviderId::Claude => ext.pointer("/claudeOwner/runtimeId"),
+        ProviderId::Agy => ext.pointer("/agyHub/runtimeId"),
+        ProviderId::Dsh => ext.pointer("/dshOwner/runtimeId"),
+        ProviderId::Opencode => ext.get("openCodeRuntimeId"),
+        ProviderId::Acp => ext.get("runtimeId"),
+        ProviderId::Paseo => ext.pointer("/paseoOwner/runtimeId"),
+    };
+    non_empty_trimmed(value).filter(|id| provider != ProviderId::Paseo || id != "manual")
+}
+
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let ext = &snapshot.native_ext;
     let title = non_empty_trimmed(ext.get("title"))
@@ -1121,6 +1147,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let queued_count = extract_queued_count(ext);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
+        runtime_id: canonical_runtime_id(snapshot.key.provider, ext),
         title,
         cwd,
         archived,

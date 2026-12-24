@@ -134,7 +134,11 @@ impl DshDriver {
     async fn resolve_target(
         &self, ctx: &DriverContext, params: &Value, owner: Option<&EndpointOwner>,
     ) -> Result<DshEndpoint, DriverError> {
-        let explicit = requested_runtime(params)?;
+        let param_runtime = requested_runtime(params)?;
+        if param_runtime.zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a != b) {
+            return Err(DriverError::conflict("Conflicting DSH runtime intent"));
+        }
+        let explicit = param_runtime.or(ctx.runtime_id.as_deref());
         let direct = direct_spec(params)?;
         let instance = ctx.instance_id.as_deref();
         let remote_instance = instance.filter(|instance| instance.starts_with("dsh-remote-"));

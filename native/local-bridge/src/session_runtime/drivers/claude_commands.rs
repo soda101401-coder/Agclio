@@ -42,7 +42,7 @@ impl ClaudeDriver {
         merged
     }
 
-    async fn flush_pending_config(&self, key: &SessionKey) {
+    async fn flush_pending_config(&self, key: &SessionKey, generation: Option<u64>) {
         let Some(pending) = self
             .store
             .snapshot(key)
@@ -57,7 +57,7 @@ impl ClaudeDriver {
         for (_sub, req) in pending {
             match self
                 .host()
-                .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                .session_control_at(&key.conversation_id, generation, req.clone(), Duration::from_secs(15))
                 .await
             {
                 Ok(resp) => {
@@ -147,6 +147,68 @@ impl ProviderDriver for ClaudeDriver {
         }
     }
 
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>> {
+        Box::pin(async move{
+            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
+            if self.managed_profile_config(&ctx.profile)?.is_some() || ctx.runtime_id.is_some(){return Err(DriverError::unavailable("Claude auth needs its trusted host control plan"));}
+            let control=self.host().control();
+            let native=control.status(self.resolve_control_plan(&json!({}))?).await.map_err(map_io_err)?;
+            let auth=&native["auth"];
+            let logged=auth["loggedIn"].as_bool().ok_or_else(||DriverError::unavailable("Claude did not confirm authentication"))?;
+            let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Claude);
+            status.phase=if logged{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
+            status.email=auth["email"].as_str().map(str::to_owned);status.plan=auth["subscriptionType"].as_str().map(str::to_owned);status.auth_mode=auth["authMethod"].as_str().map(str::to_owned);
+            if logged{
+                if let Ok(reply)=control.query_kind(self.resolve_control_plan(&json!({}))?,"usage").await{
+                    let rl=&reply["usage"]["rate_limits"];
+                    let mut push=|id:String,label:String,used:Option<f64>,reset:&Value,mins:i64|{if let Some(used)=used.filter(|n|(0.0..=100.0).contains(n)){
+                        status.quotas.push(QuotaWindow{id,label:Some(label),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:Some(mins),resets_at_ms:reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis())});
+                    }};
+                    for (field,label,mins) in [("five_hour","5h",300),("seven_day","7d",10080),("seven_day_opus","Opus",10080),("seven_day_sonnet","Sonnet",10080)]{let w=&rl[field];push(field.into(),label.into(),w["utilization"].as_f64(),&w["resets_at"],mins);}
+                    for (i,m) in rl["model_scoped"].as_array().into_iter().flatten().enumerate(){if let Some(name)=m["display_name"].as_str(){push(format!("model:{i}:{name}"),name.into(),m["utilization"].as_f64(),&m["resets_at"],10080);}}
+                    for (i,m) in rl["limits"].as_array().into_iter().flatten().enumerate(){if m["kind"]=="weekly_scoped"{if let Some(name)=m["scope"]["model"]["display_name"].as_str(){push(format!("scoped:{i}:{name}"),name.into(),m["percent"].as_f64(),&m["resets_at"],10080);}}}
+                }
+            }
+            Ok(status)
+        })
+    }
+
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move {
+            if let Some(key)=key{self.confirm_runtime_owner(ctx,key,false).await?;}
+            let snapshot=key.and_then(|k|self.store.snapshot(k));
+            let mut options=snapshot.as_ref().map(|s|s.config_options.clone()).unwrap_or_default();
+            let managed=self.managed_profile_config(&ctx.profile)?.is_some();
+            let mut models=options.iter().find(|o|o.id=="model").map(|o|o.choices.clone()).unwrap_or_default();
+            if models.is_empty() && key.is_none() && !managed && ctx.runtime_id.is_none(){
+                let plan=self.resolve_control_plan(&json!({}))?;
+                let reply=self.host().control().query_kind(plan,"info").await.map_err(map_io_err)?;
+                models=reply["info"]["models"].as_array().cloned().unwrap_or_default();
+            }
+            if models.is_empty() && options.is_empty(){return Err(DriverError::unavailable("Claude native catalog requires an initialized host/session"));}
+            let selected=options.iter().find(|o|o.id=="model").and_then(|o|o.value.as_str()).map(str::to_owned);
+            let selected_info=selected.as_deref().and_then(|id|models.iter().find(|m| m["value"].as_str().or_else(||m["id"].as_str())==Some(id))).cloned();
+            let choices:Vec<Value>=models.into_iter().filter(|m|m["disabled"]!=true).filter_map(|m|{
+                let id=m.as_str().or_else(||m["value"].as_str()).or_else(||m["id"].as_str())?;
+                if id.is_empty(){return None;}
+                let label=m["displayName"].as_str().unwrap_or(id);
+                Some(json!({"id":id,"label":label,"native":m}))
+            }).collect();
+            if !choices.is_empty(){
+                upsert_config_option(&mut options,ConfigOption{id:"model".into(),category:"model".into(),label:"Model".into(),description:None,control_type:None,value:selected.as_ref().map(|s|json!(s)).unwrap_or(Value::Null),choices});
+            }
+            let effort_levels=selected_info.as_ref().and_then(|m|m["supportedEffortLevels"].as_array()).map(|v|v.iter().filter(|v|v.as_str().is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>()).unwrap_or_default();
+            if let Some(option)=options.iter_mut().find(|o|o.id=="effort"){option.choices=effort_levels.clone();}
+            else if !effort_levels.is_empty(){options.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:Value::Null,choices:effort_levels});}
+            if let Some(option)=options.iter_mut().find(|o|o.id=="permission_mode"){
+                if selected_info.as_ref().is_some_and(|m|m["supportsAutoMode"]==false){option.choices.retain(|c|c.as_str()!=Some("auto"));}
+            }
+            if let Some(option)=options.iter_mut().find(|o|o.id=="fast_mode"){
+                if selected_info.as_ref().is_some_and(|m|m["supportsFastMode"]==false){option.choices.clear();option.control_type=Some("select".into());}
+            }
+            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Claude,config_options:options,native_ext:json!({"nativeModelDiscovery":if managed{"initializedSession"}else{"fixedHost"}})})
+        })
+    }
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -282,19 +344,19 @@ impl ProviderDriver for ClaudeDriver {
 
     fn resume_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let generation = self.confirm_runtime_owner(ctx, key, true).await?;
             let full = params["full"].as_bool().unwrap_or(false);
             let snapshot = self
                 .hydrate_from_history_and_live(key, Some(&params), full)
                 .await;
             self.ensure_event_bridge(key).await;
             if self.host().session_config_dir(&key.conversation_id).await.is_some() {
-                self.flush_pending_config(key).await;
+                self.flush_pending_config(key, generation).await;
                 return Ok(self.store.snapshot(key).unwrap_or(snapshot));
             }
             Ok(snapshot)
@@ -303,7 +365,7 @@ impl ProviderDriver for ClaudeDriver {
 
     fn send_turn<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         input: Value,
         attachments: Vec<SessionAttachment>,
@@ -316,7 +378,7 @@ impl ProviderDriver for ClaudeDriver {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(new_uuid_v4);
-            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            self.confirm_runtime_owner(ctx, key, true).await?;
             let recalled = params["recalledMemory"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty());
@@ -325,6 +387,7 @@ impl ProviderDriver for ClaudeDriver {
 
             self.ensure_remote_prepared(&key.conversation_id, &params)
                 .await?;
+            let generation = self.confirm_runtime_owner(ctx, key, true).await?;
             let was_running = self
                 .store
                 .snapshot(key)
@@ -360,8 +423,8 @@ impl ProviderDriver for ClaudeDriver {
                 );
             }
             self.ensure_event_bridge(key).await;
-            self.flush_pending_config(key).await;
-            if let Err(error) = self.host().send_frame(&key.conversation_id, frame).await {
+            self.flush_pending_config(key, generation).await;
+            if let Err(error) = self.host().send_frame_at(&key.conversation_id, generation, frame).await {
                 if was_running {
                     self.store.apply_delta(key, SessionDelta::NativeExtPatched {
                         patch: json!({ "queuedMessages": { &msg_uuid: Value::Null } }),
@@ -382,11 +445,11 @@ impl ProviderDriver for ClaudeDriver {
 
     fn cancel_turn<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let generation = self.confirm_runtime_owner(ctx, key, false).await?;
             let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
             let interrupt = json!({
                 "type": "control_request",
@@ -394,7 +457,7 @@ impl ProviderDriver for ClaudeDriver {
                 "request": { "subtype": "interrupt" }
             });
             self.host()
-                .send_frame(&key.conversation_id, interrupt)
+                .send_frame_at(&key.conversation_id, generation, interrupt)
                 .await
                 .map_err(map_io_err)?;
             self.store.mark_turn_cancelling(key, turn);
@@ -404,14 +467,14 @@ impl ProviderDriver for ClaudeDriver {
 
     fn respond_approval<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         request_id: &'a str,
         result: Option<Value>,
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let generation = self.confirm_runtime_owner(ctx, key, false).await?;
             let pending = self.store.snapshot(key).and_then(|s| {
                 s.pending_approvals
                     .into_iter()
@@ -421,7 +484,7 @@ impl ProviderDriver for ClaudeDriver {
                 build_approval_frames(Some(&pending), request_id, result, error)?;
             self.ensure_event_bridge(key).await;
             self.host()
-                .send_frame(&key.conversation_id, response_frame)
+                .send_frame_at(&key.conversation_id, generation, response_frame)
                 .await
                 .map_err(map_io_err)?;
             self.store.apply_delta(
@@ -433,7 +496,7 @@ impl ProviderDriver for ClaudeDriver {
             let mut next_mode = Value::Null;
             if let Some(mode_frame) = followup_mode_frame {
                 let req = &mode_frame["request"];
-                let receipt = self.host().session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                let receipt = self.host().session_control_at(&key.conversation_id, generation, req.clone(), Duration::from_secs(15))
                     .await.map_err(map_io_err)?;
                 let confirmed = acknowledged_claude_control(req, &receipt)?;
                 next_mode = confirmed["mode"].clone();
@@ -445,22 +508,18 @@ impl ProviderDriver for ClaudeDriver {
 
     fn set_config<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            self.assert_managed_live_owner(&key.profile, &key.conversation_id).await?;
+            let generation = self.confirm_runtime_owner(ctx, key, false).await?;
             let scoped = patch.get("configId").is_some() || patch.get("planEnabled").is_some();
-            let snapshot = self.store.snapshot(key);
-            let patch = if scoped {
-                native_session_config_patch(
-                    &snapshot.ok_or_else(|| DriverError::unavailable("Claude session is not ready"))?,
-                    &patch,
-                )?
-            } else {
-                patch
-            };
+            let patch=if scoped {
+                let mut snapshot=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Claude session is not ready"))?;
+                if patch.get("configId").is_some(){snapshot.config_options=self.control_catalog(ctx,Some(key),None).await?.config_options;}
+                native_session_config_patch(&snapshot,&patch)?
+            }else{patch};
             let requests = build_config_control_requests(&patch)?;
             self.ensure_event_bridge(key).await;
             let mut responses = Vec::new();
@@ -475,7 +534,7 @@ impl ProviderDriver for ClaudeDriver {
                 };
                 let resp = match self
                     .host()
-                    .session_control(&key.conversation_id, req.clone(), Duration::from_secs(15))
+                    .session_control_at(&key.conversation_id, generation, req.clone(), Duration::from_secs(15))
                     .await
                     .map_err(map_io_err)
                 {
@@ -518,10 +577,11 @@ impl ProviderDriver for ClaudeDriver {
 
     fn delete_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let dir = self
                 .resolve_config_dir(&key.profile, Some(&key.conversation_id), None)
                 .await?;
@@ -542,11 +602,12 @@ impl ProviderDriver for ClaudeDriver {
 
     fn rename_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         title: String,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let clean = title.trim().to_owned();
             if clean.is_empty() {
                 return Err(DriverError::bad_request("Claude session title is required"));
@@ -571,11 +632,12 @@ impl ProviderDriver for ClaudeDriver {
 
     fn archive_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         archived: bool,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let dir = self
                 .resolve_config_dir(&key.profile, Some(&key.conversation_id), None)
                 .await?;
@@ -597,6 +659,7 @@ impl ProviderDriver for ClaudeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let new_id = params["newId"]
                 .as_str()
                 .or_else(|| params["new_id"].as_str())
@@ -643,11 +706,12 @@ impl ProviderDriver for ClaudeDriver {
 
     fn compact_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let instructions = params["instructions"]
                 .as_str()
                 .or_else(|| params["prompt"].as_str())
@@ -665,6 +729,7 @@ impl ProviderDriver for ClaudeDriver {
             });
             self.ensure_remote_prepared(&key.conversation_id, &params)
                 .await?;
+            let generation = self.confirm_runtime_owner(ctx, key, true).await?;
             self.store.apply_delta(
                 key,
                 SessionDelta::RunStateChanged {
@@ -678,7 +743,7 @@ impl ProviderDriver for ClaudeDriver {
             );
             self.ensure_event_bridge(key).await;
             self.host()
-                .send_frame(&key.conversation_id, frame)
+                .send_frame_at(&key.conversation_id, generation, frame)
                 .await
                 .map_err(map_io_err)?;
             Ok(json!({ "written": true, "command": command, "uuid": uuid }))
@@ -687,11 +752,12 @@ impl ProviderDriver for ClaudeDriver {
 
     fn revert_session<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let generation = self.confirm_runtime_owner(ctx, key, false).await?;
             let raw_before = params["before"]
                 .as_str()
                 .or_else(|| params["userMessageId"].as_str())
@@ -712,8 +778,7 @@ impl ProviderDriver for ClaudeDriver {
             if (restore_code || dry_run) && self.host().has_live_session(&key.conversation_id).await {
                 file_rewind = self
                     .host()
-                    .session_control(
-                        &key.conversation_id,
+                    .session_control_at(&key.conversation_id, generation,
                         json!({
                             "subtype": "rewind_files",
                             "user_message_id": before,
@@ -756,7 +821,7 @@ impl ProviderDriver for ClaudeDriver {
 
     fn native_action<'a>(
         &'a self,
-        _ctx: &'a DriverContext,
+        ctx: &'a DriverContext,
         key: &'a SessionKey,
         action: &'a str,
         params: Value,
@@ -845,9 +910,9 @@ impl ProviderDriver for ClaudeDriver {
                     if params["live"].as_bool() == Some(true)
                         && self.host().has_live_session(&key.conversation_id).await
                     {
+                        let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                         self.host()
-                            .session_control(
-                                &key.conversation_id,
+                            .session_control_at(&key.conversation_id, generation,
                                 json!({ "subtype": "mcp_status" }),
                                 Duration::from_secs(30),
                             )
@@ -859,6 +924,7 @@ impl ProviderDriver for ClaudeDriver {
                     }
                 }
                 "queue_message" | "enqueue" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     let text = params["text"]
                         .as_str()
                         .or_else(|| params["message"].as_str())
@@ -876,7 +942,7 @@ impl ProviderDriver for ClaudeDriver {
                     });
                     self.ensure_event_bridge(key).await;
                     self.host()
-                        .send_frame(&key.conversation_id, frame)
+                        .send_frame_at(&key.conversation_id, generation, frame)
                         .await
                         .map_err(map_io_err)?;
                     self.store.apply_delta(
@@ -892,6 +958,7 @@ impl ProviderDriver for ClaudeDriver {
                     Ok(json!({ "queued": true, "uuid": uuid }))
                 }
                 "steer" | "send_queued_now" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     self.ensure_event_bridge(key).await;
                     let mut steered_uuid = params["messageUuid"]
                         .as_str()
@@ -904,8 +971,7 @@ impl ProviderDriver for ClaudeDriver {
                     {
                         let uuid = steered_uuid.unwrap_or_else(new_uuid_v4);
                         self.host()
-                            .send_frame(
-                                &key.conversation_id,
+                            .send_frame_at(&key.conversation_id, generation,
                                 json!({
                                     "type": "user",
                                     "uuid": uuid,
@@ -917,8 +983,7 @@ impl ProviderDriver for ClaudeDriver {
                         steered_uuid = Some(uuid);
                     }
                     self.host()
-                        .send_frame(
-                            &key.conversation_id,
+                        .send_frame_at(&key.conversation_id, generation,
                             json!({
                                 "type": "control_request",
                                 "request_id": format!("steer-{}", new_uuid_v4()),
@@ -930,6 +995,7 @@ impl ProviderDriver for ClaudeDriver {
                     Ok(json!({ "steered": true, "uuid": steered_uuid }))
                 }
                 "cancel_queued" | "delete_queued" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     let message_uuid = params["messageUuid"]
                         .as_str()
                         .or_else(|| params["message_uuid"].as_str())
@@ -940,8 +1006,7 @@ impl ProviderDriver for ClaudeDriver {
                         })?;
                     let resp = self
                         .host()
-                        .session_control(
-                            &key.conversation_id,
+                        .session_control_at(&key.conversation_id, generation,
                             json!({
                                 "subtype": "cancel_async_message",
                                 "message_uuid": message_uuid,
@@ -960,16 +1025,18 @@ impl ProviderDriver for ClaudeDriver {
                     }
                     Ok(resp)
                 }
-                "export" | "export_conversation" => self
-                    .host()
-                    .session_control(
-                        &key.conversation_id,
+                "export" | "export_conversation" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
+                    self.host()
+                    .session_control_at(&key.conversation_id, generation,
                         json!({ "subtype": "export_conversation" }),
                         Duration::from_secs(30),
                     )
                     .await
-                    .map_err(map_io_err),
+                    .map_err(map_io_err)
+                }
                 "auto_title" | "generate_session_title" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     let description = params["description"]
                         .as_str()
                         .map(str::trim)
@@ -989,8 +1056,7 @@ impl ProviderDriver for ClaudeDriver {
                     let persist = params["persist"].as_bool().unwrap_or(true);
                     let resp = self
                         .host()
-                        .session_control(
-                            &key.conversation_id,
+                        .session_control_at(&key.conversation_id, generation,
                             json!({
                                 "subtype": "generate_session_title",
                                 "description": description,
@@ -1018,10 +1084,10 @@ impl ProviderDriver for ClaudeDriver {
                     Ok(resp)
                 }
                 "context_usage" | "get_context_usage" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     let resp = self
                         .host()
-                        .session_control(
-                            &key.conversation_id,
+                        .session_control_at(&key.conversation_id, generation,
                             json!({ "subtype": "get_context_usage" }),
                             Duration::from_secs(15),
                         )
@@ -1049,6 +1115,7 @@ impl ProviderDriver for ClaudeDriver {
                     Ok(resp)
                 }
                 "rewind_files" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     let user_message_id = params["userMessageId"]
                         .as_str()
                         .or_else(|| params["user_message_id"].as_str())
@@ -1062,8 +1129,7 @@ impl ProviderDriver for ClaudeDriver {
                         .or_else(|| params["dry_run"].as_bool())
                         .unwrap_or(false);
                     self.host()
-                        .session_control(
-                            &key.conversation_id,
+                        .session_control_at(&key.conversation_id, generation,
                             json!({
                                 "subtype": "rewind_files",
                                 "user_message_id": user_message_id,

@@ -162,6 +162,7 @@ pub(crate) struct OpenCodeProxy {
     listener_port: u16,
     oauth: Arc<std::sync::Mutex<std::collections::BTreeMap<OAuthKey, serde_json::Value>>>,
     owner:Option<crate::agy_hub_owner::Identity>,
+    runtime_generations: Arc<std::sync::Mutex<std::collections::BTreeMap<String, String>>>,
 }
 
 impl OpenCodeProxy {
@@ -214,6 +215,7 @@ impl OpenCodeProxy {
             listener_port: 0,
             oauth: Arc::default(),
             owner:None,
+            runtime_generations: Arc::default(),
             client: loopback_client()?,
         })
     }
@@ -301,6 +303,22 @@ impl OpenCodeProxy {
         Ok(())
     }
 
+    pub(crate) fn publish_for_runtime(&self, runtime_id: &str, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
+        self.publish(port, password, generation)?;
+        self.runtime_generations.lock().unwrap().insert(runtime_id.to_owned(), generation.to_owned());
+        Ok(())
+    }
+
+    pub(crate) fn generation_for_runtime(&self, runtime_id: &str) -> Option<String> {
+        let generation = self.runtime_generations.lock().unwrap().get(runtime_id).cloned()?;
+        self.endpoint(Some(&generation)).map(|_| generation)
+    }
+
+    pub(crate) fn runtime_for_generation(&self, generation: &str) -> Option<String> {
+        self.runtime_generations.lock().unwrap().iter().find(|(_, g)| g.as_str() == generation)
+            .map(|(runtime, _)| runtime.clone())
+    }
+
     pub(crate) fn pin_managed(&self, generation: &str) -> bool {
         self.manages_instances() && self.endpoint(Some(generation)).is_some_and(|e| e.pin())
     }
@@ -330,6 +348,7 @@ impl OpenCodeProxy {
         if let Upstream::Instances(instances) = &self.upstream {
             instances.lock().unwrap().remove(generation);
         }
+        self.runtime_generations.lock().unwrap().retain(|_, current| current.as_str() != generation);
         self.oauth.lock().unwrap().retain(|(owner, _), _| owner.as_deref() != Some(generation));
     }
 

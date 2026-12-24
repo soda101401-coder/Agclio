@@ -97,7 +97,7 @@ fn signed_number(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.parse().ok())
 }
 
-fn project_models(response: &Value, configs: &Value) -> Option<Vec<Value>> {
+pub(crate) fn project_models(response: &Value, configs: &Value) -> Option<Vec<Value>> {
     let models = response["models"].as_object()?;
     let mut keys = Vec::new();
     let mut seen = std::collections::HashSet::new();

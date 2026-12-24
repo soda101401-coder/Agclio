@@ -67,7 +67,7 @@ impl CodexDriver {
         let codex = match &self.source {
             CodexSource::Direct(codex) => codex.clone(),
             CodexSource::Hosted(host) => host
-                .resolve(ctx.codex_generation, ctx.instance_id.as_deref(), &ctx.profile)
+                .resolve(ctx.codex_generation, ctx.runtime_selection(), &ctx.profile)
                 .map_err(|err| {
                     if err.kind() == std::io::ErrorKind::InvalidInput {
                         DriverError::conflict(err.to_string())
@@ -85,6 +85,34 @@ impl CodexDriver {
         }
         self.ensure_event_bridge(&codex);
         Ok(codex)
+    }
+
+    fn stamp_owner(&self, codex: &Codex, snapshot: &mut SessionSnapshot) -> Result<Option<u64>, DriverError> {
+        let CodexSource::Hosted(host) = &self.source else { return Ok(None); };
+        let runtime = host.runtime_for_generation(codex.generation()).ok_or_else(|| DriverError::conflict("Codex binding changed before publication"))?;
+        let previous = self.store.snapshot_or_empty(&snapshot.key);
+        let known = &previous.native_ext["codexOwner"];
+        if known["runtimeId"].as_str().is_some_and(|id| id != runtime) {
+            return Err(DriverError::conflict("Codex session belongs to another runtime"));
+        }
+        if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
+        snapshot.native_ext["codexOwner"] = json!({"runtimeId":runtime,"generation":codex.generation()});
+        Ok(Some(previous.revision))
+    }
+    fn session_context(&self, ctx: &DriverContext, key: &SessionKey, recover: bool) -> Result<DriverContext, DriverError> {
+        let CodexSource::Hosted(host) = &self.source else { return Ok(ctx.clone()); };
+        if key.profile != ctx.profile { return Err(DriverError::conflict("Codex storage profile changed")); }
+        let owner = self.store.inspect_snapshot(key, |s| Some((s.native_ext["codexOwner"]["runtimeId"].as_str()?.to_owned(), s.native_ext["codexOwner"]["generation"].as_u64()?))).flatten();
+        let mut scoped = ctx.clone();
+        if let Some((runtime, previous)) = owner {
+            if ctx.runtime_selection().is_some_and(|id| id != runtime) { return Err(DriverError::conflict("Codex session belongs to another runtime")); }
+            scoped.instance_id = Some(runtime);
+            if !recover { if ctx.codex_generation.is_some_and(|g| g != previous) { return Err(DriverError::conflict("Reopen the Codex session before dispatching")); } scoped.codex_generation = Some(previous); return Ok(scoped); }
+        } else if !recover || (ctx.runtime_selection().is_none() && ctx.codex_generation.is_none()) { return Err(DriverError::conflict("Open the Codex session on its original runtime before dispatching")); }
+        let native = self.resolve_codex(&scoped)?;
+        scoped.codex_generation = Some(native.generation());
+        scoped.instance_id = Some(host.runtime_for_generation(native.generation()).ok_or_else(|| DriverError::conflict("Codex runtime changed"))?);
+        Ok(scoped)
     }
 
     fn rollout_paths(&self, ctx: &DriverContext) -> Option<RolloutPaths> {
@@ -123,13 +151,24 @@ impl CodexDriver {
         let requests = codex.native_requests();
         let store = self.store.clone();
         let profile = codex.profile().to_owned();
+        let runtime = match &self.source { CodexSource::Hosted(host) => host.runtime_for_generation(key), _ => None };
+        let hosted = matches!(&self.source, CodexSource::Hosted(_));
         let attached = self.attached_generations.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(raw) => {
                         if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
-                            project_owned_codex_frame(&store, &profile, &requests, &frame).await;
+                            if hosted {
+                                let data = frame.get("data").unwrap_or(&frame["payload"]);
+                                let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };
+                                let Ok(session) = SessionKey::validated(&profile, ProviderId::Codex, thread) else { continue; };
+                                if !store.inspect_snapshot(&session, |snapshot| {
+                                    let owner = &snapshot.native_ext["codexOwner"];
+                                    runtime.as_deref().is_some() && owner["runtimeId"].as_str() == runtime.as_deref() && owner["generation"].as_u64() == Some(key)
+                                }).unwrap_or(false) { continue; }
+                            }
+                            project_owned_codex_frame(&store, &profile, &requests, &frame, runtime.as_deref().map(|id| (id, key))).await;
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
@@ -230,6 +269,21 @@ fn resolve_codex_native_action(
             }
             Ok(("review/start", Value::Object(obj), long))
         }
+        "config/read" => Ok(("config/read", Value::Object(obj), Duration::from_secs(30))),
+        "configRequirements/read" => Ok(("configRequirements/read", Value::Object(obj), Duration::from_secs(30))),
+        "config/batchWrite" => Ok(("config/batchWrite", Value::Object(obj), Duration::from_secs(60))),
+        "config/mcpServer/reload" => Ok(("config/mcpServer/reload", Value::Object(obj), Duration::from_secs(60))),
+        "experimentalFeature/list" => Ok(("experimentalFeature/list", Value::Object(obj), Duration::from_secs(30))),
+        "memory/status" => Ok(("memory/status", Value::Object(obj), Duration::from_secs(30))),
+        "skills/config/write" => Ok(("skills/config/write", Value::Object(obj), Duration::from_secs(60))),
+        "plugin/installed" => Ok(("plugin/installed", Value::Object(obj), Duration::from_secs(90))),
+        "plugin/list" => Ok(("plugin/list", Value::Object(obj), Duration::from_secs(90))),
+        "plugin/read" => Ok(("plugin/read", Value::Object(obj), Duration::from_secs(90))),
+        "plugin/install" => Ok(("plugin/install", Value::Object(obj), Duration::from_secs(300))),
+        "plugin/uninstall" => Ok(("plugin/uninstall", Value::Object(obj), Duration::from_secs(300))),
+        "marketplace/add" => Ok(("marketplace/add", Value::Object(obj), Duration::from_secs(300))),
+        "marketplace/upgrade" => Ok(("marketplace/upgrade", Value::Object(obj), Duration::from_secs(300))),
+        "marketplace/remove" => Ok(("marketplace/remove", Value::Object(obj), Duration::from_secs(300))),
         "hooks/list" | "hooks_list" => {
             normalize_cwds(&mut obj);
             Ok(("hooks/list", Value::Object(obj), short))
@@ -296,8 +350,6 @@ fn resolve_codex_native_action(
                     "mcpServer/oauth/login requires 'name'",
                 ));
             }
-            obj.entry("threadId".to_owned())
-                .or_insert_with(|| json!(thread_id));
             Ok(("mcpServer/oauth/login", Value::Object(obj), long))
         }
         "mcpServerStatus/list" | "mcp_status" => {
@@ -425,16 +477,34 @@ fn normalize_codex_config_patch(patch: &Value) -> Result<Value, DriverError> {
 }
 
 fn apply_permission_overrides(params: &mut Value, for_turn: bool) -> Result<(), DriverError> {
-    let has_mode = params.get("permissionMode").is_some()
-        || params.get("mode").is_some()
-        || params.get("sandboxMode").is_some()
-        || params.get("planMode").is_some();
-    if !has_mode {
-        return Ok(());
+    let Some(out) = params.as_object_mut() else { return Ok(()); };
+    let mode = out.remove("permissionMode").or_else(|| if for_turn { out.remove("mode") } else { None });
+    let plan = out.remove("planMode");
+    if let Some(plan) = plan.as_ref() {
+        if !for_turn || !plan.is_boolean() { return Err(DriverError::bad_request("Codex planMode is a boolean turn option")); }
     }
-    if for_turn {
-        *params = normalize_codex_config_patch(params)?;
+    if mode.is_some() || plan.is_some() {
+        let mode = match mode.as_ref() {
+            Some(value) => value.as_str().filter(|m| !m.is_empty()).ok_or_else(|| DriverError::bad_request("Codex permissionMode must be a nonempty string"))?,
+            None => "inherit",
+        };
+        let model = out.get("model").and_then(Value::as_str);
+        let effort = out.get("effort").or_else(|| out.get("reasoningEffort")).and_then(Value::as_str);
+        let built = codex_perms::build_params(mode, for_turn, model, effort, plan.as_ref().and_then(Value::as_bool).unwrap_or(false)).map_err(DriverError::bad_request)?;
+        if let Some(native) = built["params"].as_object() {
+            // Native named profile and legacy sandbox are mutually exclusive.
+            if native.contains_key("permissions") { out.remove("sandbox"); out.remove("sandboxPolicy"); out.remove("sandboxMode"); }
+            else if native.contains_key("sandbox") || native.contains_key("sandboxPolicy") { out.remove("permissions"); out.remove("sandboxMode"); }
+            for (field,value) in native { out.insert(field.clone(),value.clone()); }
+        }
+        // Prior Android behavior only replaced collaboration mode for an explicit
+        // plan/default choice, never merely because permissions were changed.
+        if plan.is_some() {
+            if built["collaborationMode"].is_null() { return Err(DriverError::bad_request("Codex plan/default choice requires a confirmed model")); }
+            out.insert("collaborationMode".to_owned(),built["collaborationMode"].clone());
+        }
     }
+    if for_turn && params.get("sandboxMode").is_some() { *params = normalize_codex_config_patch(params)?; }
     Ok(())
 }
 

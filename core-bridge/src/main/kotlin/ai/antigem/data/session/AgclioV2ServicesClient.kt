@@ -103,11 +103,13 @@ class AgclioV2ServicesClient(
         provider: ProviderId,
         profile: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        runtimeId: String? = null,
     ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
         runCatching {
             val urlBuilder = "${baseUrl()}/api/v2/auth/status".toHttpUrl().newBuilder()
                 .addQueryParameter("provider", provider.wire)
             if (!profile.isNullOrBlank()) urlBuilder.addQueryParameter("profile", profile)
+            runtimeId?.let { urlBuilder.addQueryParameter("runtimeId", it) }
             val req = Request.Builder()
                 .url(urlBuilder.build())
                 .applyHeaders(profile = profile, extraHeaders = extraHeaders)
@@ -123,11 +125,12 @@ class AgclioV2ServicesClient(
     suspend fun updateAuthStatus(
         request: AuthStatusUpdateRequest,
         extraHeaders: Map<String, String> = emptyMap(),
+        runtimeId: String? = null,
     ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
         runCatching {
             val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
             val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/auth/status")
+                .url("${baseUrl()}/api/v2/auth/status".toHttpUrl().newBuilder().apply { runtimeId?.let { addQueryParameter("runtimeId", it) } }.build())
                 .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
                 .post(body)
                 .build()
@@ -230,6 +233,9 @@ class AgclioV2ServicesClient(
         AcpRegistryMutationRequest(action = "delete", id = id),
         extraHeaders = extraHeaders,
     )
+
+    suspend fun importLegacyAcpProviders(providers: List<AcpProviderConfigDto>): Result<AcpRegistryResponse> =
+        mutateAcpRegistry(AcpRegistryMutationRequest(action = "importAndroidLegacy", providers = providers), emptyMap())
 
     private suspend fun mutateAcpRegistry(
         mutation: AcpRegistryMutationRequest,

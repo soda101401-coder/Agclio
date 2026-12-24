@@ -175,6 +175,7 @@ internal fun AgyCliSettingsRoute(
                 )
                 ai.antigem.ui.agents.RustProviderAuthControlsCard(
                     kind = ai.antigem.domain.model.AgentKind.AGY,
+                    runtimeId = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) ai.antigem.data.local.RuntimeEnvironments.current(context).id else null,
                 )
             }
             if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {

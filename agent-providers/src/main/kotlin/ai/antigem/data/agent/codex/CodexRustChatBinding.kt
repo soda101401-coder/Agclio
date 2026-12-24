@@ -43,13 +43,14 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     if (focused != null && (focused.paseo || focused.acpProvider != null || focused.isCloud ||
             DotSessionProfileRegistry.resolve(focused) != null)) return null
     val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)
+    val projectedRuntime = thread?.takeUnless(::isCodexDraftId)?.let(rustBackend::sessionRuntimeId)
 
     // Resume for display, cancel and approval use an existing owner. Send can bind a new owner.
     val binding = if (command == "cancel" || command == "approve" || command == "resume") {
-        val runtime = thread?.let(this::nativeRuntimeId)
+        val runtime = projectedRuntime ?: thread?.let(this::nativeRuntimeId)
             ?: throw IOException("无法确认 Codex 会话的原运行环境。")
         RustCodexRuntime.existingBinding(application, runtime)
-    } else client.captureLocalBinding(thread)
+    } else if (projectedRuntime != null) RustCodexRuntime.bindForRuntime(application, projectedRuntime) else client.captureLocalBinding(thread)
     if (binding == null || binding.profile != profile ||
         AgclioSessionClient.CAPABILITY !in binding.session.capabilities) {
         throw IOException("Codex 原运行环境不可用，请重新打开会话。")
@@ -71,6 +72,7 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
             (currentConversation.value?.id == focused.id && permissionFailure() == null))
     if (!current()) throw IOException(permissionFailure() ?: "Codex 会话已切换，请重新操作。")
 
+    var creationTier: CodexSessionFacade.NativeServiceTierChoice? = null
     val mapped = params.toMutableMap()
     if (command == "create" || command == "send") {
         val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull
@@ -84,12 +86,20 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
         val effort = if (isTurn && focused != null && model != null) {
             scopedCodexEffort(focused.id, model)
         } else null
-        val controls = resolveRustTurnControls(mode, isTurn, model, effort, pendingPlan).getOrThrow()
+        // User-selected controls are intent. The Rust provider adapter alone
+        // translates them to the native thread/start or turn/start shape.
         if (model != null) mapped.putIfAbsent("model", JsonPrimitive(model))
         if (!effort.isNullOrBlank()) mapped.putIfAbsent("effort", JsonPrimitive(effort))
-        if (pendingPlan != null) controls.collaborationMode?.let { mapped["collaborationMode"] = it }
-        mapped.putAll(controls.params)
-        if (command == "create") mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
+        if (mode != "inherit" || pendingPlan != null) mapped["permissionMode"] = JsonPrimitive(mode)
+        if (pendingPlan != null) mapped["planMode"] = JsonPrimitive(pendingPlan)
+        if (command == "create") {
+            mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
+            creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->
+                staged.modelId == model && staged.scope.matches(conv.id,binding.bindingId,conv.workspaceUri,conv.workingDirectory) &&
+                    model?.let { nativeServiceTiers.value[it] }.orEmpty().any { it.id == staged.tierId }
+            } }
+            creationTier?.let { mapped.putIfAbsent("serviceTier",JsonPrimitive(it.tierId)) }
+        }
     }
 
     val completeTeam = if ((command == "create" || command == "resume") && focused != null && current()) {
@@ -102,6 +112,8 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
             // Only persist the existing host association after Rust confirms a native thread ID.
             client.rememberThreadBinding(threadId, binding)
             if (thread != null && isCodexDraftId(thread)) {
+                // Confirmed native thread/start consumes the explicit draft speed only.
+                creationTier?.let { chosen -> if (mapped["serviceTier"] == JsonPrimitive(chosen.tierId)) _nativeServiceTierChoice.compareAndSet(chosen,null) }
                 promotePreparedCodexControls(thread, threadId)
                 sessionPermissionChoices.remove(thread)?.let {
                     sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))

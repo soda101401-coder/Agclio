@@ -119,7 +119,7 @@ class AgySessionFacade(
         } else {
             JsonPrimitive(choiceId)
         }
-        rustBackend.updateConfig(buildJsonObject { put(optionId, value) })
+        rustBackend.updateConfig(buildJsonObject { put("configId", JsonPrimitive(optionId)); put("value", value) })
     }
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = rustBackend.isStreaming
 
@@ -389,11 +389,12 @@ class AgySessionFacade(
                             grantedScopes = account.grantedScopes,
                         )
                         if (account.isLoggedIn) {
-                            response.models?.let {
-                                _availableModels.value = it
-                                AgyHubClient.updateModelRegistry(it)
-                            }
                             response.quotaSummary?.let { _quotaSummary.value = it }
+                            // This aggregate Rust account response already uses the same native model projector as control_catalog. No second Hub query.
+                            response.models?.let { models ->
+                                _availableModels.value = models
+                                AgyHubClient.updateModelRegistry(models)
+                            }
                         } else {
                             _availableModels.value = emptyList()
                             _quotaSummary.value = null

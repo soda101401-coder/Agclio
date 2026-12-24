@@ -11,14 +11,29 @@ impl AgyDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let target = self.resolve_session_target(ctx, key, &params, false).await?;
             match action {
-                "RewindUserMessage" => self.recover_message(ctx, key, &target, &params, false).await,
-                "RetryUserMessage" => self.recover_message(ctx, key, &target, &params, true).await,
-                "ContinueAfterTermination" => self.continue_after_termination(ctx, key, &target, &params).await,
-                "SendQueuedMessageNow" => self.mutate_queued_message(ctx, key, &target, &params, true).await,
-                "DeleteQueuedMessage" => self.mutate_queued_message(ctx, key, &target, &params, false).await,
+                "RewindUserMessage" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
+                    self.recover_message(ctx, key, &target, &params, false).await
+                }
+                "RetryUserMessage" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
+                    self.recover_message(ctx, key, &target, &params, true).await
+                }
+                "ContinueAfterTermination" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
+                    self.continue_after_termination(ctx, key, &target, &params).await
+                }
+                "SendQueuedMessageNow" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
+                    self.mutate_queued_message(ctx, key, &target, &params, true).await
+                }
+                "DeleteQueuedMessage" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
+                    self.mutate_queued_message(ctx, key, &target, &params, false).await
+                }
                 "GetAvailableModels" | "get_available_models" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let body = json!({
                         "forceRefresh": params["forceRefresh"].as_bool().unwrap_or(false)
                     });
@@ -26,6 +41,7 @@ impl AgyDriver {
                         .await
                 }
                 "GetCascadeModelConfigs" | "get_cascade_model_configs" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let body = json!({
                         "metadata": params.get("metadata").cloned().unwrap_or_else(|| json!({})),
                         "filter": params["filter"].as_bool().unwrap_or(true)
@@ -39,6 +55,7 @@ impl AgyDriver {
                     .await
                 }
                 "RetrieveUserQuotaSummary" | "retrieve_user_quota_summary" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let body = json!({
                         "forceRefresh": params["forceRefresh"].as_bool().unwrap_or(false)
                     });
@@ -51,6 +68,7 @@ impl AgyDriver {
                     .await
                 }
                 "GetUserStatus" | "get_user_status" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let body = json!({
                         "metadata": params.get("metadata").cloned().unwrap_or_else(|| json!({}))
                     });
@@ -58,6 +76,7 @@ impl AgyDriver {
                         .await
                 }
                 "GetSlashCommands" | "get_slash_commands" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let mut req = Map::new();
                     req.insert(
                         "cascadeId".to_owned(),
@@ -92,6 +111,7 @@ impl AgyDriver {
                     .await
                 }
                 "GetTrajectoryFileDiffs" | "get_trajectory_file_diffs" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let mut req = Map::new();
                     req.insert("conversationId".to_owned(), json!(key.conversation_id));
                     if let Some(uris) = params["fileUris"].as_array().filter(|a| !a.is_empty()) {
@@ -106,6 +126,7 @@ impl AgyDriver {
                     .await
                 }
                 "SendAllQueuedMessages" | "send_all_queued_messages" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let mut cfg = self.session_config(key);
                     cfg.merge_patch(&params);
                     let body = json!({
@@ -116,6 +137,7 @@ impl AgyDriver {
                         .await
                 }
                 "DeleteAgentMessage" | "delete_agent_message" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let msg_id = params["messageId"]
                         .as_str()
                         .map(str::trim)
@@ -134,6 +156,7 @@ impl AgyDriver {
                         .await
                 }
                 "GetMcpServerStates" | "get_mcp_server_states" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     self.rpc(
                         &target,
                         "GetMcpServerStates",
@@ -143,6 +166,7 @@ impl AgyDriver {
                     .await
                 }
                 "ToggleMcpServer" | "toggle_mcp_server" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let name = params["serverName"]
                         .as_str()
                         .map(str::trim)
@@ -158,6 +182,7 @@ impl AgyDriver {
                         .await
                 }
                 "RefreshMcpServers" | "refresh_mcp_servers" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let mut req = Map::new();
                     if let Some(shallow) = params["shallow"].as_bool() {
                         req.insert("shallow".to_owned(), json!(shallow));
@@ -174,6 +199,7 @@ impl AgyDriver {
                     .await
                 }
                 "CompleteMcpOAuth" | "complete_mcp_oauth" => {
+                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let name = params["serverName"]
                         .as_str()
                         .map(str::trim)
@@ -196,6 +222,7 @@ impl AgyDriver {
                         .await
                 }
                 "ListTerminals" | "list_terminals" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let mut req = Map::new();
                     req.insert("conversationId".to_owned(), json!(key.conversation_id));
                     if let Some(pid) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
@@ -213,6 +240,7 @@ impl AgyDriver {
                     .await
                 }
                 "CloseTerminal" | "close_terminal" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let terminal_id = params["terminalId"]
                         .as_str()
                         .map(str::trim)
@@ -228,6 +256,7 @@ impl AgyDriver {
                         .await
                 }
                 "CancelCascadeSteps" | "cancel_cascade_steps" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let indices: Vec<u32> = params["stepIndices"]
                         .as_array()
                         .into_iter()
@@ -247,6 +276,7 @@ impl AgyDriver {
                         .await
                 }
                 "ResolveOutstandingSteps" | "resolve_outstanding_steps" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     self.rpc(
                         &target,
                         "ResolveOutstandingSteps",
@@ -256,6 +286,7 @@ impl AgyDriver {
                     .await
                 }
                 "UpdateConversationAnnotations" | "pin" | "mark_unread" => {
+                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let Some((ann, merge)) = extract_annotations_patch(&params) else {
                         return Err(DriverError::bad_request(
                             "UpdateConversationAnnotations requires annotation fields",

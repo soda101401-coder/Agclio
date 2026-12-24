@@ -72,6 +72,54 @@ impl ProviderDriver for AgyDriver {
         }
     }
 
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
+        Box::pin(async move{
+            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
+            let key=SessionKey {profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
+            let target=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
+            let raw=self.rpc(&target,"GetAuthStatus",&json!({}),DEFAULT_RPC_TIMEOUT).await?;
+            let signed_in=raw["authResult"]["hasValidAuth"].as_bool().ok_or_else(||DriverError::unavailable("AGY did not confirm native authentication"))?;
+            let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Agy);status.runtime_id=target.runtime_binding.as_ref().map(|(id,_)|id.clone());
+            status.phase=if signed_in{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
+            if signed_in{
+                let user_body=json!({"metadata":{}});let quota_body=json!({"forceRefresh":false});
+                let(user,quota)=tokio::join!(self.rpc(&target,"GetUserStatus",&user_body,DEFAULT_RPC_TIMEOUT),self.rpc(&target,"RetrieveUserQuotaSummary",&quota_body,DEFAULT_RPC_TIMEOUT));
+                if let Ok(user)=user{let u=&user["userStatus"];status.account_label=u["name"].as_str().map(str::to_owned);status.email=u["email"].as_str().map(str::to_owned);status.plan=u["planStatus"]["planInfo"]["planName"].as_str().or_else(||u["planInfo"]["planName"].as_str()).map(str::to_owned);}
+                if let Ok(quota)=quota{for (g,group) in quota["response"]["groups"].as_array().into_iter().flatten().enumerate(){for (b,bucket) in group["buckets"].as_array().into_iter().flatten().enumerate(){
+                    let Some(remaining)=bucket["remainingFraction"].as_f64().filter(|n|(0.0..=1.0).contains(n))else{continue;};
+                    let window=bucket["window"].as_str().unwrap_or("");let reset=&bucket["resetTime"];
+                    let reset_ms=reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis()).or_else(||{let sec=reset["seconds"].as_i64().or_else(||reset["seconds"].as_str()?.parse().ok())?;let nanos=reset["nanos"].as_i64().unwrap_or(0);sec.checked_mul(1000)?.checked_add(nanos/1_000_000)});
+                    status.quotas.push(QuotaWindow{id:format!("{}:{}:{g}:{b}",group["displayName"].as_str().unwrap_or("group"),window),label:bucket["displayName"].as_str().map(str::to_owned),used_percent:Some((1.0-remaining)*100.0),remaining_percent:Some(remaining*100.0),window_duration_mins:if window.to_ascii_lowercase().contains("5h"){Some(300)}else if window.to_ascii_lowercase().contains("7d")||window.to_ascii_lowercase().contains("week"){Some(10080)}else{None},resets_at_ms:reset_ms});
+                }}}
+            }
+            let current=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
+            if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf{return Err(DriverError::conflict("AGY account runtime changed"));}
+            Ok(status)
+        })
+    }
+
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move {
+            let catalog_key=SessionKey { profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-catalog".into() };
+            let target=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
+            let models=self.rpc(&target,"GetAvailableModels",&json!({"forceRefresh":false}),DEFAULT_RPC_TIMEOUT).await?;
+            let configs=self.rpc(&target,"GetCascadeModelConfigs",&json!({"metadata":{},"filter":true}),DEFAULT_RPC_TIMEOUT).await.ok();
+            let models=&models["response"];
+            let projection=crate::services::agy_extras::project_native_models(models,configs.as_ref().unwrap_or(&Value::Null)).ok_or_else(||DriverError::unavailable("AGY did not return a native model catalog"))?;
+            let choices=projection.iter().map(|m|json!({"id":m["id"],"value":m["id"],"label":m["displayName"],"catalogKey":m["key"],"description":m["description"],"native":m})).collect::<Vec<_>>();
+            let snapshot=key.and_then(|k|self.store.snapshot(k));
+            let value=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
+            let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:value(id),choices};
+            let selected=value("model");
+            let thinking=choices.iter().any(|m|m["id"]==selected && m["native"]["supportsThinking"]==true);
+            let mut options=vec![option("model","model","Model",choices),option("planningMode","mode","Planning Mode",vec![json!(true),json!(false)]),option("autoExecutionPolicy","permission","Auto Execution Policy",["CASCADE_COMMANDS_AUTO_EXECUTION_OFF","CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","CASCADE_COMMANDS_AUTO_EXECUTION_EAGER","CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"].into_iter().map(|s|json!(s)).collect())];
+            if thinking || !value("thinking").is_null(){options.push(option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()}));}
+            let current=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
+            if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf || current.framed_header!=target.framed_header {return Err(DriverError::conflict("AGY catalog binding changed"));}
+            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Agy,config_options:options,native_ext:json!({"defaultModelId":models["defaultAgentModelId"],"models":projection,"configAppliesOnNextTurn":true})})
+        })
+    }
+
     fn list_sessions<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -203,7 +251,7 @@ impl ProviderDriver for AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             if let Some((runtime, generation)) = self.persisted_binding(key) {
-                if ctx.instance_id.as_deref() == Some(runtime.as_str()) && params["generation"].is_null() {
+                if params["generation"].is_null() && params["runtimeId"].as_str().is_none_or(|requested| requested == runtime) {
                     let binding = json!({ "runtimeId": runtime });
                     let target = self.resolve_session_target(ctx, key, &binding, true).await?;
                     if target.runtime_binding.as_ref().is_some_and(|(_, current)| *current != generation) {
@@ -443,6 +491,14 @@ impl ProviderDriver for AgyDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let patch=if let Some(id)=patch["configId"].as_str(){
+                let owner=self.persisted_binding(key).ok_or_else(||DriverError::conflict("Open the AGY session before changing controls"))?;
+                if ctx.profile!=key.profile || ctx.runtime_id.as_deref().is_some_and(|r|r!=owner.0){return Err(DriverError::conflict("AGY session runtime changed"));}
+                let value=patch.get("value").cloned().ok_or_else(||DriverError::bad_request("Configuration value is missing"))?;
+                let valid=match id{"model"|"autoExecutionPolicy"=>value.as_str().is_some_and(|s|!s.trim().is_empty()),"planningMode"|"thinking"=>value.is_boolean(),_=>false};
+                if !valid{return Err(DriverError::bad_request("Invalid AGY native control value"));}
+                json!({(id):value})
+            }else{patch};
             let mut annotations_response = Value::Null;
             if let Some((ann_patch, merge)) = extract_annotations_patch(&patch) {
                 let target = self.resolve_session_target(ctx, key, &patch, false).await?;

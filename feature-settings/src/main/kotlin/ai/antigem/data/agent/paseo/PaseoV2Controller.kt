@@ -257,20 +257,30 @@ class PaseoV2Controller(
         _connectionConfig.value = next
     }
 
-    fun selectPaseoProvider(provider: String, model: String? = null) =
-        setDefaultPaseoSelection(provider, model, null)
+    fun selectPaseoProvider(provider: String, model: String? = null) {
+        val rust=rustBackendProvider() ?: return
+        val chat=rust.currentConversation.value ?: return
+        if(rust.isDraft(chat.id)){setDefaultPaseoSelection(provider,model,null);return}
+        if(chat.paseoProvider!=provider || model==null)return
+        scope.launch {
+            rust.readProviderControls(conversationId=chat.id).getOrElse { _error.value=it.message;return@launch }
+            if(rust.currentConversation.value?.id!=chat.id)return@launch
+            rust.selectOption(chat.id,"model",model)
+        }
+    }
 
-    suspend fun prepareLocalSession(): String? {
+    suspend fun prepareLocalSession(runtimeId: String? = null): String? {
         val config = _connectionConfig.value
         if (AuthPreferences.isRemoteEndpoint() || config.mode != PaseoConnectionMode.AUTO) return null
         check(config.enabled) { "Paseo 未启用。" }
         val bridge = AuthPreferences.currentBridgeHttpUrl
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = runtimeId?.let { checkNotNull(RuntimeEnvironments.byId(app, it)) { "Paseo 会话所属运行环境不可用" } }
+            ?: RuntimeEnvironments.current(app)
         RustPaseoRuntime.ensureStarted(app, runtime)
         val current = _connectionConfig.value
         check(current.enabled && current.mode == config.mode &&
             !AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridge &&
-            RuntimeEnvironments.current(app).identity == runtime.identity) { "Paseo 运行环境已切换。" }
+            (if (runtimeId == null) RuntimeEnvironments.current(app).identity else RuntimeEnvironments.byId(app, runtimeId)?.identity) == runtime.identity) { "Paseo 运行环境已切换。" }
         scope.launch { refreshStatusAndConfig(); if (_connected.value) refreshDirectory() }
         return runtime.id
     }

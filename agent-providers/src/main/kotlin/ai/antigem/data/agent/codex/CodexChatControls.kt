@@ -28,6 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import ai.antigem.data.agent.codex.CodexSessionFacade.*
@@ -142,7 +145,7 @@ internal fun CodexSessionFacade.selectChatOptionImpl(conversationId: String?, mo
         "persistent" -> if (conv != null && !conv.readOnly) {
             choiceId.toBooleanStrictOrNull()?.let { setPersistentMode(conv.id, modelId, it) }
         }
-        "speed" -> selectNativeServiceTier(choiceId.takeUnless { it == CODEX_FOLLOW_TIER })
+        "speed" -> selectNativeServiceTier(choiceId)
         "permission" -> setPermissionMode(choiceId, conversationId)
         "permission-profile" -> if (choiceId == "inherit") setPermissionMode(choiceId, conversationId)
             else if (conversationId != null) backendScope.launch {
@@ -224,45 +227,28 @@ internal fun CodexSessionFacade.publishNativeServiceTiers(catalog: Map<String, L
     }
 }
 
-internal suspend fun CodexSessionFacade.readNativeServiceTiers(models: List<JsonObject>, binding: RustCodexRuntime.Binding?) : Map<String, List<NativeServiceTier>> {
-    val advertised = models.filter { it.a("serviceTiers") != null }
-    if (advertised.isEmpty()) return emptyMap()
-    val flags = nativeFeatures(binding).getOrNull()?.associate { it.name to it.enabled }
-    val policy = client.rpc("configRequirements/read", binding = binding)
-    if (policy.isFailure || flags == null) return emptyMap()
-    val response = policy.getOrThrow().obj()
-    val required = response.o("requirements").o("featureRequirements")
-    val fast = flags["fast_mode"] == true && required.str("fast_mode") != "false"
-    val ultra = flags["ultrafast_mode"] == true && required.str("ultrafast_mode") != "false" &&
-        (response.str("supportsIndependentSpeedModes") == "true" || required.str("fast_mode") != "false")
-    return advertised.mapNotNull { model ->
-        val id = model.str("id") ?: return@mapNotNull null
-        val defaultId = model["defaultServiceTier"]
-        val tiers = model.a("serviceTiers").orEmpty().mapNotNull { item ->
-            val raw = item.obj()
-            val tier = raw.str("id") ?: return@mapNotNull null
-            val allowed = when (tier) { "flex" -> true; "ultrafast" -> ultra; else -> fast }
-            if (!allowed || tier == "default") null else NativeServiceTier(tier,
-                if (tier in setOf("fast", "priority")) application.getString(R.string.agent_control_fast) else raw.str("name") ?: tier,
-                if (tier in setOf("fast", "priority")) application.getString(R.string.codex_control_fast_description)
-                else raw.str("description").orEmpty(), codexTierMatches(defaultId, tier))
-        }.distinctBy { it.id }
-        id to if (tiers.isEmpty()) emptyList() else listOf(NativeServiceTier(
-            "default", application.getString(R.string.agent_control_standard), "",
-            defaultId == JsonNull || codexTierMatches(defaultId, "default")
-        )) + tiers
-    }.toMap()
-}
+internal fun CodexSessionFacade.projectNativeServiceTiers(catalog: JsonObject?): Map<String,List<NativeServiceTier>> =
+    catalog.orEmpty().mapValues { (_, raw) ->
+        (raw as? JsonArray).orEmpty().mapNotNull { item ->
+            val row=item.obj(); val tier=row.str("id")?:return@mapNotNull null
+            NativeServiceTier(tier, when(tier) {
+                "default" -> application.getString(R.string.agent_control_standard)
+                "fast", "priority" -> application.getString(R.string.agent_control_fast)
+                else -> row.str("label")?:tier
+            }, if(tier=="fast"||tier=="priority") application.getString(R.string.codex_control_fast_description) else row.str("description").orEmpty(), row.str("catalogDefault")=="true")
+        }
+    }
 
 internal fun CodexSessionFacade.selectNativeServiceTierImpl(tier: String?) {
-    if (tier == null) {
-        _nativeServiceTierChoice.value = null
-        return
-    }
-    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && isFocusedNativeChat(it) } ?: return
     val model = _selectedModelId.value
-    if (_nativeServiceTiers.value[model].orEmpty().none { it.id == tier }) return
-    _nativeServiceTierChoice.value = NativeServiceTierChoice(preparedCodexScope(conv), model, tier)
+    if (tier == null || _nativeServiceTiers.value[model].orEmpty().none { it.id == tier }) return
+    if (isCodexDraftId(conv.id)) {
+        _nativeServiceTierChoice.value = NativeServiceTierChoice(preparedCodexScope(conv), model, tier)
+    } else {
+        // Standard/Fast are concrete native selectors. No synthetic follow option and no staging paid tier silently.
+        rustBackend.updateConfig(buildJsonObject { put("configId", "serviceTier"); put("value", tier) })
+    }
 }
 
 internal fun CodexSessionFacade.setPersistentModeImpl(conversationId: String, modelId: String, enabled: Boolean) {

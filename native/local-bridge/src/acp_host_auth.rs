@@ -216,6 +216,11 @@ impl Host {
         );
     }
 
+    pub(crate) async fn probe_provider_auth(&self,profile:&str,runtime_id:Option<&str>,execution_id:Option<&str>)->std::io::Result<crate::session_runtime::auth_catalog::ProviderAuthStatus>{
+        let execution=self.native_auth_execution(profile,runtime_id,execution_id)?;let (_,payload)=self.rpc_request(profile,None,Some(&execution),"auth/status",json!({}),std::time::Duration::from_secs(5)).await?;let mut out=crate::session_runtime::auth_catalog::ProviderAuthStatus::unknown(profile,ProviderId::Acp);out.runtime_id=runtime_id.map(str::to_owned);out.phase=match payload["state"].as_str(){Some("authenticated"|"not_required")=>AuthPhase::SignedIn,Some("unauthenticated")=>AuthPhase::SignedOut,_=>AuthPhase::Unknown};if out.phase==AuthPhase::SignedIn{if let Some(account)=payload["accounts"].as_array().and_then(|a|a.iter().find(|v|v["active"]==true).or_else(||a.first())){out.account_label=account["label"].as_str().or_else(||account["name"].as_str()).map(str::to_owned);out.email=account["email"].as_str().map(str::to_owned);out.plan=account["_meta"]["claudeCode"]["plan"].as_str().or_else(||account["description"].as_str()).map(str::to_owned);}}
+        if let Ok((_,quota))=self.rpc_request(profile,None,Some(&execution),"quota/status",json!({}),std::time::Duration::from_secs(5)).await{if let Some(pools)=quota["pools"].as_array(){out.quotas=parse_quota_windows(pools)}}out.native_ext=json!({"acpState":payload["state"]});Ok(out)
+    }
+
     pub(crate) fn record_acp_quota_status(&self, profile: &str, execution_id: &str, payload: &Value) {
         let Some(pools) = payload.get("pools").and_then(Value::as_array) else {
             return;

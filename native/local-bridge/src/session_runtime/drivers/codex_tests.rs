@@ -313,3 +313,36 @@ async fn compact_dispatch_never_synthesizes_running_or_clears_a_live_turn() {
     assert_eq!(retained.revision, previous_revision);
     assert_eq!(retained.run_state.active_turn_id.as_deref(), Some("original-turn"));
 }
+
+#[test]
+fn semantic_controls_use_native_start_shape_and_explicit_plan_only() {
+    let mut start = json!({"permissionMode":"auto","model":"model-a"});
+    apply_permission_overrides(&mut start,false).unwrap();
+    assert_eq!(start["sandbox"],"workspace-write");
+    assert!(start.get("sandboxPolicy").is_none() && start.get("collaborationMode").is_none());
+    let mut turn = json!({"permissionMode":"auto","model":"model-a"});
+    apply_permission_overrides(&mut turn,true).unwrap();
+    assert_eq!(turn["sandboxPolicy"]["type"],"workspaceWrite");
+    assert!(turn.get("collaborationMode").is_none());
+    let mut plan=json!({"permissionMode":"inherit","model":"model-a","planMode":true});
+    apply_permission_overrides(&mut plan,true).unwrap();
+    assert_eq!(plan["collaborationMode"]["mode"],"plan");
+    assert!(plan.get("approvalPolicy").is_none());
+    let mut no_model=json!({"planMode":false});
+    assert!(apply_permission_overrides(&mut no_model,true).is_err());
+    let mut named=json!({"permissionMode":"native::read-only","sandboxPolicy":{"type":"dangerFullAccess"}});
+    apply_permission_overrides(&mut named,true).unwrap();
+    assert_eq!(named["permissions"],":read-only");
+    assert!(named.get("sandboxPolicy").is_none());
+}
+
+#[test]
+fn native_catalog_extensions_preserve_vendor_arguments() {
+    let payload=json!({"pluginId":"example","cwds":["/workspace"]});
+    for action in ["plugin/list","plugin/install","marketplace/add","config/read","config/batchWrite","skills/config/write","config/mcpServer/reload"] {
+        let (method,params,_)=resolve_codex_native_action(action,"catalog",payload.clone()).unwrap();
+        assert_eq!(method,action);assert_eq!(params,payload);
+    }
+    let (_,params,_)=resolve_codex_native_action("mcpServer/oauth/login","catalog",json!({"name":"sample"})).unwrap();
+    assert!(params.get("threadId").is_none());
+}

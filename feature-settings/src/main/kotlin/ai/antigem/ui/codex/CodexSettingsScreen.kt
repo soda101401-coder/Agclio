@@ -419,6 +419,7 @@ fun CodexSettingsScreen(
             ai.antigem.ui.agents.RustProviderAuthControlsCard(
                 kind = ai.antigem.domain.model.AgentKind.CODEX,
                 refreshKey = runtime.id,
+                runtimeId = runtime.id,
                 onAfterSync = { scope.launch { reload() } },
             )
         }

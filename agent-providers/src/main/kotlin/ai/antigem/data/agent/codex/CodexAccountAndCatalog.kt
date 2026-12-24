@@ -300,23 +300,6 @@ internal fun CodexSessionFacade.modelCatalogThreadId() : String? = store.current
     isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
 }?.id
 
-internal suspend fun CodexSessionFacade.readNativeModels(binding: RustCodexRuntime.Binding?, provider: String? = null) : List<JsonObject> {
-    val models = mutableListOf<JsonObject>()
-    val seen = mutableSetOf<String>()
-    var cursor: String? = null
-    do {
-        val page = client.rpc("model/list", buildJsonObject {
-            put("limit", 100)
-            provider?.let { put("modelProvider", it) }
-            cursor?.let { put("cursor", it) }
-        }, binding = binding).getOrThrow().obj()
-        models.addAll(page.a("data").orEmpty().mapNotNull { it.obj() })
-        cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() && it != "null" }
-        if (cursor != null) check(seen.add(cursor)) { "Repeated Codex model cursor" }
-    } while (cursor != null)
-    return models.distinctBy { it.str("id") }
-}
-
 internal fun CodexSessionFacade.refreshModelsImpl() {
     val origin = modelCatalogScope()
     val threadId = modelCatalogThreadId()
@@ -345,14 +328,12 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                 modelCatalogThreadId() == threadId &&
                 (binding == null || (binding.runtime.id == origin && RustCodexRuntime.isActiveBinding(application, binding)))
             if (!current()) return@launch
-            val provider = threadId?.let { id ->
-                val response = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding)
-                    .getOrThrow().obj()
-                (response.o("thread").str("modelProvider") ?: response.str("modelProvider"))
-                    ?.takeIf { it.isNotBlank() && it != "null" }
-            }
+            val reply = rustBackend.readProviderControls(threadId, origin.takeUnless { it.startsWith("remote:") },
+                binding?.let { mapOf(ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty()).getOrThrow()
+            check(reply.source=="native"){reply.catalogError?:"Codex native controls unavailable"}
+            val catalog=reply.catalog
             if (!current()) return@launch
-            runCatching { readNativeModels(binding, provider) }
+            runCatching { catalog.nativeExt.obj().a("models").orEmpty().mapNotNull { it.obj() } }
                 .onSuccess { models ->
                     if (!current()) return@onSuccess
                     val raw = models.filter { it.str("hidden") != "true" && !it.str("id").isNullOrBlank() }
@@ -388,7 +369,7 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                             supportsImages = supportsImages
                         )
                     }
-                    val tiers = readNativeServiceTiers(raw, binding)
+                    val tiers = projectNativeServiceTiers(catalog.nativeExt.obj().o("serviceTiersByModel"))
                     if (!current()) return@onSuccess
                     modelEfforts = nextEfforts
                     modelEffortDescriptions = nextEffortDescriptions
@@ -437,11 +418,7 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                     }
                     syncEfforts()
                     // Optional discovery, as in the native TUI. Do not delay publishing models.
-                    val presets = kotlinx.coroutines.withTimeoutOrNull(2_000) {
-                        client.rpc("collaborationMode/list", buildJsonObject {}, binding = binding)
-                            .getOrNull().obj().a("data")?.mapNotNull { it.obj() }
-                            ?.filter { it.codexModeId() != null }
-                    }
+                    val presets = catalog.nativeExt.obj().a("modes")?.mapNotNull { it.obj() }?.filter { it.codexModeId() != null }
                     if (current()) nativeModePresets.value = presets
                 }
                 .onFailure {

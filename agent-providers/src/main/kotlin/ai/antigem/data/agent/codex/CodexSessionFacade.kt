@@ -285,7 +285,7 @@ class CodexSessionFacade(
         return null
     }
 
-    fun nativeRuntimeId(threadId: String): String? = client.runtimeIdForThread(threadId)
+    fun nativeRuntimeId(threadId: String): String? = rustBackend.sessionRuntimeId(threadId) ?: client.runtimeIdForThread(threadId)
 
     suspend fun prepareRustCommand(profile: String, command: String, id: String?, params: JsonObject) =
         prepareRustChatCommand(profile, command, id, params)

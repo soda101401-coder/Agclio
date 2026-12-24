@@ -67,8 +67,8 @@ class RustAgentChatBackend(
     internal val extraHeadersProvider: () -> Map<String, String> = { emptyMap() },
     parentScope: CoroutineScope? = null,
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
-    private val preparePaseoSession: (suspend () -> String?)? = null,
-    private val prepareClaudeSession: (suspend (SessionKey, JsonObject, Boolean) -> Unit)? = null,
+    private val preparePaseoSession: (suspend (String?) -> String?)? = null,
+    private val prepareClaudeSession: (suspend (SessionKey, JsonObject, Boolean, String?) -> Unit)? = null,
     private val prepareDshSession: (suspend (String?) -> String?)? = null,
     private val dshDraftOptions: ((String?) -> JsonObject)? = null,
     private val acpLaunch: (suspend (String, String, String?, String?) -> RustAcpRuntime.Bound?)? = null,
@@ -118,6 +118,58 @@ class RustAgentChatBackend(
 
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
+    private data class ControlCatalogObservation(val route: Route, val key: SessionKey?, val catalog: ProviderControlCatalogResponse)
+    private var controlCatalogObservation: ControlCatalogObservation? = null
+    @Volatile private var controlCatalogAttempt: Any? = null
+    private var catalogRefreshSignature: Pair<SessionKey, List<ConfigOption>>? = null
+    private fun refreshBoundControlCatalog(snap: SessionSnapshot) {
+        if (activeKey != snap.key || snap.configOptions.isEmpty()) return
+        val signature = snap.key to snap.configOptions
+        if (catalogRefreshSignature == signature) return
+        catalogRefreshSignature = signature
+        scope.launch { readProviderControls(snap.key.conversationId) }
+    }
+    private val _providerControls = MutableStateFlow<ProviderControlCatalogResponse?>(null)
+    val providerControls: StateFlow<ProviderControlCatalogResponse?> = _providerControls.asStateFlow()
+
+    /** Caller may supply the actual host-selected runtime; UI never selects another session's native owner. */
+    suspend fun readProviderControls(
+        conversationId: String? = null,
+        runtimeId: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        cwd: String? = null,
+    ): Result<ProviderControlCatalogResponse> = runCatching {
+        val route = currentRoute()
+        val id = conversationId?.takeUnless(::isDraft)
+        val key = id?.let { SessionKey(route.profile, provider, it) }
+        val routedHeaders = headers.ifEmpty { if (key == null) extraHeadersProvider() else headersForSession(key) }
+        val focusBefore = focus
+        val attempt = Any()
+        val publish = key != null && activeKey == key
+        if (publish) controlCatalogAttempt = attempt
+        val selectedRuntime = key?.conversationId?.let(::sessionRuntimeId) ?: runtimeId
+        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd).getOrThrow()
+        check(isCurrentRoute(route) && (!publish || focusBefore === focus && activeKey == key && controlCatalogAttempt === attempt)) { "Provider control scope changed" }
+        if (publish) controlCatalogObservation = reply.takeIf { it.source == "native" }?.let { ControlCatalogObservation(route, key, it) }
+        if (publish || (key == null && activeKey == null && focusBefore === focus)) _providerControls.value = reply
+        if (publish) lastSnapshot.value?.takeIf { key == it.key && activeKey == it.key }?.let { snap ->
+            _configOptions.value = snapshotWithCatalog(snap).configOptions
+            extractModels(snap)
+            if(provider==ProviderId.PASEO)refreshAcpControls()
+        }
+        reply
+    }.onFailure { if (it is CancellationException) throw it }
+
+    private fun snapshotWithCatalog(snap: SessionSnapshot): SessionSnapshot {
+        val observation = controlCatalogObservation ?: return snap
+        if (!isCurrentRoute(observation.route) || observation.key != snap.key) return snap
+        val native = snap.configOptions.associateBy { it.id }
+        val options = observation.catalog.catalog.configOptions.map { candidate ->
+            native[candidate.id]?.let { actual -> candidate.copy(value = actual.value) } ?: candidate
+        } + snap.configOptions.filter { actual -> observation.catalog.catalog.configOptions.none { it.id == actual.id } }
+        return snap.copy(configOptions = options)
+    }
+
 
     private data class CapabilityRoute(val profile: String, val scope: String, val generation: String?, val owner: Focus?)
     private data class CapabilityObservation(val route: CapabilityRoute, val value: ProviderCapabilities)
@@ -145,7 +197,7 @@ class RustAgentChatBackend(
     private var streamAttempt: Any? = null
     private var catalogRoute: Route? = null
     private var catalogAttempt: Any? = null
-    private var openCodeCatalogOwners = emptyMap<String, String>()
+    private var sessionCatalogOwners = emptyMap<String, String>()
     internal val activeKey: SessionKey? get() = focus?.takeIf(::isCurrentFocus)?.key
 
     internal fun currentRoute(): Route {
@@ -171,21 +223,53 @@ class RustAgentChatBackend(
         acpRestore?.resume(owner.key, headers, { owner.route.generation }) { isCurrentFocus(owner) }
             ?: client.resumeSession(owner.key, extraHeaders = headers)
 
+    // Runtime hints come from the authoritative Rust projection, never another
+    // focused conversation or a locally-selected environment for an existing key.
     internal suspend fun sessionCommandHeaders(conversationId: String? = null, start: Boolean = true): Map<String, String> {
+        val route = currentRoute()
         val headers = extraHeadersProvider()
+        if (provider == ProviderId.ACP) return headers
+        val id = conversationId?.takeUnless(::isDraft)
+        val directDsh = provider == ProviderId.DSH && route.scope.startsWith("dsh-direct:")
+        var owner = id?.let(::sessionRuntimeId)
+        if (id != null && owner == null && start && !directDsh && !AuthPreferences.isRemoteEndpoint() &&
+            (prepareOpenCodeSession != null || preparePaseoSession != null || prepareDshSession != null || prepareAgySession != null)) {
+            val key = SessionKey(route.profile, provider, id)
+            owner = client.snapshot(key, extraHeaders = headers).onFailure {
+                if (it is CancellationException) throw it
+            }.getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) }?.canonicalMeta?.runtimeId
+        }
+        check(isCurrentRoute(route)) { "运行环境或存储配置已切换" }
+        val scopedHeaders = if (id == null || directDsh) headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) }
+        val boundHeaders = if (owner == null) scopedHeaders else scopedHeaders + (AgclioSessionClient.INSTANCE_ID_HEADER to owner)
+        if (directDsh) {
+            // The separate remote transport requires its existing authenticated
+            // route. Its credentials never travel to a different selected bridge.
+            val ready = if (start) prepareDshSession?.invoke(owner) else null
+            check(isCurrentRoute(route)) { "DSH 远程连接已切换" }
+            return if (ready == null) boundHeaders else boundHeaders + (AgclioSessionClient.INSTANCE_ID_HEADER to ready)
+        }
+        if (!start) {
+            // OpenCode catalog enumeration may inspect the selected running
+            // daemon; keyed commands use the Rust stored runtime instead.
+            if (id == null) return headers + (prepareOpenCodeSession?.invoke(null, null, false) ?: emptyMap())
+            return boundHeaders
+        }
+        // A history key without native ownership must be resolved by Rust; do
+        // not silently start the user's newly selected host for that old session.
+        if (id != null && owner == null) return boundHeaders
         prepareOpenCodeSession?.let { prepare ->
-            val owner = conversationId?.let(::openCodeRuntimeId)
-            return headers + prepare(conversationId, owner, start)
+            val prepared = prepare(id, owner, true)
+            check(isCurrentRoute(route)) { "OpenCode 运行环境已切换" }
+            return boundHeaders + prepared
         }
-        if (!start) return dshHostId()?.let { headers + (AgclioSessionClient.INSTANCE_ID_HEADER to it) } ?: headers
-        val effectiveConversationId = conversationId?.takeUnless(::isDraft)
-        val agyOwner = effectiveConversationId?.let { id ->
-            agyHubRuntimeId(id) ?: lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == id }
-                ?.nativeExt?.let { dshText(dshObject(it, "agyHub"), "runtimeId") }
-        }
-        val runtimeId = preparePaseoSession?.invoke() ?: prepareDshSession?.invoke(dshHostId())
-            ?: prepareAgySession?.invoke(agyOwner)
-        return if (runtimeId == null) headers else headers + (AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
+        val ready = preparePaseoSession?.invoke(owner) ?: prepareDshSession?.invoke(owner) ?: prepareAgySession?.invoke(owner)
+        check(isCurrentRoute(route)) { "运行环境或存储配置已切换" }
+        check(owner == null || ready == null || owner == ready) { "会话所属运行环境已切换" }
+        val result = if (ready == null) boundHeaders else boundHeaders.filterKeys {
+            !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true)
+        } + (AgclioSessionClient.INSTANCE_ID_HEADER to ready)
+        return result
     }
 
     internal fun selectFocus(key: SessionKey, route: Route): Focus {
@@ -219,24 +303,33 @@ class RustAgentChatBackend(
         if (provider == ProviderId.DSH) store.conversationError.value = message
     }
 
-    private fun dshHostId(): String? = dshText(dshObject(lastSnapshot.value?.nativeExt, "dshOwner"), "runtimeId")
-
-    fun openCodeRuntimeId(conversationId: String): String? {
-        if (provider != ProviderId.OPENCODE) return null
-        val snapshot = lastSnapshot.value?.takeIf { activeKey == it.key && it.key.conversationId == conversationId }
-        return ((snapshot?.nativeExt as? JsonObject)?.get("openCodeRuntimeId") as? JsonPrimitive)
-            ?.contentOrNull ?: conversationId.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
-            ?.let(openCodeCatalogOwners::get)
+    internal fun headersForSession(key: SessionKey): Map<String, String> {
+        val headers = extraHeadersProvider()
+        val route = currentRoute()
+        if (provider == ProviderId.ACP || provider == ProviderId.DSH && route.scope.startsWith("dsh-direct:")) return headers
+        val clean = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) }
+        val owner = key.takeIf { it.profile == route.profile && it.provider == provider }
+            ?.conversationId?.let(::sessionRuntimeId)
+        return if (owner == null) clean else clean + (AgclioSessionClient.INSTANCE_ID_HEADER to owner)
     }
 
-    fun agyHubRuntimeId(conversationId: String): String? {
-        val owner = focus ?: return null
-        if (provider != ProviderId.AGY || owner.key.conversationId != conversationId || !isCurrentFocus(owner)) return null
-        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
-        val native = (snapshot.nativeExt as? JsonObject)?.get("agyHub") as? JsonObject
-        return (native?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
-            ?.takeIf { it.isNotBlank() && lastSnapshot.value === snapshot && isCurrentFocus(owner) }
+    fun sessionRuntimeId(conversationId: String): String? {
+        val owner = focus
+        val snapshot = lastSnapshot.value
+        if (owner != null && snapshot?.key == owner.key && owner.key.conversationId == conversationId &&
+            isCurrentFocus(owner) && lastSnapshot.value === snapshot) {
+            if (snapshot.revision > 0L) return snapshot.canonicalMeta.runtimeId
+            snapshot.canonicalMeta.runtimeId?.let { return it }
+        }
+        return conversationId.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
+            ?.let(sessionCatalogOwners::get)
     }
+
+    fun openCodeRuntimeId(conversationId: String): String? =
+        if (provider == ProviderId.OPENCODE) sessionRuntimeId(conversationId) else null
+
+    fun agyHubRuntimeId(conversationId: String): String? =
+        if (provider == ProviderId.AGY) sessionRuntimeId(conversationId) else null
 
     private fun capabilityRoute(): CapabilityRoute = currentRoute().let { route ->
         val owner = focus?.takeIf { provider == ProviderId.ACP && isCurrentFocus(it) }
@@ -289,9 +382,10 @@ class RustAgentChatBackend(
                 .onSuccess { rows ->
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
-                        if (prepareOpenCodeSession != null) {
-                            openCodeCatalogOwners = rows.openCodeCatalogOwners()
-                        }
+                        sessionCatalogOwners = rows.asSequence()
+                            .filter { it.key.profile == route.profile && it.key.provider == provider }
+                            .mapNotNull { row -> row.canonicalMeta.runtimeId?.let { row.key.conversationId to it } }
+                            .toMap()
                         _conversations.value = rows.map { it.toConversation() }
                     }
                 }
@@ -313,7 +407,7 @@ class RustAgentChatBackend(
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put("model", modelId) },
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = headersForSession(key),
             )
         }
     }
@@ -347,7 +441,7 @@ class RustAgentChatBackend(
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put("model", modelId) },
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = headersForSession(key),
             )
         }
     }
@@ -399,7 +493,7 @@ class RustAgentChatBackend(
             val readCached = local && provider == ProviderId.ACP
             runCatching {
                 if (readCached) {
-                    client.snapshot(key, extraHeaders = extraHeadersProvider()).getOrThrow()
+                    client.snapshot(key, extraHeaders = headersForSession(key)).getOrThrow()
                 } else {
                     val headers = sessionCommandHeaders(key.conversationId, start = !local)
                     if (!isCurrentFocus(owner)) return@launch
@@ -409,7 +503,7 @@ class RustAgentChatBackend(
             }.recoverCatching { failure ->
                 if (failure is CancellationException) throw failure
                 if (!local || readCached) throw failure
-                client.snapshot(key, extraHeaders = extraHeadersProvider()).getOrThrow()
+                client.snapshot(key, extraHeaders = headersForSession(key)).getOrThrow()
             }
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key) {
@@ -478,7 +572,15 @@ class RustAgentChatBackend(
             suspend fun prepareClaude(key: SessionKey, existing: Boolean, requireFocus: Boolean): Boolean {
                 val prepare = prepareClaudeSession ?: return true
                 return try {
-                    prepare(key, claudeOptions, existing)
+                    val runtimeId = sessionRuntimeId(key.conversationId) ?: if (existing && !AuthPreferences.isRemoteEndpoint()) {
+                        client.snapshot(key).onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) }?.canonicalMeta?.runtimeId
+                    } else null
+                    if (!isCurrentRoute(route) || (requireFocus && !sameFocus())) {
+                        onNotSent("The active Claude conversation changed before sending")
+                        return false
+                    }
+                    prepare(key, claudeOptions, existing, runtimeId)
                     if (isCurrentRoute(route) && (!requireFocus || sameFocus())) true else {
                         onNotSent("The active Claude conversation changed before sending")
                         false
@@ -662,7 +764,7 @@ class RustAgentChatBackend(
     override fun stopStreaming() {
         val key = activeKey ?: return
         scope.launch {
-            client.cancelTurn(key, extraHeaders = extraHeadersProvider())
+            client.cancelTurn(key, extraHeaders = headersForSession(key))
         }
     }
 
@@ -673,7 +775,7 @@ class RustAgentChatBackend(
             conversationId = conversation.id,
         )
         scope.launch {
-            client.cancelTurn(key, extraHeaders = extraHeadersProvider())
+            client.cancelTurn(key, extraHeaders = headersForSession(key))
         }
     }
 
@@ -691,7 +793,7 @@ class RustAgentChatBackend(
             if (isCurrentRoute(route)) {
                 scope.launch {
                     if (isCurrentRoute(route) && beforeDispatch()) {
-                        client.cancelTurn(key, extraHeadersProvider(), mayDispatch = { isCurrentRoute(route) })
+                        client.cancelTurn(key, headersForSession(key), mayDispatch = { isCurrentRoute(route) })
                     }
                 }
             }
@@ -702,7 +804,7 @@ class RustAgentChatBackend(
         if (provider != ProviderId.ACP || toolCallId.isBlank()) return
         val key = activeKey ?: return
         scope.launch {
-            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(extraHeadersProvider())
+            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(headersForSession(key))
             client.nativeAction(
                 key = key,
                 action = "tool_call/cancel",
@@ -716,7 +818,7 @@ class RustAgentChatBackend(
         if (provider != ProviderId.ACP || terminalId.isBlank()) return
         val key = activeKey ?: return
         scope.launch {
-            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(extraHeadersProvider())
+            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(headersForSession(key))
             client.nativeAction(
                 key = key,
                 action = "terminal/cancel",
@@ -772,7 +874,7 @@ class RustAgentChatBackend(
                 requestId = requestId,
                 result = result,
                 error = error,
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = headersForSession(owner.key),
             ).onSuccess { if (responseScopeCurrent()) onAccepted() }.onFailure { err ->
                 if (err is CancellationException) throw err
                 if (responseScopeCurrent()) onFailure(err.message ?: "Failed to respond to approval")
@@ -795,9 +897,15 @@ class RustAgentChatBackend(
         configureFocusedClaudeNative(ownerToken, conversationId, patch, onResult)
 
     fun updateConfig(patch: JsonElement) {
-        val key = activeKey ?: return
+        val owner = focus?.takeIf(::isCurrentFocus) ?: return
+        val key = owner.key
+        val headers = headersForSession(key)
         scope.launch {
-            client.setConfig(key = key, patch = patch, extraHeaders = extraHeadersProvider())
+            if (!isCurrentFocus(owner)) return@launch
+            client.setConfig(key, patch, headers, mayDispatch = { isCurrentFocus(owner) }).onFailure { error ->
+                if (error is CancellationException) throw error
+                if (isCurrentFocus(owner)) store.conversationError.value = error.message
+            }
         }
     }
 
@@ -868,7 +976,7 @@ class RustAgentChatBackend(
             _isLoadingConversation.value -> AgentConnection.CONNECTING
             else -> AgentConnection.DISCONNECTED
         }
-        return snap.projectChatControls(connection, _availableModels.value, _selectedModelId.value, currentCapabilities())
+        return snapshotWithCatalog(snap).projectChatControls(connection, _availableModels.value, _selectedModelId.value, currentCapabilities())
     }
 
     override fun connect(conversationId: String) {
@@ -879,7 +987,7 @@ class RustAgentChatBackend(
         sendMessageWithAttachments(content = content, attachments = attachments, conversationId = conversationId)
 
     override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? {
-        if (provider != ProviderId.ACP) return null
+        if (provider != ProviderId.ACP && provider != ProviderId.PASEO) return null
         val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return null
         val projected = controls(conversationId)?.takeIf { it.connection == AgentConnection.READY } ?: return null
         if (projected.options.none { it.id == option.id && it.scope == option.scope }) return null
@@ -888,7 +996,23 @@ class RustAgentChatBackend(
             conversation.workspaceUri, projected.modelId)
     }
 
+    private fun selectPaseoControl(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        val owner=request.binding.owner as? Focus
+        fun offered(): AgentControl? = owner?.let { controls(it.key.conversationId)?.options?.firstOrNull { o -> o.id==request.optionId } }
+        val option=offered()
+        fun current():Boolean = owner!=null && isCurrentFocus(owner) && option!=null &&
+            option.type!=AgentControlType.READ_ONLY && controlBinding(owner.key.conversationId,option)==request.binding &&
+            offered()?.choices?.any { it.id==request.choiceId }==true
+        if(owner==null || !current()){onComplete(AgentControlWriteState.Rejected());return}
+        scope.launch {
+            if(!current()){onComplete(AgentControlWriteState.Rejected());return@launch}
+            client.setConfig(key=owner.key,patch=buildJsonObject { put("configId",request.optionId);put("value",request.choiceId) },extraHeaders=headersForSession(owner.key)).fold(
+                onSuccess={onComplete(if(isCurrentFocus(owner)) AgentControlWriteState.AwaitingNative else AgentControlWriteState.Rejected())},
+                onFailure={if(it is CancellationException)throw it;onComplete(AgentControlWriteState.Rejected(if(current())it.message else null))})
+        }
+    }
     override fun selectOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
+        if(provider==ProviderId.PASEO){selectPaseoControl(request,onComplete);return}
         if (provider != ProviderId.ACP) {
             super<AgentChatControlBackend>.selectOption(request, onComplete)
             return
@@ -913,7 +1037,7 @@ class RustAgentChatBackend(
                 onComplete(AgentControlWriteState.Rejected())
                 return@launch
             }
-            client.setConfig(key = owner.key, patch = patch, extraHeaders = extraHeadersProvider())
+            client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key))
                 .fold(
                     onSuccess = { onComplete(if (isCurrentFocus(owner)) AgentControlWriteState.AwaitingNative
                         else AgentControlWriteState.Rejected()) },
@@ -926,7 +1050,7 @@ class RustAgentChatBackend(
     }
 
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
-        if (provider == ProviderId.ACP) {
+        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {
             val option = controls(conversationId)?.options?.firstOrNull { it.id == optionId } ?: return
             val binding = controlBinding(conversationId, option) ?: return
             selectOption(AgentControlRequest(binding, optionId, choiceId, option.semantic)) { result ->
@@ -940,7 +1064,7 @@ class RustAgentChatBackend(
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put(optionId, choiceId) },
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = headersForSession(key),
             )
         }
     }
@@ -972,7 +1096,7 @@ class RustAgentChatBackend(
                 requestId = requestId,
                 result = result,
                 error = error,
-                extraHeaders = extraHeadersProvider(),
+                extraHeaders = headersForSession(key),
             )
         }
     }
@@ -1011,7 +1135,7 @@ class RustAgentChatBackend(
         collectorJob = null
         stream?.close()
         stream = null
-        if (provider == ProviderId.ACP) refreshAcpControls()
+        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) refreshAcpControls()
     }
 
     internal fun attachStream(owner: Focus) {
@@ -1092,7 +1216,7 @@ class RustAgentChatBackend(
                                 if (count > 0L) reconnectAttempt = 0
                             }
                         }
-                        val acpJob = if (provider == ProviderId.ACP) launch {
+                        val acpJob = if (provider == ProviderId.ACP || provider == ProviderId.PASEO) launch {
                             next.connected.collect {
                                 if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) refreshAcpControls()
                             }
@@ -1167,7 +1291,8 @@ class RustAgentChatBackend(
             _pendingApprovals.value = snap.pendingApprovals
         }
         if (configChanged) {
-            _configOptions.value = snap.configOptions
+            _configOptions.value = snapshotWithCatalog(snap).configOptions
+            refreshBoundControlCatalog(snap)
         }
         if (isFreshScope || previous.plans !== snap.plans) {
             _plans.value = snap.plans
@@ -1187,11 +1312,15 @@ class RustAgentChatBackend(
         if (configChanged || canonicalMetaChanged || nativeExtChanged) {
             extractModels(snap)
         }
-        if (provider == ProviderId.ACP && (configChanged || canonicalMetaChanged)) {
+        if ((provider == ProviderId.ACP || provider == ProviderId.PASEO) && (configChanged || canonicalMetaChanged || (provider == ProviderId.PASEO && nativeExtChanged))) {
             refreshAcpControls()
         }
     }
     private fun clearProjection() {
+        controlCatalogAttempt = null
+        catalogRefreshSignature = null
+        controlCatalogObservation = null
+        _providerControls.value = null
         lastSnapshot.value = null
         store.messages.value = emptyList()
         _isStreaming.value = false
@@ -1203,7 +1332,7 @@ class RustAgentChatBackend(
         _plans.value = emptyList()
         _nativeExt.value = JsonNull
         _lastSettledTurnId.value = null
-        if (provider == ProviderId.ACP) {
+        if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {
             _availableModels.value = emptyList()
             _selectedModelId.value = ""
             _acpControls.value = null
@@ -1214,7 +1343,7 @@ class RustAgentChatBackend(
     }
     private fun extractModels(snap: SessionSnapshot) {
         if (provider == ProviderId.DSH) dshNativeSelectedModel(snap.nativeExt)?.let { _selectedModelId.value = it }
-        val (models, selectedModelId) = snap.projectChatModels()
+        val (models, selectedModelId) = snapshotWithCatalog(snap).projectChatModels()
         models?.let { _availableModels.value = it }
         selectedModelId?.let { _selectedModelId.value = it }
     }

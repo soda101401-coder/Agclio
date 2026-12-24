@@ -102,6 +102,22 @@ impl ProviderDriver for CodexDriver {
                 "collaborationMode/list".to_owned(),
                 "skills/list".to_owned(),
                 "hooks/list".to_owned(),
+                "config/read".to_owned(),
+                "configRequirements/read".to_owned(),
+                "config/batchWrite".to_owned(),
+                "config/mcpServer/reload".to_owned(),
+                "experimentalFeature/list".to_owned(),
+                "memory/status".to_owned(),
+                "skills/config/write".to_owned(),
+                "plugin/installed".to_owned(),
+                "plugin/list".to_owned(),
+                "plugin/read".to_owned(),
+                "plugin/install".to_owned(),
+                "plugin/uninstall".to_owned(),
+                "marketplace/add".to_owned(),
+                "marketplace/upgrade".to_owned(),
+                "marketplace/remove".to_owned(),
+
                 "mcpServerStatus/list".to_owned(),
                 "mcpServer/oauth/login".to_owned(),
                 "thread/read".to_owned(),
@@ -149,6 +165,122 @@ impl ProviderDriver for CodexDriver {
                 "skills_list".to_owned(),
             ],
         }
+    }
+
+    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
+        Box::pin(async move{
+            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
+            let mut scope=ctx.clone();
+            let mut runtime=ctx.runtime_id.clone();
+            if let CodexSource::Hosted(host)=&self.source{
+                if scope.runtime_selection().is_none() && scope.codex_generation.is_none(){return Err(DriverError::bad_request("Codex auth requires the selected runtime"));}
+                let native=self.resolve_codex(&scope)?;
+                scope.codex_generation=Some(native.generation());
+                runtime=Some(host.runtime_for_generation(native.generation()).ok_or_else(||DriverError::conflict("Codex auth runtime changed"))?);
+            }
+            let r=self.rpc(&scope,"account/read",json!({"refreshToken":false}),Duration::from_secs(15)).await?;
+            let body=extract_rpc_result(&r)?;
+            let account=&body["account"];
+            let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Codex);status.runtime_id=runtime;
+            status.phase=if account.is_object(){AuthPhase::SignedIn}else{match body["requiresOpenaiAuth"].as_bool(){Some(true)=>AuthPhase::SignedOut,Some(false)=>AuthPhase::SignedIn,None=>return Err(DriverError::unavailable("Codex did not report an authentication state"))}};
+            status.email=account["email"].as_str().map(str::to_owned);
+            status.plan=account["planType"].as_str().map(str::to_owned);
+            status.auth_mode=account["type"].as_str().map(str::to_owned);
+            if status.phase==AuthPhase::SignedIn{
+                if let Ok(reply)=self.rpc(&scope,"account/rateLimits/read",json!({}),Duration::from_secs(15)).await{
+                    if let Ok(r)=extract_rpc_result(&reply){
+                        let mut push=|prefix:&str,limits:&Value|{for name in ["primary","secondary"]{let w=&limits[name];if let Some(used)=w["usedPercent"].as_f64().filter(|n|(0.0..=100.0).contains(n)){
+                            status.quotas.push(QuotaWindow{id:format!("{prefix}:{name}"),label:limits["limitName"].as_str().map(str::to_owned),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:w["windowDurationMins"].as_i64(),resets_at_ms:w["resetsAt"].as_i64().and_then(|s|s.checked_mul(1000))});
+                        }}};
+                        if let Some(all)=r["rateLimitsByLimitId"].as_object().filter(|m|!m.is_empty()){for (id,limits) in all{push(id,limits);}}
+                        else{push(r["rateLimits"]["limitId"].as_str().unwrap_or("default"),&r["rateLimits"]);}
+                    }
+                }
+            }
+            Ok(status)
+        })
+    }
+
+    fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, _cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move {
+            use crate::session_runtime::types::{ConfigOption,ProviderControlCatalog};
+            let mut scoped = if let Some(key) = key { self.session_context(ctx,key,false)? } else { ctx.clone() };
+            if matches!(&self.source,CodexSource::Hosted(_)) {
+                if key.is_none() && scoped.runtime_selection().is_none() && scoped.codex_generation.is_none() {return Err(DriverError::bad_request("Codex catalog requires the selected runtime"));}
+                scoped.codex_generation=Some(self.resolve_codex(&scoped)?.generation());
+            }
+            let model_provider=if let Some(key)=key {
+                let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await?;
+                let r=extract_rpc_result(&reply)?;
+                r["thread"]["modelProvider"].as_str().or_else(||r["modelProvider"].as_str()).filter(|m|!m.is_empty()&&*m!="null").map(str::to_owned)
+            }else{None};
+            let mut models=Vec::new();let mut cursor=None::<String>;let mut seen=HashSet::new();
+            loop {
+                let mut params=json!({"limit":100});if let Some(token)=cursor.as_ref(){params["cursor"]=json!(token);}
+                if let Some(provider)=model_provider.as_ref(){params["modelProvider"]=json!(provider);}
+                let reply=self.rpc(&scoped,"model/list",params,Duration::from_secs(30)).await?;
+                let body=extract_rpc_result(&reply)?;
+                let rows=body["data"].as_array().ok_or_else(|| DriverError::internal("Invalid Codex model catalog"))?;
+                models.extend(rows.iter().filter(|m|m["id"].as_str().is_some_and(|id|!id.is_empty())).cloned());
+                cursor=body["nextCursor"].as_str().filter(|s|!s.is_empty()&&*s!="null").map(str::to_owned);
+                if let Some(token)=cursor.as_ref(){if !seen.insert(token.clone()){return Err(DriverError::internal("Repeated Codex model cursor"));}}else{break;}
+            }
+            let snapshot=key.and_then(|key|self.store.snapshot(key));
+            let observed=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
+            let current_model=observed("model");
+            let selected=current_model.as_str().or_else(||models.iter().find(|m|m["isDefault"]==true).and_then(|m|m["id"].as_str()));
+            let mut opts=Vec::new();
+            let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices};
+            opts.push(option("model","model","Model",current_model.clone(),models.iter().map(|m|json!({"id":m["id"],"label":m["displayName"].as_str().or_else(||m["id"].as_str()),"native":m})).collect()));
+            if let Some(model)=models.iter().find(|m|m["id"].as_str()==selected) {
+                let efforts=model["supportedReasoningEfforts"].as_array().map(|rows|rows.iter().filter_map(|r|{let id=r["reasoningEffort"].as_str()?;Some(json!({"id":id,"label":id,"native":r}))}).collect::<Vec<_>>()).unwrap_or_default();
+                if !efforts.is_empty(){opts.push(option("effort","thought_level","Reasoning Effort",observed("effort"),efforts));}
+            }
+            let mut errors=Vec::new();let mut modes=Vec::new();
+            match self.rpc(&scoped,"collaborationMode/list",json!({}),Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {
+                Ok(body)=>{modes=body["data"].as_array().cloned().unwrap_or_default();let choices=modes.iter().filter_map(|m|{let id=m["mode"].as_str()?;Some(json!({"id":id,"label":m["name"].as_str().unwrap_or(id),"native":m}))}).collect::<Vec<_>>();if !choices.is_empty(){opts.push(option("collaborationMode","mode","Mode",observed("collaborationMode"),choices));}}
+                Err(e)=>errors.push(json!({"control":"mode","message":e.message})),
+            }
+            let policy_response=match self.rpc(&scoped,"configRequirements/read",json!({}),Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {Ok(b)=>Some(b),Err(e)=>{errors.push(json!({"control":"permissions","message":e.message}));None}};
+            let policy=policy_response.as_ref().map(|b|b["requirements"].clone()).unwrap_or(Value::Null);
+            let mut tiers_by_model=serde_json::Map::new();
+            if models.iter().any(|m|m["serviceTiers"].as_array().is_some()) {
+                if let Some(policy_reply)=policy_response.as_ref() {
+                    let mut flags=std::collections::HashMap::new(); let mut cursor=None::<String>; let mut seen=HashSet::new(); let mut complete=false;
+                    for _ in 0..10 {
+                        let mut args=json!({"limit":100}); if let Some(cursor)=cursor.as_ref(){args["cursor"]=json!(cursor);}
+                        match self.rpc(&scoped,"experimentalFeature/list",args,Duration::from_secs(10)).await.and_then(|r|extract_rpc_result(&r).cloned()) {
+                            Ok(body)=>{let Some(rows)=body["data"].as_array().filter(|rows|rows.len()<=100) else{break}; for row in rows {if let Some((name,enabled))=row["name"].as_str().zip(row["enabled"].as_bool()){flags.insert(name.to_owned(),enabled);}} cursor=body["nextCursor"].as_str().filter(|v|!v.is_empty()&&*v!="null").map(str::to_owned);if let Some(next)=cursor.as_ref(){if !seen.insert(next.clone()){break;}}else{complete=true;break;}},
+                            Err(e)=>{errors.push(json!({"control":"serviceTier","message":e.message}));break;}
+                        }
+                    }
+                    if complete {
+                        let required=&policy["featureRequirements"];
+                        let fast=flags.get("fast_mode")==Some(&true)&&required["fast_mode"]!=false;
+                        let ultra=flags.get("ultrafast_mode")==Some(&true)&&required["ultrafast_mode"]!=false&&(policy_reply["supportsIndependentSpeedModes"]==true||required["fast_mode"]!=false);
+                        let matches=|actual:&Value,id:&str| actual.as_str().is_some_and(|s|s==id||(s=="fast"&&id=="priority")||(s=="priority"&&id=="fast"));
+                        for model in &models {
+                            let Some(model_id)=model["id"].as_str() else{continue}; let mut seen=HashSet::new(); let default_tier=&model["defaultServiceTier"];
+                            let mut choices=Vec::new(); for m in model["serviceTiers"].as_array().into_iter().flatten(){let Some(id)=m["id"].as_str()else{continue};let permitted=match id {"flex"=>true,"ultrafast"=>ultra,_=>fast};if !permitted||id=="default"||!seen.insert(id.to_owned()){continue;}choices.push(json!({"id":id,"value":id,"label":m["name"].as_str().unwrap_or(id),"description":m["description"],"catalogDefault":matches(default_tier,id)}));}
+                            if !choices.is_empty(){choices.insert(0,json!({"id":"default","value":"default","label":"Standard","catalogDefault":default_tier.is_null()||matches(default_tier,"default")})); tiers_by_model.insert(model_id.to_owned(),Value::Array(choices));}
+                        }
+                    }else{errors.push(json!({"control":"serviceTier","message":"Native feature catalog incomplete"}));}
+                }
+            }
+            if let Some(choices)=selected.and_then(|id|tiers_by_model.get(id)).and_then(Value::as_array) {opts.push(option("serviceTier","speed","Speed",observed("serviceTier"),choices.clone()));}
+            let mut profiles=Vec::new();let mut cursor=None::<String>;let mut seen=HashSet::new();
+            loop {
+                let mut params=json!({"limit":100});if let Some(token)=cursor.as_ref(){params["cursor"]=json!(token);}
+                if let Some(cwd)=snapshot.as_ref().and_then(|s|s.canonical_meta.cwd.as_deref()){params["cwd"]=json!(cwd);}
+                match self.rpc(&scoped,"permissionProfile/list",params,Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {
+                    Ok(body)=>{let Some(rows)=body["data"].as_array() else {errors.push(json!({"control":"permissionProfile","message":"Invalid permission profile catalog"}));profiles.clear();break;};profiles.extend(rows.iter().filter(|r|r["allowed"]==true && r["id"].as_str().is_some()).cloned());cursor=body["nextCursor"].as_str().filter(|s|!s.is_empty()&&*s!="null").map(str::to_owned);if let Some(token)=cursor.as_ref(){if !seen.insert(token.clone()){errors.push(json!({"control":"permissionProfile","message":"Repeated native cursor"}));profiles.clear();break;}}else{break;}},
+                    Err(e)=>{errors.push(json!({"control":"permissionProfile","message":e.message}));profiles.clear();break;}
+                }
+            }
+            if !profiles.is_empty(){opts.push(option("permissionProfile","permission","Permission Profile",observed("permissionProfile"),profiles.iter().map(|r|json!({"id":r["id"],"label":r["id"],"description":r["description"]})).collect()));}
+            for (id,field,label) in [("approvalPolicy","allowedApprovalPolicies","Approval Policy"),("sandboxMode","allowedSandboxModes","Sandbox")] { if let Some(rows)=policy[field].as_array() { let choices=rows.iter().filter(|row|row.is_string()).cloned().collect::<Vec<_>>();if !choices.is_empty(){opts.push(option(id,"permission",label,observed(id),choices));} } }
+            Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"diagnostics":errors})})
+        })
     }
 
     fn list_sessions<'a>(
@@ -213,7 +345,8 @@ impl ProviderDriver for CodexDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let params = if params.is_object() { params } else { json!({}) };
+            let mut params = if params.is_object() { params } else { json!({}) };
+            apply_permission_overrides(&mut params, false)?;
             let (reply, team) = self.team_launch_rpc(ctx, "thread/start", params).await?;
             let result = extract_rpc_result(&reply)?;
             let thread_id = result["thread"]["id"]
@@ -227,7 +360,12 @@ impl ProviderDriver for CodexDriver {
             snapshot.config_options = extract_config_options(result);
             snapshot.native_ext = json!({ "thread": result["thread"] });
             if let Some((codex, launch)) = team {
-                self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
+                let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
+                let created_key = snapshot.key.clone();
+                let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
+                if let Some(published) = self.store.replace_snapshot_at_revision(snapshot, expected) { return Ok(published); }
+                self.release_unpublished_team_root(&codex, &created_key, newly_admitted).await;
+                return Err(DriverError::internal("Codex native session created but publication conflicted; refresh sessions"));
             }
             Ok(self.store.replace_snapshot(snapshot))
         })
@@ -240,6 +378,8 @@ impl ProviderDriver for CodexDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, true)?;
+            let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
             }
@@ -261,10 +401,12 @@ impl ProviderDriver for CodexDriver {
                 .and_then(|s| s.native_ext.get("pendingConfig").cloned())
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let mut snapshot = build_codex_snapshot(key, result);
-            self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
-            let published = publish_codex_resume(&self.store, &codex.native_requests(), snapshot)
-                .await
-                .ok_or_else(|| DriverError::unavailable("Codex app-server stopped during resume"))?;
+            let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
+            let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
+            let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
+                self.release_unpublished_team_root(&codex, key, newly_admitted).await;
+                return Err(DriverError::internal("Codex native resume received but publication conflicted; reopen session"));
+            };
             if let Some(pending) = prior_pending {
                 self.flush_pending_config(ctx, key, Some(pending)).await;
                 return Ok(self.store.snapshot(key).unwrap_or(published));
@@ -283,6 +425,14 @@ impl ProviderDriver for CodexDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            // A replacement process on the same runtime needs native resume before send.
+            if matches!(&self.source, CodexSource::Hosted(_)) {
+                let live = self.session_context(ctx, key, true)?;
+                let previous = self.store.inspect_snapshot(key, |s| s.native_ext["codexOwner"]["generation"].as_u64()).flatten();
+                if live.codex_generation != previous { self.resume_session(&live, key, json!({})).await?; }
+            }
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
             }
@@ -313,6 +463,17 @@ impl ProviderDriver for CodexDriver {
             }
             params["threadId"] = json!(key.conversation_id);
             params["input"] = Value::Array(inputs);
+            if params.get("planMode").is_some() {
+                if let Some(snapshot) = self.store.snapshot(key) {
+                    for field in ["model", "effort"] {
+                        if params.get(field).is_none() {
+                            if let Some(option) = snapshot.config_options.iter().find(|o| o.id == field && o.value.as_str().is_some_and(|v| !v.is_empty())) {
+                                params[field] = option.value.clone();
+                            }
+                        }
+                    }
+                }
+            }
             apply_permission_overrides(&mut params, true)?;
             self.note_team_turn_policy(ctx, key, &params);
             // Only native turn notifications may change the run state; the RPC
@@ -330,6 +491,8 @@ impl ProviderDriver for CodexDriver {
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let codex = self.resolve_codex(ctx)?;
             let turn = self.store.inspect_snapshot(key, |snap| {
                 (snap.revision, snap.run_state.active_turn_id.clone())
@@ -383,6 +546,8 @@ impl ProviderDriver for CodexDriver {
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let codex = self.resolve_codex(ctx)?;
             let reply = codex.reply_request(
                 request_id.to_owned(), Some(key.conversation_id.clone()), result, error,
@@ -403,6 +568,27 @@ impl ProviderDriver for CodexDriver {
         patch: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
+            let patch=if let Some(id)=patch["configId"].as_str(){
+                let value=patch.get("value").cloned().ok_or_else(||DriverError::bad_request("Configuration value is missing"))?;
+                match id {
+                    "permissionProfile"=>{let profile=value.as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("Native permission profile id is required"))?;json!({"permissionMode":format!("native:{profile}")})},
+                    "collaborationMode"=>{
+                        let mode=value.as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("Native collaboration mode is required"))?;
+                        let snapshot=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Codex session is not ready"))?;
+                        let current=|id:&str|snapshot.config_options.iter().find(|o|o.id==id).map(|o|o.value.clone()).unwrap_or(Value::Null);
+                        let model=current("model");
+                        if model.as_str().is_none_or(|s|s.is_empty()){return Err(DriverError::unavailable("Codex has not confirmed the current model"));}
+                        json!({"collaborationMode":{"mode":mode,"settings":{"model":model,"reasoning_effort":current("effort"),"developer_instructions":Value::Null}}})
+                    },
+                    "model"|"effort"|"sandboxMode"|"serviceTier"=>{
+                        if value.as_str().is_none_or(|s|s.is_empty()){return Err(DriverError::bad_request("Native Codex option id is required"));}json!({(id):value})
+                    },
+                    "approvalPolicy"=>json!({"approvalPolicy":value}),
+                    _=>return Err(DriverError::not_implemented("No native Codex write command for this control")),
+                }
+            }else{patch};
             let mut normalized = normalize_codex_config_patch(&patch)?;
             if super::team::turn_denies_team(&normalized) { self.note_team_turn_policy(ctx, key, &normalized); }
             normalized["threadId"] = json!(key.conversation_id);
@@ -448,6 +634,8 @@ impl ProviderDriver for CodexDriver {
         key: &'a SessionKey,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let params = json!({ "threadId": key.conversation_id });
             let mut reply = self
                 .rpc(ctx, "thread/delete", params.clone(), Duration::from_secs(30))
@@ -469,6 +657,8 @@ impl ProviderDriver for CodexDriver {
         title: String,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let reply = self
                 .rpc(
                     ctx,
@@ -495,6 +685,8 @@ impl ProviderDriver for CodexDriver {
         archived: bool,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let method = if archived {
                 "thread/archive"
             } else {
@@ -526,6 +718,8 @@ impl ProviderDriver for CodexDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
             }
@@ -544,7 +738,8 @@ impl ProviderDriver for CodexDriver {
             let mut snap = SessionSnapshot::empty(new_key);
             snap.config_options = extract_config_options(result);
             snap.native_ext = json!({ "thread": result["thread"] });
-            Ok(self.store.replace_snapshot(snap))
+            let expected = if matches!(&self.source, CodexSource::Hosted(_)) { self.stamp_owner(&self.resolve_codex(ctx)?, &mut snap).map_err(|error| DriverError { outcome: None, ..error })? } else { None };
+            self.store.replace_snapshot_at_revision(snap,expected).ok_or_else(|| DriverError::internal("Codex native fork received but publication conflicted; refresh sessions"))
         })
     }
 
@@ -555,6 +750,8 @@ impl ProviderDriver for CodexDriver {
         _params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             let reply = self.rpc(ctx, "thread/compact/start",
                 json!({"threadId": key.conversation_id}), Duration::from_secs(60)).await?;
             // An empty native response only acknowledges the request. The
@@ -571,6 +768,8 @@ impl ProviderDriver for CodexDriver {
         mut params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let scoped = self.session_context(ctx, key, false)?;
+            let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
             }
@@ -606,16 +805,29 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
-                history::EXPORT_ACTION => return self.export_history(ctx, key).await,
-                history::EDIT_ACTION => return self.edit_history_message(ctx, key, &params).await,
+                history::EXPORT_ACTION => return self.export_history(&self.session_context(ctx, key, false)?, key).await,
+                history::EDIT_ACTION => return self.edit_history_message(&self.session_context(ctx, key, false)?, key, &params).await,
                 _ => {}
             }
             if matches!(action, "team_deliver" | "team_release") {
-                return self.team_action(ctx, key, action, &params).await;
+                return self.team_action(&self.session_context(ctx, key, false)?, key, action, &params).await;
             }
             let (method, rpc_params, timeout) =
                 resolve_codex_native_action(action, &key.conversation_id, params)?;
-            let reply = self.rpc(ctx, method, rpc_params, timeout).await?;
+            let thread = rpc_params["threadId"].as_str();
+            if thread.is_some_and(|id| id != key.conversation_id) {
+                return Err(DriverError::conflict("Codex action belongs to another session"));
+            }
+            let known = self.store.inspect_snapshot(key, |s| s.native_ext["codexOwner"]["runtimeId"].is_string()).unwrap_or(false);
+            let scoped = if thread.is_some() || known {
+                self.session_context(ctx, key, false)?
+            } else {
+                if matches!(&self.source, CodexSource::Hosted(_)) && ctx.runtime_selection().is_none() && ctx.codex_generation.is_none() {
+                    return Err(DriverError::bad_request("Codex provider action requires the selected runtime"));
+                }
+                ctx.clone()
+            };
+            let reply = self.rpc(&scoped, method, rpc_params, timeout).await?;
             extract_rpc_result(&reply)?;
             Ok(reply)
         })

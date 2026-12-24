@@ -76,7 +76,7 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
         let _ = axum::serve(listener, app).await;
     });
     let proxy = OpenCodeProxy::managed().unwrap();
-    proxy.publish(port, "secret", "gen-1").unwrap();
+    proxy.publish_for_runtime("linux-runtime-a", port, "secret", "gen-1").unwrap();
     let driver = OpenCodeDriver::new(proxy, SessionStore::new());
     (driver, recorded)
 }
@@ -229,7 +229,8 @@ async fn binds_opencode_owner_by_profile_session_and_runtime_not_default_slot() 
     };
     assert!(driver.upstream(&same_generation_wrong_runtime, Some(&key)).is_err());
     let port = driver.proxy.resolve_upstream(Some("gen-1")).unwrap().0;
-    driver.proxy.publish(port, "secret", "gen-2").unwrap();
+    driver.proxy.unpublish("gen-1");
+    driver.proxy.publish_for_runtime("linux-runtime-a", port, "secret", "gen-2").unwrap();
     let restart = DriverContext { opencode_generation: Some("gen-2".to_owned()), ..initial };
     assert!(driver.upstream(&restart, Some(&key)).is_ok());
     assert!(driver.claim_owner(&restart, &key));

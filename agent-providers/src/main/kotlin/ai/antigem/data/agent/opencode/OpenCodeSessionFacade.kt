@@ -484,14 +484,11 @@ class OpenCodeSessionFacade(
             }
             try {
                 val location = catalogLocation(conversation, start = !chat)
-                val catalog = coroutineScope {
-                    val default = async { client.get("/model/default", location).getOrNull() }
-                    val agents = async { client.get("/agent", location).getOrNull() }
-                    val providers = async { client.get("/provider", location).getOrNull() }
-                    val integrations = async { client.get("/integration", location).getOrNull() }
-                    val models = client.get("/model", location).getOrThrow()
-                    readOpenCodeCatalog(models, default.await(), agents.await(), providers.await(), integrations.await())
-                }
+                val realId=conversation?.id?.takeUnless(rustBackend::isDraft)
+                val proof=location.connection?.let { connection -> mapOf("x-agclio-opencode-generation" to connection.generation) }.orEmpty()
+                val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory).getOrThrow()
+                check(reply.source=="native") { reply.catalogError?:"OpenCode native controls unavailable" }
+                val catalog=readOpenCodeCatalog(reply.catalog)
                 client.verifyLocation(location)
                 if (!current()) return@launch
                 if (chat) chatCatalog.value = catalog else settingsCatalog.value = catalog
