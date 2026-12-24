@@ -12,7 +12,23 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentControlPlacement
+import ai.antigem.data.agent.claude.ClaudeStatus
+import ai.antigem.data.agent.codex.CodexState
+import ai.antigem.data.agent.dsh.DshAccountManager
+import ai.antigem.data.agent.opencode.OpenCodeState
+import ai.antigem.data.agent.paseo.PaseoSelectionState
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.preferences.ChatNavStyle
+import ai.antigem.data.remote.SystemConnectionState
+import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.PreflightProviderStatus
+import ai.antigem.data.session.PreflightResponse
+import ai.antigem.data.session.ProviderAuthStatus
+import ai.antigem.data.session.ProviderId
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -166,5 +182,235 @@ class ComposerPresentationResolverTest {
         assertTrue(groups[1].options.none { it.selected })
         assertEquals("auto", groups[2].options.single { it.selected }.id)
         assertEquals("inherit", groups[3].options.single { it.prepared && !it.selected }.id)
+    }
+
+    private fun testComposerState(
+        isAgyChat: Boolean = false,
+        isClaudeChat: Boolean = false,
+        isOpenCodeChat: Boolean = false,
+        isCodexChat: Boolean = false,
+        isDshChat: Boolean = false,
+        isPaseoChat: Boolean = false,
+        codexState: CodexState = CodexState.OFFLINE,
+        openCodeState: OpenCodeState = OpenCodeState.OFFLINE,
+        claudeState: ClaudeStatus = ClaudeStatus.BRIDGE_OFFLINE,
+        claudeChatState: ClaudeStatus = ClaudeStatus.BRIDGE_OFFLINE,
+        dshConnected: Boolean = false,
+        dshRuntimeStatus: DshLocalRuntime.Status = DshLocalRuntime.Status(),
+        dshAccountState: DshAccountManager.State = DshAccountManager.State(),
+        systemConnectionState: SystemConnectionState = SystemConnectionState.Offline,
+        canWakeLocalCli: Boolean = true,
+        agyNotInstalled: Boolean = false,
+        rustAuthStatuses: Map<ProviderId, ProviderAuthStatus> = emptyMap(),
+        rustPreflight: PreflightResponse? = null,
+    ) = ChatComposerUiState(
+        currentConv = null,
+        messages = emptyList(),
+        attachments = emptyList(),
+        cloudProjects = emptyList(),
+        claudePending = emptyList(),
+        openCodePending = emptyList(),
+        codexPending = emptyList(),
+        claudeChatState = claudeChatState,
+        claudeState = claudeState,
+        openCodeState = openCodeState,
+        codexState = codexState,
+        paseoConnected = false,
+        paseoPermission = null,
+        paseoProviders = emptyList(),
+        paseoSelection = PaseoSelectionState(),
+        paseoTurnBehavior = "followUp",
+        shouldFoldTools = true,
+        activeConversationKey = "test-chat",
+        selectedModelId = "m",
+        currentModel = AiModel("m", "Model"),
+        currentQuota = null,
+        enabledModels = emptyList(),
+        navStyle = ChatNavStyle.GESTURE_SWIPE_CAPSULE,
+        systemConnectionState = systemConnectionState,
+        isAgyChat = isAgyChat,
+        isClaudeChat = isClaudeChat,
+        isOpenCodeChat = isOpenCodeChat,
+        isCodexChat = isCodexChat,
+        isDshChat = isDshChat,
+        dshConnected = dshConnected,
+        dshRuntimeStatus = dshRuntimeStatus,
+        dshAccountState = dshAccountState,
+        isPaseoChat = isPaseoChat,
+        isReadOnlyChat = false,
+        isActivelyRunning = false,
+        isBackgroundActive = false,
+        serverRestarting = false,
+        agyNotInstalled = agyNotInstalled,
+        draftAgent = AgentKind.CODEX,
+        routedControls = null,
+        canWakeLocalCli = canWakeLocalCli,
+        rustAuthStatuses = rustAuthStatuses,
+        rustPreflight = rustPreflight,
+    )
+
+    @Test
+    fun rustAuthSignedInOverridesStaleLegacySignedOutAcrossProviders() {
+        val codex = resolveComposerAvailability(
+            testComposerState(
+                isCodexChat = true,
+                codexState = CodexState.SIGNED_OUT,
+                rustAuthStatuses = mapOf(
+                    ProviderId.CODEX to ProviderAuthStatus(ProviderId.CODEX, "default", AuthPhase.SIGNED_IN)
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(codex.isAuth)
+        assertTrue(codex.controlsReady)
+
+        val claude = resolveComposerAvailability(
+            testComposerState(
+                isClaudeChat = true,
+                claudeState = ClaudeStatus.READY,
+                claudeChatState = ClaudeStatus.SIGNED_OUT,
+                rustAuthStatuses = mapOf(
+                    ProviderId.CLAUDE to ProviderAuthStatus(ProviderId.CLAUDE, "default", AuthPhase.SIGNED_IN)
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(claude.isAuth)
+        assertTrue(claude.controlsReady)
+
+        val dsh = resolveComposerAvailability(
+            testComposerState(
+                isDshChat = true,
+                dshConnected = true,
+                dshAccountState = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_OUT),
+                rustAuthStatuses = mapOf(
+                    ProviderId.DSH to ProviderAuthStatus(ProviderId.DSH, "default", AuthPhase.SIGNED_IN)
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(dsh.isAuth)
+        assertTrue(dsh.controlsReady)
+
+        val agy = resolveComposerAvailability(
+            testComposerState(
+                isAgyChat = true,
+                systemConnectionState = SystemConnectionState.Connected(
+                    hubStatus = "online",
+                    hubUrl = "http://127.0.0.1:4199",
+                    bridgeUrl = "http://127.0.0.1:4198",
+                    isAuth = false,
+                    hasCsrfToken = true,
+                ),
+                rustAuthStatuses = mapOf(
+                    ProviderId.AGY to ProviderAuthStatus(ProviderId.AGY, "default", AuthPhase.SIGNED_IN)
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(agy.isAuth)
+        assertTrue(agy.controlsReady)
+    }
+
+    @Test
+    fun rustAuthSignedOutOrExpiredBlocksComposerEvenWhenLegacyLooksReady() {
+        val codexSignedOut = resolveComposerAvailability(
+            testComposerState(
+                isCodexChat = true,
+                codexState = CodexState.READY,
+                rustAuthStatuses = mapOf(
+                    ProviderId.CODEX to ProviderAuthStatus(ProviderId.CODEX, "default", AuthPhase.SIGNED_OUT)
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertFalse(codexSignedOut.isAuth)
+        assertFalse(codexSignedOut.controlsReady)
+
+        val claudeExpired = resolveComposerAvailability(
+            testComposerState(
+                isClaudeChat = true,
+                claudeState = ClaudeStatus.READY,
+                claudeChatState = ClaudeStatus.READY,
+                rustPreflight = PreflightResponse(
+                    success = true,
+                    providers = listOf(
+                        PreflightProviderStatus(
+                            provider = "claude",
+                            binaryInstalled = true,
+                            authPhase = AuthPhase.EXPIRED,
+                        )
+                    ),
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertFalse(claudeExpired.isAuth)
+        assertFalse(claudeExpired.controlsReady)
+    }
+
+    @Test
+    fun rustPreflightBinaryInstalledControlsWakeAndNotInstalledMessage() {
+        val missing = resolveComposerAvailability(
+            testComposerState(
+                isCodexChat = true,
+                codexState = CodexState.OFFLINE,
+                canWakeLocalCli = true,
+                rustPreflight = PreflightResponse(
+                    success = true,
+                    providers = listOf(
+                        PreflightProviderStatus(provider = "codex", binaryInstalled = false, authPhase = AuthPhase.UNKNOWN)
+                    ),
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertFalse(missing.isOnline)
+        assertFalse(missing.controlsReady)
+        assertEquals(R.string.chat_screen_codex_is_not_installed_on_the_server, missing.offlineMessageRes)
+
+        val installedOverride = resolveComposerAvailability(
+            testComposerState(
+                isCodexChat = true,
+                codexState = CodexState.NOT_INSTALLED,
+                canWakeLocalCli = true,
+                rustPreflight = PreflightResponse(
+                    success = true,
+                    providers = listOf(
+                        PreflightProviderStatus(provider = "codex", binaryInstalled = true, authPhase = AuthPhase.SIGNED_IN)
+                    ),
+                ),
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(installedOverride.isOnline)
+        assertTrue(installedOverride.isAuth)
+        assertTrue(installedOverride.controlsReady)
+    }
+
+    @Test
+    fun coldStartWithoutRustSnapshotStillAllowsWakeOnSend() {
+        val dshColdStart = resolveComposerAvailability(
+            testComposerState(
+                isDshChat = true,
+                dshConnected = false,
+                canWakeLocalCli = true,
+                rustAuthStatuses = emptyMap(),
+                rustPreflight = null,
+            ),
+            activeControls = null,
+            hasBackendControls = false,
+        )
+        assertTrue(dshColdStart.isOnline)
+        assertTrue(dshColdStart.isAuth)
+        assertTrue(dshColdStart.controlsReady)
     }
 }

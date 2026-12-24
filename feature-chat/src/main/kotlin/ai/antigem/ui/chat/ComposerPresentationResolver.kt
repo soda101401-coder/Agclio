@@ -15,6 +15,8 @@ import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.ui.components.AgentControlText
 import ai.antigem.domain.model.Conversation
+import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.data.session.ProviderId
 import android.content.Context
 
@@ -57,6 +59,39 @@ internal val CodexState.isComposerOnline: Boolean
         this != CodexState.DISABLED &&
         this != CodexState.OUTDATED
 
+private data class UnifiedProviderSnapshot(
+    val providerId: ProviderId?,
+    val authStatus: ProviderAuthStatus?,
+    val authPhase: AuthPhase,
+    val binaryInstalled: Boolean?,
+)
+
+private fun resolveUnifiedProviderSnapshot(state: ChatComposerUiState): UnifiedProviderSnapshot {
+    val providerId = when {
+        state.currentConv?.acpProvider != null -> ProviderId.ACP
+        state.isPaseoChat -> ProviderId.PASEO
+        state.isCodexChat -> ProviderId.CODEX
+        state.isOpenCodeChat -> ProviderId.OPENCODE
+        state.isClaudeChat -> ProviderId.CLAUDE
+        state.isDshChat -> ProviderId.DSH
+        state.isAgyChat -> ProviderId.AGY
+        else -> null
+    }
+    val authStatus = providerId?.let { state.rustAuthStatuses[it] }
+    val preflightProvider = providerId?.let { pid ->
+        state.rustPreflight?.providers?.firstOrNull { it.provider.equals(pid.wire, ignoreCase = true) }
+    }
+    val authPhase = authStatus?.phase?.takeUnless { it == AuthPhase.UNKNOWN }
+        ?: preflightProvider?.authPhase
+        ?: AuthPhase.UNKNOWN
+    return UnifiedProviderSnapshot(
+        providerId = providerId,
+        authStatus = authStatus,
+        authPhase = authPhase,
+        binaryInstalled = preflightProvider?.binaryInstalled,
+    )
+}
+
 internal fun resolveComposerAvailability(
     state: ChatComposerUiState,
     activeControls: AgentChatControls?,
@@ -67,6 +102,7 @@ internal fun resolveComposerAvailability(
     val claudeState = state.claudeState
     val claudeChatState = state.claudeChatState
     val systemState = state.systemConnectionState
+    val unified = resolveUnifiedProviderSnapshot(state)
 
     val isOnline = when {
         hasBackendControls -> activeControls?.canSend == true
@@ -77,22 +113,33 @@ internal fun resolveComposerAvailability(
         state.isDshChat -> state.dshConnected
         else -> systemState.canSend
     }
+    val unifiedBinaryMissing = unified.binaryInstalled == false && !state.isPaseoChat
+    val agyMissing = (state.agyNotInstalled && unified.binaryInstalled != true) ||
+        (state.isAgyChat && unified.binaryInstalled == false)
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
-        !state.serverRestarting && !state.agyNotInstalled && state.setupEntry?.needsInstall != true && when {
+        !state.serverRestarting && !agyMissing && !unifiedBinaryMissing &&
+        state.setupEntry?.needsInstall != true && when {
             hasBackendControls -> activeControls?.approval == null
             state.isPaseoChat -> true
-            state.isCodexChat -> codexState != CodexState.NOT_INSTALLED && codexState != CodexState.OUTDATED &&
-                codexState != CodexState.DISABLED
-            state.isOpenCodeChat -> openCodeState != OpenCodeState.NOT_INSTALLED &&
+            state.isCodexChat -> (unified.binaryInstalled == true || codexState != CodexState.NOT_INSTALLED) &&
+                codexState != CodexState.OUTDATED && codexState != CodexState.DISABLED
+            state.isOpenCodeChat -> (unified.binaryInstalled == true || openCodeState != OpenCodeState.NOT_INSTALLED) &&
                 openCodeState != OpenCodeState.OUTDATED && openCodeState != OpenCodeState.DISABLED
-            state.isClaudeChat -> claudeState != ClaudeStatus.NOT_INSTALLED && claudeState != ClaudeStatus.BRIDGE_OUTDATED
-            state.isDshChat -> !state.dshRuntimeStatus.missingExecutable
+            state.isClaudeChat -> (unified.binaryInstalled == true || claudeState != ClaudeStatus.NOT_INSTALLED) &&
+                claudeState != ClaudeStatus.BRIDGE_OUTDATED
+            state.isDshChat -> unified.binaryInstalled == true || !state.dshRuntimeStatus.missingExecutable
             else -> true
         }
+    val unifiedAuthOverride: Boolean? = when (unified.authPhase) {
+        AuthPhase.SIGNED_IN -> true
+        AuthPhase.SIGNED_OUT, AuthPhase.SIGNING_IN, AuthPhase.EXPIRED -> false
+        AuthPhase.ERROR -> if (unified.authStatus?.isRevokedOrNonRetryable == true) false else null
+        AuthPhase.UNKNOWN -> null
+    }
     val isAuth = when {
-        hasBackendControls || state.isPaseoChat -> true
+        hasBackendControls || state.isPaseoChat || state.isOpenCodeChat -> true
+        unifiedAuthOverride != null -> unifiedAuthOverride
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
-        state.isOpenCodeChat -> true
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
         state.isDshChat -> (canWake && !state.dshConnected &&
             state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT) || state.dshAccountState.signedIn ||
@@ -103,11 +150,11 @@ internal fun resolveComposerAvailability(
         hasBackendControls -> activeControls != null &&
             (activeControls.connection == AgentConnection.READY || (canWake && activeControls.options.isNotEmpty()))
         state.isPaseoChat -> state.paseoConnected
-        state.isClaudeChat -> claudeChatState == ClaudeStatus.READY || (canWake && isAuth)
-        state.isCodexChat -> (codexState.isComposerOnline || canWake) && codexState != CodexState.SIGNED_OUT
+        state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
+        state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth
         state.isOpenCodeChat -> !openCodeState.isBlocking || canWake
-        state.isDshChat -> state.dshConnected || (canWake && isAuth)
-        else -> !state.agyNotInstalled && (systemState.canSend || (canWake && isAuth))
+        state.isDshChat -> (state.dshConnected && isAuth) || (canWake && isAuth)
+        else -> !agyMissing && ((systemState.canSend && isAuth) || (canWake && isAuth))
     }
     val offlineOverride = when {
         state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label
@@ -120,22 +167,28 @@ internal fun resolveComposerAvailability(
             ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> R.string.agclio_settings_dsh_starting
             else -> R.string.agclio_settings_not_connected
         }
-        state.isCodexChat -> when (codexState) {
-            CodexState.NOT_INSTALLED -> R.string.chat_screen_codex_is_not_installed_on_the_server
-            CodexState.DISABLED, CodexState.OUTDATED -> R.string.chat_screen_restart_the_server_to_use_codex
+        state.isCodexChat -> when {
+            unified.binaryInstalled == false || (unified.binaryInstalled == null && codexState == CodexState.NOT_INSTALLED) ->
+                R.string.chat_screen_codex_is_not_installed_on_the_server
+            codexState == CodexState.DISABLED || codexState == CodexState.OUTDATED ->
+                R.string.chat_screen_restart_the_server_to_use_codex
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
         }
-        state.isOpenCodeChat -> when (openCodeState) {
-            OpenCodeState.NOT_INSTALLED -> R.string.chat_screen_opencode_is_not_installed_on_the_server
-            OpenCodeState.DISABLED, OpenCodeState.OUTDATED -> R.string.chat_screen_restart_the_server_to_use_opencode
+        state.isOpenCodeChat -> when {
+            unified.binaryInstalled == false || (unified.binaryInstalled == null && openCodeState == OpenCodeState.NOT_INSTALLED) ->
+                R.string.chat_screen_opencode_is_not_installed_on_the_server
+            openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED ->
+                R.string.chat_screen_restart_the_server_to_use_opencode
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
         }
-        state.isClaudeChat -> when (claudeState) {
-            ClaudeStatus.NOT_INSTALLED -> R.string.chat_screen_claude_code_is_not_installed_set_it
-            ClaudeStatus.BRIDGE_OUTDATED -> R.string.chat_screen_restart_the_local_server_to_use_claude
+        state.isClaudeChat -> when {
+            unified.binaryInstalled == false || (unified.binaryInstalled == null && claudeState == ClaudeStatus.NOT_INSTALLED) ->
+                R.string.chat_screen_claude_code_is_not_installed_set_it
+            claudeState == ClaudeStatus.BRIDGE_OUTDATED ->
+                R.string.chat_screen_restart_the_local_server_to_use_claude
             else -> R.string.chat_screen_the_local_server_is_offline_start_it
         }
-        state.agyNotInstalled -> R.string.upgrade_201_chat_antigravity_not_installed
+        agyMissing -> R.string.upgrade_201_chat_antigravity_not_installed
         else -> R.string.chat_screen_server_is_offline_start_the_server_to
     }
     return ComposerAvailability(
