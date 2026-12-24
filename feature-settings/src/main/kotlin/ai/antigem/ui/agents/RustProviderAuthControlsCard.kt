@@ -28,6 +28,8 @@ import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -117,29 +119,14 @@ fun RustProviderAuthControlsCard(
             if (displayError != null) {
                 DsHintBanner(text = displayError, tone = DsStatusTone.WARNING)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onOpenNativeLogin != null && effectivePhase != AuthPhase.SIGNED_IN) {
-                    DsButton(
-                        text = stringResource(R.string.agclio_agy_account_sign_in),
-                        leadingIcon = DsRoundedIcons.Login,
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !probing && !refreshing,
-                        onClick = onOpenNativeLogin,
-                    )
-                }
-                DsButton(
-                    text = stringResource(R.string.agclio_acp_dialog_refresh),
-                    leadingIcon = DsRoundedIcons.Refresh,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    enabled = !probing && !refreshing,
-                    loading = probing || refreshing,
-                    onClick = {
+            DsActionGroup(
+                actions = buildList {
+                    if(onOpenNativeLogin != null && effectivePhase != AuthPhase.SIGNED_IN) add(DsAction(
+                        label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
+                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=!(probing || refreshing),leadingIcon=DsRoundedIcons.Login
+                    ))
+                    add(DsAction(label=stringResource(R.string.agclio_acp_dialog_refresh),kind=DsButtonKind.SECONDARY,enabled=!(probing || refreshing),loading=probing || refreshing,
+                        leadingIcon=DsRoundedIcons.Refresh,onClick={
                         scope.launch {
                             probing = true
                             probeError = null
@@ -154,10 +141,10 @@ fun RustProviderAuthControlsCard(
                             probing = false
                             onAfterSync?.invoke()
                         }
-                    },
-                )
-
-            }
+                    }))
+                },
+                size=DsButtonSize.COMPACT,
+            )
         }
     }
 }

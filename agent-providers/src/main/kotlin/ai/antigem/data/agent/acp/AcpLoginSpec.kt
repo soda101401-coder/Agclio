@@ -102,7 +102,7 @@ object AcpLoginSpec {
                 executable = firstToken,
                 args = cleanedArgs,
                 expectedEnvKeys = envKeys,
-                automatic = firstBase=="npx" && (packageToken=="@google/gemini-cli"||packageToken.startsWith("@google/gemini-cli@")) && cleanedArgs.all{it==packageToken||it=="-y"||it=="--yes"},
+                automatic = firstBase=="npx" && Regex("@google/gemini-cli(?:@(?:latest|[0-9]+[.][0-9]+[.][0-9]+(?:[-+][A-Za-z0-9.-]+)?))?").matches(packageToken) && cleanedArgs.all{it==packageToken||it=="-y"||it=="--yes"},
             )
         }
 

@@ -32,6 +32,8 @@ import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.RustProviderAuthControlsCard
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -396,29 +398,14 @@ private fun UnifiedGenericAuthCard(
             if (displayError != null) {
                 DsHintBanner(text = displayError, tone = DsStatusTone.WARNING)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onOpenNativeLogin != null && phase != AuthPhase.SIGNED_IN) {
-                    DsButton(
-                        text = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
-                        leadingIcon = DsRoundedIcons.Login,
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        enabled = !busy,
-                        onClick = onOpenNativeLogin,
-                    )
-                }
-                DsButton(
-                    text = "Refresh",
-                    leadingIcon = DsRoundedIcons.Refresh,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    enabled = !busy,
-                    loading = busy,
-                    onClick = {
+            DsActionGroup(
+                actions = buildList {
+                    if(onOpenNativeLogin != null && phase != AuthPhase.SIGNED_IN) add(DsAction(
+                        label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
+                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=!(busy),leadingIcon=DsRoundedIcons.Login
+                    ))
+                    add(DsAction(label="Refresh",kind=DsButtonKind.SECONDARY,enabled=!(busy),loading=busy,
+                        leadingIcon=DsRoundedIcons.Refresh,onClick={
                         scope.launch {
                             busy = true
                             actionError = null
@@ -428,10 +415,10 @@ private fun UnifiedGenericAuthCard(
                             busy = false
                             onRefresh()
                         }
-                    },
-                )
-
-            }
+                    }))
+                },
+                size=DsButtonSize.COMPACT,
+            )
         }
     }
 }

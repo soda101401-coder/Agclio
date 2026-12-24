@@ -75,6 +75,7 @@ class AcpLoginSpecTest {
         val p=AcpProvider(id="custom",name="Custom",command=listOf("npx","-y","@other/gemini-cli","--acp"))
         assertFalse(AcpLoginSpec.resolveTerminalLoginPlan(p).automatic)
         assertFalse(AcpLoginSpec.resolveTerminalLoginPlan(p.copy(command=listOf("npx","-y","@google/gemini-cli","--acp","--prompt","unexpected"))).automatic)
+        assertFalse(AcpLoginSpec.resolveTerminalLoginPlan(p.copy(command=listOf("npx","-y","@google/gemini-cli@https://other.invalid/package.tgz","--acp"))).automatic)
     }
     @Test
     fun detectsConfiguredAuthEnvironmentVariables() {
