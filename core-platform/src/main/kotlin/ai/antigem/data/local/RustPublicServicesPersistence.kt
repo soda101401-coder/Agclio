@@ -141,6 +141,42 @@ private fun hostHomeIdentity(context: Context): String {
     return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
 }
 
+/** The existing supervised native component and exclusive Rust restore route are reused.
+ * Keep password/paths in argv (no shell interpolation) and stop only the backup operation. */
+internal suspend fun RustPublicServices.executeArchiveOperationImpl(
+    context: Context,
+    operation: RustPublicServices.ArchiveOperation,
+    args: List<String>,
+    onLine: suspend (String) -> Unit,
+): LocalCommandResult {
+    val host = context.applicationContext
+    try {
+        return when (operation) {
+            RustPublicServices.ArchiveOperation.RESTORE_PROJECTS,
+            RustPublicServices.ArchiveOperation.RESTORE_CHATS -> {
+                onLine("Waiting for exclusive restore admission...")
+                val kind = if (operation == RustPublicServices.ArchiveOperation.RESTORE_PROJECTS) "project" else "chat"
+                restoreArchive(host, kind, args).also { restored ->
+                    for (line in restored.output.lineSequence().filter { it.isNotBlank() }) onLine(line)
+                }
+            }
+            RustPublicServices.ArchiveOperation.BACKUP_PROJECTS,
+            RustPublicServices.ArchiveOperation.BACKUP_CHATS -> {
+                val command = if (operation == RustPublicServices.ArchiveOperation.BACKUP_PROJECTS) "project-backup" else "chat-backup"
+                RuntimeEnvironments.native(host).executeArgvLive(
+                    listOf(RustLocalBridge.componentExecutable(host).absolutePath, command) + args,
+                    onLine = onLine,
+                )
+            }
+        }
+    } finally {
+        if (operation == RustPublicServices.ArchiveOperation.BACKUP_PROJECTS && args.size == 4 && args[2] == "--paths-file") {
+            val targets = File(args[3])
+            if (targets.parentFile == host.cacheDir && targets.name.startsWith("backup_targets_")) targets.delete()
+        }
+    }
+}
+
 internal suspend fun RustPublicServices.restoreArchiveImpl(
     context: Context,
     kind: String,

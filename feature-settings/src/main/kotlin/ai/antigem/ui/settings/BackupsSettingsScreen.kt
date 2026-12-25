@@ -6,6 +6,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.RustPublicServices.ArchiveOperation
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.theme.*
@@ -58,7 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 data class ScriptExecutionInfo(
     val title: String,
-    val scriptName: String,
+    val operation: ArchiveOperation,
     val args: List<String> = emptyList()
 )
 
@@ -222,7 +223,7 @@ internal fun BackupsSettingsScreen(
                                         requestStoragePermission {
                                             activeScriptExecution = ScriptExecutionInfo(
                                                 title = context.getString(R.string.settings_agy_backup_script),
-                                                scriptName = "backup_chats",
+                                                operation = ArchiveOperation.BACKUP_CHATS,
                                                 args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
                                             )
                                         }
@@ -311,7 +312,7 @@ internal fun BackupsSettingsScreen(
                                         restorePassword = ""
                                         activeScriptExecution = ScriptExecutionInfo(
                                             title = context.getString(R.string.settings_agy_restore_script),
-                                            scriptName = "restore_chats",
+                                            operation = ArchiveOperation.RESTORE_CHATS,
                                             args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
                                         )
                                     },

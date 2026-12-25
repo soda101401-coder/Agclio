@@ -8,6 +8,7 @@ package ai.antigem.ui.settings
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.RustPublicServices.ArchiveOperation
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
@@ -516,7 +517,7 @@ internal fun ProjectsBackupRestorePage(
                                     onExecuteScript(
                                         ScriptExecutionInfo(
                                             title = context.getString(R.string.settings_projects_backup_script),
-                                            scriptName = "backup_projects",
+                                            operation = ArchiveOperation.BACKUP_PROJECTS,
                                             args = listOf("", backupMode, "--paths-file", targetsFile.absolutePath)
                                         )
                                     )
@@ -652,7 +653,7 @@ internal fun ProjectsBackupRestorePage(
                             onExecuteScript(
                                 ScriptExecutionInfo(
                                     title = context.getString(R.string.settings_projects_restore_script),
-                                    scriptName = "restore_projects",
+                                    operation = ArchiveOperation.RESTORE_PROJECTS,
                                     args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "") +
                                         validProjects.map { normalizeProjectPath(it.path, homeDir) }
                                 )

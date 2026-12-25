@@ -278,6 +278,15 @@ object RustPublicServices {
 
     fun isPersistenceScopeCurrent(scope: String): Boolean = isPersistenceScopeCurrentImpl(scope)
 
+    enum class ArchiveOperation(val restoring: Boolean) {
+        BACKUP_PROJECTS(false), RESTORE_PROJECTS(true), BACKUP_CHATS(false), RESTORE_CHATS(true)
+    }
+
+    /** Native archive tools belong to the Android host, not the rendering dialog. */
+    suspend fun executeArchiveOperation(context: Context, operation: ArchiveOperation, args: List<String>,
+        onLine: suspend (String) -> Unit): LocalCommandResult =
+        executeArchiveOperationImpl(context, operation, args, onLine)
+
     suspend fun restoreArchive(context: Context, kind: String, args: List<String>): LocalCommandResult =
         restoreArchiveImpl(context, kind, args)
 

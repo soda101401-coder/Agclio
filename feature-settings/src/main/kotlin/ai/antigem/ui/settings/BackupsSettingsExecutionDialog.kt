@@ -7,7 +7,8 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.RustPublicServices.ArchiveOperation
 import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -31,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +70,7 @@ internal fun ScriptExecutionDialog(
         executionJob = scope.launch {
             isRunning = true
             logs.clear()
-            logs.add("Initializing ${info.scriptName}...")
+            logs.add("Initializing ${info.operation.name.lowercase()}...")
             val onLine: (String) -> Unit = { line ->
                 val trimmed = line.trim()
                 val isProgressBar = (trimmed.startsWith("[") || trimmed.contains("%")) && trimmed.contains("/")
@@ -82,43 +82,20 @@ internal fun ScriptExecutionDialog(
                 }
             }
             val result = try {
-                val command = when (info.scriptName) {
-                    "backup_projects" -> "project-backup"
-                    "restore_projects" -> "project-restore"
-                    "backup_chats" -> "chat-backup"
-                    "restore_chats" -> "chat-restore"
-                    else -> null
+                RustPublicServices.executeArchiveOperation(context, info.operation, info.args) { line ->
+                    withContext(Dispatchers.Main.immediate) { onLine(line) }
                 }
-                if (command == "project-restore" || command == "chat-restore") {
-                    onLine("Waiting for exclusive restore admission...")
-                    ai.antigem.data.local.RustPublicServices.restoreArchive(context,
-                        if (command == "project-restore") "project" else "chat", info.args).also { restored ->
-                        restored.output.lineSequence().filter { it.isNotBlank() }.forEach(onLine)
-                    }
-                } else if (command != null) {
-                    val runtime = RuntimeEnvironments.native(context)
-                    runtime.executeArgvLive(
-                        listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
-                            command) + info.args,
-                        onLine = { line -> kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLine(line) } },
-                    )
-                } else RuntimeEnvironments.current(context).executeScriptLive(info.scriptName, info.args, onLine)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 val message = failure.message ?: "Execution failed"
                 onLine(message)
                 ai.antigem.data.local.LocalCommandResult(1, message, 0L)
-            } finally {
-                if (info.scriptName == "backup_projects" && info.args.size == 4 && info.args[2] == "--paths-file") {
-                    val targets = File(info.args[3])
-                    if (targets.parentFile == context.cacheDir && targets.name.startsWith("backup_targets_")) targets.delete()
-                }
             }
             exitCode = result.exitCode
             durationMs = result.durationMs
             isRunning = false
-            if (info.scriptName == "restore_projects") {
+            if (info.operation == ArchiveOperation.RESTORE_PROJECTS) {
                 withContext(Dispatchers.IO) { IdeDaemonManager.loadProjects() }
             }
         }
@@ -133,7 +110,7 @@ internal fun ScriptExecutionDialog(
         exitCode = exitCode,
         logs = logs,
         onDismiss = onDismiss,
-        canStop = info.scriptName !in setOf("restore_projects", "restore_chats"),
+        canStop = !info.operation.restoring,
         onStop = {
             executionJob?.cancel()
             isRunning = false
