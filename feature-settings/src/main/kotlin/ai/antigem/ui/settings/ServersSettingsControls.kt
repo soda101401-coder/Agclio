@@ -273,6 +273,16 @@ internal fun RustHostControls() {
     }
     val running = status is LocalServerStatus.Running
     val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+    val warmSlots = remember(running, runtimeSlots) {
+        if (!running) emptyList()
+        else runtimeSlots.entries.filter { it.value.isWarm }.sortedBy { it.key }
+    }
+    val envTag = preflight?.environment?.let { env ->
+        listOf(env.os, env.arch).filter { it.isNotBlank() }.joinToString("/").ifBlank { null }
+    }
+    val hasDiagnostics = warmSlots.isNotEmpty() || version != null || (AppBuildConfig.isDebug && connection.baseUrl != null)
+    var showDiagnostics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val runtimeModeUpdateFailed = stringResource(R.string.settings_runtime_mode_update_failed)
     DsGroupedCard {
         Column(
             modifier = Modifier
@@ -280,50 +290,29 @@ internal fun RustHostControls() {
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                DsStatusPill(label = stringResource(label),
-                    tone = status.toDsStatusTone(), lifecycleDot = true)
-                if (running) {
-                    runtimeSlots.entries
-                        .filter { it.value.isWarm }
-                        .sortedBy { it.key }
-                        .forEach { (slotName, slot) ->
-                            val pillLabel = if (slot.activeCount > 0) "$slotName · ${slot.activeCount}" else slotName
-                            DsStatusPill(label = pillLabel, tone = DsStatusTone.SUCCESS)
-                        }
-                }
-            }
+            DsStatusPill(
+                label = stringResource(label),
+                tone = status.toDsStatusTone(),
+                lifecycleDot = true
+            )
             (status as? LocalServerStatus.Error)?.let {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
             } ?: lastControlError?.takeIf { running && it.isNotBlank() }?.let { err ->
                 DsHintBanner(text = err, tone = DsStatusTone.WARNING)
             }
-            if (AppBuildConfig.isDebug) {
-                connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            val envTag = preflight?.environment?.let { env ->
-                listOf(env.os, env.arch).filter { it.isNotBlank() }.joinToString("/").ifBlank { null }
-            }
-            version?.let { ver ->
-                val display = listOfNotNull(stringResource(R.string.rust_host_version_label, ver), envTag).joinToString(" · ")
-                Text(display, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
         if (running) {
             DsHairlineDivider()
             ai.antigem.ui.designsystem.DsOptionRow(
-                title = "Runtime Mode",
+                title = stringResource(R.string.settings_runtime_mode_title),
                 options = listOf(
                     ai.antigem.ui.designsystem.DsSegmentOption(
                         ai.antigem.data.session.RuntimeLifecycleMode.ON_DEMAND,
-                        "On Demand",
+                        stringResource(R.string.settings_runtime_mode_on_demand),
                     ),
                     ai.antigem.ui.designsystem.DsSegmentOption(
                         ai.antigem.data.session.RuntimeLifecycleMode.KEEP_WARM,
-                        "Keep Warm",
+                        stringResource(R.string.settings_runtime_mode_keep_warm),
                     ),
                 ),
                 selected = lifecyclePolicy.mode,
@@ -336,7 +325,7 @@ internal fun RustHostControls() {
                                 ai.antigem.data.session.RustBridgeControlStore.updateLifecyclePolicy(mode = targetMode)
                                     .onFailure { err ->
                                         ai.antigem.ui.components.AppToastHelper.showToast(
-                                            err.message ?: "Failed to update runtime mode",
+                                            err.message ?: runtimeModeUpdateFailed,
                                             ai.antigem.ui.components.ChatToastType.ERROR,
                                         )
                                     }
@@ -347,6 +336,48 @@ internal fun RustHostControls() {
                     }
                 },
             )
+        }
+        if (hasDiagnostics) {
+            DsHairlineDivider()
+            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                title = stringResource(R.string.settings_advanced_diagnostics),
+                summary = version,
+                expanded = showDiagnostics,
+                onToggle = { showDiagnostics = !showDiagnostics },
+            )
+            ai.antigem.ui.designsystem.DsExpandableContent(expanded = showDiagnostics) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    if (warmSlots.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            warmSlots.forEach { (slotName, slot) ->
+                                val pillLabel = if (slot.activeCount > 0) "$slotName · ${slot.activeCount}" else slotName
+                                DsStatusPill(label = pillLabel, tone = DsStatusTone.SUCCESS)
+                            }
+                        }
+                    }
+                    if (AppBuildConfig.isDebug) {
+                        connection.baseUrl?.let {
+                            Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    version?.let { ver ->
+                        val display = listOfNotNull(stringResource(R.string.rust_host_version_label, ver), envTag).joinToString(" · ")
+                        Text(display, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         if (status is LocalServerStatus.Error) {
             DsHairlineDivider()

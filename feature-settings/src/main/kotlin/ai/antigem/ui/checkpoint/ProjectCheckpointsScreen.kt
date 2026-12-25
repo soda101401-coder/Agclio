@@ -394,15 +394,27 @@ private fun ProjectCheckpointsScopedScreen(
                 }
 
                 if (!managing) {
-                    SettingsSectionFooter(
-                        listOf(
-                            "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
-                            "被 .gitignore 忽略的文件（以及 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。",
-                            "还原前会保存文件当前的状态；撤销点成功创建后可用于撤销还原。",
-                            "在对话中回退（编辑）只会改变对话。文件只能通过还原点回退。",
-                            "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
-                        ).joinToString("\n") { "• $it" }
-                    )
+                    var showNotes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    Spacer(Modifier.height(SettingsDesign.GroupSpacing))
+                    DsGroupedCard {
+                        ai.antigem.ui.designsystem.DsDisclosureHeader(
+                            title = stringResource(R.string.settings_checkpoint_how_it_works),
+                            expanded = showNotes,
+                            onToggle = { showNotes = !showNotes },
+                        )
+                        ai.antigem.ui.designsystem.DsExpandableContent(expanded = showNotes) {
+                            Text(
+                                text = stringResource(R.string.settings_checkpoint_notes_body),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = muted,
+                                modifier = Modifier.padding(
+                                    start = AgclioDesign.spacing.lg,
+                                    end = AgclioDesign.spacing.lg,
+                                    bottom = AgclioDesign.spacing.md
+                                )
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }

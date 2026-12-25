@@ -11,11 +11,11 @@
     <string name="settings_section_voice_subtitle">语音听写、朗读播报、全双工语音对话与离线语音模型</string>
     <string name="settings_section_notifications_title">"通知与反馈"</string>
     <string name="settings_section_extensions_title">"共享扩展"</string>
-    <string name="settings_section_extensions_subtitle">跨 Agent 复用的共享 MCP 与技能（各 Agent 专属配置独立管理）</string>
+    <string name="settings_section_extensions_subtitle">跨智能体复用的共享工具（MCP）与技能</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">数据卡片与图表、流程图、交互演示与化学方程式</string>
     <string name="settings_section_servers_title">"运行环境"</string>
-    <string name="settings_section_servers_subtitle">切换运行模式与 Linux 执行器，下载与管理发行版</string>
+    <string name="settings_section_servers_subtitle">选择本机或远程运行方式，管理 Linux 环境</string>
     <string name="settings_section_slash_commands_title">"斜杠命令"</string>
     <string name="settings_section_slash_commands_subtitle">聊天输入框自定义的 / 快捷指令模板（跨 Agent 通用）</string>
     <string name="settings_section_mcp_title">"MCP 服务器"</string>
@@ -37,9 +37,9 @@
     <string name="settings_section_agy_cli_title">"账号与 CLI"</string>
     <string name="settings_section_agy_cli_subtitle">Antigravity Google 登录、本机或远程 agy 安装与版本</string>
     <string name="settings_section_agy_cli_settings_title">"CLI 原生设置"</string>
-    <string name="settings_section_agy_cli_settings_subtitle">编辑原生 antigravity-cli settings.json 与逐工具配置</string>
+    <string name="settings_section_agy_cli_settings_subtitle">Antigravity CLI 高级配置与逐工具选项</string>
     <string name="settings_section_agy_hooks_rules_title">"Hooks 与规则"</string>
-    <string name="settings_section_agy_hooks_rules_subtitle">管理 hooks.json、规则、技能发现清单与原生插件</string>
+    <string name="settings_section_agy_hooks_rules_subtitle">管理钩子、规则、技能与原生插件</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code 专属账号、模型、权限、MCP、插件与原生记忆</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>
@@ -50,11 +50,11 @@
     <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek 官方账号登录、本地引擎、模型与技能</string>
     <string name="settings_section_agents_title">智能体管理</string>
-    <string name="settings_section_agents_subtitle">统一启停智能体、切换原生/ACP 模式及管理自定义 ACP</string>
+    <string name="settings_section_agents_subtitle">启停智能体、切换运行方式与添加自定义智能体</string>
     <string name="settings_section_global_context_title">"全局上下文"</string>
-    <string name="settings_section_global_context_subtitle">应用消息前缀与用户级 CLI 全局指令（不含项目级指令）</string>
+    <string name="settings_section_global_context_subtitle">每次对话默认附带的全局指令与提示</string>
     <string name="settings_section_agent_memory_title">记忆管理</string>
-    <string name="settings_section_agent_memory_subtitle">内置记忆 MCP、各 Agent 原生记忆、知识分发与公共记忆</string>
+    <string name="settings_section_agent_memory_subtitle">管理共享记忆、各智能体记忆与知识同步</string>
     <string name="settings_section_agent_history_title">旧版聊天副本</string>
     <string name="settings_section_agent_history_subtitle">查看、编辑或清理旧版保存的聊天副本（不影响原生会话）</string>
     <string name="settings_section_github_title">"GitHub"</string>
@@ -216,4 +216,16 @@
     <string name="settings_hub_tab_checkpoints">"检查点"</string>
     <string name="settings_hub_tab_backups">"备份"</string>
     <string name="settings_hub_tab_legacy_history">"旧版副本"</string>
+    <string name="settings_advanced_diagnostics">"高级与诊断"</string>
+    <string name="settings_runtime_mode_title">"运行策略"</string>
+    <string name="settings_runtime_mode_on_demand">"按需启动"</string>
+    <string name="settings_runtime_mode_keep_warm">"常驻热备"</string>
+    <string name="settings_runtime_mode_update_failed">"更新运行策略失败"</string>
+    <string name="settings_checkpoint_how_it_works">"检查点说明"</string>
+    <string name="settings_checkpoint_notes_body">• 只还原项目内的文件；智能体安装的软件包、项目外的文件、启动的服务或已发送的内容都不会被撤销。\n• 被 .gitignore 忽略的文件（如 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。\n• 还原前会保存文件当前状态；撤销点创建成功后可用于撤销还原。\n• 在对话中回退（编辑）只会改变对话，文件仅通过检查点回退。\n• 这些副本保存在运行服务所在的机器上（~/.antigem_bridge/checkpoints）。</string>
+    <string name="android_automation_grant_shizuku">"授予 Shizuku 权限"</string>
+    <string name="android_automation_enabling">"正在开启…"</string>
+    <string name="android_automation_enable_via_shizuku">"通过 Shizuku 开启"</string>
+    <string name="android_automation_enable_via_root">"通过 Root 开启"</string>
+    <string name="android_automation_restricted_guide_title">"Android 13+ 受限设置步骤"</string>
 </resources>

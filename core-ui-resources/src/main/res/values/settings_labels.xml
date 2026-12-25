@@ -11,11 +11,11 @@
     <string name="settings_section_voice_subtitle">Dictation, read aloud, full-duplex voice mode &amp; offline speech models</string>
     <string name="settings_section_notifications_title">"Notifications &amp; Feedback"</string>
     <string name="settings_section_extensions_title">"Shared extensions"</string>
-    <string name="settings_section_extensions_subtitle">Shared MCP servers &amp; skills assigned across agents (per-agent configs stay separate)</string>
+    <string name="settings_section_extensions_subtitle">Shared tools (MCP) and skills available across your agents</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">Data cards &amp; charts, flowcharts, interactive demos and chemical equations</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
-    <string name="settings_section_servers_subtitle">Switch runtime &amp; Linux executor, download and manage distros</string>
+    <string name="settings_section_servers_subtitle">Choose local or remote runtime and manage Linux environments</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>
     <string name="settings_section_slash_commands_subtitle">Custom / prompt templates for the chat composer across agents</string>
     <string name="settings_section_mcp_title">"MCP Servers"</string>
@@ -37,9 +37,9 @@
     <string name="settings_section_agy_cli_title">"Account &amp; CLI"</string>
     <string name="settings_section_agy_cli_subtitle">Antigravity Google sign-in and local or remote agy CLI install</string>
     <string name="settings_section_agy_cli_settings_title">"CLI Settings"</string>
-    <string name="settings_section_agy_cli_settings_subtitle">Edit native antigravity-cli settings.json and per-tool options</string>
+    <string name="settings_section_agy_cli_settings_subtitle">Advanced Antigravity CLI configuration and per-tool options</string>
     <string name="settings_section_agy_hooks_rules_title">"Hooks &amp; Rules"</string>
-    <string name="settings_section_agy_hooks_rules_subtitle">Manage hooks.json, rules, skills manifests and native plugins</string>
+    <string name="settings_section_agy_hooks_rules_subtitle">Manage hooks, rules, skills, and native plugins</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code account, models, permissions, MCP, plugins &amp; native memory</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>
@@ -50,11 +50,11 @@
     <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek official OAuth sign-in, local engine, models &amp; skills</string>
     <string name="settings_section_agents_title">Agent Management</string>
-    <string name="settings_section_agents_subtitle">Enable or disable agents, switch Native/ACP modes and manage custom ACP</string>
+    <string name="settings_section_agents_subtitle">Enable agents, choose runtime modes, and add custom agents</string>
     <string name="settings_section_global_context_title">"Global context"</string>
-    <string name="settings_section_global_context_subtitle">App message prefixes and user-level CLI global instructions (excludes project files)</string>
+    <string name="settings_section_global_context_subtitle">Default instructions sent with every conversation</string>
     <string name="settings_section_agent_memory_title">Agent memory</string>
-    <string name="settings_section_agent_memory_subtitle">Built-in Memory MCP, native agent memory, knowledge distribution &amp; shared memories</string>
+    <string name="settings_section_agent_memory_subtitle">Manage shared memories, agent memory, and knowledge sync</string>
     <string name="settings_section_agent_history_title">Preserved legacy chats</string>
     <string name="settings_section_agent_history_subtitle">View, edit or remove preserved legacy chat copies (separate from native sessions)</string>
     <string name="settings_section_github_title">"GitHub"</string>
@@ -216,4 +216,16 @@
     <string name="settings_hub_tab_checkpoints">"Checkpoints"</string>
     <string name="settings_hub_tab_backups">"Backups"</string>
     <string name="settings_hub_tab_legacy_history">"Legacy"</string>
+    <string name="settings_advanced_diagnostics">"Advanced &amp; Diagnostics"</string>
+    <string name="settings_runtime_mode_title">"Runtime mode"</string>
+    <string name="settings_runtime_mode_on_demand">"On demand"</string>
+    <string name="settings_runtime_mode_keep_warm">"Keep warm"</string>
+    <string name="settings_runtime_mode_update_failed">"Failed to update runtime mode"</string>
+    <string name="settings_checkpoint_how_it_works">"How checkpoints work"</string>
+    <string name="settings_checkpoint_notes_body">• Only files inside the project folder are restored; installed packages, external files, and running services are untouched.\n• Files ignored by .gitignore (such as node_modules, .gradle, and caches) are never backed up or overwritten.\n• Current file states are snapshotted before restoring so you can undo a restore.\n• Editing a chat message only rewinds the conversation; files are restored via checkpoints.\n• Checkpoints are stored on the same machine as the runtime service (~/.antigem_bridge/checkpoints).</string>
+    <string name="android_automation_grant_shizuku">"Grant Shizuku permission"</string>
+    <string name="android_automation_enabling">"Enabling…"</string>
+    <string name="android_automation_enable_via_shizuku">"Enable via Shizuku"</string>
+    <string name="android_automation_enable_via_root">"Enable via Root"</string>
+    <string name="android_automation_restricted_guide_title">"Android 13+ restricted settings steps"</string>
 </resources>

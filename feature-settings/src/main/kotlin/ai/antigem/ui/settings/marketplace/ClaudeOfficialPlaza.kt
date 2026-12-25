@@ -71,7 +71,9 @@ internal fun ClaudeOfficialPlaza(
     val registered = native?.marketplaces?.any { it.name == PlazaPicks.CLAUDE_MARKET } == true ||
         inventory.keys.any { it.endsWith("@${PlazaPicks.CLAUDE_MARKET}") }
     val hint = stringResource(R.string.ext_plaza_claude_conditions)
-    DsHintBanner(hint, tone = DsStatusTone.NEUTRAL)
+    if (manager != null) {
+        DsHintBanner(hint, tone = DsStatusTone.NEUTRAL)
+    }
     when {
         manager == null -> DsHintBanner(stringResource(R.string.ext_plaza_claude_browse_only), tone = DsStatusTone.NEUTRAL)
         native == null -> DsButton(

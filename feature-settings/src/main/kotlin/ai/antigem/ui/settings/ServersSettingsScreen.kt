@@ -23,6 +23,9 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsSubPage
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -449,83 +452,106 @@ internal fun ServersSubScreen(
         val devDebug = AppBuildConfig.isDebug
         val hasAllFilesRow = !remote && fullRuntimeOptions
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
-        val servicePages = buildList {
+        val primaryPages = buildList {
+            add(RuntimePage.CONNECTION)
+            if (remote) add(RuntimePage.SSH)
+        }
+        val advancedPages = buildList {
             if (!remote) {
-                add(RuntimePage.CONNECTION)
                 add(RuntimePage.STRATEGY)
                 if (devDebug) add(RuntimePage.HOST_TASKS)
                 if (phoneLinux == null && devDebug) add(RuntimePage.PATHS)
             } else {
-                add(RuntimePage.CONNECTION)
-                add(RuntimePage.SSH)
                 add(RuntimePage.FORWARDS)
                 if (!tunnel) add(RuntimePage.PROXY)
                 add(RuntimePage.PATHS)
             }
         }
+        val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
+        val showProfiles = remote || (fullRuntimeOptions && profileCount > 0)
+        var showAdvancedRuntime by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+
+        @Composable
+        fun RuntimePageRow(page: RuntimePage) {
+            val value = when (page) {
+                RuntimePage.CONNECTION -> if (!remote)
+                    stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
+                else stringResource(if (liveHub && liveBridge) R.string.servers_settings_screen_connection_online
+                    else R.string.servers_settings_screen_connection_incomplete)
+                else -> null
+            }
+            val rowTitle = when {
+                page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
+                page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
+                page == RuntimePage.FORWARDS -> stringResource(R.string.forward_title)
+                else -> stringResource(page.titleRes)
+            }
+            DsSettingsRow(
+                title = rowTitle,
+                icon = page.icon,
+                enabled = !applying,
+                subtitle = value,
+                onClick = { runtimePage = page }
+            )
+        }
+
         if (fullRuntimeOptions) Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
-            DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
-            if (index == servicePages.size && hasAllFilesRow) {
-                DsSettingsRow(
-                    title = stringResource(R.string.runtime_all_files_access),
-                    icon = DsRoundedIcons.Folder,
-                    trailing = {
-                        SettingsSwitch(allFilesGranted, onCheckedChange = {
-                            AppStoragePermissionManager.requestStoragePermission(context)
-                        })
-                    }
-                )
-            } else {
-                val page = servicePages[index]
-                val value = when (page) {
-                    RuntimePage.CONNECTION -> if (!remote)
-                        stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
-                    else stringResource(if (liveHub && liveBridge) R.string.servers_settings_screen_connection_online
-                        else R.string.servers_settings_screen_connection_incomplete)
-                    else -> null
-                }
-                val rowTitle = when {
-                    page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
-                    page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
-                    page == RuntimePage.FORWARDS -> stringResource(R.string.forward_title)
-                    else -> stringResource(page.titleRes)
-                }
-                DsSettingsRow(
-                    title = rowTitle,
-                    icon = page.icon,
-                    enabled = !applying,
-                    subtitle = value,
-                    onClick = { runtimePage = page }
-                )
-            }
-        }
-        }
-        val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
-        if (remote || (fullRuntimeOptions && profileCount > 0)) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
-                DsSettingsGroup(2, containerColor = cardBg) { index ->
-                when (index) {
-                    0 -> DsSettingsRow(
-                        stringResource(R.string.agclio_ui_saved_profiles),
+            DsSettingsGroup(primaryPages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
+                if (index == primaryPages.size && hasAllFilesRow) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.runtime_all_files_access),
                         icon = DsRoundedIcons.Folder,
-                        enabled = !applying,
-                        trailingText = profileCount.toString(),
-                        onClick = { profileTick++; showProfileMenu = true }
-                    )
-                    1 -> DsSettingsRow(
-                        stringResource(R.string.servers_settings_screen_save_as_profile),
-                        icon = DsRoundedIcons.Save,
-                        enabled = !applying,
-                        onClick = {
-                            profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty()
-                            profileWithSecrets = false
-                            showSaveProfile = true
+                        trailing = {
+                            SettingsSwitch(allFilesGranted, onCheckedChange = {
+                                AppStoragePermissionManager.requestStoragePermission(context)
+                            })
                         }
                     )
+                } else {
+                    RuntimePageRow(primaryPages[index])
                 }
             }
+        }
+
+        if ((fullRuntimeOptions && advancedPages.isNotEmpty()) || showProfiles) {
+            DsGroupedCard(containerColor = cardBg) {
+                ai.antigem.ui.designsystem.DsDisclosureHeader(
+                    title = stringResource(R.string.settings_advanced_diagnostics),
+                    expanded = showAdvancedRuntime,
+                    onToggle = { showAdvancedRuntime = !showAdvancedRuntime },
+                )
+                ai.antigem.ui.designsystem.DsExpandableContent(expanded = showAdvancedRuntime) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (fullRuntimeOptions) {
+                            advancedPages.forEach { page ->
+                                DsHairlineDivider()
+                                RuntimePageRow(page)
+                            }
+                        }
+                        if (showProfiles) {
+                            DsHairlineDivider()
+                            DsSettingsRow(
+                                stringResource(R.string.agclio_ui_saved_profiles),
+                                icon = DsRoundedIcons.Folder,
+                                enabled = !applying,
+                                trailingText = profileCount.toString(),
+                                onClick = { profileTick++; showProfileMenu = true }
+                            )
+                            DsInsetDivider()
+                            DsSettingsRow(
+                                stringResource(R.string.servers_settings_screen_save_as_profile),
+                                icon = DsRoundedIcons.Save,
+                                enabled = !applying,
+                                onClick = {
+                                    profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty()
+                                    profileWithSecrets = false
+                                    showSaveProfile = true
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
         saveFeedback?.let {

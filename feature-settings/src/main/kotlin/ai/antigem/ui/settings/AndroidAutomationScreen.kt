@@ -176,12 +176,12 @@ fun AndroidAutomationScreen(
                     }
                     when (shizuku) {
                         ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
-                            title = "授予 Shizuku 权限", icon = DsRoundedIcons.Security,
+                            title = stringResource(R.string.android_automation_grant_shizuku), icon = DsRoundedIcons.Security,
                             onClick = { shizukuError = ShizukuAutomation.requestPermission().exceptionOrNull()?.message }
                         )
                         ShizukuAutomation.Status.READY -> AgentSettingAction(
                             icon = DsRoundedIcons.Security,
-                            title = if (enablingViaShizuku) "正在开启…" else "通过 Shizuku 开启",
+                            title = stringResource(if (enablingViaShizuku) R.string.android_automation_enabling else R.string.android_automation_enable_via_shizuku),
                             enabled = !enabling,
                             busy = enablingViaShizuku,
                             onClick = { enableService {} }
@@ -191,7 +191,7 @@ fun AndroidAutomationScreen(
                     DsInsetDivider()
                     AgentSettingAction(
                         icon = DsRoundedIcons.Security,
-                        title = if (enablingViaRoot) "正在开启…" else "通过 Root 开启",
+                        title = stringResource(if (enablingViaRoot) R.string.android_automation_enabling else R.string.android_automation_enable_via_root),
                         enabled = !enabling,
                         busy = enablingViaRoot,
                         onClick = {
@@ -219,8 +219,13 @@ fun AndroidAutomationScreen(
                 adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
                 if (android.os.Build.VERSION.SDK_INT >= 33) {
                     var showRestrictedGuide by remember { mutableStateOf(false) }
-                    DsDisclosureHeader(title = "Android 13+ 受限设置步骤", expanded = showRestrictedGuide, onToggle = { showRestrictedGuide = !showRestrictedGuide }, compact = true)
-                    if (showRestrictedGuide) {
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.android_automation_restricted_guide_title),
+                        expanded = showRestrictedGuide,
+                        onToggle = { showRestrictedGuide = !showRestrictedGuide },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = showRestrictedGuide) {
                         DsHintBanner(
                             text = stringResource(R.string.agclio_ui_restricted_settings),
                             icon = DsRoundedIcons.About,
