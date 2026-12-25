@@ -26,6 +26,19 @@ internal object AndroidCliHost {
         check(current()) { "Platform scope changed" }
         val result = JSONObject().put("runtimeId", runtime.id)
         var release: suspend () -> Unit = {}
+        suspend fun executeAgy(args: List<String>, timeout: Long) {
+            val executable = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
+                ?: runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
+            check(current())
+            val linuxProfile = profile.takeIf { RuntimeEnvironments.independentDistro(runtime) != null }
+            val mounts = linuxProfile?.let { mapOf("XDG_CONFIG_HOME" to
+                AgentPersistentStorage.guestXdgConfigDir(app, runtime, it)) }.orEmpty()
+            val native = runtime.executeArgv(listOf(executable) + args, timeoutSeconds = timeout,
+                workingDir = runtime.homePath, environment = mounts, storageProfile = linuxProfile,
+                maxOutputBytes = 512 * 1024)
+            check(current())
+            result.put("exitCode", native.exitCode).put("output", native.output)
+        }
         when (kind) {
             "workspaceGit"->{
                 val native=WorkspaceGitHost.execute(runtime,profile,ownerGeneration,intent,::current)
@@ -78,6 +91,29 @@ internal object AndroidCliHost {
                     intent.string("workspace"),intent.optBoolean("cache"))
                 for (key in receipt.keys()) result.put(key, receipt.get(key))
             }
+            "nativeMemoryExec" -> {
+                check(provider == "opencode" && id == null && requestedRuntime == null)
+                check(runtime.id == intent.getString("expectedRuntimeId") && current())
+                // User's explicit memory setting is independent of whether
+                // OpenCode is enabled as a chat Agent.
+                val memory = ai.antigem.data.memory.AgentMemory
+                memory.init(app)
+                check(memory.extractMode.value == "opencode")
+                val primary = memory.opencodeModel.value.trim().ifBlank { "deepseek-v4.1-flash-free" }
+                val models = (listOf(primary) + if (memory.opencodeFallback.value)
+                    memory.OPENCODE_FREE_MODELS.map { it.first } else emptyList()).distinct()
+                val requested = intent.getJSONArray("models")
+                check((0 until requested.length()).map { requested.getString(it) } == models)
+                if (!intent.optBoolean("test")) {
+                    val agent = ai.antigem.domain.model.AgentKind.valueOf(intent.getString("agent").uppercase(java.util.Locale.ROOT))
+                    check(memory.canWrite(agent))
+                }
+                val scope = checkNotNull(OpenCodeExtractionScope.capture(app, RustPublicServices.sharedMemoryScope()))
+                check(scope.profile == profile && scope.runtimeId == runtime.id && current())
+                val native = scope.executeModel(intent.getString("model").also { check(it in models) }, intent.getString("prompt"))
+                check(current())
+                result.put("exitCode", native.exitCode).put("output", native.output)
+            }
             "nativeCliExec" -> {
                 check(provider == "agy" && id == null && runtime.id == intent.getString("expectedRuntimeId"))
                 check(runtime.isInstalled && runtime.supportsStdio && current())
@@ -88,19 +124,29 @@ internal object AndroidCliHost {
                 } }
                 val timeout = intent.getLong("timeoutSeconds")
                 check(timeout in 1L..90L)
-                // Program identity is resolved by the OS host, never supplied
-                // as an argv element by the application or broker request.
-                val executable = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
-                    ?: runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
-                check(current())
-                val linuxProfile = profile.takeIf { RuntimeEnvironments.independentDistro(runtime) != null }
-                val mounts = linuxProfile?.let { mapOf("XDG_CONFIG_HOME" to
-                    AgentPersistentStorage.guestXdgConfigDir(app, runtime, it)) }.orEmpty()
-                val native = runtime.executeArgv(listOf(executable) + argv, timeoutSeconds = timeout,
-                    workingDir = runtime.homePath, environment = mounts, storageProfile = linuxProfile,
-                    maxOutputBytes = 512 * 1024)
-                check(current())
-                result.put("exitCode", native.exitCode).put("output", native.output)
+                executeAgy(argv,timeout)
+            }
+            "nativePluginImport" -> {
+                check(provider=="agy" && id==null && runtime.id==intent.getString("expectedRuntimeId") &&
+                    runtime.isInstalled && runtime.supportsStdio && current() && RuntimeEnvironments.current(app).identity==runtime.identity)
+                val kindOfSource=intent.getString("sourceKind")
+                val source=intent.getString("source")
+                val phase=intent.getString("phase")
+                val timeout=intent.getLong("timeoutSeconds")
+                check(timeout in 1L..180L && (phase=="install" || phase=="validate" && kindOfSource=="feedback"))
+                when(kindOfSource) {
+                    "repository" -> {
+                        val parts=source.removePrefix("https://github.com/").split('/')
+                        check(source.startsWith("https://github.com/") && parts.size==2 &&
+                            parts.all { it!="." && it!=".." && it.matches(Regex("[A-Za-z0-9_.-]{1,100}")) })
+                        executeAgy(listOf("plugin","install",source),timeout)
+                    }
+                    "stage","feedback" -> AgyNativePluginImportScope.use(runtime,profile,ownerGeneration,source,kindOfSource=="feedback") { path ->
+                        check(current() && RuntimeEnvironments.current(app).identity==runtime.identity)
+                        executeAgy(listOf("plugin",phase,path),timeout)
+                    }
+                    else -> error("Unknown native plugin import source")
+                }
             }
             "agyNativeExtensions" -> {
                 check(provider == "agy" && requestedRuntime != null && intent.getString("operation") == "nativeConfig")

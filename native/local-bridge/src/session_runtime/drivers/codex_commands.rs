@@ -1,5 +1,12 @@
 use super::*;
 
+fn check_control_owner(consent: Option<u64>, actual: Option<u64>) -> Result<(), DriverError> {
+    if consent.is_some() && consent != actual {
+        return Err(DriverError::conflict("Codex permission or plan scope changed; confirm the control again"));
+    }
+    Ok(())
+}
+
 impl CodexDriver {
     async fn ready_provider_context(&self,ctx:&DriverContext,allow_prepare:bool)->Result<DriverContext,DriverError>{
         let mut scoped=ctx.clone();
@@ -518,13 +525,19 @@ impl ProviderDriver for CodexDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            // The optional UI control owner is a consent fence, never a routing
+            // instruction. In particular it must not be forwarded to app-server.
+            let consent = params.as_object_mut().and_then(|map|map.remove("agclioControlOwner"))
+                .map(|raw|raw.as_u64().ok_or_else(||DriverError::bad_request("Invalid Codex control owner"))).transpose()?;
             // Team dispatch is generation-pinned; ordinary UI may prove replacement by native resume.
             if !ctx.owner_pinned() && matches!(&self.source, CodexSource::Hosted(_)) {
                 let live = self.ready_session_context(ctx,key).await?;
                 let previous = self.store.inspect_snapshot(key, |s| s.native_ext["codexOwner"]["generation"].as_u64()).flatten();
+                check_control_owner(consent, live.codex_generation)?;
                 if live.codex_generation != previous { self.resume_session(&live, key, json!({})).await?; }
             }
             let scoped = self.session_context(ctx, key, false)?;
+            check_control_owner(consent, scoped.codex_generation)?;
             let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
@@ -961,5 +974,19 @@ impl ProviderDriver for CodexDriver {
             }
             Ok(reply)
         })
+    }
+}
+
+
+#[cfg(test)]
+mod control_owner_fence_tests {
+    use super::*;
+    #[test]
+    fn user_consent_never_redirects_or_survives_generation_change() {
+        assert!(check_control_owner(None,Some(9)).is_ok());
+        assert!(check_control_owner(None,None).is_ok());
+        assert!(check_control_owner(Some(8),Some(8)).is_ok());
+        assert!(check_control_owner(Some(8),Some(9)).is_err());
+        assert!(check_control_owner(Some(8),None).is_err());
     }
 }

@@ -600,6 +600,7 @@ class RustAgentChatBackend(
         onNativeUnsettled: () -> Unit = {},
         onUnconfirmed: (String) -> Unit = {},
         nativeSlashName: String? = null,
+        memoryExtraction: JsonObject? = null,
     ): Boolean {
         val text = if (nativeSlashName == null) content.trim() else content
         if (text.isEmpty() && attachments.isEmpty()) return false
@@ -693,7 +694,9 @@ class RustAgentChatBackend(
                     focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let { put("projectId", it) }
                 }
             }
-            fun JsonObject.withComposer(): JsonObject = JsonObject(this + ("agclioComposer" to composer))
+            fun JsonObject.withComposer(): JsonObject = JsonObject(this + ("agclioComposer" to composer) +
+                (memoryExtraction?.takeIf { voiceTxnId == null && nativeSlashName == null }
+                    ?.let { mapOf("agclioMemoryExtraction" to it) }.orEmpty()))
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
@@ -785,6 +788,8 @@ class RustAgentChatBackend(
                 clientTxnId = clientTxnId,
                 deliveryMode = deliveryMode,
                 extraHeaders = if(route.scope.startsWith("dsh-direct:"))headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) },
+                mayDispatch = { isCurrentRoute(route) && (provider != ProviderId.CODEX || explicitKey != null ||
+                    focus?.let { it.key == key && isCurrentFocus(it) } == true) },
             ).onSuccess {
                 confirmNative()
                 releasePhysicalHolds()
@@ -821,20 +826,21 @@ class RustAgentChatBackend(
     }
 
     override fun stopStreaming() {
-        val key = activeKey ?: return
+        val owner = focus?.takeIf(::isCurrentFocus) ?: return
         scope.launch {
-            client.cancelTurn(key, extraHeaders = headersForSession(key))
+            client.cancelTurn(owner.key, extraHeaders = headersForSession(owner.key), mayDispatch = { isCurrentFocus(owner) })
         }
     }
 
     override fun stopStreaming(conversation: Conversation) {
+        val route = currentRoute()
         val key = SessionKey(
-            profile = profileProvider(),
+            profile = route.profile,
             provider = conversation.toProviderId(),
             conversationId = conversation.id,
         )
         scope.launch {
-            client.cancelTurn(key, extraHeaders = headersForSession(key))
+            client.cancelTurn(key, extraHeaders = headersForSession(key), mayDispatch = { isCurrentRoute(route) })
         }
     }
 

@@ -184,7 +184,7 @@ fn slug(s:&str,limit:usize)->String {
     }
     out.trim_matches('-').to_owned()
 }
-fn memory_name(name:&str)->String {
+pub(in crate::services::mcp_memory) fn memory_name(name:&str)->String {
     let name=name.trim();
     let name=name.strip_suffix(".md").or_else(||name.strip_suffix(".MD")).unwrap_or(name);
     let name=slug(name.rsplit(['/', '\\']).next().unwrap_or(""),60);

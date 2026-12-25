@@ -5,6 +5,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
+import ai.antigem.data.local.AgyNativePluginImportScope
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalSkillsService
@@ -72,32 +73,15 @@ class AgyNativePluginManager(context: Context) {
     private fun runtime() = RuntimeEnvironments.current(app).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
-    private suspend fun run(args: List<String>, expectedRuntime: String? = null, timeoutSeconds: Long = 120): Pair<String, String> {
-        val runtime = runtime()
-        check(expectedRuntime == null || expectedRuntime == runtime.id) { "运行环境已变化，请刷新后重试。" }
-        fun verify() {
-            val current = RuntimeEnvironments.current(app)
-            check(!AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
-                current?.identity == runtime.identity && runtime.isInstalled && runtime.supportsStdio) {
-                "运行环境已变化，请重新刷新。"
+    private suspend fun importPlugin(runtimeId: String, profile: String, action: String, source: String):
+        ai.antigem.data.session.AgyPluginActionV2Response {
+        check(runtime().id==runtimeId && this.profile()==profile)
+        ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+        return AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds=360)
+            .mutateAgyPlugin(ai.antigem.data.session.AgyPluginActionV2Request(action,source,null,runtimeId),
+                extraHeaders=mapOf(AgclioV2ServicesClient.PROFILE_HEADER to profile)).getOrThrow().also {
+                check(runtime().id==runtimeId && this.profile()==profile)
             }
-        }
-        verify()
-        val binary = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
-            ?: runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
-        val result = runtime.executeArgv(listOf(binary) + args,
-            timeoutSeconds = timeoutSeconds, workingDir = runtime.homePath)
-        verify()
-        check(result.exitCode == 0) {
-            val detail = stripAnsi(result.output).lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .lastOrNull()
-                ?.take(180)
-            if (detail.isNullOrBlank()) "AGY 原生命令失败（退出码 ${result.exitCode}）。请在官方终端检查。"
-            else "AGY 原生命令失败（退出码 ${result.exitCode}）：$detail"
-        }
-        return runtime.id to result.output
     }
     private fun ai.antigem.data.session.AgyNativePluginV2.toNativePlugin(): AgyNativePlugin = AgyNativePlugin(
         name = name,
@@ -214,17 +198,16 @@ class AgyNativePluginManager(context: Context) {
                     "当前仅支持本机 Termux 的原生反馈。"
                 }
                 val name = AgyNativeFeedbackLease.PLUGIN_NAME
-                check(list(snapshot.runtimeId).plugins.none { it.name == name }) {
-                    "同名插件已存在，不覆盖；请先在官方插件列表核对。"
-                }
                 val dir = Files.createTempDirectory(app.cacheDir.toPath(), "agy-feedback-plugin-").toFile()
                 try {
                     AgyNativeFeedbackLease.pluginFiles().forEach { (file, content) ->
                         java.io.File(dir, file).writeText(content)
                     }
-                    run(listOf("plugin", "validate", dir.absolutePath), snapshot.runtimeId)
-                    run(listOf("plugin", "install", dir.absolutePath), snapshot.runtimeId)
-                    val after = list(snapshot.runtimeId)
+                    ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+                    val response=AgyNativePluginImportScope.register(app,runtime,snapshot.profile,dir.absolutePath,true) { token ->
+                        importPlugin(snapshot.runtimeId,snapshot.profile,"importfeedback",token)
+                    }
+                    val after=AgyNativePluginSnapshot(snapshot.runtimeId,response.plugins.map { it.toNativePlugin() },snapshot.profile)
                     val actual = after.plugins.singleOrNull { it.name == name }
                     check(isFeedbackOnly(actual)) { "未确认只读反馈插件清单，请在官方 /plugin 核对。" }
                     app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
@@ -300,10 +283,15 @@ class AgyNativePluginManager(context: Context) {
         return withOwnedInstall(runtimeId) {
             gate.withLock {
                 val url = repositoryUrl(source)
-                suspend fun install(input: String): String =
-                    run(listOf("plugin", "install", input), runtimeId, timeoutSeconds = 180).second
-                val output = if (url != null) install(url)
-                else LocalSkillsService.withAgyPluginStage(app, runtimeId, source, ::install)
+                val runtime=runtime()
+                val expectedProfile=profile()
+                val output = if (url != null) importPlugin(runtimeId,expectedProfile,"importrepository",url).output
+                else LocalSkillsService.withAgyPluginStage(app, runtimeId, source) { path ->
+                    ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+                    AgyNativePluginImportScope.register(app,runtime,expectedProfile,path,false) { token ->
+                        importPlugin(runtimeId,expectedProfile,"importstaged",token).output
+                    }
+                }
                 runCatching {
                     RustBridgeControlStore.mutateExtensionsMarketplace(
                         MarketplaceMutationV2Request(
@@ -366,10 +354,6 @@ class AgyNativePluginManager(context: Context) {
             value.lowercase().replace(Regex("[^a-z0-9]+"), "")
     }
 }
-
-private val ANSI_ESCAPE_REGEX = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
-
-private fun stripAnsi(text: String): String = ANSI_ESCAPE_REGEX.replace(text, "")
 
 internal fun MarketplaceExtensionV2.toAgyPlugin(marketplace: AgyPluginMarketplace): AgyMarketplacePlugin =
     AgyMarketplacePlugin(

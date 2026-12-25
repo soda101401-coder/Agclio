@@ -19,6 +19,7 @@ pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;
 mod turn_receipts;
+mod memory_jobs;
 
 #[cfg(test)]
 mod tests;
@@ -128,6 +129,7 @@ pub struct SessionRuntime {
     prewarm_sweep_lock: Arc<tokio::sync::Mutex<()>>,
     typing_prewarm_inflight: Arc<std::sync::Mutex<std::collections::HashSet<(String, ProviderId)>>>,
     turn_receipts: Arc<turn_receipts::TurnReceiptStore>,
+    memory_jobs: memory_jobs::MemoryJobs,
     active_commands:Arc<std::sync::atomic::AtomicUsize>,
     voice: crate::voice_service::VoiceService,
     workspace_root:Option<std::path::PathBuf>,
@@ -248,6 +250,7 @@ impl SessionRuntime {
 
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         let runtime = self.clone();
+        self.memory_jobs.start(runtime.clone());
         let store = self.store.clone();
         let auth = self.auth.clone();
         let routes: Router<S> = Router::new()
@@ -260,6 +263,8 @@ impl SessionRuntime {
             .route("/api/v2/providers/stream", get(provider_auth_stream))
             .route("/api/v2/preflight", get(get_preflight))
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
+            .route("/api/v2/memory/extraction/status", get(memory_jobs::status))
+            .route("/api/v2/memory/extraction/test", post(memory_jobs::test))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
             .route("/api/local/automation/execute", post(scheduled_turn::execute))
@@ -358,6 +363,7 @@ impl SessionRuntimeBuilder {
 
     pub fn build(self) -> SessionRuntime {
         let receipts=turn_receipts::TurnReceiptStore::new(self.store.sync().map(|s|s.home_dir().as_path()));
+        let memory_jobs=memory_jobs::MemoryJobs::new(self.store.sync().map(|s|s.home_dir().as_path()));
         SessionRuntime {
             store: self.store,
             drivers: Arc::new(self.drivers),
@@ -372,6 +378,7 @@ impl SessionRuntimeBuilder {
             prewarm_sweep_lock: Arc::new(tokio::sync::Mutex::new(())),
             typing_prewarm_inflight: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             turn_receipts: Arc::new(receipts),
+            memory_jobs,
             active_commands:self.active_commands,
             voice: crate::voice_service::VoiceService::default(),
         }
@@ -1344,6 +1351,8 @@ async fn dispatch_command(
     let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
+            // Remove the product-only extraction configuration before native RPC.
+            let extraction=memory_jobs::take_config(&mut params);
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
             if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
             if voice_txn.is_some()&&provider!=ProviderId::Paseo{return err_response(DriverError::bad_request("Only an initial prompt create can carry a voice turn"));}
@@ -1363,11 +1372,20 @@ async fn dispatch_command(
                 }
             }
             let attachments:Vec<types::SessionAttachment>=if provider==ProviderId::Paseo { match params.get("attachments").cloned().map(serde_json::from_value).transpose(){Ok(v)=>v.unwrap_or_default(),Err(_)=>return err_response(DriverError::bad_request("Invalid attachments"))} }else{Vec::new()};
+            let memory_initial=if provider==ProviderId::Paseo&&voice_txn.is_none(){
+                if let Some(((config,txn),input))=extraction.zip(params["clientMessageId"].as_str().map(str::to_owned)).zip(params.get("initialPrompt").cloned()){
+                    runtime.memory_jobs.prepare_create(&runtime,&ctx.profile,config,txn,input).await
+                }else{None}
+            }else{None};
             let resource=match resources::stage_native(home,&key,None,&attachments,&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             if let Err(e)=runtime.voice.turns.admit_create(&ctx,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(e);}
             if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before create"));}
             match driver.create_session(&ctx, params).await {
-                Ok(snapshot) => {let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
+                Ok(snapshot) => {
+                    if let Some((config,txn,input,stamp))=memory_initial{
+                        runtime.memory_jobs.accept_created(&snapshot,config,txn,input,stamp);
+                    }
+                    let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
                     if let Some(id)=voice_txn.as_deref(){
                        let _guard=runtime.lock_session(&snapshot.key).await;
                        match driver.pin_voice_owner(&ctx,&snapshot.key,&serde_json::Value::Null).await{
@@ -1419,6 +1437,9 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
+            // Background extraction preferences cannot change native send idempotency.
+            let mut params = params;
+            let extraction=memory_jobs::take_config(&mut params);
             let txn_id = match client_txn_id {
                 Some(id) if !id.trim().is_empty() && id.len()<=128 && id.trim()==id && !id.chars().any(char::is_control) => Some(id),
                 Some(_) => return err_response(DriverError::bad_request("Invalid client transaction ID")),
@@ -1449,7 +1470,6 @@ async fn dispatch_command(
                 Some(f)
             }else{None};
             // Application voice receipt binds to the exact existing native send.
-            let mut params = params;
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
             if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
             if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return err_response(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
@@ -1514,6 +1534,9 @@ async fn dispatch_command(
                     return err_response(error);
                 }
             }
+            let memory_job=if voice_txn.is_none(){if let (Some(config),Some(txn))=(extraction,txn_id.as_deref()){
+                runtime.memory_jobs.reserve(&runtime,&key,txn,config,&input).await
+            }else{None}}else{None};
             match driver
                 .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
@@ -1525,6 +1548,7 @@ async fn dispatch_command(
                         (Some(id),Some(f))=>runtime.turn_receipts.accept(&key,id,f,&result).is_ok(),
                         _=>true,
                     };
+                    if durable{runtime.memory_jobs.accept(memory_job,&result);}else{runtime.memory_jobs.rejected(memory_job,false);}
                     let after=runtime.store.snapshot(&key);
                     let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
                     if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(&runtime,&key,id).await;}}
@@ -1532,6 +1556,7 @@ async fn dispatch_command(
                 }
                 Err(e)=>{
                     let not_dispatched=matches!(e.outcome,Some("notDispatched"|"notSupported"));
+                    runtime.memory_jobs.rejected(memory_job,not_dispatched);
                     if not_dispatched {
                         if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {
                             // Only a native-confirmed rejection permits identical retry.

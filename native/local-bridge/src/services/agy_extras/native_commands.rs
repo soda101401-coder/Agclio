@@ -251,10 +251,28 @@ impl Session {
         Ok(())
     }
     async fn run(&self, args: &[&str], timeout: u32) -> Result<String, Response> {
+        self.invoke(
+            "nativeCliExec",
+            json!({"argv":args,"timeoutSeconds":timeout}),
+        )
+        .await
+    }
+    async fn invoke(&self, kind: &str, mut intent: Value) -> Result<String, Response> {
         self.current()?;
-        let reply=self.broker.request(HostRequest{provider:ProviderId::Agy,profile:self.profile.clone(),
-            runtime_id:self.stamp.is_none().then(||self.runtime.clone()),conversation_id:None,
-            kind:"nativeCliExec".into(),intent:json!({"argv":args,"timeoutSeconds":timeout,"expectedRuntimeId":self.runtime,"expectedRuntimeStamp":self.stamp})}).await.map_err(err_response)?;
+        intent["expectedRuntimeId"] = json!(self.runtime);
+        intent["expectedRuntimeStamp"] = json!(self.stamp);
+        let reply = self
+            .broker
+            .request(HostRequest {
+                provider: ProviderId::Agy,
+                profile: self.profile.clone(),
+                runtime_id: self.stamp.is_none().then(|| self.runtime.clone()),
+                conversation_id: None,
+                kind: kind.into(),
+                intent,
+            })
+            .await
+            .map_err(err_response)?;
         self.current()?;
         if reply["runtimeId"].as_str() != Some(self.runtime.as_str()) {
             return Err(conflict("AGY native owner changed"));
@@ -328,6 +346,101 @@ pub(super) async fn change_plugin(
     .await
     .map_err(|_| failed("AGY native plugin operation interrupted"))?
 }
+fn valid_import_source(action: &str, source: &str) -> bool {
+    match action {
+        "importrepository" => source
+            .strip_prefix("https://github.com/")
+            .is_some_and(|root| {
+                let parts = root.split('/').collect::<Vec<_>>();
+                parts.len() == 2
+                    && parts.iter().all(|p| {
+                        !p.is_empty()
+                            && p.len() <= 100
+                            && *p != "."
+                            && *p != ".."
+                            && p.bytes().all(|b| {
+                                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
+                            })
+                    })
+            }),
+        "importstaged" | "importfeedback" => {
+            source.len() == 32
+                && source
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        }
+        _ => false,
+    }
+}
+fn feedback_only(plugin: &AgyNativePluginDto) -> bool {
+    const NAME: &str = "agclio-native-feedback";
+    plugin.name == NAME
+        && plugin.version.as_deref() == Some("1.0.0")
+        && !blocked(plugin)
+        && plugin
+            .components
+            .get("hooks")
+            .is_some_and(|v| v.iter().any(|hook| hook == NAME))
+        && plugin
+            .components
+            .iter()
+            .all(|(kind, v)| kind == "hooks" || v.is_empty())
+}
+
+pub(super) async fn import_plugin(
+    state: &NativeExtensionsState,
+    headers: &HeaderMap,
+    runtime: Option<String>,
+    action: &str,
+    source: &str,
+) -> Result<(String, Vec<AgyNativePluginDto>), Response> {
+    if !valid_import_source(action, source) {
+        return Err(reply_msg(
+            StatusCode::BAD_REQUEST,
+            "Invalid native plugin import source",
+        ));
+    }
+    let session = Session::open(state, headers, runtime).await?;
+    let feedback = action == "importfeedback";
+    if feedback && session.runtime != "app:termux" {
+        return Err(conflict("Native Android feedback requires Termux"));
+    }
+    let source_kind = if feedback {
+        "feedback"
+    } else if action == "importstaged" {
+        "stage"
+    } else {
+        "repository"
+    };
+    let source = source.to_owned();
+    // Keep the profile's native operation serialized with all standard imports.
+    // Opaque on-device stages are separately held by the platform until actual
+    // process exit, even if this HTTP client disconnects.
+    tokio::spawn(async move {
+        if feedback {
+            let before=session.inventory(20).await?;
+            if before.iter().any(|p|p.name=="agclio-native-feedback") {
+                return Err(conflict("Same-name feedback plugin already installed; refusing overwrite"));
+            }
+            session.invoke("nativePluginImport",json!({"sourceKind":source_kind,"source":source,"phase":"validate","timeoutSeconds":120})).await?;
+        }
+        let output=session.invoke("nativePluginImport",json!({"sourceKind":source_kind,"source":source,"phase":"install",
+            "timeoutSeconds":if feedback {120}else{180}})).await?;
+        if feedback {
+            let after=session.inventory(30).await?;
+            if after.iter().filter(|p|p.name=="agclio-native-feedback").count()!=1 ||
+                !after.iter().any(feedback_only) {
+                return Err(conflict("Native feedback import not confirmed; refresh before retrying"));
+            }
+            Ok((output,after))
+        } else {
+            // A repository can install any native name or update an existing
+            // version. Preserve the native exit receipt; no invented identity.
+            Ok((output,Vec::new()))
+        }
+    }).await.map_err(|_|failed("Native plugin import interrupted; refresh before retrying"))?
+}
+
 pub(super) async fn mcp(
     state: &NativeExtensionsState,
     headers: &HeaderMap,
@@ -354,6 +467,30 @@ pub(super) async fn mcp(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plugin_import_accepts_only_native_repo_or_opaque_stage() {
+        assert!(super::valid_import_source(
+            "importrepository",
+            "https://github.com/owner/repo"
+        ));
+        for bad in [
+            "https://other.test/owner/repo",
+            "https://github.com/a/b/tree/main",
+            "https://github.com/../repo",
+            "/tmp/plugin",
+            "https://github.com/a/b?x=y",
+        ] {
+            assert!(!super::valid_import_source("importrepository", bad));
+            assert!(!super::valid_import_source("importstaged", bad));
+        }
+        assert!(super::valid_import_source("importstaged", &"a".repeat(32)));
+        assert!(super::valid_import_source(
+            "importfeedback",
+            &"1".repeat(32)
+        ));
+        assert!(!super::valid_import_source("importstaged", &"g".repeat(32)));
+    }
+
     use super::*;
     #[test]
     fn native_inventory_keeps_components_aliases_and_unknown_state() {

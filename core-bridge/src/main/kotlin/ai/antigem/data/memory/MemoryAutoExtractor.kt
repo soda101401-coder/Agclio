@@ -1,8 +1,10 @@
 package ai.antigem.data.memory
 
-import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.OpenCodeExtractionScope
-import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.BridgeHttpClient
 import kotlinx.coroutines.Dispatchers
@@ -85,12 +87,73 @@ object MemoryAutoExtractor {
     fun captureOpenCodeScope(scope: String): OpenCodeExtractionScope? =
         AgentMemory.appContext()?.let { OpenCodeExtractionScope.capture(it, scope) }
 
+    /** User opt-in is carried with the actual native send, never inferred
+     * from an opened conversation or from the presence of an installed CLI. */
+    fun rustIntent(scope: OpenCodeExtractionScope, namespace: String, agent: AgentKind): JsonObject? {
+        if (AuthPreferences.isRemoteEndpoint() || AgentMemory.extractMode.value != "opencode" ||
+            !AgentMemory.canWrite(agent)) return null
+        return runCatching {
+            scope.requireCurrent()
+            rustConfig(scope, namespace, agent.name.lowercase())
+        }.getOrNull()
+    }
+
+    private fun rustConfig(scope: OpenCodeExtractionScope, namespace: String, agent: String) = buildJsonObject {
+        put("runtimeId", scope.runtimeId)
+        put("namespace", MemoryBridgeClient.normalizeNamespace(namespace))
+        put("agent", agent)
+        put("models", JsonArray(opencodeCandidateModels().map { JsonPrimitive(it) }))
+        put("interval", AgentMemory.extractIntervalTurns.value.coerceIn(1, 10))
+    }
+
+    private fun rustControl(path: String, scope: OpenCodeExtractionScope, body: JsonObject? = null): JSONObject {
+        scope.requireCurrent()
+        val builder = Request.Builder().url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + path)
+            .tag(OpenCodeExtractionScope::class.java, scope)
+        if (body != null) builder.post(body.toString().toRequestBody(jsonType))
+        val transport = BridgeHttpClient.client.newBuilder().retryOnConnectionFailure(false)
+            .readTimeout(if (body == null) 5 else 240, TimeUnit.SECONDS).build()
+        return transport.newCall(builder.build()).execute().use { response ->
+            val json = JSONObject(response.body?.string().orEmpty())
+            scope.requireCurrent()
+            check(response.isSuccessful && json.optBoolean("success")) { json.optString("error").ifBlank { "Rust 记忆服务不可用" } }
+            json
+        }
+    }
+
+    @Volatile private var lastRustJob: String? = null
+    /** View projection only; entering a settings page must not start any CLI. */
+    suspend fun refreshRustStatus() = withContext(Dispatchers.IO) {
+        if (AuthPreferences.isRemoteEndpoint() || AgentMemory.extractMode.value != "opencode" ||
+            LocalServerManager.rustHostConnection().generation == null) return@withContext
+        val binding = captureOpenCodeScope(MemoryBridgeClient.storageScope()) ?: return@withContext
+        try {
+            val status = rustControl("/api/v2/memory/extraction/status", binding).optJSONObject("status") ?: return@withContext
+            val id = status.optString("jobId")
+            if (id.isBlank() || id == lastRustJob) return@withContext
+            binding.requireCurrent()
+            lastRustJob = id
+            val saved = status.optInt("saved")
+            AgentMemory.setLastExtractStatus("Rust 记忆提炼：${status.optString("status")} · $saved 条 · ${nowClock()}")
+            if (saved > 0) AgentMemory.changed()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* previous status is only a projection */ }
+    }
+
     /** Quick connectivity check for the Settings screen (works for both "opencode" and "cloud"). */
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         when (AgentMemory.extractMode.value) {
             "opencode" -> {
                 val binding = captureOpenCodeScope(MemoryBridgeClient.storageScope())
                     ?: return@withContext Result.failure(IllegalStateException("运行环境尚未就绪。"))
+                if (!AuthPreferences.isRemoteEndpoint()) {
+                    return@withContext runCatching {
+                        val result = rustControl("/api/v2/memory/extraction/test", binding, rustConfig(binding, MemoryBridgeClient.DEFAULT_NAMESPACE, "codex"))
+                        "OpenCode 连接成功（${result.getString("model")}）"
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
+                // A separately connected remote legacy server has no phone host
+                // broker; preserve its existing local helper compatibility.
                 callOpencodeWithFallback(
                     binding = binding,
                     systemPrompt = "You are a connectivity check. Reply strictly with: []",
@@ -133,6 +196,10 @@ object MemoryAutoExtractor {
     ) = withContext(Dispatchers.IO) {
         val mode = AgentMemory.extractMode.value
         if (mode != "cloud" && mode != "opencode") return@withContext
+        if (mode == "opencode" && !AuthPreferences.isRemoteEndpoint()) {
+            refreshRustStatus()
+            return@withContext // Local Rust accepted-turn jobs own inference and persistence.
+        }
         val binding = if (mode == "opencode") {
             openCodeScope?.takeIf { it.storageScope == scope } ?: return@withContext
         } else null
@@ -319,27 +386,14 @@ object MemoryAutoExtractor {
         systemPrompt: String,
         userPrompt: String
     ): Result<Pair<String, String>> = try {
-        binding.withRuntime { runtime ->
-            val ctx = checkNotNull(AgentMemory.appContext())
-            val home = runtime.homePath
-            val opencodeBin = RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
-                ?: runCatching { runtime.resolveExecutable("opencode", home) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { runtime.resolveExecutable("$home/.opencode/bin/opencode", home) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: error("未找到 Agclio 内置 OpenCode CLI，请先确认 OpenCode 环境已就绪。")
-            // Storage and XDG paths are derived from the admitted profile, not
-            // the global active preference or an unscoped guest config.
-            val env = AgentPersistentStorage.guestXdgEnvironment(ctx, runtime, binding.profile) +
-                mapOf("OPENCODE_DISABLE_AUTOUPDATE" to "1") +
-                if (AgentPersistentStorage.hostOpenCodeConfigDir(ctx, binding.profile).resolve("opencode.json").isFile)
-                    mapOf("OPENCODE_CONFIG" to AgentPersistentStorage.guestOpenCodeConfigFile(ctx, runtime, binding.profile))
-                else emptyMap()
+        binding.withRuntime { _ ->
             val combinedPrompt = "$systemPrompt\n\n---\n\n$userPrompt"
             var lastError = "OpenCode 免费模型调用失败"
             for (modelId in opencodeCandidateModels()) {
                 binding.requireCurrent()
                 val safeModel = modelId.replace("'", "")
                 val res = try {
-                    binding.execute(listOf(opencodeBin, "run", "--model", "opencode/$safeModel", combinedPrompt), env)
+                    binding.executeModel(safeModel, combinedPrompt)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (err: Exception) {

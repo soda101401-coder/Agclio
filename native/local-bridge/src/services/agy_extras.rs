@@ -915,6 +915,12 @@ async fn get_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap
 }
 async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<AgyPluginActionRequest>)->Response {
     let action=req.action.trim().to_ascii_lowercase();
+    if matches!(action.as_str(),"importrepository"|"importstaged"|"importfeedback") {
+        if req.marketplace.is_some() {return reply_msg(StatusCode::BAD_REQUEST,"Native import does not select a marketplace");}
+        return match native_commands::import_plugin(&state,&headers,req.runtime_id,&action,&req.target).await {
+            Ok((output,plugins))=>reply_ok(&AgyPluginActionResponse{success:true,action,target:req.target,output,plugins}),Err(e)=>e,
+        };
+    }
     if !matches!(action.as_str(),"install"|"enable"|"disable"|"uninstall"){return reply_msg(StatusCode::BAD_REQUEST,"Unsupported native plugin action");}
     let target=match resolve_plugin_target(&action,&req.target,req.marketplace.as_deref()){Ok(v)=>v,Err(e)=>return reply_msg(StatusCode::BAD_REQUEST,e)};
     match native_commands::change_plugin(&state,&headers,req.runtime_id,&action,&target).await {

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import ai.antigem.data.local.AndroidDesignPreviewHost
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.run.*
@@ -21,8 +22,6 @@ import ai.antigem.ui.designsystem.*
 import kotlinx.coroutines.*
 import org.json.*
 import java.io.File
-import java.net.URI
-import java.util.UUID
 
 /** Rendering is performed by the project's actual framework tool; never generate substitute HTML. */
 @Composable
@@ -98,45 +97,25 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                 Text("Compose · actual project @Preview via Android CLI")
                 DsTextField(module,{module=it},label="Gradle module")
                 DsButton("Discover previews",onClick={perform{
-                    val o=requireOwner();val rt=RuntimeEnvironments.current(app)
-                    require(module.startsWith(":")&&!module.any(Char::isWhitespace))
-                    val cwd=RuntimeEnvironments.projectPathForRuntime(app,rt,o.cwd)
-                    val result=rt.executeArgv(listOf("android","preview","list",module,"--format=json"),120,cwd)
-                    check(result.exitCode==0){result.output.takeLast(500)}
-                    previews=previewFqns(JSONTokener(result.output).nextValue()).distinct().take(200)
+                    val o=requireOwner()
+                    val receipt=AndroidDesignPreviewHost.discover(app,o.runtimeId,o.cwd,module)
+                    requireOwner()
+                    previews=previewFqns(receipt).distinct().take(200)
                     check(previews.isNotEmpty()){"No actual @Preview functions were reported"}
                 }},enabled=!busy)
                 previews.forEach{item->DsButton(item,{fqn=item},kind=DsButtonKind.TEXT)}
                 DsTextField(fqn,{fqn=it},label="Preview FQN")
                 DsButton("Render source",onClick={perform{
-                    val o=requireOwner();val rt=RuntimeEnvironments.current(app)
+                    val o=requireOwner()
                     require(fqn in previews){"Discover an actual preview first"}
                     image=null;tree=null;selected=null
-                    val cwd=RuntimeEnvironments.projectPathForRuntime(app,rt,o.cwd)
-                    val dir=rt.temporaryPath.trimEnd('/')+"/agclio-design-"+UUID.randomUUID()
-                    val mk=rt.executeArgv(listOf("mkdir","-m","700",dir),10,cwd);check(mk.exitCode==0)
-                    try{
-                        val result=rt.executeArgv(listOf("android","preview","render",module,"--fqn="+fqn,"--component-tree","--format=json","--output="+dir),120,cwd)
-                        check(result.exitCode==0){result.output.takeLast(500)}
-                        val artifact=previewArtifact(JSONTokener(result.output).nextValue())?:error("Renderer did not report preview artifacts")
-                        fun file(key:String):File{
-                            val path=artifact.getString(key)
-                            val guest=if(path.startsWith("/"))path else "$dir/$path"
-                            require(guest.startsWith("$dir/"))
-                            val base=checkNotNull(RuntimeEnvironments.guestHostFile(app,rt,dir)).canonicalFile
-                            val resultFile=checkNotNull(RuntimeEnvironments.guestHostFile(app,rt,guest)).canonicalFile
-                            require(resultFile.path.startsWith(base.path+File.separator)&&resultFile.isFile&&resultFile.length()<=4*1024*1024)
-                            return resultFile
-                        }
-                        val png=file("imagePath")
-                        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                        BitmapFactory.decodeFile(png.path,options)
-                        require(options.outWidth in 1..2400&&options.outHeight in 1..2400)
-                        val bitmap=checkNotNull(BitmapFactory.decodeFile(png.path))
-                        val nodes=JSONTokener(file("componentTreePath").readText()).nextValue()
-                        require(nodes is JSONObject||nodes is JSONArray)
-                        requireOwner();image=bitmap;tree=JSONObject().put("nodes",nodes)
-                    }finally{withContext(NonCancellable){rt.executeArgv(listOf("rm","-rf","--",dir),15,cwd)}}
+                    val frame=AndroidDesignPreviewHost.render(app,o.runtimeId,o.cwd,module,fqn)
+                    val bytes=frame.image
+                    val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                    require(options.outWidth in 1..2400&&options.outHeight in 1..2400)
+                    val bitmap=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+                    requireOwner();image=bitmap;tree=JSONObject().put("nodes",frame.componentTree)
                 }},enabled=!busy&&fqn in previews)
                 if(busy)DsButton("Cancel",{job?.cancel()})
                 image?.let{bitmap->

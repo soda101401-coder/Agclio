@@ -17,11 +17,6 @@ internal fun walkJson(value:Any?,visit:(JSONObject)->Unit){
     }
 }
 internal fun previewFqns(value:Any?):List<String> = buildList{walkJson(value){o->o.optString("methodFqn").takeIf(String::isNotBlank)?.let(::add)}}
-internal fun previewArtifact(value:Any?):JSONObject?{
-    var result:JSONObject?=null
-    walkJson(value){if(result==null&&it.has("imagePath")&&it.has("componentTreePath"))result=it}
-    return result
-}
 internal fun flutterPreviewUrl(output:String):String?{
     return output.lineSequence().mapNotNull{line->runCatching{
         val event=JSONArray(line.trim())

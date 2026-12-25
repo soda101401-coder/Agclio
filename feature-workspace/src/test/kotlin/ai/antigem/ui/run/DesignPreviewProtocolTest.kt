@@ -9,9 +9,6 @@ class DesignPreviewProtocolTest {
         val list=JSONObject("""{"previews":[{"methodFqn":"sample.CatalogKt.CatalogPreview"}]}""")
         assertEquals(listOf("sample.CatalogKt.CatalogPreview"),previewFqns(list))
         assertTrue(previewFqns(JSONObject("""{"name":"fake"}""")).isEmpty())
-        val result=JSONObject("""{"results":[{"imagePath":"/tmp/result/CatalogPreview_0.png","componentTreePath":"/tmp/result/CatalogPreview_0.json"}]}""")
-        assertEquals("/tmp/result/CatalogPreview_0.json",previewArtifact(result)?.getString("componentTreePath"))
-        assertNull(previewArtifact(JSONObject("""{"imagePath":"/tmp/result/fake.png"}""")))
     }
     @Test fun onlyStartedEventYieldsLoopbackPreview() {
         val real="""[{"event":"widget_preview.started","params":{"url":"http://localhost:5173/"}}]"""

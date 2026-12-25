@@ -49,13 +49,14 @@ class AgclioSessionClient(
     httpClient: OkHttpClient? = null,
     private val prepareCodexCommand: (suspend (String, String, String?, JsonObject) -> CodexCommandBinding?)? = null,
 ) {
-    /** A per-command Android host binding, not a second Codex protocol client. */
+    /** Creation/reopen may enroll Team. Send only contributes validated UI intent, never a private routing generation. */
     data class CodexCommandBinding(
-        val generation: Long,
+        val generation: Long?,
         val params: JsonObject,
         val isCurrent: () -> Boolean,
         val onCreated: (String) -> Unit = {},
         val finishTeamEnrollment: (suspend (JsonObject?) -> Unit)? = null,
+        val runtimeId: String? = null,
     )
 
     companion object {
@@ -536,7 +537,9 @@ class AgclioSessionClient(
     ): JsonObject {
         val destination = baseUrl()
         val command = (body["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val codex = if (prepareHostTransport && ((body["provider"] as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
+        // Existing owned cancellation/approval/config uses Rust directly. No preflight can wake or rebind it.
+        val needsIntent = command !in setOf("cancel", "approve", "setConfig", "set_config")
+        val codex = if (prepareHostTransport && needsIntent && ((body["provider"] as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
             extraHeaders.keys.none { it.equals(CODEX_GENERATION_HEADER, ignoreCase = true) })) {
             try {
                 prepareCodexCommand?.invoke(
@@ -553,14 +556,18 @@ class AgclioSessionClient(
             JsonObject(body + ("params" to codex.params))
         } else body
         val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
+        val selectedRuntime = codex?.runtimeId ?: runtimeId
+        if (codex?.runtimeId != null && runtimeId != null && runtimeId != selectedRuntime) {
+            throw SessionCommandFailure("The Codex runtime selection changed", "notDispatched")
+        }
         val url = (destination + "/api/v2/sessions/command").toHttpUrl().newBuilder()
             .addQueryParameter("profile", profile)
-            .apply { runtimeId?.let { addQueryParameter("runtimeId", it) } }
+            .apply { selectedRuntime?.let { addQueryParameter("runtimeId", it) } }
             .build()
         val req = Request.Builder()
             .url(url)
             .applyHeaders(profile, extraHeaders)
-            .apply { codex?.let { header(CODEX_GENERATION_HEADER, it.generation.toString()) } }
+            .apply { codex?.generation?.let { header(CODEX_GENERATION_HEADER, it.toString()) } }
             .post(raw.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         var ownedSnapshot: JsonObject? = null

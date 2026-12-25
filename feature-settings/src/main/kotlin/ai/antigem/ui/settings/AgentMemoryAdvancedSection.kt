@@ -79,6 +79,14 @@ internal fun AgentMemoryAdvancedSection(
     var showCustomCloudEndpoint by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
+    LaunchedEffect(showAdvanced, extractMode, remoteEndpoint) {
+        if (showAdvanced && extractMode == "opencode" && !remoteEndpoint) {
+            while (true) {
+                ai.antigem.data.memory.MemoryAutoExtractor.refreshRustStatus()
+                kotlinx.coroutines.delay(3_000)
+            }
+        }
+    }
 
     val extractModeSummary = when (extractMode) {
         "opencode" -> stringResource(R.string.memory_manage_extract_opencode)

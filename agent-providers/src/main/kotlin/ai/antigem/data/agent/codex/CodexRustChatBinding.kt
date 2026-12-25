@@ -3,6 +3,9 @@ package ai.antigem.data.agent.codex
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamNativeOwner
 import ai.antigem.data.agent.team.TeamDeliveryMode
@@ -45,13 +48,11 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
             DotSessionProfileRegistry.resolve(focused) != null)) return null
     val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)
     val projectedRuntime = thread?.takeUnless(::isCodexDraftId)?.let(rustBackend::sessionRuntimeId)
+    if (command == "send") return codexSendIntent(profile, thread, focused, params, projectedRuntime, route)
 
     // Rust owns all readiness decisions; this callback only consumes an attested host binding
     // to map platform paths, validate scoped user intent and enroll the native Team tool.
-    val binding = if (command == "cancel" || command == "approve") {
-        val runtime = projectedRuntime ?: throw IOException("无法确认 Codex 会话的原运行环境。")
-        RustCodexRuntime.existingBinding(application, runtime)
-    } else {
+    val binding = run {
         val draft = thread?.takeIf(::isCodexDraftId)
         draft?.let(client::pinDraftRuntime)
         val existing = thread?.takeUnless(::isCodexDraftId)
@@ -71,7 +72,7 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
         throw IOException("Codex 原运行环境不可用，请重新打开会话。")
     }
 
-    val checksTurn = command == "create" || command == "send"
+    val checksTurn = command == "create"
     val permissionRevision = permissionSelectionRevision.get()
     val choice = focused?.id?.let(sessionPermissionChoices::get)
     val mode = choice?.mode ?: "inherit"
@@ -89,32 +90,19 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
 
     var creationTier: CodexSessionFacade.NativeServiceTierChoice? = null
     val mapped = params.toMutableMap()
-    if (command == "create" || command == "send") {
+    if (command == "create") {
         val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull
-        if (command == "create" || !cwd.isNullOrBlank()) {
-            mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application, binding.runtime, cwd))
-        }
-        val isTurn = command == "send"
+        mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application, binding.runtime, cwd))
         val model = (params["model"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf(String::isNotBlank) ?: focused?.let { _selectedModelId.value.takeIf(String::isNotBlank) }
-        val pendingPlan = if (isTurn) focused?.id?.let(this::stagedCodexPlan) else null
-        val effort = if (isTurn && focused != null && model != null) {
-            scopedCodexEffort(focused.id, model)
-        } else null
-        // User-selected controls are intent. The Rust provider adapter alone
-        // translates them to the native thread/start or turn/start shape.
         if (model != null) mapped.putIfAbsent("model", JsonPrimitive(model))
-        if (!effort.isNullOrBlank()) mapped.putIfAbsent("effort", JsonPrimitive(effort))
-        if (mode != "inherit" || pendingPlan != null) mapped["permissionMode"] = JsonPrimitive(mode)
-        if (pendingPlan != null) mapped["planMode"] = JsonPrimitive(pendingPlan)
-        if (command == "create") {
-            mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
-            creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->
-                staged.modelId == model && staged.scope.matches(conv.id,binding.bindingId,conv.workspaceUri,conv.workingDirectory) &&
-                    model?.let { nativeServiceTiers.value[it] }.orEmpty().any { it.id == staged.tierId }
-            } }
-            creationTier?.let { mapped.putIfAbsent("serviceTier",JsonPrimitive(it.tierId)) }
-        }
+        if (mode != "inherit") mapped["permissionMode"] = JsonPrimitive(mode)
+        mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
+        creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->
+            staged.modelId == model && staged.scope.matches(conv.id,binding.bindingId,conv.workspaceUri,conv.workingDirectory) &&
+                model?.let { nativeServiceTiers.value[it] }.orEmpty().any { it.id == staged.tierId }
+        } }
+        creationTier?.let { mapped.putIfAbsent("serviceTier",JsonPrimitive(it.tierId)) }
     }
 
     val completeTeam = if ((command == "create" || command == "resume") && focused != null && current()) {
@@ -136,6 +124,61 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
             }
         },
     )
+}
+
+/** No RPC, no daemon bind, no provider-private header. This captures the visible
+ * user's staged controls and exact OS path; Rust resolves and recovers codexOwner. */
+private fun CodexSessionFacade.codexSendIntent(
+    profile: String, thread: String?, focused: ai.antigem.domain.model.Conversation?,
+    params: JsonObject, projectedRuntime: String?, route: String,
+): AgclioSessionClient.CodexCommandBinding {
+    val runtime = projectedRuntime ?: thread?.let(client::runtimeIdForThread)
+    val persistence = runtime?.let(RustPublicServices::memoryScope)
+    val executorRevision = LinuxEnvironmentManager.executorChanges.value
+    val bridge = java.util.concurrent.atomic.AtomicReference(LocalServerManager.rustHostConnection().generation)
+    val revision = permissionSelectionRevision.get()
+    val choice = focused?.id?.let(sessionPermissionChoices::get)
+    val mode = choice?.mode ?: "inherit"
+    fun permissionFailure(): String? = focused?.let {
+        if (choice == null && requestedPermission.value != "inherit")
+            application.getString(ai.antigem.core.resources.R.string.composer_codex_scope)
+        else permissionDispatchError(it.id, mode, choice?.scope, revision)
+    }
+    fun current(): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || AgentPersistentStorage.activeProfile(application) != profile ||
+            RustPublicServices.sharedBridgeScope() != route ||
+            LinuxEnvironmentManager.executorChanges.value != executorRevision ||
+            (runtime != null && RustPublicServices.memoryScope(runtime) != persistence) ||
+            (focused != null && (currentConversation.value?.id != focused.id || permissionFailure() != null))) return false
+        val active = LocalServerManager.rustHostConnection().generation
+        if (active != null) bridge.compareAndSet(null, active)
+        return bridge.get() == active
+    }
+    if (!current()) throw IOException(permissionFailure() ?: "Codex 会话已切换，请重新操作。")
+
+    val mapped = params.toMutableMap()
+    val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    if (cwd != null) {
+        val target = runtime?.let { RuntimeEnvironments.byId(application, it) }
+            ?: throw IOException("无法确认 Codex 会话的原运行环境。")
+        mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application, target, cwd))
+    }
+    val model = (params["model"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        ?: focused?.let { _selectedModelId.value.takeIf(String::isNotBlank) }
+    val pendingPlan = focused?.id?.let(this::stagedCodexPlan)
+    val effort = if (focused != null && model != null) scopedCodexEffort(focused.id, model) else null
+    if (model != null) mapped.putIfAbsent("model", JsonPrimitive(model))
+    if (!effort.isNullOrBlank()) mapped.putIfAbsent("effort", JsonPrimitive(effort))
+    if (mode != "inherit" || pendingPlan != null) mapped["permissionMode"] = JsonPrimitive(mode)
+    if (pendingPlan != null) mapped["planMode"] = JsonPrimitive(pendingPlan)
+    if (mode != "inherit" || pendingPlan != null) {
+        // This is a consent fence, NOT routing: a named permission must not be
+        // carried into a restarted provider which may define it differently.
+        val consent = if (mode != "inherit") choice?.scope?.generation
+            else RustCodexRuntime.activeGeneration(application, runtime)
+        mapped["agclioControlOwner"] = JsonPrimitive(consent ?: throw IOException("Codex 权限或计划作用域已改变，请重新确认。"))
+    }
+    return AgclioSessionClient.CodexCommandBinding(null, JsonObject(mapped), ::current, runtimeId = runtime)
 }
 
 /** Only the Android host binding stays here. The checked MCP owner and queue live in Rust. */

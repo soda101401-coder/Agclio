@@ -344,6 +344,9 @@ internal fun ChatViewModel.sendNow(
         ?.takeIf { ai.antigem.data.memory.AgentMemory.extractMode.value == "opencode" }
         ?.let { ai.antigem.data.memory.MemoryAutoExtractor.captureOpenCodeScope(it) }
         ?.takeIf { origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) }
+    val rustMemoryExtraction = openCodeMemoryScope?.let {
+        ai.antigem.data.memory.MemoryAutoExtractor.rustIntent(it, memoryNamespace, memoryAgent)
+    }
     fun armMemory(id: String) {
         if (memoryScope != null && !content.trimStart().startsWith("/")) {
             ai.antigem.data.agent.MemorySync.arm(
@@ -435,6 +438,7 @@ internal fun ChatViewModel.sendNow(
                     voiceTxnId = voiceTurn?.transactionId,
                     onVoiceBound = voiceTurn?.onBound ?: {},
                     submissionTxnId = pendingSubmissionId,
+                    memoryExtraction = rustMemoryExtraction,
                     onNativeBound = ::nativeBound,
                     onNativeAccepted = ::nativeAccepted,
                     onNativeUnsettled = ::nativeUnsettled,
@@ -479,6 +483,7 @@ internal fun ChatViewModel.sendNow(
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
                 submissionTxnId = pendingSubmissionId,
+                memoryExtraction = rustMemoryExtraction,
                 onNativeBound = ::nativeBound,
                 onNativeAccepted = ::nativeAccepted,
                 onNativeUnsettled = ::nativeUnsettled,
@@ -574,6 +579,7 @@ internal fun ChatViewModel.sendNow(
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
                 submissionTxnId = pendingSubmissionId,
+                memoryExtraction = rustMemoryExtraction,
                 onNativeBound = ::nativeBound,
                 onNativeAccepted = ::nativeAccepted,
                 onNativeUnsettled = ::nativeUnsettled,

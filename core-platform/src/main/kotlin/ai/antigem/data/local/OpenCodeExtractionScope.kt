@@ -33,6 +33,7 @@ class OpenCodeExtractionScope private constructor(
     )
 
     val profile: String get() = owner.profile
+    val runtimeId: String get() = owner.runtime.id
 
     fun requireCurrent() {
         val current = runCatching {
@@ -82,6 +83,22 @@ class OpenCodeExtractionScope private constructor(
                 requireCurrent()
             }.also { requireCurrent() }
         }
+
+    /** Platform-only one-shot invocation of the actual installed OpenCode binary. */
+    suspend fun executeModel(model: String, prompt: String): LocalCommandResult = withRuntime { runtime ->
+        require(model.isNotBlank() && model.length <= 120 && model.all { it.isLetterOrDigit() || it in "-_." })
+        require(prompt.isNotBlank() && prompt.toByteArray(Charsets.UTF_8).size <= 64 * 1024 && '\u0000' !in prompt)
+        val home = runtime.homePath
+        val executable = RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
+            ?: runCatching { runtime.resolveExecutable("opencode", home) }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runtime.resolveExecutable("$home/.opencode/bin/opencode", home)
+        val env = AgentPersistentStorage.guestXdgEnvironment(app, runtime, profile) +
+            mapOf("OPENCODE_DISABLE_AUTOUPDATE" to "1") +
+            if (AgentPersistentStorage.hostOpenCodeConfigDir(app, profile).resolve("opencode.json").isFile)
+                mapOf("OPENCODE_CONFIG" to AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile))
+            else emptyMap()
+        execute(listOf(executable, "run", "--model", "opencode/$model", prompt), env)
+    }
 
     companion object {
         private fun snapshot(app: Context, runtime: RuntimeEnvironment): Owner {

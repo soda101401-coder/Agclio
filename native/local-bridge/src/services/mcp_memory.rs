@@ -24,7 +24,7 @@ use std::{
 
 pub(super) const MEMORY_NAMESPACE_HEADER: &str = "x-memory-namespace";
 
-pub(super) fn sanitize_memory_namespace(raw: Option<&str>) -> Option<String> {
+pub(crate) fn sanitize_memory_namespace(raw: Option<&str>) -> Option<String> {
     let trimmed = raw?.trim().to_ascii_lowercase();
     if trimmed.is_empty() || trimmed == "default" || trimmed.len() > 24 {
         return None;
@@ -911,4 +911,74 @@ mod tests {
             "2025-11-25"
         );
     }
+}
+
+// A durable extraction uses the same scoped store, journal, inventory, and
+// write-only transaction as manual/native memory. No second persistence format.
+pub(crate) fn extract_inventory(home:&Path,profile:&str,namespace:&str)->io::Result<(String,Vec<Value>)>{
+    let state=SharedStoreState{home_dir:home.to_owned(),memory_namespace:sanitize_memory_namespace(Some(namespace))};
+    let mut headers=axum::http::HeaderMap::new();
+    headers.insert("x-agclio-persistence-environment",format!("shared:{profile}").parse().map_err(io::Error::other)?);
+    persistence_scope::with_scope(&state,&headers,|state|legacy_persistence::locked(state,||inventory_unlocked(state)))
+}
+fn inventory_unlocked(state:&SharedStoreState)->io::Result<(String,Vec<Value>)>{
+    use sha2::{Digest,Sha256};
+    let items=collect_memories(&state.memory_root())?;
+    let mut values:Vec<Value>=items.into_iter().map(|m|serde_json::to_value(m).map_err(io::Error::other)).collect::<io::Result<_>>()?;
+    values.sort_by(|a,b|a["id"].as_str().cmp(&b["id"].as_str()));
+    let digest=hex::encode(Sha256::digest(serde_json::to_vec(&values).map_err(io::Error::other)?));
+    values.sort_by_key(|v|std::cmp::Reverse(v["updated"].as_i64().unwrap_or(0)));
+    Ok((digest,values))
+}
+pub(crate) fn apply_extracted_memory(home:&Path,profile:&str,namespace:&str,agent:&str,project:&str,expected:&str,blocks:&[String])->io::Result<usize>{
+    use sha1::{Digest,Sha1};
+    if blocks.is_empty(){return Ok(0)}
+    let state=SharedStoreState{home_dir:home.to_owned(),memory_namespace:sanitize_memory_namespace(Some(namespace))};
+    let mut headers=axum::http::HeaderMap::new();
+    headers.insert("x-agclio-persistence-environment",format!("shared:{profile}").parse().map_err(io::Error::other)?);
+    persistence_scope::with_scope(&state,&headers,|state|legacy_persistence::locked(state,||{
+        // A completed transaction is idempotent even after a bridge crash or
+        // an intervening manual edit; never apply the same generated block twice.
+        let mut already=0usize;let mut saved=0usize;
+        for block in blocks {
+            let key=hex::encode(Sha1::digest(block.replace('\r',"").trim().as_bytes()));
+            let receipt=legacy_persistence::memory_read(state,"applied",&HashMap::from([("key".to_owned(),key)]))?;
+            let item=&receipt["applied"];
+            if item["found"]==true {already+=1;if matches!(item["action"].as_str(),Some("saved"|"updated")){saved+=1;}}
+        }
+        if already==blocks.len(){return Ok(saved)}
+        if already!=0||inventory_unlocked(state)?.0!=expected{return Err(io::Error::new(io::ErrorKind::WouldBlock,"Memory inventory changed during extraction"));}
+        let mut text=String::new();
+        for block in blocks{
+            // Match the existing fenced-memory parser without interpreting a
+            // model-generated line of backticks as the end of our generated block.
+            let mut longest=0;let mut run=0;
+            for ch in block.chars(){if ch=='`'{run+=1;longest=longest.max(run)}else{run=0}}
+            let fence="`".repeat((longest+1).max(3));
+            text.push_str(&format!("{fence}agclio-memory\n{block}\n{fence}\n"));
+        }
+        let result=legacy_persistence::memory_write(state,"sync",&json!({"write_only":true,"agent":agent,"project":project,
+            "turns":[{"role":"assistant","text":text}]}))?;
+        Ok(result["applied"].as_array().into_iter().flatten().filter(|v|matches!(v["action"].as_str(),Some("saved"|"updated"))).count())
+    }))
+}
+
+
+pub(crate) fn extraction_file_name(name:&str)->String{legacy_persistence::memory_name(name)}
+
+#[cfg(test)]
+#[test]
+fn durable_extraction_uses_atomic_existing_store_and_receipts(){
+    let temp=tempfile::tempdir().unwrap();
+    let home=temp.path();
+    let (digest,notes)=extract_inventory(home,"work","dot").unwrap();
+    assert!(notes.is_empty());
+    let blocks=vec!["file: durable.md\nscope: global\nmode: passive\ndescription: fixture\nextraction-job: test-id-0\n---\nsynthetic memory".to_owned()];
+    assert_eq!(apply_extracted_memory(home,"work","dot","codex","",&digest,&blocks).unwrap(),1);
+    assert_eq!(apply_extracted_memory(home,"work","dot","codex","",&digest,&blocks).unwrap(),1);
+    assert_eq!(extract_inventory(home,"work","dot").unwrap().1.len(),1);
+    assert!(extract_inventory(home,"other","dot").unwrap().1.is_empty());
+    assert!(extract_inventory(home,"work","default").unwrap().1.is_empty());
+    let altered=vec!["file: another.md\nscope: global\nmode: passive\ndescription: fixture\nextraction-job: test-id-1\n---\nsynthetic other".to_owned()];
+    assert!(apply_extracted_memory(home,"work","dot","codex","",&digest,&altered).is_err());
 }

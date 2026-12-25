@@ -117,10 +117,14 @@ impl HostRequests {
            return Err(DriverError::conflict("Android runtime selection changed before native command"));
        }
    }
+   // Native repository installation runs the real installer and may need its
+   // existing 180 s limit. Do not lengthen ordinary host requests.
+   let native_import=request.kind=="nativePluginImport";
+   let duration=Duration::from_secs(if native_import {240} else {150});
    let id=self.inner.seq.fetch_add(1,Ordering::Relaxed);let(tx,rx)=oneshot::channel();
-   {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+Duration::from_secs(150),result:tx});}
+   {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+duration,result:tx});}
    let _guard=PendingGuard{broker:self.clone(),id}; self.inner.notify.notify_one();
-   match tokio::time::timeout(Duration::from_secs(150),rx).await {Ok(Ok(result))=>result,_=>Err(DriverError::unavailable("Host capability receipt was not confirmed; no native command dispatched"))}
+   match tokio::time::timeout(duration,rx).await {Ok(Ok(result))=>result,_=>Err(DriverError::unavailable(if native_import {"Native plugin result was not confirmed; refresh before retrying"}else{"Host capability receipt was not confirmed; no native command dispatched"}))}
  }
  async fn next(&self) -> Option<Value> {
     loop {
@@ -130,7 +134,7 @@ impl HostRequests {
             while let Some(id) = q.ids.pop_front() {
                 let Some(entry) = q.slots.get_mut(&id) else { continue };
                 if entry.claimed { continue; }
-                let remaining = entry.expires.saturating_duration_since(std::time::Instant::now()).as_millis().min(150_000) as u64;
+                let remaining = entry.expires.saturating_duration_since(std::time::Instant::now()).as_millis().min(240_000) as u64;
                 if remaining == 0 { continue; }
                 if entry.binding.as_ref().is_some_and(|expected| self.current_binding().as_ref() != Some(expected)) {
                     let expired = q.slots.remove(&id).expect("queue entry exists");
