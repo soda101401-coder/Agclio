@@ -17,6 +17,7 @@ import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.toAgentControl
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionRuntimeJson
@@ -95,7 +96,18 @@ class AgySessionFacade(
     val hubStatus: StateFlow<AgyHubStatus> = agyBridgeService.hubStatus
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
-    val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
+    val availableModels: StateFlow<List<AiModel>> = combine(
+        rustBackend.availableModels,
+        _availableModels,
+        ai.antigem.data.session.RustBridgeControlStore.modelCatalogs
+            .map { catalogs ->
+                val snap = catalogs[ProviderId.AGY] ?: return@map emptyList()
+                snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
+            }
+            .distinctUntilChanged(),
+    ) { rust, facade, cached ->
+        rust.ifEmpty { facade }.ifEmpty { cached }
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val enabledModels: StateFlow<List<AiModel>> = combine(availableModels, authPrefs.enabledModelIds) { models, enabled ->
         if (enabled.isNullOrEmpty()) models
         else models.filter { it.id in enabled || it.key in enabled }.ifEmpty { models }
@@ -346,7 +358,6 @@ class AgySessionFacade(
             return
         }
         val binding = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)
-        if (runtimeId != null && binding == null) return
         accountRead = scope.launch(pinned) {
             _isAuthBusy.value = showAuthBusy
             try {

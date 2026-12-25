@@ -370,12 +370,17 @@ fun dshStatusEntry(
     onSignIn: () -> Unit,
     onSetup: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
     val settings = AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), onOpenSettings)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val phase = runtimeStatus.phase
-    val signedOut = accountState.phase == DshAccountManager.Phase.SIGNED_OUT
+    val rustSignedIn = authStatus?.phase == AuthPhase.SIGNED_IN
+    val rustSignedOut = authStatus?.phase == AuthPhase.SIGNED_OUT || authStatus?.phase == AuthPhase.EXPIRED
+    val rustSigningIn = authStatus?.phase == AuthPhase.SIGNING_IN
+    val signedIn = rustSignedIn || (!rustSignedOut && accountState.signedIn)
+    val signedOut = rustSignedOut || (!rustSignedIn && accountState.phase == DshAccountManager.Phase.SIGNED_OUT)
     val failure = if (connected) accountState.error else error ?: runtimeStatus.error.takeUnless { remote }
     return when {
         !remote && phase == DshLocalRuntime.Phase.INSTALLING -> AgentStatusEntry(
@@ -386,9 +391,9 @@ fun dshStatusEntry(
             AgentKind.DSH, stringResource(R.string.agclio_settings_dsh_starting), muted,
             pending = true, secondaryAction = settings
         )
-        connected && (accountState.signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED) -> AgentStatusEntry(
+        connected && (signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
-            detail = accountState.profile?.displayName, isReady = true
+            detail = accountState.profile?.displayName ?: authStatus?.email?.takeIf { it.isNotBlank() }, isReady = true
         )
         remote && (!connected || signedOut) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(if (connected) R.string.main_ui_not_signed_in else R.string.agclio_settings_not_connected),
@@ -397,7 +402,7 @@ fun dshStatusEntry(
             secondaryAction = if (connected) null else settings,
             isSignedOut = connected && signedOut
         )
-        accountState.signingIn -> AgentStatusEntry(
+        accountState.signingIn || rustSigningIn -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.agent_secondary_dsh_waiting), muted,
             detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true
         )
@@ -422,7 +427,7 @@ fun dshStatusEntry(
             AgentKind.DSH, stringResource(R.string.bridge_ui_checking), muted,
             pending = true, secondaryAction = settings
         )
-        accountState.signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
+        signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
             detail = stringResource(R.string.chat_cli_wakes_on_send),
             isReady = true, secondaryAction = settings,

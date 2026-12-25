@@ -294,9 +294,7 @@ class AcpSessionFacade private constructor(
         ) {
             val observed = when {
                 atRest -> v2Services.getAuthStatus(ProviderId.AGY, profile = profile, runtimeId = probeRuntime)
-                remote || LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null ->
-                    v2Services.probeProviderAuth(ProviderId.AGY, profile = profile, runtimeId = probeRuntime, mayDispatch = ::current)
-                else -> null
+                else -> v2Services.probeProviderAuth(ProviderId.AGY, profile = profile, runtimeId = probeRuntime, mayDispatch = ::current)
             }
             observed?.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             observed?.getOrNull()?.takeIf { status ->

@@ -148,8 +148,19 @@ pub fn build_http_client() -> Result<Client, String> {
 }
 
 pub async fn tool_text(client: &Client, url: &str) -> Result<String, String> {
-    let mut resp = client
-        .get(url)
+    let mut req = client.get(url);
+    if url.starts_with("https://api.github.com/") {
+        req = req.header("Accept", "application/vnd.github+json");
+        if let Some(token) = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .or_else(|| std::env::var("GH_TOKEN").ok())
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+        {
+            req = req.bearer_auth(token);
+        }
+    }
+    let mut resp = req
         .send()
         .await
         .map_err(|e| format!("request failed for {url}: {e}"))?;
@@ -364,6 +375,39 @@ pub fn parse_github_tool_release(name: &str, repo: &str, pattern: &str, body: &s
         });
     }
     Err(format!("no verified ARM64 asset for {name}"))
+}
+
+pub fn github_release_repo(name: &str, target: &str) -> Option<&'static str> {
+    match name {
+        "codex" => Some("openai/codex"),
+        "gh" => Some("cli/cli"),
+        "agy" if target == ARM64_MUSL_CLI_TARGET => Some("google-antigravity/antigravity-cli"),
+        _ => github_source(name).map(|(repo, _)| repo),
+    }
+}
+
+/// Resolves the latest release tag via `https://github.com/{repo}/releases/latest` redirect,
+/// avoiding GitHub REST API anonymous rate limits (HTTP 403/429) during update checks.
+pub async fn github_latest_tag_via_redirect(client: &Client, repo: &str) -> Result<String, String> {
+    let url = format!("https://github.com/{repo}/releases/latest");
+    let resp = client
+        .head(&url)
+        .send()
+        .await
+        .map_err(|e| format!("redirect check failed for {url}: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}: {url}", resp.status().as_u16()));
+    }
+    let final_url = resp.url().as_str();
+    let tag = final_url
+        .rsplit_once("/releases/tag/")
+        .map(|(_, tag)| tag.split(['?', '#']).next().unwrap_or(tag))
+        .unwrap_or("")
+        .trim();
+    if tag.is_empty() || !is_valid_segment(tag) {
+        return Err(format!("could not resolve release tag from {final_url}"));
+    }
+    Ok(tag.to_owned())
 }
 
 pub async fn github_tool(client: &Client, name: &str) -> Result<ToolRelease, String> {

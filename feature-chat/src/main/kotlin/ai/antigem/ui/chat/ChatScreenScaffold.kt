@@ -184,7 +184,7 @@ internal fun ChatScreenScaffold(
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
     val localServerErrorFlow = remember {
-        LocalServerManager.status.map { it is LocalServerStatus.Error }.distinctUntilChanged()
+        LocalServerManager.rustHostStatus.map { it is LocalServerStatus.Error }.distinctUntilChanged()
     }
     val loadSessionMcpStatus: suspend (String) -> ai.antigem.data.agent.codex.CodexSessionMcpStatus? =
         remember(viewModel) {

@@ -449,9 +449,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         opencode = Some(proxy);
         remote_opencode_cleanup = Some(cleanup);
     }
-    // Android owns local component jobs and invokes the shared worker directly.
-    // Remote and standalone servers retain their existing component HTTP API.
-    let component_http = host_core.is_none() || server_managed;
+    // Expose the component HTTP API on both local Android hosts and remote/standalone servers
+    // so SharedTools repository jobs and inventory always have a single Rust owner.
+    let component_http = true;
     let mut capabilities = vec![
         "health",
         "status",

@@ -517,9 +517,9 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             category: "mode".to_owned(),
             label: "Planning Mode".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("boolean".to_owned()),
             value: json!(plan),
-            choices: Vec::new(),
+            choices: vec![json!(true), json!(false)],
         });
     }
     if let Some(thinking) = cfg.thinking_enabled {
@@ -528,9 +528,9 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             category: "reasoning".to_owned(),
             label: "Thinking".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("boolean".to_owned()),
             value: json!(thinking),
-            choices: Vec::new(),
+            choices: vec![json!(true), json!(false)],
         });
     }
     if let Some(policy) = &cfg.auto_execution_policy {
@@ -539,9 +539,14 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             category: "permission".to_owned(),
             label: "Auto Execution Policy".to_owned(),
             description: None,
-            control_type: None,
+            control_type: Some("select".to_owned()),
             value: json!(policy),
-            choices: Vec::new(),
+            choices: vec![
+                json!("CASCADE_COMMANDS_AUTO_EXECUTION_OFF"),
+                json!("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"),
+                json!("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"),
+                json!("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"),
+            ],
         });
     }
     opts

@@ -45,8 +45,10 @@ object AgentControlText {
     internal fun titleRes(label: String): Int? = when (normalized(label)) {
         "权限 · 自定义" -> R.string.composer_permission_custom
         "权限 · 待同步" -> R.string.composer_permission_syncing
-        "权限", "permission", "permissions", "permission mode", "permission policy" -> R.string.agent_control_permissions
-        "模式", "mode", "execution mode", "agent mode", "session mode", "collaboration mode" -> R.string.agent_control_mode
+        "权限", "permission", "permissions", "permission mode", "permission policy",
+        "auto execution policy" -> R.string.agent_control_permissions
+        "模式", "mode", "execution mode", "agent mode", "session mode", "collaboration mode",
+        "planning mode" -> R.string.agent_control_mode
         "推理", "reasoning", "reasoning effort", "thinking level", "thinking", "effort" -> R.string.agent_control_reasoning
         "模型变体", "model variant", "variant" -> R.string.agent_control_variant
         "速度", "speed", "service tier" -> R.string.agent_control_speed
@@ -63,10 +65,11 @@ object AgentControlText {
     fun choiceRes(control: AgentControl, choice: AgentControlChoice): Int? {
         choice.permissionKind?.let { permissionRes(it) }?.let { return it }
         val label = normalized(choice.label)
+        val choiceId = normalized(choice.id)
         if (control.semantic == AgentControlCategory.REASONING) return when (label) {
             "默认", "default" -> R.string.claude_ui_kit_effort_default
-            "on", "on (default)" -> R.string.agclio_composer_on
-            "none", "off", "off (default)" -> R.string.agclio_ui_off
+            "on", "on (default)", "true" -> R.string.agclio_composer_on
+            "none", "off", "off (default)", "false" -> R.string.agclio_ui_off
             "minimal" -> R.string.agent_control_minimal
             "low" -> R.string.claude_ui_kit_effort_low
             "medium", "med" -> R.string.claude_ui_kit_effort_medium
@@ -79,6 +82,19 @@ object AgentControlText {
             else -> null
         }
         if (control.semantic in setOf(AgentControlCategory.MODE, AgentControlCategory.PERMISSION)) {
+            if (control.id.equals("planningMode", ignoreCase = true)) {
+                return when (choiceId) {
+                    "true" -> R.string.quick_permission_plan
+                    "false" -> R.string.codex_control_execute
+                    else -> null
+                }
+            }
+            when (choiceId) {
+                "cascade_commands_auto_execution_off" -> return R.string.quick_permission_manual
+                "cascade_commands_auto_execution_auto" -> return R.string.quick_permission_smart
+                "cascade_commands_auto_execution_eager" -> return R.string.quick_permission_complete
+                "cascade_commands_auto_execution_proceed_in_sandbox" -> return R.string.agent_control_sandbox
+            }
             // Paseo Codex's "auto" is Default Permissions; Claude's "auto" is a classifier.
             // The advertised label (not the ambiguous ID) distinguishes these policies.
             return when (label) {

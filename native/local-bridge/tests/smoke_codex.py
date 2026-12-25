@@ -173,8 +173,8 @@ for line in sys.stdin:
 
             assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
             assert status()["bound"] is False
-            assert request(port, "/api/components/install", auth, "POST", "{}")[0] == 404
-            assert request(port, "/api/components/jobs", auth)[0] == 404
+            assert request(port, "/api/components/install", auth, "POST", "{}")[0] == 400
+            assert request(port, "/api/components/jobs", auth)[0] == 200
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])

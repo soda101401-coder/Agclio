@@ -524,9 +524,10 @@ class AgySecuritySettingsManager(
         val local = ai.antigem.data.local.LocalServerManager
         if (!local.ownsAgyHub()) return true
         val owner = local.agyHubCascadeRuntimeId(context, conversation.id)
-        val binding = local.currentAgyHubRpcBinding() ?: return false
-        return (owner == null || owner == binding.runtimeId) &&
-            currentSettingsOrigin()?.runtimeId == binding.runtimeId
+        val activeRuntimeId = local.currentAgyHubRpcBinding()?.runtimeId
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
+        return (owner == null || owner == activeRuntimeId) &&
+            currentSettingsOrigin()?.runtimeId == activeRuntimeId
     }
 
     fun projectFor(conversation: Conversation?, unstarted: Boolean = false): AgyHubClient.ProjectItem? {

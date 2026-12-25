@@ -370,6 +370,25 @@ async fn current_component_releases(client: &Client, store: &Store, name: &str) 
     }
 }
 
+pub(crate) async fn latest_component_version(client: &Client, store: &Store, name: &str) -> Result<String, String> {
+    match current_component_releases(client, store, name).await {
+        Ok(releases) => releases
+            .into_iter()
+            .next()
+            .map(|release| release.version)
+            .ok_or_else(|| "empty release".to_owned()),
+        Err(error) => {
+            if (error.contains("HTTP 403:") || error.contains("HTTP 429:"))
+                && let Some(repo) = sources::github_release_repo(name, store.target_for(name))
+                && let Ok(tag) = sources::github_latest_tag_via_redirect(client, repo).await
+            {
+                return Ok(tag);
+            }
+            Err(error)
+        }
+    }
+}
+
 async fn install_with_workspace<L>(
     store: &Store,
     name: &str,
@@ -739,14 +758,11 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        return match current_component_releases(&client, &store, tool).await {
-            Ok(releases) => match releases.first() {
-                Some(release) => {
-                    println!("AGCLIO_TOOL_VERSION {}", release.version);
-                    0
-                }
-                None => { eprintln!("empty release"); 1 }
-            },
+        return match latest_component_version(&client, &store, tool).await {
+            Ok(version) => {
+                println!("AGCLIO_TOOL_VERSION {version}");
+                0
+            }
             Err(error) => {
                 eprintln!("{error}");
                 1

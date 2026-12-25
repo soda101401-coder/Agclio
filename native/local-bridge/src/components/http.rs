@@ -1,7 +1,7 @@
 //! Component repository read/mutation routes and job endpoints.
 use super::{jobs, Store, ToolWorkspace, ALL_SHARED_TOOLS, ALL_CLI_TOOLS,
-    build_http_client, current_component_releases, inventory_payload,
-    known_tool, online_tool_versions, select_release, versioned_tool};
+    build_http_client, inventory_payload,
+    known_tool, latest_component_version, online_tool_versions, select_release, versioned_tool};
 use axum::{
     extract::{rejection::JsonRejection, Query, State},
     http::StatusCode,
@@ -65,8 +65,7 @@ async fn http_latest(State(state): State<ComponentsState>, Query(q): Query<Versi
     }
     let result = async {
         let client = build_http_client()?;
-        let releases = current_component_releases(&client, &state.store, &q.tool).await?;
-        releases.into_iter().next().map(|release| release.version).ok_or_else(|| "empty release".to_owned())
+        latest_component_version(&client, &state.store, &q.tool).await
     }.await;
     match result {
         Ok(version) => Json(serde_json::json!({"success": true, "tool": q.tool, "version": version})).into_response(),

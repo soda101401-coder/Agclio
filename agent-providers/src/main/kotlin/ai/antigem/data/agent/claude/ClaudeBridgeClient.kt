@@ -589,7 +589,8 @@ object BridgeStartup {
     fun isStartingUp(): Boolean {
         if (reached) return false
         val elapsed = System.currentTimeMillis() - appStart
-        val serverStarting = ai.antigem.data.local.LocalServerManager.status.value is ai.antigem.data.local.LocalServerStatus.Starting
+        val serverStarting = ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Starting ||
+            ai.antigem.data.local.LocalServerManager.status.value is ai.antigem.data.local.LocalServerStatus.Starting
         return elapsed < 20_000 || (serverStarting && elapsed < 60_000)
     }
 }
