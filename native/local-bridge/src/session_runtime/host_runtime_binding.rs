@@ -6,7 +6,7 @@ const FRESH_FOR: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Binding {
+pub(crate) struct Binding {
     pub owner_generation: String,
     pub revision: u64,
     pub profile: String,

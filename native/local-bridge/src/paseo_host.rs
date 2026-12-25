@@ -157,6 +157,8 @@ impl Host {
         Ok(json!({"success": true}))
     }
 
+    pub(crate) fn occupied_count(&self) -> usize { self.inner.occupied_count() }
+
     pub(crate) async fn snapshot(&self) -> Value {
         let mut snapshot = self.inner.snapshot().await;
         if let Some(instances) = snapshot["instances"].as_array_mut() {

@@ -523,6 +523,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut runtime_lifecycle = None;
     let mut residency_host=None;
     let mut residency_runtime=None;
+    let mut residency_inventory=None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -719,6 +720,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 acp,
                 team_control: team_control_plane.clone(),
             };
+            residency_inventory = Some(services_inventory.clone());
             protected = protected.merge(
                 Router::new()
                     .route("/api/local/services/inventory", get(local_services_inventory))
@@ -842,22 +844,59 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     _ = ticker.tick() => {
                         let policy = *lifecycle.read().unwrap_or_else(|e| e.into_inner());
                         if let Some(broker)=residency_host.as_ref(){
-                            let Some(activity)=broker.observed_activity() else {continue};let now=origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
-                            let mut keys:Vec<Key>=Vec::new();if let Some(h)=codex_reaper.as_ref(){keys.extend(h.residency_keys(&activity.profile))}if let Some(h)=opencode_reaper.as_ref(){keys.extend(h.residency_keys())}
-                            let candidates=keys.into_iter().map(|key|Candidate{focused:activity.focused(key.provider,&key.runtime),protected:activity.external_work||residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())||store.as_ref().is_some_and(|s|s.runtime_has_active_work(key.provider,&key.runtime)),key}).collect();
-                            let strategy=policy.strategy.unwrap_or(if policy.mode==session_runtime::RuntimeLifecycleMode::KeepWarm{Strategy::Fast}else{Strategy::Balanced});
-                            let bg=if activity.foreground{None}else{Some(now.saturating_sub(activity.background_age_ms.unwrap_or(0)))};
-                            let startup=activity.startup_remaining_ms.map(|ms|now.saturating_add(ms));
-                            for key in residency.recheck(now,strategy,bg,activity.pressure,candidates,startup){
-                                let still=broker.observed_activity().is_some_and(|a|a.profile==activity.profile&&!a.external_work&&!a.focused(key.provider,&key.runtime));
-                                if !still||residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())||*lifecycle.read().unwrap_or_else(|e|e.into_inner())!=policy||store.as_ref().is_some_and(|s|s.runtime_has_active_work(key.provider,&key.runtime)){residency.deferred(&key,now);continue}
-                                let released=match key.provider{ProviderId::Codex=>if let Some(h)=codex_reaper.as_ref(){h.reap_resident(&key.runtime,&key.generation).await}else{false},ProviderId::Opencode=>if let Some(h)=opencode_reaper.as_ref(){h.reap_resident(&key.runtime,&key.generation).await}else{false},_=>false};if !released{residency.deferred(&key,now)}
+                            let Some(activity) = broker.observed_activity() else { continue; };
+                            let now = origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                            let host_binding = broker.current_binding().filter(|binding| binding.profile == activity.profile && binding.installed);
+                            let idle_floor = Duration::from_secs(policy.idle_reap_secs);
+                            let native_idle_opt_in = policy.mode == session_runtime::RuntimeLifecycleMode::OnDemand
+                                && policy.idle_reap_secs >= 30;
+                            let mut keys: Vec<Key> = Vec::new();
+                            if let Some(h) = &codex_reaper { keys.extend(h.residency_keys(&activity.profile)); }
+                            if let Some(h) = &opencode_reaper { keys.extend(h.residency_keys()); }
+                            if native_idle_opt_in {
+                                if let Some(binding) = &host_binding {
+                                    if let Some(h) = &claude_reaper { keys.extend(h.residency_keys(&binding.runtime_id)); }
+                                    if let Some(h) = &dsh_reaper { keys.extend(h.residency_key(&activity.profile, &binding.runtime_id)); }
+                                }
                             }
-                            // Existing native Claude/DSH idle policy is still under this same Rust policy.
-                            // While Android reports active work or a foreground provider, preserve that provider.
-                            if !activity.external_work&&!residency_runtime.as_ref().is_some_and(|r|r.independent_host_work())&&policy.mode==session_runtime::RuntimeLifecycleMode::OnDemand&&policy.idle_reap_secs>=30{
-                                let idle=Duration::from_secs(policy.idle_reap_secs);
-                                for provider in [ProviderId::Claude,ProviderId::Dsh]{if activity.foreground&&activity.focus.as_ref().is_some_and(|f|f.provider==Some(provider))||store.as_ref().is_some_and(|s|s.provider_has_active_work(provider)){continue}match provider{ProviderId::Claude=>if let Some(h)=claude_reaper.as_ref(){let _=h.reap_idle(idle).await;},ProviderId::Dsh=>if let Some(h)=dsh_reaper.as_ref(){let _=h.reap_idle(idle).await;},_=>{}}}
+                            let reserved = match &residency_inventory {
+                                Some(inventory) => inventory.residency_reservations(&keys).await,
+                                None => 0,
+                            };
+                            let candidates = keys.into_iter().map(|key| Candidate {
+                                focused: activity.focused(key.provider, &key.runtime),
+                                protected: activity.external_work
+                                    || residency_runtime.as_ref().is_some_and(|r| r.independent_host_work())
+                                    || store.as_ref().is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)),
+                                key,
+                            }).collect();
+                            let strategy = policy.strategy.unwrap_or(if policy.mode == session_runtime::RuntimeLifecycleMode::KeepWarm {
+                                Strategy::Fast
+                            } else { Strategy::Balanced });
+                            let bg = (!activity.foreground).then(|| now.saturating_sub(activity.background_age_ms.unwrap_or(0)));
+                            let startup = activity.startup_remaining_ms.map(|ms| now.saturating_add(ms));
+                            for key in residency.recheck_budget(now, strategy, bg, activity.pressure, candidates, startup, reserved) {
+                                let still = broker.observed_activity().is_some_and(|a| a.profile == activity.profile
+                                    && !a.external_work && !a.focused(key.provider, &key.runtime));
+                                if !still || residency_runtime.as_ref().is_some_and(|r| r.independent_host_work())
+                                    || *lifecycle.read().unwrap_or_else(|e| e.into_inner()) != policy
+                                    || store.as_ref().is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)) {
+                                    residency.deferred(&key, now);
+                                    continue;
+                                }
+                                if matches!(key.provider, ProviderId::Claude | ProviderId::Dsh)
+                                    && broker.current_binding().as_ref() != host_binding.as_ref() {
+                                    residency.deferred(&key, now);
+                                    continue;
+                                }
+                                let released = match key.provider {
+                                    ProviderId::Codex => if let Some(h) = &codex_reaper { h.reap_resident(&key.runtime, &key.generation).await } else { false },
+                                    ProviderId::Opencode => if let Some(h) = &opencode_reaper { h.reap_resident(&key.runtime, &key.generation).await } else { false },
+                                    ProviderId::Claude => if let Some(h) = &claude_reaper { h.reap_resident(&key.runtime, &key.generation, idle_floor).await } else { false },
+                                    ProviderId::Dsh => if let Some(h) = &dsh_reaper { h.reap_resident(&activity.profile, &key.runtime, &key.generation, idle_floor).await } else { false },
+                                    _ => false,
+                                };
+                                if !released { residency.deferred(&key, now); }
                             }
                             continue
                         }
@@ -967,6 +1006,26 @@ struct LocalServicesInventory {
     dsh: dsh_host::Host,
     acp: acp_host::Host,
     team_control: Option<services::team_control::TeamControlPlane>,
+}
+
+impl LocalServicesInventory {
+    // These real native owners occupy capacity even when their individual lease
+    // cannot be retired safely (login, private MCP work, unknown/remote jobs).
+    // A reservation never grants stop authority for that provider.
+    async fn residency_reservations(&self, keys: &[session_runtime::residency::Key]) -> usize {
+        use session_runtime::types::ProviderId;
+        let eligible = |p| keys.iter().filter(|key| key.provider == p).count();
+        let acp = self.acp.snapshot()["instances"].as_array().map_or(0, Vec::len);
+        let agy = if let Some(h) = &self.agy_hub {
+            h.snapshot().await.as_array().map_or(0, |rows| rows.iter()
+                .filter(|row| row["bound"] == true || row["phase"] == "failed").count())
+        } else { 0 };
+        acp + agy + self.paseo.occupied_count()
+            + self.dsh.occupied_count().saturating_sub(eligible(ProviderId::Dsh))
+            + self.codex.active_count().saturating_sub(eligible(ProviderId::Codex))
+            + self.claude.as_ref().map_or(0, |h| h.active_count()).saturating_sub(eligible(ProviderId::Claude))
+            + self.opencode.as_ref().map_or(0, |h| h.active_count()).saturating_sub(eligible(ProviderId::Opencode))
+    }
 }
 
 async fn local_services_inventory(State(services): State<LocalServicesInventory>) -> Json<serde_json::Value> {

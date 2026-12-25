@@ -966,6 +966,38 @@ impl Host {
             .count()
     }
 
+    /// Scope the scheduler's decisions to a real, installed Android runtime.
+    pub(crate) fn residency_keys(&self, runtime: &str) -> Vec<crate::session_runtime::residency::Key> {
+        let Ok(sessions) = self.sessions.try_lock() else { return Vec::new(); };
+        sessions.values().filter(|instance| {
+            instance.runtime_id.as_deref() == Some(runtime)
+                && !*instance.reaped.borrow() && !*instance.stop.borrow()
+        }).map(|instance| crate::session_runtime::residency::Key {
+            provider: crate::session_runtime::types::ProviderId::Claude,
+            runtime: runtime.to_owned(),
+            generation: instance.generation.to_string(),
+        }).collect()
+    }
+
+    pub(crate) async fn reap_resident(&self, runtime: &str, generation: &str, idle_after: Duration) -> bool {
+        let Ok(generation) = generation.parse::<u64>() else { return false; };
+        let (id, instance) = {
+            let Ok(sessions) = self.sessions.try_lock() else { return false; };
+            let Some((id, instance)) = sessions.iter().find(|(_, instance)| {
+                instance.generation == generation && instance.runtime_id.as_deref() == Some(runtime)
+            }) else { return false; };
+            (id.clone(), instance.clone())
+        };
+        if !instance.stop_if_idle_for(idle_after).await.unwrap_or(false) {
+            return false;
+        }
+        let mut sessions = self.sessions.lock().await;
+        if sessions.get(&id).is_some_and(|current| current.generation == generation) {
+            sessions.remove(&id);
+        }
+        true
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let snapshot: Vec<(String, Instance)> = {
             let Ok(sessions) = self.sessions.try_lock() else {

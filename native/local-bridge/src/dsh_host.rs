@@ -198,6 +198,20 @@ impl Host {
         self.inner.active_count()
     }
 
+    pub(crate) fn occupied_count(&self) -> usize { self.inner.occupied_count() }
+
+    pub(crate) fn residency_key(&self, profile: &str, runtime: &str) -> Option<crate::session_runtime::residency::Key> {
+        Some(crate::session_runtime::residency::Key {
+            provider: crate::session_runtime::types::ProviderId::Dsh,
+            runtime: runtime.to_owned(),
+            generation: self.inner.resident_generation(runtime, |meta| meta.profile == profile)?,
+        })
+    }
+
+    pub(crate) async fn reap_resident(&self, profile: &str, runtime: &str, generation: &str, idle_after: Duration) -> bool {
+        self.inner.retire_resident(runtime, generation, idle_after, |meta| meta.profile == profile).await
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         self.inner.reap_idle(idle_after).await
     }

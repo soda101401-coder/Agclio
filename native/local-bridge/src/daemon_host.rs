@@ -502,6 +502,40 @@ impl<M: DaemonMetadata> DaemonHost<M> {
             .count()
     }
 
+    /// A held slot may be launching or draining; reserve capacity for it.
+    pub(crate) fn occupied_count(&self) -> usize {
+        self.daemons.lock().unwrap_or_else(|e| e.into_inner()).values().filter(|slot| {
+            match slot.try_lock() {
+                Ok(entry) => entry.as_ref().is_some_and(|daemon| *daemon.exit.borrow() != Some(true)),
+                Err(_) => true,
+            }
+        }).count()
+    }
+
+    pub(crate) fn resident_generation(
+        &self,
+        runtime_id: &str,
+        matches: impl FnOnce(&M) -> bool,
+    ) -> Option<String> {
+        let slot = self.slot(runtime_id)?;
+        let current = slot.try_lock().ok()?;
+        let daemon = current.as_ref().filter(|daemon| daemon.live())?;
+        matches(daemon.metadata.as_ref()?).then(|| daemon.generation.clone())
+    }
+
+    pub(crate) async fn retire_resident(
+        &self, runtime_id: &str, generation: &str, idle_after: Duration,
+        matches: impl FnOnce(&M) -> bool,
+    ) -> bool {
+        let Some(slot) = self.slot(runtime_id) else { return false; };
+        let Ok(mut current) = slot.try_lock() else { return false; };
+        let exact_idle = current.as_ref().is_some_and(|daemon| {
+            daemon.generation == generation && daemon.live() && daemon.idle_for(idle_after)
+                && daemon.metadata.as_ref().is_some_and(matches)
+        });
+        exact_idle && Self::retire(&mut current, None).await.unwrap_or(false)
+    }
+
     pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
         let slots: Vec<_> = self
             .daemons

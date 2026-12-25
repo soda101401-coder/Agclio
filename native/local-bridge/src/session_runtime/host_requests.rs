@@ -60,7 +60,7 @@ impl HostRequests {
     }) })
  }
 
- fn current_binding(&self) -> Option<Binding> {
+ pub(crate) fn current_binding(&self) -> Option<Binding> {
     self.inner.binding.as_ref()?.lock().unwrap_or_else(|e| e.into_inner())
         .current(std::time::Instant::now()).cloned()
  }
