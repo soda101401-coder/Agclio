@@ -377,9 +377,9 @@ internal fun ChatComposerArea(
             add(stringResource(R.string.composer_scroll_pill_plan_mode))
         }
     }
-    val canSendWhileRunning = !hasBackendControls ||
-        liveComposerControls?.canSteer == true ||
-        liveComposerControls?.canQueue == true
+    val canSendWhileRunning = liveComposerControls?.let {
+        it.canSend && (it.canSteer || it.canQueue)
+    } == true
     val effectiveDeliveryMode = when {
         !isActivelyRunning || isPaseoChat -> null
         liveComposerControls?.canSteer == true && liveComposerControls.canQueue -> state.busyDeliveryMode
@@ -523,7 +523,7 @@ internal fun ChatComposerArea(
                 )
             }
         } else null,
-        showStopWhileSending = isPaseoChat || (hasBackendControls && canSendWhileRunning),
+        showStopWhileSending = isPaseoChat || canSendWhileRunning,
         allowQueueWhileStreaming = canSendWhileRunning,
         composerActions = null,
         textFieldState = inputState,
@@ -531,7 +531,7 @@ internal fun ChatComposerArea(
         isStreaming = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         onSendMessage = { text ->
-            if (hasBackendControls && isActivelyRunning && !canSendWhileRunning) {
+            if (liveComposerControls?.canSend == false || (isActivelyRunning && !canSendWhileRunning)) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),

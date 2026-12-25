@@ -11,6 +11,49 @@ import org.junit.Test
 
 class SessionSnapshotMapperTest {
     @Test
+    fun cancellingRemainsActiveUntilTheNativeTurnActuallyStops() {
+        val key = SessionKey("default", ProviderId.CODEX, "c")
+        val snapshot = SessionSnapshot(key = key, runState = RunState(phase = RunPhase.CANCELLING))
+        val run = snapshot.toAgentRunSnapshot()
+        assertTrue(run.phase.isActive)
+        assertTrue(run.isCanceling)
+        assertEquals(false, run.terminalConfirmed)
+        val stopped = snapshot.copy(runState = RunState(phase = RunPhase.IDLE)).toAgentRunSnapshot()
+        assertEquals(false, stopped.phase.isActive)
+        assertEquals(false, stopped.isCanceling)
+        assertTrue(stopped.terminalConfirmed)
+    }
+
+    @Test
+    fun nativeEchoRetainsTheUserIdentityAndSteeringAcrossSnapshots() {
+        val wire = """{"id":"step:4","role":"user","text":"continue","meta":{"stepIndex":4,"clientMessageId":"client-4","tags":["client_msg:client-4","agclio:steer"]}}"""
+        val message = SessionRuntimeJson.decodeFromString(SessionMessage.serializer(), wire).toChatMessage("chat")
+        assertEquals("step:4", message.id)
+        assertEquals("client-4", message.renderClientId)
+        assertEquals(4, message.stepIndex)
+        assertTrue(message.isSupplement)
+        val tagsOnly = SessionRuntimeJson.decodeFromString(SessionMessage.serializer(),
+            """{"id":"step:5","role":"user","text":"next","meta":{"tags":["client_msg:client-5"]}}"""
+        ).toChatMessage("chat")
+        assertEquals("client-5", tagsOnly.renderClientId)
+        assertEquals(false, tagsOnly.isSupplement)
+    }
+
+    @Test
+    fun nativeAttachmentDescriptorsSurviveReconnectWithoutInventedLocalFiles() {
+        val wire = """{"id":"u","role":"user","text":"","meta":{"attachments":[{"type":"image","mediaType":"image/png"},{"type":"document","title":"report.pdf","mediaType":"application/pdf"},{"type":"uploaded_file","path":"/daemon/files/build.log","fileName":"build.log","mimeType":"text/plain","size":42}]}}"""
+        val decoded = SessionRuntimeJson.decodeFromString(SessionMessage.serializer(), wire)
+        val attachments = decoded.toChatMessage("chat").attachments
+        assertEquals(3, attachments.size)
+        assertEquals(listOf("image/png", "application/pdf", "text/plain"), attachments.map { it.mimeType })
+        assertEquals(listOf("report.pdf","build.log"), attachments.drop(1).map { it.name })
+        assertEquals(42L, attachments[2].size)
+        assertEquals(attachments, decoded.toChatMessage("chat").attachments)
+        assertTrue(attachments.all { it.path.isEmpty() && it.localUri == null && it.url == null })
+        assertTrue(attachments[0].isImage)
+    }
+
+    @Test
     fun mapsSnapshotToDomainModelsPreservingTelemetryAndRunPhase() {
         val key = SessionKey("work", ProviderId.DSH, "dsh-42")
         val snap = SessionSnapshot(

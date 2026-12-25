@@ -1367,10 +1367,20 @@ class RustAgentChatBackend(
         }
         lastSnapshot.value = snap
 
-        if (isFreshScope || previous.messages !== snap.messages) {
+        val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
+        val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
+        val settledTurnChanged = isFreshScope || (
+            snap.key.provider == ProviderId.PASEO &&
+                previous.paseoLastSettledTurnId() != snap.paseoLastSettledTurnId()
+            )
+        // AGY's inline tool status uses the authoritative pending-approval overlay.
+        // This only reprojects the transcript on a real message/approval change.
+        if (isFreshScope || previous.messages !== snap.messages ||
+            (snap.key.provider == ProviderId.AGY && approvalsChanged)) {
             store.messages.value = snap.projectChatMessages()
         }
-        if (isFreshScope || previous.runState !== snap.runState) {
+        if (isFreshScope || previous.runState !== snap.runState ||
+            approvalsChanged || compactingChanged || settledTurnChanged) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive
@@ -1380,7 +1390,7 @@ class RustAgentChatBackend(
                 store.conversationError.value = null
             }
         }
-        if (isFreshScope || previous.contextState !== snap.contextState) {
+        if (isFreshScope || previous.contextState !== snap.contextState || compactingChanged) {
             _contextState.value = snap.toContextWindowState()
         }
         val nativeExtChanged = isFreshScope || previous.nativeExt !== snap.nativeExt
@@ -1391,11 +1401,11 @@ class RustAgentChatBackend(
                 fallbackModelId = _selectedModelId.value.ifBlank { store.currentConversation.value?.modelId.orEmpty() },
             )
         }
-        if (isFreshScope || previous.pendingApprovals !== snap.pendingApprovals) {
+        if (approvalsChanged) {
             if (!sameApprovalScope) _pendingApprovals.value = emptyList()
             _pendingApprovals.value = snap.pendingApprovals
         }
-        if (isFreshScope || previous.pendingApprovals !== snap.pendingApprovals || nativeExtChanged) {
+        if (approvalsChanged || nativeExtChanged) {
             val prior = if (sameApprovalScope) _pendingRequests.value else emptyList()
             if (!sameApprovalScope) _pendingRequests.value = emptyList()
             _pendingRequests.value = snap.projectInteractionRequests(prior)

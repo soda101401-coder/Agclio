@@ -81,7 +81,7 @@ fun RunPhase.toAgentRunPhase(): AgentRunPhase = when (this) {
     RunPhase.STARTING -> AgentRunPhase.WAITING_MODEL
     RunPhase.RUNNING -> AgentRunPhase.GENERATING
     RunPhase.WAITING_APPROVAL -> AgentRunPhase.WAITING_APPROVAL
-    RunPhase.CANCELLING -> AgentRunPhase.INTERRUPTED
+    RunPhase.CANCELLING -> AgentRunPhase.GENERATING
     RunPhase.ERROR -> AgentRunPhase.FAILED
 }
 
@@ -178,6 +178,28 @@ private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): T
     )
 }
 
+/** Native transcript descriptors contain metadata, not a host-owned downloadable file.
+ * Keep the visible attachment even after reconnect, but do not turn a daemon path into
+ * a URI on the currently selected Android host. */
+private fun SessionMessage.projectAttachmentDescriptors(): List<ChatAttachment> =
+    (meta.objOrNull()?.get("attachments") as? JsonArray)?.mapIndexedNotNull { index, raw ->
+        val item = raw.objOrNull() ?: return@mapIndexedNotNull null
+        val kind = item.str("type")
+        val mime = item.str("mimeType") ?: item.str("mediaType") ?: item.str("mime")
+        val name = item.str("name") ?: item.str("fileName") ?: item.str("title")
+            ?: item.str("path")?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        if (kind == null && mime == null && name == null) return@mapIndexedNotNull null
+        ChatAttachment(
+            id = item.str("id") ?: "$id:attachment:$index",
+            name = name.orEmpty(),
+            path = "",
+            isImage = kind == "image" || mime?.startsWith("image/") == true,
+            isAudio = kind == "audio" || mime?.startsWith("audio/") == true,
+            size = item.long("size")?.coerceAtLeast(0L) ?: 0L,
+            mimeType = mime,
+        )
+    }.orEmpty()
+
 fun SessionMessage.toChatMessage(
     conversationId: String,
     agyApprovals: Map<String, ApprovalItem>? = null,
@@ -192,6 +214,12 @@ fun SessionMessage.toChatMessage(
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
     val mappedBlocks = projectStructuredBlocks(mappedToolCalls)
+    val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
+    val clientId = if (mappedRole == MessageRole.USER) {
+        metaObj?.str("clientMessageId") ?: userTags.mapNotNull { tag ->
+            tag.takeIf { it.startsWith("client_msg:") }?.removePrefix("client_msg:")?.takeIf(String::isNotBlank)
+        }.distinct().singleOrNull()
+    } else null
     return ChatMessage(
         id = id,
         conversationId = conversationId,
@@ -207,6 +235,11 @@ fun SessionMessage.toChatMessage(
         sentContent = metaObj?.str("sentContent"),
         nativeTurnId = turnId,
         nativeEventId = metaObj?.str("nativeEventId"),
+        stepIndex = metaObj?.int("stepIndex"),
+        endStepIndex = metaObj?.int("endStepIndex"),
+        attachments = if (mappedRole == MessageRole.USER) projectAttachmentDescriptors() else emptyList(),
+        renderClientId = clientId,
+        isSupplement = mappedRole == MessageRole.USER && (metaObj?.bool("isSupplement") == true || "agclio:steer" in userTags),
     )
 }
 
@@ -576,7 +609,7 @@ fun SessionSnapshot.isCompacting(): Boolean {
 
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val rawPhase = runState.phase.toAgentRunPhase()
-    val phase = if (isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
+    val phase = if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
         AgentRunPhase.COMPACTING
     } else {
         rawPhase
@@ -588,7 +621,7 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         agent = key.provider.toAgentKind(),
         displayName = key.provider.wire,
         phase = phase,
-        label = runState.statusText ?: phase.defaultLabel(),
+        label = runState.statusText ?: if (runState.phase == RunPhase.CANCELLING) "正在取消..." else phase.defaultLabel(),
         updatedAtMs = updatedAtMs,
         notice = runState.error,
         foregroundActive = phase.isActive,

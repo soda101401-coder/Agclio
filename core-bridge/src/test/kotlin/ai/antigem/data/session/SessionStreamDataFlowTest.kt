@@ -254,6 +254,60 @@ class SessionStreamDataFlowTest {
         assertNull(store.conversationError.value)
     }
 
+    @Test
+    fun backendProjectionUpdatesWhenOnlyApprovalOrCompactionChanges() {
+        val store = ChatSessionStore()
+        val backend = RustAgentChatBackend(
+            provider = ProviderId.AGY,
+            client = AgclioSessionClient(baseUrlProvider = { "http://127.0.0.1:1" }),
+            store = store,
+            parentScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        val base = snapshot(rev = 1).copy(
+            key = key.copy(provider = ProviderId.AGY),
+            messages = listOf(SessionMessage("m1", "assistant", "", toolCalls = listOf(
+                ToolRecord("tool-1", "shell", "Bash", "running")
+            ))),
+            contextState = ContextWindowState(usedTokens = 20, maxTokens = 100),
+        )
+        backend.applySnapshot(base)
+        val approval = ApprovalItem("tool-1", "permission", "Allow command")
+        val waiting = base.copy(revision = 2, pendingApprovals = listOf(approval))
+        backend.applySnapshot(waiting)
+        assertEquals(1, backend.runState.value.pendingApprovalCount)
+        assertEquals("PENDING_APPROVAL", store.messages.value.single().toolCalls.single().status)
+        val approved = waiting.copy(revision = 3, pendingApprovals = emptyList())
+        backend.applySnapshot(approved)
+        assertEquals(0, backend.runState.value.pendingApprovalCount)
+        assertEquals("running", store.messages.value.single().toolCalls.single().status)
+        val unchangedMessages = store.messages.value
+        val compacting = approved.copy(revision = 4, canonicalMeta = approved.canonicalMeta.copy(compacting = true))
+        backend.applySnapshot(compacting)
+        assertTrue(backend.contextState.value.isCompacting)
+        assertEquals(ai.antigem.domain.model.AgentRunPhase.COMPACTING, backend.runState.value.phase)
+        org.junit.Assert.assertSame(unchangedMessages, store.messages.value)
+        backend.applySnapshot(approved.copy(revision = 5))
+        assertFalse(backend.contextState.value.isCompacting)
+        assertEquals(ai.antigem.domain.model.AgentRunPhase.GENERATING, backend.runState.value.phase)
+    }
+
+    @Test
+    fun backendRunUpdatesNativeSettledTurnWithoutAnotherRunStateFrame() {
+        val store = ChatSessionStore()
+        val backend = RustAgentChatBackend(
+            provider = ProviderId.PASEO,
+            client = AgclioSessionClient(baseUrlProvider = { "http://127.0.0.1:1" }),
+            store = store,
+            parentScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        val base = snapshot(rev = 1, phase = RunPhase.IDLE).copy(key = key.copy(provider = ProviderId.PASEO))
+        backend.applySnapshot(base)
+        backend.applySnapshot(base.copy(revision = 2, nativeExt = kotlinx.serialization.json.buildJsonObject {
+            put("lastSettledTurnId", kotlinx.serialization.json.JsonPrimitive("turn-1"))
+        }))
+        assertEquals("turn-1", backend.runState.value.turnId)
+    }
+
     private class FakeWebSocket : WebSocket {
         val closedCodes = mutableListOf<Int>()
         override fun request(): Request = Request.Builder().url("http://127.0.0.1/ws").build()
