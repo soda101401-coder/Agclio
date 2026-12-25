@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RustOpenCodeRuntime
 import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
