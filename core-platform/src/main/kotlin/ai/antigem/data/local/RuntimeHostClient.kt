@@ -218,6 +218,7 @@ object RuntimeHostClient {
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", generation)
             putExtra("requestId", id)
+            putExtra(RuntimeHostProtocol.ADMISSION_TIME, android.os.SystemClock.elapsedRealtime())
             putExtras(RuntimeSharedBridgeScope.capture(context))
         })
         return id
@@ -305,6 +306,7 @@ object RuntimeHostClient {
 
     /** Report platform refusal before returning a request ID. No retry or fallback. */
     private fun requestForegroundStart(context: Context, intent: Intent) {
+        check(!LocalServerManager.appExitInProgress) { "Application exit is in progress" }
         val component = try {
             context.startForegroundService(intent)
         } catch (failure: RuntimeException) {
@@ -321,6 +323,7 @@ object RuntimeHostClient {
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", generation)
             putExtra("requestId", id)
+            putExtra(RuntimeHostProtocol.ADMISSION_TIME, android.os.SystemClock.elapsedRealtime())
             fields()
         })
         return id
@@ -400,6 +403,19 @@ object RuntimeHostClient {
         call(context, RuntimeHostProtocol.STOP_ALL, RuntimeHostProtocol.envelope().apply {
             putString("generation", generation)
         })
+    }
+
+    /** Explicit application Exit. Bind/query never starts a native process.
+     * The service, not this UI projection, confirms all targeted local cleanup. */
+    fun stopForAppExit(context: Context) {
+        val owner = sharedBridgeOwner(context)
+        val receipt = call(context, RuntimeHostProtocol.EXIT_STOP, RuntimeHostProtocol.envelope().apply {
+            putString("generation", owner.serviceGeneration)
+        }, seconds = 55)
+        check(receipt.getBoolean("exitConfirmed") &&
+            receipt.getString("runtimeGeneration") == owner.serviceGeneration) {
+            "Local runtime shutdown is not confirmed"
+        }
     }
 
     fun disconnect() {

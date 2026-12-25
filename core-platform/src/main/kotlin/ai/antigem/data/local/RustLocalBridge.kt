@@ -238,6 +238,11 @@ object RustLocalBridge {
                 check(isAlive)
             }
 
+        internal fun retireIfIdle(profile: String): Boolean =
+            "runtime-idle-retire-v1" in capabilities &&
+                call("/api/local/session-host/idle-retire", JSONObject().put("profile",profile), 8, hostControlHeaders())
+                    .optBoolean("accepted")
+
         internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
 
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")

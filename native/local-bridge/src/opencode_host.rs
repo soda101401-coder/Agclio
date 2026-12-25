@@ -181,7 +181,8 @@ impl Host {
         self.config.prepare(plan.config_directory.clone())?;
         let wants_team=plan.env.get("AGCLIO_OC_TEAM_STDIN").is_some_and(|v|v=="1")||plan.argv.iter().any(|v|v=="AGCLIO_OC_TEAM_STDIN=1");
         let team=self.team.lock().unwrap().clone();
-        let scope=if wants_team{match (team,Self::team_profile(&plan.config_directory)){
+        let bound_profile=Self::team_profile(&plan.config_directory);
+        let scope=if wants_team{match (team,bound_profile.clone()){
             (Some((state,addr)),Some(profile)) if addr.ip().is_loopback()=>{
                 let proxy=self.proxy.clone();let runtime=plan.runtime_id.clone();let expected=generation.clone();
                 let lease=state.register_provider_host(&profile,crate::session_runtime::types::ProviderId::Opencode,&plan.runtime_id,&generation,Arc::new(move||proxy.generation_for_runtime(&runtime).as_deref()==Some(expected.as_str())))?;
@@ -228,7 +229,7 @@ impl Host {
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
-        let publication = ready.and_then(|version| self.proxy.publish_for_runtime(&plan.runtime_id, port, &password, &generation)
+        let publication = ready.and_then(|version| self.proxy.publish_for_runtime_scoped(&plan.runtime_id,port,&password,&generation,bound_profile.as_deref())
             .map(|()| version));
         let version = match publication {
             Ok(publication) => publication,

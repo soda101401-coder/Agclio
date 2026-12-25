@@ -119,7 +119,7 @@ impl HostRequests {
    }
    // Native repository installation runs the real installer and may need its
    // existing 180 s limit. Do not lengthen ordinary host requests.
-   let native_import=request.kind=="nativePluginImport";
+   let native_import=matches!(request.kind.as_str(),"nativePluginImport"|"nativeOpenCodePluginInstall");
    let duration=Duration::from_secs(if native_import {240} else {150});
    let id=self.inner.seq.fetch_add(1,Ordering::Relaxed);let(tx,rx)=oneshot::channel();
    {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+duration,result:tx});}

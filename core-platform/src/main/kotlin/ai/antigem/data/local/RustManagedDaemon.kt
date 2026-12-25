@@ -534,6 +534,7 @@ internal class RustManagedDaemon(
                     if (pnpmResult.exitCode == 0) {
                         val binary = resolveBinary(context, runtime)
                         if (binary != null) {
+                            ProviderInventoryReceipt.sharedActivation(context, spec.id, runtime)
                             return@withUse Result.success(binary)
                         }
                         onProgressLine("pnpm 安装完成但未在 PATH 中找到 ${spec.cliName}，改用 npm 重试…")
@@ -596,6 +597,7 @@ internal class RustManagedDaemon(
             val binary = resolveBinary(context, runtime) ?: return@withUse Result.failure(
                 IOException("安装完成但未找到 ${spec.cliName} 可执行文件，请检查 npm 全局 bin 路径")
             )
+            ProviderInventoryReceipt.sharedActivation(context, spec.id, runtime)
             Result.success(binary)
         } catch (cancelled: CancellationException) {
             throw cancelled

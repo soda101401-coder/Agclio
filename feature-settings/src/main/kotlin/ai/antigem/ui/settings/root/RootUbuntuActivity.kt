@@ -2,6 +2,7 @@ package ai.antigem.ui.settings.root
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.RootUbuntuHost
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.ThemeManager
@@ -31,11 +32,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class RootUbuntuActivity : ComponentActivity() {
     private val model by viewModels<RootUiModel>()
@@ -102,25 +100,16 @@ internal class RootUiModel(application: Application) : AndroidViewModel(applicat
     )
 
     val ui = MutableStateFlow(Ui())
-    private val installer = RootUbuntuInstaller(application)
-    private data class Owned(val transport: RootUbuntuPty, val receipt: NativeRootReceipt)
-    private var owned: Owned? = null
+    private val host = RootUbuntuHost(application)
+    private var owned: RootUbuntuHost.Session? = null
 
     fun start() {
         if (ui.value.busy || ui.value.terminal != null) return
         ui.value = Ui(busy = true, message = R.string.root_ubuntu_busy)
         viewModelScope.launch {
-            var starting: RootUbuntuPty? = null
             val ready = try {
-                if (installer.prepare() != 0) null else {
-                    val transport = withContext(Dispatchers.IO) {
-                        installer.open(viewModelScope).also { starting = it }
-                    }
-                    transport.awaitReady()?.let { Owned(transport, it) }
-                        .also { if (it == null) transport.closeInput() }
-                }
+                host.openFromExplicitUserAction(viewModelScope)
             } catch (error: CancellationException) {
-                withContext(NonCancellable) { starting?.closeInput() }
                 throw error
             } catch (_: java.io.IOException) {
                 null
@@ -134,25 +123,18 @@ internal class RootUiModel(application: Application) : AndroidViewModel(applicat
             // The native volume lock, not stale Activity state, decides whether this
             // process can open. Never take over or kill a process from a prior viewer.
             owned = ready
-            ui.value = Ui(terminal = LocalPtySession(
-                id = ready.receipt.mount.toString(),
-                initialTitle = "Root Ubuntu",
-                context = getApplication<Application>(),
-                showExitNotice = false,
-                externalTransport = ready.transport,
-            ))
+            ui.value = Ui(terminal = ready.terminal)
         }
     }
 
     fun close(onClosed: () -> Unit) {
         val current = ui.value
-        val session = current.terminal ?: return
+        if (current.terminal == null) return
         val active = owned ?: return
         if (current.busy) return
         ui.value = current.copy(busy = true)
         viewModelScope.launch {
-            val clean = active.transport.stop(active.receipt)
-            session.close()
+            val clean = active.close()
             owned = null
             ui.value = if (clean) Ui() else Ui(message = R.string.root_ubuntu_not_confirmed)
             if (clean) onClosed()
@@ -162,7 +144,7 @@ internal class RootUiModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         // Dropping input lets only this native supervisor reap its own private guest.
         // A fresh user action can try the native lock again; no stale PID is trusted.
-        owned?.transport?.disconnect()
+        owned?.disconnect()
         owned = null
     }
 }

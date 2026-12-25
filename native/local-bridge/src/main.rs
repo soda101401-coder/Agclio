@@ -31,6 +31,7 @@ mod server_info;
 pub(crate) mod protocols;
 pub(crate) mod trajectory;
 mod session_runtime;
+mod idle_retirement;
 mod voice_service;
 mod services;
 #[cfg(test)]
@@ -798,6 +799,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
+        if bootstrap::android().is_some() {
+            if let Some(broker)=session_rt.host_requests_handle() {
+                protected = idle_retirement::IdleRetirement::new(session_rt.clone(),broker,shutdown_requested.clone()).mount(protected);
+                capabilities.push("runtime-idle-retire-v1");
+            }
+        }
         capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "runtime-residency-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1"]);
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));

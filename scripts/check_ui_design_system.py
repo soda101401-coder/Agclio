@@ -556,22 +556,66 @@ def source_kind(path: str) -> str | None:
     return None
 
 
-HOST_EXECUTION_SYMBOL = re.compile(r"\b(executeArgv|executeCommand|ProcessBuilder)\b")
+HOST_EXECUTION_SYMBOLS = (
+    "executeArgv", "executeArgvLive", "executeArgvWithInput",
+    "executeCommand", "executeCommandLive", "executeScriptLive", "ProcessBuilder",
+)
+HOST_UI_MODULES = {"core-designsystem", "core-ui-components", "core-navigation", "core-terminal-view"}
 
 
 def direct_host_execution(path: str, source: str) -> list[tuple[str, str, int]]:
-    # The Android OS host still executes platform operations. Feature modules
-    # and UI only issue a host/Rust request, including for user terminal actions.
+    # Feature/UI modules issue Host/Rust intents, never spawn directly.
+    # App also wires platform services, so distinguish UI entries rather than
+    # treating an actual Android OS host as an Activity.
     module = path.split("/", 1)[0]
-    if not path.endswith(".kt") or not (
-        module.startswith("feature-") or module in PUBLIC_UI_MODULES or "/ui/" in path
-    ):
+    if "/src/main/" not in path or not path.endswith(".kt"):
         return []
     code = kotlin_code(source)
-    return [
-        ("host:ui-direct-exec", match.group(), code.count("\n", 0, match.start()) + 1)
-        for match in HOST_EXECUTION_SYMBOL.finditer(code)
-    ]
+    app_ui = module == "app" and (
+        re.search(r"(?:Activity|Fragment|ViewModel|Screen|Dialog|Panel|Layout)\.kt$", path)
+        or re.search(r"@(?:androidx\.compose\.runtime\.)?Composable\b|\b(?:ComponentActivity|AppCompatActivity|AndroidViewModel)\b", code)
+    )
+    if not (module.startswith("feature-") or module in HOST_UI_MODULES or "/ui/" in path or app_ui):
+        return []
+    symbols = {name: name for name in HOST_EXECUTION_SYMBOLS}
+    runtimes = {"Runtime"}
+    # An imported alias is not itself execution; its eventual call/reference is.
+    for original, alias in re.findall(r"(?m)^\s*import\s+[\w.]+\.([\w]+)\s+as\s+([\w]+)\s*$", code):
+        if original in symbols:
+            symbols[alias] = symbols[original]
+        if original == "Runtime":
+            runtimes.add(alias)
+    names = "|".join(re.escape(name) for name in sorted(symbols, key=len, reverse=True))
+    call_pattern = re.compile(r"\b(" + names + r")\b\s*(?=\()|::\s*(" + names + r")\b")
+    hits = []
+    for match in call_pattern.finditer(code):
+        symbol = symbols[match.group(1) or match.group(2)]
+        if match.group(1) and re.search(r"\bfun\s+(?:[\w.]+\.)?$", code[:match.start()]):
+            continue  # declaration, not execution
+        hits.append(("host:ui-direct-exec", symbol, code.count("\n", 0, match.start()) + 1))
+    runtime_names = "|".join(re.escape(name) for name in sorted(runtimes, key=len, reverse=True))
+    runtime_exec = re.compile(
+        r"\b(?:" + runtime_names + r")\s*\.\s*getRuntime\s*\(\s*\)"
+        r"\s*(?:\.\s*exec\s*(?=\()|::\s*exec\b)"
+    )
+    for match in runtime_exec.finditer(code):
+        hits.append(("host:ui-direct-exec", "Runtime.getRuntime().exec", code.count("\n", 0, match.start()) + 1))
+    return sorted(hits, key=lambda hit: hit[2])
+
+
+def check_host_boundary() -> int:
+    # Full production tree every time, independent of the incremental UI rule.
+    violations = 0
+    scanned = 0
+    for module in RETAINED_MODULES:
+        for file in sorted((ROOT / module / "src" / "main").rglob("*.kt")):
+            path = file.relative_to(ROOT).as_posix()
+            scanned += 1
+            for kind, symbol, line in direct_host_execution(path, file.read_text(encoding="utf-8")):
+                print(f"{path}:{line}: {kind}: {symbol}")
+                violations += 1
+    print(f"Host execution boundary: {violations} violations across {scanned} production Kotlin files")
+    return 1 if violations else 0
 
 
 def findings(path: str, source: str) -> list[tuple[str, str, int]]:
@@ -787,9 +831,22 @@ def self_test() -> None:
     path = "feature-chat/src/main/kotlin/ai/antigem/ui/Test.kt"
     assert not findings(path, "DsButton(text = label, onClick = action)")
     assert len(findings(path, "val start = runtime::executeArgv")) == 1
+    for symbol in ("executeArgvLive", "executeArgvWithInput", "executeCommandLive", "executeScriptLive"):
+        assert direct_host_execution(path, f"runtime.{symbol}(args)"), symbol
+        assert direct_host_execution(path, f"val operation = runtime::{symbol}"), symbol
+    assert direct_host_execution(path, "java.lang.Runtime . getRuntime()\n.exec(argv)")
+    assert direct_host_execution(path, "Runtime.getRuntime()::exec")
+    assert not direct_host_execution(path, "val mem = Runtime.getRuntime().maxMemory()")
+    assert not direct_host_execution(path, "fun accepts(builder: ProcessBuilder) {}")
+    assert direct_host_execution(path, "import java.lang.ProcessBuilder as MyProcess\nMyProcess(argv)")
+    assert not direct_host_execution(path, "import java.lang.ProcessBuilder as MyProcess\nfun accepts(builder: MyProcess) {}")
+    assert direct_host_execution("core-terminal-view/src/main/kotlin/Terminal.kt", "runtime.executeArgvLive(argv)")
+    assert direct_host_execution("app/src/main/java/ai/antigem/MainActivity.kt", "class MainActivity : ComponentActivity() { fun f() = ProcessBuilder(argv) }")
+    assert not direct_host_execution("app/src/main/java/ai/antigem/AndroidCliHost.kt", "object AndroidCliHost { fun f() = runtime.executeArgv(argv) }")
+    assert not direct_host_execution("feature-chat/src/test/kotlin/Test.kt", "ProcessBuilder(argv)")
     assert findings(path, "java.lang.ProcessBuilder(\nargv)")[0][:2] == ("host:ui-direct-exec", "ProcessBuilder")
     assert len(findings("feature-settings/src/main/kotlin/data/Installer.kt", "runtime.executeCommand(cmd)")) == 1
-    assert len(findings(path, "import java.lang.ProcessBuilder as NativeProcess")) == 1
+    assert len(findings(path, "import java.lang.ProcessBuilder as NativeProcess\nNativeProcess(argv)")) == 1
     assert findings(path, "// ui-native: unrelated\nruntime.executeArgv(argv)")[0][0] == "host:ui-direct-exec"
     assert not findings(path, '// executeCommand()\nval label = "ProcessBuilder"')
     assert not findings("core-platform/src/main/kotlin/data/WorkspaceGitHost.kt", "runtime.executeArgv(argv)")
@@ -923,12 +980,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Fail on newly introduced UI violations relative to this Git commit")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--host-only", action="store_true", help="Fail on direct UI/feature execution anywhere in the production tree")
     parser.add_argument("--review", action="store_true", help="Report existing composite and semantic review candidates without failing")
     parser.add_argument("--catalog", action="store_true", help="Print public component definitions, reference candidates and preview locations")
     parser.add_argument("--motion", action="store_true", help="Print per-module motion candidates and direct reference counts")
     args = parser.parse_args()
     if args.self_test:
         self_test()
+    if args.host_only:
+        sys.exit(check_host_boundary())
     if args.base:
         sys.exit(check_regressions(args.base))
     if args.catalog:

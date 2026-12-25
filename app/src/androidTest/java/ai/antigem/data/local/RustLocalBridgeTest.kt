@@ -64,7 +64,11 @@ class RustLocalBridgeTest {
                 assertEquals(200, response.code)
             }
         } finally {
-            stop(context, session)
+            RuntimeHostClient.stopForAppExit(context)
+            val retired = RuntimeHostClient.sharedBridgeOwner(context)
+            assertEquals(session.serviceGeneration, retired.serviceGeneration)
+            assertEquals(session.ownerRequest, retired.ownerRequest)
+            assertEquals(RuntimeSharedBridgePhase.IDLE, retired.phase)
             RuntimeHostClient.disconnect()
         }
     }

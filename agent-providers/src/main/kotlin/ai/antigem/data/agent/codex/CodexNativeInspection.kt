@@ -19,6 +19,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -522,36 +525,21 @@ internal fun CodexSessionFacade.parsePromptSections(raw: String) : List<PromptSe
 
 internal suspend fun CodexSessionFacade.writeModelInstructionsImpl(text: String?, target: String) : Result<NativeInstructionWrite> = withContext(Dispatchers.IO) {
     runCatching {
-        val settings = nativeInstructionSettings(target).getOrThrow()
-        if (text == null) {
-            return@runCatching writeNativeInstruction(settings, "model_instructions_file", null).getOrThrow()
-        }
-        val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
-        val dir = runtime.homePath.trimEnd('/') + "/.codex"
-        val mkdir = runtime.executeArgv(listOf("mkdir", "-p", dir), timeoutSeconds = 20)
-        check(mkdir.exitCode == 0) { "无法创建指令目录：${mkdir.output.take(200)}" }
-        val path = "$dir/agclio-model-instructions.md"
-        if (text.isEmpty()) {
-            val truncate = runtime.executeArgv(listOf("sh", "-c", ": > \"$path\""), timeoutSeconds = 20)
-            check(truncate.exitCode == 0) { "无法清空指令文件" }
-        } else {
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            var first = true
-            var offset = 0
-            while (offset < bytes.size) {
-                val end = minOf(offset + 12_000, bytes.size)
-                val command = if (first) "cat > \"$path\"" else "cat >> \"$path\""
-                val written = runtime.executeArgvWithInput(
-                    listOf("sh", "-c", command),
-                    bytes.copyOfRange(offset, end),
-                    timeoutSeconds = 30,
-                )
-                check(written.exitCode == 0) { "写入指令文件失败：${written.output.take(200)}" }
-                first = false
-                offset = end
-            }
-        }
-        writeNativeInstruction(settings, "model_instructions_file", path).getOrThrow()
+        val binding=mcpBinding(null,target)
+        val settings=readInstructionSettings(binding,target)
+        val response=client.rpc("agclio/modelInstructions/write",buildJsonObject {
+            put("expectedConfigFile",settings.configFile)
+            put("expectedVersion",settings.version)
+            binding?.let { put("expectedProfile",it.profile) }
+            put("text",text?.let { JsonPrimitive(it) } ?: JsonNull)
+        },timeoutMs=45_000,binding=binding).getOrThrow().obj() ?: error("Native instructions write result missing")
+        check(response["verified"]?.jsonPrimitive?.booleanOrNull==true)
+        checkMcpSettingsBinding(binding,target)
+        val after=readInstructionSettings(binding,target)
+        val path=response["path"]?.jsonPrimitive?.contentOrNull
+        val field=after.fields.single { it.key=="model_instructions_file" }
+        check(field.userValue==path) { "原生指令文件配置未确认，请刷新。" }
+        NativeInstructionWrite(after,response.str("status")=="okOverridden"||(path!=null&&field.effective!=path))
     }
 }
 

@@ -25,6 +25,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify full production UI-to-host execution boundary
+        run: python3 scripts/check_ui_design_system.py --self-test --host-only
+
   kotlin-check:
     if: ${{ !contains(fromJSON('["rust-only","rust-edition-audit","ui-only"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest

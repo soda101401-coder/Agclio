@@ -35,6 +35,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -687,6 +688,28 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 else get("/plugin", location)
             decodePlugins(response.getOrThrow(), location)
         }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun installNativePlugin(packageSpec:String,location:McpLocation,profile:String):Result<List<NativePlugin>> =
+        runCatching {
+            val connection=checkNotNull(location.connection)
+            val directory=checkNotNull(location.directory)
+            checkLocation(location,true)
+            val body=buildJsonObject {
+                put("runtimeId",JsonPrimitive(connection.runtimeId));put("directory",JsonPrimitive(directory));put("package",JsonPrimitive(packageSpec))
+            }.toString().toRequestBody(jsonType)
+            val request=Request.Builder().url("${connection.host.baseUrl}/api/v2/providers/opencode/plugins/install")
+                .header("x-agclio-persistence-environment",profile).post(body).build()
+            val raw=execute(request,binding=connection,scopedNative=true,
+                nativeHttp=directClient.newBuilder().readTimeout(270,TimeUnit.SECONDS)
+                    .callTimeout(275,TimeUnit.SECONDS).retryOnConnectionFailure(false).build())
+            checkLocation(location,true)
+            val reply=OpenCodeJson.parseToJsonElement(raw).obj() ?: error("Rust 插件安装回执缺失")
+            check(reply.bool("success")==true)
+            val result=checkNotNull(reply.o("result"))
+            check(result.str("runtimeId")==connection.runtimeId && result.str("generation")==connection.generation &&
+                result.str("profile")==profile) { "原生插件安装作用域已变化" }
+            decodePlugins(checkNotNull(result["inventory"]),location)
+        }.onFailure { if(it is CancellationException)throw it }
 
     internal suspend fun updateNativePlugin(target: String, location: McpLocation): Result<Unit> =
         runCatching {

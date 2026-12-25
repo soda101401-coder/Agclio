@@ -4,6 +4,7 @@
 //! Codex, Claude, OpenCode, ACP, AGY, DSH, and Paseo without ever storing or
 //! returning raw credentials.
 
+use super::inventory_receipt::{self, Revision};
 use super::{
     at_rest_catalog::scope_filename,
     types::{now_ms, valid_profile, ProviderId},
@@ -69,6 +70,8 @@ pub struct ProviderAuthStatus {
     pub profile: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inventory_revision: Option<String>,
     pub phase: AuthPhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_label: Option<String>,
@@ -97,6 +100,7 @@ impl ProviderAuthStatus {
             provider,
             profile: profile.into(),
             runtime_id: None,
+            inventory_revision: None,
             phase: AuthPhase::Unknown,
             account_label: None,
             email: None,
@@ -253,6 +257,14 @@ impl AuthCatalog {
         let _ = write_json_atomic(&path, status);
     }
 
+    pub(super) fn inventory_revision(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Revision {
+        inventory_receipt::revision(self.home_dir.as_deref(), profile, provider, runtime_id)
+    }
+
+    fn current_status(&self, status: &ProviderAuthStatus) -> bool {
+        self.inventory_revision(&status.profile, status.provider, status.runtime_id.as_deref()) == Ok(status.inventory_revision.clone())
+    }
+
     pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
         self.get_for_runtime(profile, provider, None)
     }
@@ -268,6 +280,7 @@ impl AuthCatalog {
         let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
         guard
             .get(&key)
+            .filter(|status| self.current_status(status))
             .cloned()
             .map(|status| normalize_signing_in_timeout(status, started))
     }
@@ -298,7 +311,7 @@ impl AuthCatalog {
             let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
             guard
                 .iter()
-                .filter(|((p, _, scope), _)| p == profile && scope.as_deref() == runtime_id)
+                .filter(|((p, _, scope), status)| p == profile && scope.as_deref() == runtime_id && self.current_status(status))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect()
         };
@@ -315,33 +328,48 @@ impl AuthCatalog {
     }
 
     pub(crate) fn has_signing_in(&self)->bool{
-        let entries=self.entries.read().unwrap_or_else(|e|e.into_inner()).iter().filter(|(_,s)|s.phase==AuthPhase::SigningIn).map(|(k,s)|(k.clone(),s.clone())).collect::<Vec<_>>();
+        let entries=self.entries.read().unwrap_or_else(|e|e.into_inner()).iter().filter(|(_,s)|s.phase==AuthPhase::SigningIn && self.current_status(s)).map(|(k,s)|(k.clone(),s.clone())).collect::<Vec<_>>();
         let timers=self.signing_in_started.read().unwrap_or_else(|e|e.into_inner());
         entries.into_iter().any(|(key,status)|normalize_signing_in_timeout(status,timers.get(&key).copied()).phase==AuthPhase::SigningIn)
     }
-    pub fn upsert(&self, mut status: ProviderAuthStatus) -> ProviderAuthStatus {
+    /// Multiple live ACP engines do not identify a single account. Clear only
+    /// the unscoped projection; its current inventory receipt still governs it.
+    pub(crate) fn clear_ambiguous_acp(&self, profile: &str) {
+        let revision=self.inventory_revision(profile, ProviderId::Acp, None);
+        let _=self.upsert_observed(ProviderAuthStatus::unknown(profile, ProviderId::Acp), revision);
+    }
+
+    #[cfg(test)]
+    pub fn upsert(&self, status: ProviderAuthStatus) -> ProviderAuthStatus {
+        let observed = self.inventory_revision(&status.profile, status.provider, status.runtime_id.as_deref());
+        self.upsert_observed(status, observed).unwrap()
+    }
+
+    pub(super) fn upsert_observed(&self, mut status: ProviderAuthStatus, observed: Revision) -> Option<ProviderAuthStatus> {
+        let revision = observed.ok()?;
+        if self.inventory_revision(&status.profile, status.provider, status.runtime_id.as_deref()) != Ok(revision.clone()) { return None; }
+        status.inventory_revision = revision;
         if status.updated_at_ms <= 0 {
             status.updated_at_ms = now_ms();
         }
         status.native_ext = scrub_native_ext(status.native_ext);
         let key = (status.profile.clone(), status.provider, status.runtime_id.clone());
         {
-            let mut timers = self
-                .signing_in_started
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut timers = self.signing_in_started.write().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            if !self.current_status(&status) { return None; }
+            if guard.get(&key).is_some_and(|previous|previous.inventory_revision != status.inventory_revision) {
+                timers.remove(&key);
+            }
             if status.phase == AuthPhase::SigningIn {
                 timers.entry(key.clone()).or_insert_with(Instant::now);
             } else {
                 timers.remove(&key);
             }
-        }
-        {
-            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
             guard.insert(key, status.clone());
         }
         self.persist_status(&status);
-        status
+        self.current_status(&status).then_some(status)
     }
 
     pub fn apply_update(&self, profile: &str, update: AuthStatusUpdate) -> ProviderAuthStatus {
@@ -352,6 +380,10 @@ impl AuthCatalog {
         if update.probe_only {
             return self.list_for_runtime(profile, Some(update.provider), runtime_id).remove(0);
         }
+        let revision = match self.inventory_revision(profile, update.provider, runtime_id) {
+            Ok(revision) => revision,
+            Err(()) => { let mut unknown = ProviderAuthStatus::unknown(profile,update.provider); unknown.runtime_id=runtime_id.map(str::to_owned); return unknown; }
+        };
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         let entry = guard.entry((profile.to_owned(), update.provider, runtime_id.map(str::to_owned)))
             .or_insert_with(|| {
@@ -360,6 +392,12 @@ impl AuthCatalog {
                 unknown
             });
 
+        let inventory_changed = entry.inventory_revision != revision;
+        if inventory_changed {
+            *entry = ProviderAuthStatus::unknown(profile, update.provider);
+            entry.runtime_id = runtime_id.map(str::to_owned);
+            entry.inventory_revision = revision;
+        }
         if let Some(phase) = update.phase {
             entry.phase = phase;
             match phase {
@@ -410,6 +448,7 @@ impl AuthCatalog {
             .signing_in_started
             .write()
             .unwrap_or_else(|e| e.into_inner());
+        if inventory_changed { timers.remove(&key); }
         if result.phase == AuthPhase::SigningIn {
             timers.entry(key).or_insert_with(Instant::now);
         } else {
@@ -873,5 +912,42 @@ mod tests {
             },
         );
         assert_eq!(revoked.native_ext["retryable"], json!(false));
+    }
+}
+
+#[cfg(test)]
+mod inventory_auth_tests {
+    use super::*;
+    #[test]
+    fn scoped_receipts_clear_old_auth_metadata_without_cross_profile_or_runtime_bleed() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = AuthCatalog::with_home_dir(dir.path().to_path_buf());
+        let a = Some("app:linux:debian");
+        let b = Some("app:linux:ubuntu");
+        for (profile,runtime) in [("default",a),("work",a),("default",b),("default",None)] {
+            let mut status=ProviderAuthStatus::unknown(profile,ProviderId::Acp); status.runtime_id=runtime.map(str::to_owned); status.phase=AuthPhase::SignedIn;
+            status.account_label=Some("Original".into()); catalog.upsert(status);
+        }
+        let old=catalog.inventory_revision("default",ProviderId::Acp,a);
+        let mut late=catalog.get_for_runtime("default",ProviderId::Acp,a).unwrap();
+        inventory_receipt::publish_fixture(dir.path(),ProviderId::Acp,Some("default"),a,&"b".repeat(32));
+        assert!(catalog.get_for_runtime("default",ProviderId::Acp,a).is_none());
+        assert!(catalog.get_for_runtime("work",ProviderId::Acp,a).is_some());
+        assert!(catalog.get_for_runtime("default",ProviderId::Acp,b).is_some());
+        assert!(catalog.upsert_observed(late.clone(),old).is_none());
+        let cold=AuthCatalog::with_home_dir(dir.path().to_path_buf());
+        assert!(cold.get_for_runtime("default",ProviderId::Acp,a).is_none());
+        late.account_label=Some("Fresh".into()); cold.upsert(late);
+        assert_eq!(AuthCatalog::with_home_dir(dir.path().to_path_buf()).get_for_runtime("default",ProviderId::Acp,a).unwrap().account_label.as_deref(),Some("Fresh"));
+        assert_eq!(cold.get("default",ProviderId::Acp).unwrap().phase, AuthPhase::SignedIn);
+        cold.clear_ambiguous_acp("default");
+        assert_eq!(cold.get("default",ProviderId::Acp).unwrap().phase, AuthPhase::Unknown);
+        let mut refreshed=ProviderAuthStatus::unknown("default",ProviderId::Acp);
+        refreshed.phase=AuthPhase::SignedIn; cold.upsert(refreshed);
+        inventory_receipt::publish_fixture(dir.path(),ProviderId::Acp,None,None,&"c".repeat(32));
+        assert!(cold.get("default",ProviderId::Acp).is_none());
+        assert!(cold.get_for_runtime("default",ProviderId::Acp,a).is_none());
+        assert!(cold.get_for_runtime("work",ProviderId::Acp,a).is_none());
+        assert!(cold.get_for_runtime("default",ProviderId::Acp,b).is_none());
     }
 }

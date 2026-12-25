@@ -31,6 +31,7 @@
     <string name="notification_acquire_wake_lock">启用唤醒锁</string>
     <string name="notification_release_wake_lock">解除唤醒锁</string>
     <string name="notification_terminal_exit">退出</string>
+    <string name="notification_terminal_exit_unconfirmed">本地运行任务尚未确认停止。请等待安装完成，或再次退出。</string>
     <string name="notification_wake_lock_activated">已启用唤醒锁，有效期为 1 小时</string>
     <string name="notification_wake_lock_released">已解除唤醒锁</string>
     <string name="notification_connecting">正在连接…</string>

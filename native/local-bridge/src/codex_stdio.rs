@@ -53,6 +53,7 @@ pub(crate) struct Codex {
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Utf8Bytes>,
     binding: Arc<Binding>,
+    model_instructions_gate: Arc<Mutex<()>>,
     generation: u64,
     subscription_gates: Arc<std::sync::Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
     stop_requested: watch::Sender<bool>,
@@ -349,6 +350,7 @@ impl Codex {
                 execution_id: plan.execution_id,
                 local_sandbox_enabled: plan.env.get("AGCLIO_LOCAL_CLI_SANDBOX").is_some_and(|v| v == "1"),
             }),
+            model_instructions_gate: Arc::new(Mutex::new(())),
             generation: next_generation(),
             subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             stop_requested: shutdown.clone(),
@@ -875,6 +877,12 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
     {
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
     }
+    if request.method == model_instructions::ACTION {
+        // Hold the same native binding through file publication and native
+        // config CAS, including if the original UI request disconnects.
+        return Json(tokio::spawn(model_instructions::write(codex,request.params)).await
+            .unwrap_or_else(|_|unknown_outcome("Native model instructions operation interrupted")));
+    }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
     Json(codex.dispatch(request.method, request.params, limit).await)
 }
@@ -962,5 +970,6 @@ async fn websocket(
 #[cfg(test)]
 mod subscription_tests;
 mod idle;
+mod model_instructions;
 pub(crate) mod requests;
 pub(crate) mod session_routes;

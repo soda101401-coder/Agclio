@@ -70,8 +70,12 @@ struct OpenCodeOwner {
     runtime_id: Option<String>,
 }
 
+#[path="opencode_plugin_install.rs"]
+mod plugin_install;
+
 pub struct OpenCodeDriver {
     native_team:Option<crate::services::mcp_team::TeamMcpState>,
+    plugin_install_gate:tokio::sync::Mutex<()>,
     proxy: OpenCodeProxy,
     store: SessionStore,
     attached_sse: Arc<Mutex<HashMap<(u16, String, Option<String>), tokio::sync::watch::Receiver<bool>>>>,
@@ -85,6 +89,7 @@ impl OpenCodeDriver {
             proxy,
             store,
             native_team:None,
+            plugin_install_gate:tokio::sync::Mutex::new(()),
             attached_sse: Arc::new(Mutex::new(HashMap::new())),
             configs: Arc::new(Mutex::new(HashMap::new())),
             owners: Arc::new(Mutex::new(HashMap::new())),

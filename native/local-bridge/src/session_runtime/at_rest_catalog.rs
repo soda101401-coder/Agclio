@@ -8,6 +8,7 @@
 //! are cold/asleep, while tracking freshness (`fresh` vs `cached`) and optional
 //! binary fingerprints for targeted invalidation. Zero SQLite.
 
+use super::inventory_receipt::{self, Revision};
 use super::types::{now_ms, valid_profile, ProviderControlCatalog, ProviderId};
 use crate::services::storage::write_json_atomic;
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,8 @@ pub struct PersistedControlEntry {
     pub updated_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inventory_revision: Option<String>,
     pub catalog: ProviderControlCatalog,
 }
 
@@ -124,6 +127,10 @@ impl AtRestControlCatalog {
         }
     }
 
+    pub(super) fn inventory_revision(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Revision {
+        inventory_receipt::revision(self.home_dir.as_deref(), profile, provider, runtime_id)
+    }
+
     pub fn get(
         &self,
         profile: &str,
@@ -131,17 +138,19 @@ impl AtRestControlCatalog {
         runtime_id: Option<&str>,
     ) -> Option<PersistedControlEntry> {
         let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
+        let revision = self.inventory_revision(profile, provider, runtime_id).ok()?;
         {
             let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
             if let Some(hit) = guard.get(&key) {
-                return Some(hit.clone());
+                return (hit.inventory_revision == revision).then(|| hit.clone());
             }
         }
         // Lazy disk fallback in case a file was written externally or after startup.
         let path = self.entry_path(profile, provider, runtime_id)?;
         let bytes = fs::read(path).ok()?;
         let entry = serde_json::from_slice::<PersistedControlEntry>(&bytes).ok()?;
-        if entry.schema_version != SCHEMA_VERSION || entry.profile != profile || entry.provider != provider {
+        if entry.schema_version != SCHEMA_VERSION || entry.profile != profile || entry.provider != provider
+            || entry.runtime_id.as_deref() != runtime_id || entry.inventory_revision != revision {
             return None;
         }
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
@@ -149,6 +158,7 @@ impl AtRestControlCatalog {
         Some(entry)
     }
 
+    #[cfg(test)]
     pub fn upsert(
         &self,
         profile: &str,
@@ -156,6 +166,13 @@ impl AtRestControlCatalog {
         catalog: ProviderControlCatalog,
         binary_fingerprint: Option<String>,
     ) -> PersistedControlEntry {
+        let revision = self.inventory_revision(profile, catalog.provider, runtime_id);
+        self.upsert_observed(profile, runtime_id, catalog, binary_fingerprint, revision).unwrap()
+    }
+
+    pub(super) fn upsert_observed(&self, profile: &str, runtime_id: Option<&str>, catalog: ProviderControlCatalog,
+        binary_fingerprint: Option<String>, observed: Revision) -> Option<PersistedControlEntry> {
+        let revision = observed.ok()?;
         let entry = PersistedControlEntry {
             schema_version: SCHEMA_VERSION,
             provider: catalog.provider,
@@ -163,6 +180,7 @@ impl AtRestControlCatalog {
             runtime_id: runtime_id.map(str::to_owned),
             updated_at_ms: now_ms(),
             binary_fingerprint,
+            inventory_revision: revision.clone(),
             catalog,
         };
         let key = (
@@ -172,12 +190,13 @@ impl AtRestControlCatalog {
         );
         {
             let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            if self.inventory_revision(profile, entry.provider, runtime_id) != Ok(revision) { return None; }
             guard.insert(key, entry.clone());
         }
         if let Some(path) = self.entry_path(profile, entry.provider, runtime_id) {
             let _ = write_json_atomic(&path, &entry);
         }
-        entry
+        (self.inventory_revision(profile, entry.provider, runtime_id) == Ok(entry.inventory_revision.clone())).then_some(entry)
     }
 
     pub fn invalidate(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) {
@@ -322,5 +341,33 @@ mod tests {
         catalog.invalidate("default", ProviderId::Acp, Some("acp:gemini"));
         assert!(catalog.get("default", ProviderId::Acp, Some("acp:gemini")).is_none());
         assert!(catalog.get("default", ProviderId::Acp, Some("acp:qwen")).is_some());
+    }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    #[test]
+    fn shared_receipt_invalidates_same_runtime_only_and_rejects_late_probe_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        let a = Some("app:linux:debian");
+        let b = Some("app:linux:ubuntu");
+        let model = |provider| ProviderControlCatalog { provider, config_options: vec![], native_ext: serde_json::Value::Null };
+        for (profile, provider, runtime) in [("default", ProviderId::Codex, a),("work", ProviderId::Codex,a),("default",ProviderId::Codex,b),("default",ProviderId::Claude,a),("default",ProviderId::Codex,None)] {
+            cache.upsert(profile,runtime,model(provider),None);
+        }
+        let old = cache.inventory_revision("default",ProviderId::Codex,a);
+        inventory_receipt::publish_fixture(dir.path(),ProviderId::Codex,None,a,&"a".repeat(32));
+        assert!(cache.get("default",ProviderId::Codex,a).is_none());
+        assert!(cache.get("work",ProviderId::Codex,a).is_none());
+        assert!(cache.get("default",ProviderId::Codex,b).is_some());
+        assert!(cache.get("default",ProviderId::Claude,a).is_some());
+        assert!(cache.get("default",ProviderId::Codex,None).is_some());
+        assert!(cache.upsert_observed("default",a,model(ProviderId::Codex),None,old).is_none());
+        let cold = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        assert!(cold.get("default",ProviderId::Codex,a).is_none());
+        cold.upsert("default",a,model(ProviderId::Codex),None);
+        assert!(AtRestControlCatalog::with_home_dir(dir.path().to_path_buf()).get("default",ProviderId::Codex,a).is_some());
     }
 }

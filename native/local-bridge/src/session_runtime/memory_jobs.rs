@@ -236,6 +236,9 @@ impl MemoryJobs{
         let Ok(stamp)=broker.selected_runtime_stamp(&job.key.profile,&job.config.runtime_id).await else{return Ok(())};
         if !same_scope(&job.stamp,&stamp){return self.finish(path,&mut job,"scope_changed",0)}
         let _lease=rt.command_lease();
+        // The queue may have been discovered just as native idle retirement
+        // closed admission. Keep its durable state ready for the next wake.
+        if rt.is_shutting_down(){return Ok(())}
         let home=rt.store.sync().ok_or_else(||io::Error::other("Memory store unavailable"))?.home_dir();
         if let JobState::Ready{transcript,project,..}=job.state.clone(){
             let inventory=broker.with_selected_runtime_stamp(&stamp,||mcp_memory::extract_inventory(home,&job.key.profile,&job.config.namespace))?;

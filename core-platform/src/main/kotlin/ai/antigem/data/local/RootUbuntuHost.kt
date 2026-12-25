@@ -1,8 +1,8 @@
-package ai.antigem.ui.settings.root
+package ai.antigem.data.local
 
-import ai.antigem.data.local.ExternalPtyEvent
-import ai.antigem.data.local.ExternalPtyTransport
 import android.content.Context
+import android.os.Process as AndroidProcess
+import android.os.UserHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,8 +23,55 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 import javax.net.ssl.HttpsURLConnection
 
-/** Only used by the in-app Root Ubuntu screen, never registered as an Agent runtime. */
-internal class RootUbuntuInstaller(private val context: Context) {
+/**
+ * OS-host boundary for the existing explicit, local Root Ubuntu action.
+ * Never a provider runtime, discovery path or background job. The caller owns
+ * the visible terminal lifecycle; only this host owns the native receipt and child.
+ */
+class RootUbuntuHost(private val context: Context) {
+    private val installer = RootUbuntuInstaller(context)
+
+    suspend fun openFromExplicitUserAction(scope: CoroutineScope): Session? {
+        if (AndroidProcess.myUserHandle() != UserHandle.getUserHandleForUid(0)) return null
+        var starting: RootUbuntuPty? = null
+        var handedOff = false
+        try {
+            if (installer.prepare() != 0) return null
+            val transport = withContext(Dispatchers.IO) {
+                installer.open(scope).also { starting = it }
+            }
+            val receipt = transport.awaitReady() ?: return null
+            val terminal = LocalPtySession(
+                id = receipt.mount.toString(),
+                initialTitle = "Root Ubuntu",
+                context = context,
+                showExitNotice = false,
+                externalTransport = transport,
+            )
+            return Session(terminal, transport, receipt).also { handedOff = true }
+        } finally {
+            if (!handedOff) withContext(NonCancellable) { starting?.closeInput() }
+        }
+    }
+
+    class Session internal constructor(
+        val terminal: LocalPtySession,
+        private val transport: RootUbuntuPty,
+        private val receipt: NativeRootReceipt,
+    ) {
+        suspend fun close(): Boolean {
+            val clean = transport.stop(receipt)
+            terminal.close()
+            return clean
+        }
+
+        // Only the child owned by this exact handle; never adopt a stale PID.
+        fun disconnect() = transport.disconnect()
+    }
+}
+
+/** Only used by RootUbuntuHost, never registered as an Agent runtime. */
+private class RootUbuntuInstaller(private val context: Context) {
     private enum class Operation(val arg: String) { STATUS("status"), INSTALL("install"), OPEN("open") }
 
     /** Only from the user's foreground Start button. Never used by discovery. */

@@ -244,8 +244,8 @@ class OpenCodeSessionFacade(
     internal val _nativeCompactionRequest = MutableStateFlow<String?>(null)
     val nativeCompactionRequest: StateFlow<String?> = _nativeCompactionRequest.asStateFlow()
 
-    internal val _nativePluginRevision = MutableStateFlow(0)
-    val nativePluginRevision: StateFlow<Int> = _nativePluginRevision.asStateFlow()
+    internal val _nativePluginChanges = MutableSharedFlow<NativePluginInventory>(extraBufferCapacity=1)
+    val nativePluginChanges: SharedFlow<NativePluginInventory> = _nativePluginChanges.asSharedFlow()
 
     private val _mcpRevision = MutableStateFlow(0)
     val mcpRevision: StateFlow<Int> = _mcpRevision.asStateFlow()

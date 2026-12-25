@@ -68,6 +68,8 @@ struct Endpoint {
     password: String,
     #[serde(default)]
     generation: Option<String>,
+    #[serde(default)]
+    profile: Option<String>,
     #[serde(skip)]
     idle: std::sync::Mutex<IdleAdmission>,
 }
@@ -184,7 +186,7 @@ impl OpenCodeProxy {
             port,
             username: None,
             password: password.to_owned(),
-            generation: None, idle: Default::default(),
+            generation: None, profile: None, idle: Default::default(),
         })))
     }
 
@@ -291,22 +293,33 @@ impl OpenCodeProxy {
     }
 
     pub(crate) async fn startup_version(&self, port: u16, password: &str) -> Option<String> {
-        probe_version(&self.client, &Endpoint { port, username: None, password: password.to_owned(), generation: None, idle: Default::default() }).await
+        probe_version(&self.client, &Endpoint { port, username: None, password: password.to_owned(), generation: None, profile: None, idle: Default::default() }).await
     }
 
     pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
+        self.publish_scoped(port,password,generation,None)
+    }
+    fn publish_scoped(&self, port:u16,password:&str,generation:&str,profile:Option<&str>)->std::io::Result<()> {
         let Upstream::Instances(instances) = &self.upstream else {
             return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
-        let endpoint = Arc::new(Endpoint { port, username: None, password: password.to_owned(), generation: Some(generation.to_owned()), idle: Default::default() });
+        let endpoint = Arc::new(Endpoint { port, username: None, password: password.to_owned(), generation: Some(generation.to_owned()), profile:profile.map(str::to_owned), idle: Default::default() });
         instances.lock().unwrap().insert(generation.to_owned(), endpoint);
         Ok(())
     }
 
     pub(crate) fn publish_for_runtime(&self, runtime_id: &str, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
-        self.publish(port, password, generation)?;
-        self.runtime_generations.lock().unwrap().insert(runtime_id.to_owned(), generation.to_owned());
+        self.publish_for_runtime_scoped(runtime_id,port,password,generation,None)
+    }
+
+    pub(crate) fn publish_for_runtime_scoped(&self,runtime_id:&str,port:u16,password:&str,generation:&str,profile:Option<&str>)->std::io::Result<()> {
+        self.publish_scoped(port,password,generation,profile)?;
+        self.runtime_generations.lock().unwrap().insert(runtime_id.to_owned(),generation.to_owned());
         Ok(())
+    }
+
+    pub(crate) fn profile_for_generation(&self,generation:&str)->Option<String>{
+        self.endpoint(Some(generation))?.profile.clone()
     }
 
     pub(crate) fn generation_for_runtime(&self, runtime_id: &str) -> Option<String> {
@@ -399,7 +412,7 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, config:
         "env":env,"owned_tree":true}))?;
     if frame.len()>256*1024 { return Err("OpenCode launch environment too large".into()); }
     let username = env.get("OPENCODE_SERVER_USERNAME").or_else(|| env.get("OPENCODE_USERNAME")).cloned();
-    let endpoint = Arc::new(Endpoint {port,username,password,generation:None,idle:Default::default()});
+    let endpoint = Arc::new(Endpoint {port,username,password,generation:None,profile:None,idle:Default::default()});
     let live = Arc::new(AtomicBool::new(false));
     let mut proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
     let (mut child, input, mut output, mut errors) = launch_runtime(core,home,&frame,None).await?;
@@ -808,7 +821,7 @@ mod tests {
                     .delete(|| async { Json(json!({"data":true})) }));
         let task = tokio::spawn(async move { axum::serve(listener, native).await.unwrap(); });
         let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
-            port, username: None, password: "test".into(), generation: None, idle: Default::default(),
+            port, username: None, password: "test".into(), generation: None, profile: None, idle: Default::default(),
         }))).unwrap();
         let start = |method: &str, account: &str| {
             Request::builder().method("POST")
@@ -881,5 +894,25 @@ mod tests {
         assert_eq!(info_version(&json!({"version":""})), None);
         assert_eq!(info_version(&json!({"version":" \t"})), None);
         assert_eq!(info_version(&json!({})), None);
+    }
+}
+
+
+// A scoped package mutation must not infer a provider profile from the UI.
+#[cfg(test)]
+mod published_profile_tests {
+    use super::*;
+    #[test]
+    fn native_publication_retains_actual_profile_and_generation() {
+        let proxy=OpenCodeProxy::managed().unwrap();
+        proxy.publish_for_runtime_scoped("app:linux:debian",12341,"secret","g-work",Some("work")).unwrap();
+        assert_eq!(proxy.generation_for_runtime("app:linux:debian").as_deref(),Some("g-work"));
+        assert_eq!(proxy.profile_for_generation("g-work").as_deref(),Some("work"));
+        proxy.publish_for_runtime_scoped("app:linux:debian",12342,"secret","g-personal",Some("personal")).unwrap();
+        assert_eq!(proxy.generation_for_runtime("app:linux:debian").as_deref(),Some("g-personal"));
+        assert_eq!(proxy.profile_for_generation("g-personal").as_deref(),Some("personal"));
+        proxy.unpublish("g-work");
+        assert!(proxy.profile_for_generation("g-work").is_none());
+        assert_eq!(proxy.generation_for_runtime("app:linux:debian").as_deref(),Some("g-personal"));
     }
 }

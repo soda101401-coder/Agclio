@@ -121,6 +121,29 @@ internal object AndroidCliHost {
                 check(timeout in 1L..90L)
                 executeAgy(argv,timeout)
             }
+            "nativeOpenCodePluginInstall" -> {
+                check(provider=="opencode" && id==null && requestedRuntime==runtime.id &&
+                    runtime.isInstalled && runtime.supportsStdio && current() &&
+                    RuntimeEnvironments.current(app).identity==runtime.identity)
+                val generation=intent.getString("generation")
+                suspend fun ownerCurrent()=current() && RuntimeEnvironments.current(app).identity==runtime.identity &&
+                    RustOpenCodeRuntime.activeConnection(app,runtime.id)?.generation==generation
+                val directory=intent.getString("directory")
+                check(directory.startsWith("/") && directory!="/" && directory.length<=4096 &&
+                    directory.none(Char::isISOControl) && directory.split('/').none { it=="." || it==".." })
+                val pkg=intent.getString("package")
+                check(pkg.length<=214 && pkg.matches(Regex("^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*(@[A-Za-z0-9._^~-]+)?$")))
+                val native=RuntimeEnvironments.withUse(runtime){
+                    check(ownerCurrent())
+                    val program=RuntimeEnvironments.resolveManagedCli(runtime,"opencode")
+                        ?: runtime.resolveExecutable("opencode",runtime.homePath,emptyMap())
+                    val mounts=RustOpenCodeRuntime.nativePluginEnvironment(app,runtime,profile)
+                    runtime.executeArgv(listOf(program,"plugin","add",pkg),timeoutSeconds=180,
+                        workingDir=directory,environment=mounts,storageProfile=profile.takeIf{RuntimeEnvironments.independentDistro(runtime)!=null},
+                        maxOutputBytes=512*1024).also{check(ownerCurrent())}
+                }
+                result.put("profile",profile).put("generation",generation).put("directory",directory).put("exitCode",native.exitCode)
+            }
             "nativePluginImport" -> {
                 check(provider=="agy" && id==null && runtime.id==intent.getString("expectedRuntimeId") &&
                     runtime.isInstalled && runtime.supportsStdio && current() && RuntimeEnvironments.current(app).identity==runtime.identity)

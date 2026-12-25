@@ -20,6 +20,7 @@ internal object RuntimeSharedBridgeScope {
         val foreground: Boolean,
         val pressure: Boolean,
         val backgroundSince: Long?,
+        val clientOsWork: Boolean,
         val memoryPolicy: RuntimeBridgeHooks.NativeMemoryPolicy?,
     ) {
         fun runtime(context: Context): RuntimeEnvironment {
@@ -38,7 +39,7 @@ internal object RuntimeSharedBridgeScope {
     }
 
     val selected = MutableStateFlow<Selection?>(null)
-    fun receive(data: Bundle): Selection {
+    fun receive(data: Bundle, previous: Selection? = null): Selection {
         val profile = checkNotNull(data.getString("bridgeProfile"))
         check(profile == AgentPersistentStorage.normalizeProfile(profile))
         val revision = data.getLong("bridgeExecutorRevision", -1)
@@ -49,7 +50,9 @@ internal object RuntimeSharedBridgeScope {
         val foreground = data.getBoolean("bridgeForeground")
         return Selection(profile, checkNotNull(data.getString("bridgeRuntimeId")), installed, identity,
             LinuxExecutorPreference.valueOf(checkNotNull(data.getString("bridgeExecutor"))), revision, foreground,
-            data.getBoolean("bridgePressure"), if (foreground) null else SystemClock.elapsedRealtime(),
+            data.getBoolean("bridgePressure"),
+            runtimeBackgroundSince(foreground, previous?.backgroundSince, SystemClock.elapsedRealtime()),
+            data.getBoolean("bridgeClientOsWork"),
             data.getStringArrayList("bridgeMemoryModels")?.takeIf {
                 it.size in 1..24 && it.all { value -> value.length in 1..256 && value.none(Char::isISOControl) }
             }?.let { models ->
@@ -76,6 +79,9 @@ internal object RuntimeSharedBridgeScope {
             putLong("bridgeExecutorRevision", LinuxEnvironmentManager.executorChanges.value)
             putBoolean("bridgeForeground", window.foreground)
             putBoolean("bridgePressure", window.pressure)
+            // The sending process owns only its physical Android work/admission;
+            // native Agent activity is already authoritative in Rust.
+            putBoolean("bridgeClientOsWork", processOwnedAndroidWork())
             RuntimeBridgeHooks.readNativeMemoryPolicy(app)?.let { policy ->
                 putStringArrayList("bridgeMemoryModels", ArrayList(policy.models))
                 putStringArrayList("bridgeMemoryAgents", ArrayList(policy.writingAgents))
@@ -85,6 +91,7 @@ internal object RuntimeSharedBridgeScope {
 
     fun background() {
         val old = selected.value ?: return
-        if (old.foreground) selected.value = old.copy(foreground = false, backgroundSince = SystemClock.elapsedRealtime())
+        selected.value = old.copy(foreground = false, clientOsWork = false,
+            backgroundSince = runtimeBackgroundSince(false, old.backgroundSince, SystemClock.elapsedRealtime()))
     }
 }

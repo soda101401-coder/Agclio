@@ -54,6 +54,7 @@ object LocalServerManager {
     @Volatile internal var rustHost: RustLocalBridge.Session? = null
     internal val teamHost = MutableStateFlow<RustLocalBridge.Session?>(null)
     @Volatile internal var rustHostPaused = false
+    @Volatile internal var appExitInProgress = false
     @Volatile internal var rustHostRestarting = false
     @Volatile internal var rustHostRestartDeferred: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
@@ -320,10 +321,8 @@ object LocalServerManager {
 
     fun stopRustHost() = stopRustHostImpl()
 
-    /**
-     * Cancel UI-owned local startup work; service-owned native commands have explicit stop actions.
-     */
-    fun forceKillAll() = forceKillAllImpl()
+    /** Explicit application Exit, distinct from releasing the UI connection. */
+    suspend fun stopForAppExit(context: Context) = stopForAppExitImpl(context)
 
     @Synchronized
     fun autoStartOnAppLaunch(context: Context) = autoStartOnAppLaunchImpl(context)

@@ -3,6 +3,7 @@ package ai.antigem.data.agent.acp
 import android.content.Context
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.ProviderInventoryReceipt
 import ai.antigem.data.local.GitHubNetworkHelper
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -108,7 +109,7 @@ object AcpAgentInstaller {
                             check(Files.isDirectory(app.filesDir.toPath(), NOFOLLOW_LINKS)) { "ACP host base redirected" }
                             val files = app.filesDir.canonicalFile.toPath()
                             val relative = resolveManagedHostRelativePath(app, runtime, installDir, files)
-                            deleteManagedDirectory(files, relative)
+                            if (deleteManagedDirectory(files, relative)) ProviderInventoryReceipt.acpSharedPackageRemoved(app)
                             preferences.remove(provider.id, selection)
                         }
                     }
@@ -159,6 +160,7 @@ object AcpAgentInstaller {
         app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection,
         stateKey: String, runtime: RuntimeEnvironment, prefs: AcpPreferences,
     ) {
+        val profile = AgentPersistentStorage.activeProfile(app)
         val libc = runtime.capabilities.libc
         val binaries=org.json.JSONArray().apply{entry.binaries.forEach{dist->put(org.json.JSONObject().put("platform",dist.platform).put("archiveUrl",dist.archiveUrl))}}
         val route=SharedTools.selectAcpDistribution(app,runtime.capabilities.abi.orEmpty(),libc,binaries,entry.npx!=null,entry.uvx!=null)
@@ -199,6 +201,7 @@ object AcpAgentInstaller {
             detectedRuntimeId = runtime.id,
         )
         prefs.save(provider, selection)
+        ProviderInventoryReceipt.acpRegistered(app, profile, runtime)
     }
 
     private suspend fun installBinary(
@@ -585,14 +588,14 @@ object AcpAgentInstaller {
     /** Android's Linux NIO provider supports descriptor-relative traversal (API 26+).
      * Reject a redirected package root or any parent. Delete links inside the package
      * by name, never through their targets. Unsupported providers fail closed. */
-    internal fun deleteManagedDirectory(anchor: Path, relative: Path) {
+    internal fun deleteManagedDirectory(anchor: Path, relative: Path): Boolean {
         require(!relative.isAbsolute && relative.nameCount > 0 &&
             relative.none { it.toString().isBlank() || it.toString() in setOf(".", "..") }) {
             "ACP 安装目录无法确认。"
         }
         val original = Files.readAttributes(anchor, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         check(original.isDirectory && !original.isSymbolicLink) { "ACP host base redirected" }
-        Files.newDirectoryStream(anchor).use { stream ->
+        return Files.newDirectoryStream(anchor).use { stream ->
             val root = stream as? SecureDirectoryStream<Path> ?: throw IOException("无法安全删除 ACP 安装目录。")
             val opened = root.getFileAttributeView(BasicFileAttributeView::class.java).readAttributes()
             check(original.fileKey() != null && original.fileKey() == opened.fileKey()) {
@@ -609,19 +612,20 @@ object AcpAgentInstaller {
             null
         }
 
-    private fun deleteManagedPath(dir: SecureDirectoryStream<Path>, path: Path, depth: Int) {
+    private fun deleteManagedPath(dir: SecureDirectoryStream<Path>, path: Path, depth: Int): Boolean {
         val name = path.getName(depth)
-        val attrs = attributes(dir, name) ?: return // Already absent is idempotent.
+        val attrs = attributes(dir, name) ?: return false // Already absent is idempotent.
         check(attrs.isDirectory && !attrs.isSymbolicLink) { "ACP 安装目录无法确认。" }
         val last = depth == path.nameCount - 1
-        dir.newDirectoryStream(name, NOFOLLOW_LINKS).use { child ->
+        val removed = dir.newDirectoryStream(name, NOFOLLOW_LINKS).use { child ->
             checkSameDirectory(attrs, child)
-            if (last) deleteContents(child) else deleteManagedPath(child, path, depth + 1)
+            if (last) { deleteContents(child); true } else deleteManagedPath(child, path, depth + 1)
         }
         if (last) {
             check(attributes(dir, name)?.fileKey() == attrs.fileKey()) { "ACP 安装目录已变更。" }
             dir.deleteDirectory(name)
         }
+        return removed
     }
 
     private fun checkSameDirectory(expected: BasicFileAttributes, opened: SecureDirectoryStream<Path>) {

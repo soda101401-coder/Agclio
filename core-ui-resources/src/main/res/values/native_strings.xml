@@ -31,6 +31,7 @@
     <string name="notification_acquire_wake_lock">Acquire wakelock</string>
     <string name="notification_release_wake_lock">Release wakelock</string>
     <string name="notification_terminal_exit">Exit</string>
+    <string name="notification_terminal_exit_unconfirmed">Local runtime shutdown was not confirmed. Please finish active installations or try Exit again.</string>
     <string name="notification_wake_lock_activated">Wake lock activated for 1 hour</string>
     <string name="notification_wake_lock_released">Wake lock released</string>
     <string name="notification_connecting">Connecting…</string>

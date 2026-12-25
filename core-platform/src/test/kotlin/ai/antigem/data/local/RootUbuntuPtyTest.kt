@@ -1,4 +1,4 @@
-package ai.antigem.ui.settings.root
+package ai.antigem.data.local
 
 import java.util.UUID
 import kotlinx.coroutines.runBlocking

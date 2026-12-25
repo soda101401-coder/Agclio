@@ -37,6 +37,8 @@ import ai.antigem.data.local.RuntimeBindingInventory
 import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.canReleaseForegroundLease
+import ai.antigem.data.local.privateRuntimeOwnsNativeWork
+import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.preferences.AndroidHostMode
 import ai.antigem.data.preferences.AndroidHostModePreferences
 import ai.antigem.data.remote.ExternalMcpGateway
@@ -82,7 +84,9 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var currentRunCount: Int = 0
 
     private val shouldHoldWakeLock: Boolean
-        get() = manualWakeLockRequested || ((activeAgentWork || retainChatTurn || automationActive) && !autoWakeSuppressed)
+        get() = manualWakeLockRequested || ((mainProcessAgentWork() || retainChatTurn || automationActive) && !autoWakeSuppressed)
+
+    private fun mainProcessAgentWork() = activeAgentWork && !LocalServerManager.privateRuntimeOwnsNativeWork()
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -91,16 +95,17 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var latestStartId = 0
     // An idle retirement owns no chat lease and must never revoke a newer one.
     private var stoppingForIdle = false
+    private var exitJob: Job? = null
 
     private fun retainedForeground(): Boolean {
         val gateway = ExternalMcpGateway.state.value
-        return manualWakeLockRequested || activeAgentWork || retainChatTurn || automationActive ||
+        return manualWakeLockRequested || mainProcessAgentWork() || retainChatTurn || automationActive ||
             LocalAutomationScheduler.runningTaskId.value != null ||
             BackgroundChatTurn.receipt.value?.phase == BackgroundTurnPhase.RETAINING ||
             currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null
     }
 
-    private fun mayReviewSleep(): Boolean = hostMode.value.canSleep(
+    private fun mayReviewSleep(): Boolean = exitJob?.isActive != true && hostMode.value.canSleep(
         activityVisible = LocalAgentLifecycleSignal.window.value.foreground,
         confirmedIdle = true, retained = retainedForeground())
 
@@ -151,8 +156,11 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         serviceScope.launch {
             listOf<Flow<*>>(hostMode, LocalAgentLifecycleSignal.window,
                 LocalAgentLifecycleSignal.revision, RuntimeBindingInventory.pendingApprovalsActive,
-                ExternalMcpGateway.state, LocalServerManager.rustHostStatus)
-                .map { it.map { Unit } }.merge().collect { reviewSleep() }
+                ExternalMcpGateway.state, LocalServerManager.rustHostStatus, RuntimeHostClient.snapshot)
+                .map { it.map { Unit } }.merge().collect {
+                    syncWakeLockState(userInitiated = false)
+                    reviewSleep()
+                }
         }
     }
 
@@ -327,8 +335,10 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun observeTerminalSessions() {
         serviceScope.launch {
             val activeSessions = LocalTerminalManager.sessions.flatMapLatest { sessions ->
-                if (sessions.isEmpty()) flowOf(0)
-                else combine(sessions.map { it.isExited }) { exited -> exited.count { !it } }
+                // The service-owned PTYs are already counted/held by :runtime.
+                val mainSessions = sessions.filterNot { it.serviceOwned }
+                if (mainSessions.isEmpty()) flowOf(0)
+                else combine(mainSessions.map { it.isExited }) { exited -> exited.count { !it } }
             }
             combine(
                 activeSessions,
@@ -580,32 +590,37 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun actionStopService() {
-        Log.d(TAG, "actionStopService: Force-killing all background processes and stopping service")
-        _isRunning = false
-        automationForeground.value = false
-        manualWakeLockRequested = false
-        activeAgentWork = false
-        releaseWakeLocksInternal(showToast = false)
-        // Existing Termux/UI exit controls only the old process-owned work.
-        // Service-owned commands have their own explicit stop actions.
-        try {
-            ai.antigem.data.local.LocalServerManager.forceKillAll()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error force killing server manager: ${e.message}")
+        if (exitJob?.isActive == true) return
+        // Exit is an explicit local stop; no asynchronous forceKill/exit before
+        // the independent runtime has acknowledged actual native cleanup.
+        exitJob = serviceScope.launch {
+            try {
+                ai.antigem.data.local.LocalServerManager.stopForAppExit(applicationContext)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Local runtime exit was not confirmed", failure)
+                Toast.makeText(this@AgclioService,
+                    getString(R.string.notification_terminal_exit_unconfirmed), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            _isRunning = false
+            automationForeground.value = false
+            manualWakeLockRequested = false
+            activeAgentWork = false
+            releaseWakeLocksInternal(showToast = false)
+            runCatching { LocalTerminalManager.detachForAppExit() }
+                .onFailure { Log.w(TAG, "Error detaching local terminal clients", it) }
+            runCatching { ai.antigem.data.local.RuntimeEnvironments.onAppExit(this@AgclioService) }
+                .onFailure { Log.w(TAG, "Error closing app-side runtime connections", it) }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(0)
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (_isRunning) serviceScope.launch { exitJob = null; reviewSleep() }
+            }
         }
-        try {
-            LocalTerminalManager.closeAll()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error closing terminal sessions: ${e.message}")
-        }
-        try {
-            ai.antigem.data.local.RuntimeEnvironments.onAppExit(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error applying the runtime exit setting: ${e.message}")
-        }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-        android.os.Process.killProcess(android.os.Process.myPid())
-        kotlin.system.exitProcess(0)
     }
 }

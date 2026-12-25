@@ -136,10 +136,20 @@ object RustOpenCodeRuntime {
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
-    private fun configDirectory(context: Context, runtime: RuntimeEnvironment): String {
-        AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
-        return AgentPersistentStorage.hostOpenCodeConfigDir(context).absolutePath
+    private fun configDirectory(context: Context, runtime: RuntimeEnvironment,
+        profile:String=AgentPersistentStorage.activeProfile(context)):String {
+        AgentPersistentStorage.ensureMigrated(context,runtime,AgentPersistentStorage.AgentScope.OPENCODE,profile)
+        return AgentPersistentStorage.hostOpenCodeConfigDir(context,profile).absolutePath
     }
+
+    /** The same native environment used by the admitted OpenCode server,
+     * minus its private transport credentials. */
+    fun nativePluginEnvironment(context:Context,runtime:RuntimeEnvironment,profile:String):Map<String,String> =
+        runtime.processEnvironmentDefaults()+AgentPersistentStorage.guestXdgEnvironment(context,runtime,profile)+
+            openCodeStandaloneEnvironment("opencode",runtime.identity.type)+mapOf(
+                "OPENCODE_DISABLE_AUTOUPDATE" to "1",
+                "OPENCODE_CONFIG" to AgentPersistentStorage.guestOpenCodeConfigFile(context,runtime,profile),
+            )
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
         runtimeId: String? = null, validateBinding: ((Connection?) -> Unit)? = null): JSONObject =
@@ -446,19 +456,13 @@ object RustOpenCodeRuntime {
             try {
                 RuntimeEnvironments.withUse(runtime) {
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
-                    val configDir = configDirectory(app, runtime)
-                    val configPath = AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)
+                    val profile=AgentPersistentStorage.configuredProfile(app)
+                    val configDir=configDirectory(app,runtime,profile)
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
                     val password = "__AGCLIO_OPENCODE_PASSWORD__"
                     val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password) + if(installScopedTeamPlugin(app,configDir)) mapOf("AGCLIO_OC_TEAM_STDIN" to "1") else emptyMap()
-                    val env = runtime.processEnvironmentDefaults() +
-                        AgentPersistentStorage.guestXdgEnvironment(app, runtime) +
-                        openCodeStandaloneEnvironment("opencode", runtime.identity.type) +
-                        credentials + mapOf(
-                            "OPENCODE_DISABLE_AUTOUPDATE" to "1",
-                            "OPENCODE_CONFIG" to configPath,
-                        )
+                    val env=nativePluginEnvironment(app,runtime,profile)+credentials
                     val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", "__AGCLIO_OPENCODE_PORT__")
                     val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
@@ -477,6 +481,7 @@ object RustOpenCodeRuntime {
                             .put("argv", JSONArray(launch.execArgv))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.envMap))
                         body.put("config_directory", configDir)
+                        check(AgentPersistentStorage.configuredProfile(app)==profile){"OpenCode 启动配置已切换"}
                         warmupHost?.invoke()
                         ticket.arm()
                         val bindStartMs = android.os.SystemClock.elapsedRealtime()

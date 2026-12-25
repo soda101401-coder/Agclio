@@ -43,6 +43,9 @@ class RuntimeHostService : Service() {
     private var bridgeControllerExecutorRevision: Long? = null
     private var bridgeExecutorEpoch = 0L
     private var bridgeIdleConfirmed = false
+    private var bridgeIdleRetireRequested = false
+    private val exitAdmission = RuntimeExitAdmission()
+    private var stoppingLocalWork: Deferred<String?>? = null
     private data class BridgePublication(val request: String?, val phase: RuntimeSharedBridgePhase,
         val nativeGeneration: String?, val detail: String?)
     private var bridgePublication: BridgePublication? = null
@@ -127,8 +130,8 @@ class RuntimeHostService : Service() {
                             data.getString("ownerRequest") == bridgeOwnerRequest &&
                             bridgePhase == RuntimeSharedBridgePhase.RUNNING) { "Bridge selection owner changed" }
                         check(bridgeController == null || bridgeController == reply.binder) { "Another Android client owns the activity channel" }
-                        val selection = RuntimeSharedBridgeScope.receive(data)
                         val previous = checkNotNull(RuntimeSharedBridgeScope.selected.value)
+                        val selection = RuntimeSharedBridgeScope.receive(data, previous)
                         val oldSource = bridgeControllerExecutorRevision
                         check(oldSource == null || selection.executorRevision >= oldSource) { "Old Android executor observation" }
                         selection.confirm(this@RuntimeHostService)
@@ -138,8 +141,9 @@ class RuntimeHostService : Service() {
                         }
                         bridgeController = reply.binder
                         bridgeControllerExecutorRevision = selection.executorRevision
-                        RuntimeSharedBridgeScope.selected.value = selection.copy(executorRevision = bridgeExecutorEpoch)
-                        bridgeIdleConfirmed = false
+                        val updated = selection.copy(executorRevision = bridgeExecutorEpoch)
+                        RuntimeSharedBridgeScope.selected.value = updated
+                        if (updated != previous) bridgeIdleConfirmed = false
                         syncWake()
                         respond(reply, data) { putBridgeOwner() }
                     }
@@ -162,6 +166,26 @@ class RuntimeHostService : Service() {
                             bridgeOwnerRequest == data.getString("ownerRequest")) { "Bridge owner changed" }
                         stopBridge()
                         respond(reply, data) { putBridgeOwner() }
+                    }
+                    RuntimeHostProtocol.EXIT_STOP -> {
+                        require(reply.binder in clients && data.getString("generation") == generation) {
+                            "Runtime service generation changed"
+                        }
+                        require(jobs.values.none { it.active && it.session.packageAction != null }) {
+                            "A system package transaction is still active; wait for it to finish"
+                        }
+                        val exit = stopLocalWork()
+                        scope.launch(Dispatchers.Main.immediate) {
+                            val error = exit.await()
+                            if (!destroyed && reply.binder in clients) respond(reply, data) {
+                                if (error != null) putString("error", error)
+                                else {
+                                    putBoolean("exitConfirmed", true)
+                                    putString("runtimeGeneration", generation)
+                                }
+                            }
+                            idleIfNeeded()
+                        }
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
                     RuntimeHostProtocol.PTY_READ, RuntimeHostProtocol.PTY_WRITE,
@@ -208,9 +232,11 @@ class RuntimeHostService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startedId = startId
         if (intent?.action == RuntimeHostProtocol.NOTIFICATION_STOP) {
-            jobs.values.filter { it.active }.forEach(::stopEntry)
-            stopBridge()
-            idleIfNeeded()
+            val exit = stopLocalWork()
+            scope.launch(Dispatchers.Main.immediate) {
+                exit.await()?.let { android.util.Log.w("RuntimeHostService", it) }
+                idleIfNeeded()
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == RuntimeHostProtocol.BRIDGE_START) {
@@ -226,7 +252,10 @@ class RuntimeHostService : Service() {
             requireNotNull(intent)
             require(intent.action == RuntimeHostProtocol.START)
             require(intent.getIntExtra("version", 0) == RuntimeHostProtocol.VERSION)
-            require(intent.getStringExtra("generation") == generation) { "Old service generation; command not replayed" }
+            require(intent.getStringExtra("generation") == generation &&
+                exitAdmission.permitsStart(intent.getLongExtra(RuntimeHostProtocol.ADMISSION_TIME, -1L))) {
+                "Old or stopped runtime admission; command not replayed"
+            }
             val id = checkNotNull(intent.getStringExtra("requestId"))
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
@@ -357,7 +386,8 @@ class RuntimeHostService : Service() {
             intent.getStringExtra("generation") == generation && RuntimeHostProtocol.validId(requested)
         try {
             promote()
-            if (!relevant || bridgeActive()) {
+            if (!relevant || bridgeActive() ||
+                !exitAdmission.permitsStart(intent.getLongExtra(RuntimeHostProtocol.ADMISSION_TIME, -1L))) {
                 idleIfNeeded()
                 return
             }
@@ -372,6 +402,7 @@ class RuntimeHostService : Service() {
             RuntimeSharedBridgeScope.selected.value = selection.copy(executorRevision = bridgeExecutorEpoch)
             bridgePhase = RuntimeSharedBridgePhase.STARTING
             bridgeIdleConfirmed = false
+            bridgeIdleRetireRequested = false
             bridgeError = null
             publish()
             scope.launch {
@@ -413,13 +444,32 @@ class RuntimeHostService : Service() {
                                 val before = RuntimeSharedBridgeScope.selected.value ?: continue
                                 val idleConfirmed = !before.foreground &&
                                     LocalServerManager.canReleaseForegroundLease(applicationContext)
-                                withContext(Dispatchers.Main.immediate) {
-                                    if (!destroyed && bridgeOwnerRequest == id && bridgeSession === owner &&
-                                        RuntimeSharedBridgeScope.selected.value == before) {
+                                val retire = withContext(Dispatchers.Main.immediate) {
+                                    if (destroyed || bridgeOwnerRequest != id || bridgeSession !== owner ||
+                                        bridgePhase != RuntimeSharedBridgePhase.RUNNING ||
+                                        RuntimeSharedBridgeScope.selected.value != before) false
+                                    else {
                                         bridgeIdleConfirmed = idleConfirmed
-                                        if (idleConfirmed && SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) >= 15_000L)
-                                            stopBridge()
-                                        else publish() // renew the bounded existing lock even with no UI Binder client
+                                        val ready = idleConfirmed &&
+                                            SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) >= 15_000L
+                                        bridgeIdleRetireRequested = ready
+                                        if (!ready) publish()
+                                        ready
+                                    }
+                                }
+                                if (retire) {
+                                    // Recheck at the Rust owner and close its admission atomically.
+                                    // Never turn a stale idle snapshot into an explicit forced stop.
+                                    val accepted = try { owner.retireIfIdle(before.profile) }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { false }
+                                    withContext(Dispatchers.Main.immediate) {
+                                        if (!destroyed && bridgeOwnerRequest == id && bridgeSession === owner) {
+                                            bridgeIdleRetireRequested = accepted
+                                            if (accepted) bridgePhase = RuntimeSharedBridgePhase.STOPPING
+                                            else bridgeIdleConfirmed = false
+                                            publish()
+                                        }
                                     }
                                 }
                             }
@@ -440,7 +490,8 @@ class RuntimeHostService : Service() {
                     }
                     withContext(NonCancellable + Dispatchers.Main.immediate) {
                         if (!destroyed && bridgeOwnerRequest == id && launched?.processExited != false) {
-                            val requested = bridgePhase == RuntimeSharedBridgePhase.STOPPING
+                            val requested = bridgePhase == RuntimeSharedBridgePhase.STOPPING || bridgeIdleRetireRequested
+                            bridgeIdleRetireRequested = false
                             bridgeSession = null
                             bridgeController = null
                             bridgeControllerExecutorRevision = null
@@ -472,6 +523,32 @@ class RuntimeHostService : Service() {
             publish()
             idleIfNeeded()
         }
+    }
+
+    /** One stop transaction for both notifications and the application Exit.
+     * No package transaction is interrupted; no stale foreground Intent can
+     * resurrect a stopped generation. */
+    private fun stopLocalWork(): Deferred<String?> {
+        stoppingLocalWork?.takeIf { it.isActive }?.let { return it }
+        exitAdmission.begin(SystemClock.elapsedRealtime())
+        val wasActive = bridgeActive()
+        val owner = bridgeOwnerRequest
+        val targets = jobs.values.filter { it.active && it.session.packageAction == null }
+        targets.forEach(::stopEntry)
+        stopBridge()
+        return scope.async(Dispatchers.Main.immediate) {
+            try {
+                val confirmed = withTimeoutOrNull(45_000L) {
+                    while (bridgeActive() || targets.any { it.active }) delay(100)
+                    runtimeExitBridgeConfirmed(wasActive, owner, bridgeOwnerRequest, bridgePhase) &&
+                        targets.none { it.session.phase in setOf(RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN) ||
+                            it.execution?.process?.isAlive == true }
+                } == true
+                if (confirmed) null else "Local runtime exit or native cleanup was not confirmed"
+            } finally {
+                exitAdmission.finish()
+            }
+        }.also { stoppingLocalWork = it }
     }
 
     private fun stopBridge() {
@@ -1026,7 +1103,7 @@ class RuntimeHostService : Service() {
     }
 
     private fun idleIfNeeded() {
-        if (bridgeActive() || jobs.values.any { it.active }) return
+        if (bridgeActive() || jobs.values.any { it.active } || stoppingLocalWork?.isActive == true) return
         if (foreground) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             foreground = false

@@ -569,6 +569,12 @@ internal fun LocalTerminalManager.closeSessionImpl(id: String) {
     }
 }
 
+internal fun LocalTerminalManager.detachForAppExitImpl() {
+    _sessions.value.forEach { it.close() }
+    _sessions.value = emptyList()
+    _activeSessionId.value = null
+}
+
 internal fun LocalTerminalManager.closeAllImpl() {
     Log.d(TAG, "[Manager] closeAll requested")
     val current = _sessions.value

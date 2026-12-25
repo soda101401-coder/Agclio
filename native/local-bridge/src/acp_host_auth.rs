@@ -13,7 +13,7 @@ impl Host {
         if !channels.get(execution_id).is_some_and(|channel| channel.profile == profile) { return; }
         // The shared catalog has one ACP row per profile, with no way to select one of several engines.
         if channels.values().filter(|channel| channel.profile == profile).take(2).count() > 1 {
-            catalog.upsert(crate::session_runtime::auth_catalog::ProviderAuthStatus::unknown(profile, ProviderId::Acp));
+            catalog.clear_ambiguous_acp(profile);
         } else if let Some(update) = update {
             catalog.apply_update(profile, update);
         }

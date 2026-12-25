@@ -100,6 +100,7 @@ fn test_codex() -> Codex {
             shared_server_url: None, component_version: None,
             local_sandbox_enabled: false,
         }),
+        model_instructions_gate: Arc::new(Mutex::new(())),
         generation: next_generation(),
         subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         stop_requested,

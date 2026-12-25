@@ -187,4 +187,7 @@ object LocalTerminalManager {
     fun closeSession(id: String) = closeSessionImpl(id)
 
     fun closeAll() = closeAllImpl()
+
+    /** Application exit detaches SSH terminals, without killing remote tmux tasks. */
+    fun detachForAppExit() = detachForAppExitImpl()
 }

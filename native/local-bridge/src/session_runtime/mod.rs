@@ -3,6 +3,7 @@
 
 pub mod at_rest_catalog;
 pub mod auth_catalog;
+pub(crate) mod inventory_receipt;
 pub(crate) mod residency;
 pub mod driver;
 pub mod drivers;
@@ -131,6 +132,7 @@ pub struct SessionRuntime {
     turn_receipts: Arc<turn_receipts::TurnReceiptStore>,
     memory_jobs: memory_jobs::MemoryJobs,
     active_commands:Arc<std::sync::atomic::AtomicUsize>,
+    idle_admission: Arc<std::sync::Mutex<()>>,
     voice: crate::voice_service::VoiceService,
     workspace_root:Option<std::path::PathBuf>,
     workspace_gate:Arc<tokio::sync::RwLock<()>>,
@@ -176,7 +178,25 @@ impl SessionRuntime {
         }
     }
 
-    fn command_lease(&self)->CommandLease{self.active_commands.fetch_add(1,std::sync::atomic::Ordering::AcqRel);CommandLease(self.active_commands.clone())}
+    fn command_lease(&self)->CommandLease{
+        let _admission=self.idle_admission.lock().unwrap_or_else(|e|e.into_inner());
+        self.active_commands.fetch_add(1,std::sync::atomic::Ordering::AcqRel);
+        CommandLease(self.active_commands.clone())
+    }
+
+    /// Native idle retirement closes admission before any subsequent command
+    /// can commit work. The explicit user shutdown remains a separate action.
+    pub(crate) fn begin_idle_shutdown(&self, profile: &str, shutdown: &tokio::sync::watch::Sender<bool>) -> bool {
+        let _admission = self.idle_admission.lock().unwrap_or_else(|e| e.into_inner());
+        let receipt = self.host_idle_receipt();
+        if receipt["canRelease"] != true || receipt["profile"].as_str() != Some(profile) {
+            return false;
+        }
+        if !self.host_requests.as_ref().and_then(|h|h.observed_activity()).is_some_and(|a|
+            !a.foreground && !a.external_work && a.profile == profile) { return false; }
+        shutdown.send_replace(true);
+        true
+    }
     pub(crate) fn independent_host_work(&self)->bool{self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0||self.auth.has_signing_in()||self.host_requests.as_ref().is_some_and(|b|b.has_pending_work())||self.host_work.as_ref().is_some_and(|f|f())}
     fn host_idle_receipt(&self)->serde_json::Value{
         let activity=self.host_requests.as_ref().and_then(|b|b.observed_activity());let pending=self.host_requests.as_ref().is_some_and(|b|b.has_pending_work());
@@ -256,6 +276,7 @@ impl SessionRuntime {
         let routes: Router<S> = Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/providers/controls", get(get_provider_controls))
+            .route("/api/v2/providers/opencode/plugins/install",post(install_opencode_plugin))
             .route("/api/v2/providers/prewarm", post(post_providers_prewarm))
             .route("/api/v2/auth/status", post(post_provider_auth_status))
             .route("/api/v2/auth/action", post(post_provider_auth_action))
@@ -380,6 +401,7 @@ impl SessionRuntimeBuilder {
             turn_receipts: Arc::new(receipts),
             memory_jobs,
             active_commands:self.active_commands,
+            idle_admission:Arc::new(std::sync::Mutex::new(())),
             voice: crate::voice_service::VoiceService::default(),
         }
     }
@@ -515,6 +537,22 @@ async fn list_provider_capabilities(
 
 /// Shared discovery resource: native adapter supplies the actual candidate
 /// catalog, while the current session's durable native selection is the value.
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase")]
+struct NativeOpenCodePluginInstall {runtime_id:String,directory:String,package:String}
+async fn install_opencode_plugin(State(runtime):State<SessionRuntime>,headers:HeaderMap,Json(req):Json<NativeOpenCodePluginInstall>)->Response{
+    let mut ctx=match transport_context(&headers,None,Some(req.runtime_id)){Ok(ctx)=>ctx,Err(e)=>return err_response(e)};
+    ctx.host_requests=runtime.host_requests.clone();
+    let driver=match runtime.driver(ProviderId::Opencode){Ok(driver)=>driver,Err(e)=>return err_response(e)};
+    // An accepted native install survives a disconnected settings UI. Its
+    // real result is never automatically retried or replaced with a fake row.
+    match tokio::spawn(async move{driver.install_native_plugin(&ctx,&req.directory,&req.package).await}).await{
+        Ok(Ok(result))=>Json(json!({"success":true,"result":result})).into_response(),
+        Ok(Err(e))=>err_response(e),
+        Err(_)=>err_response(DriverError::unavailable("Native plugin result unconfirmed; refresh before retrying")),
+    }
+}
+
 async fn get_provider_controls(
     State(runtime): State<SessionRuntime>, headers: HeaderMap, Query(query): Query<ListQuery>,
 ) -> Response {
@@ -562,7 +600,11 @@ async fn get_provider_controls(
             })).into_response();
         }
     }
+    let inventory = runtime.at_rest_controls.inventory_revision(&ctx.profile, provider, ctx.runtime_id.as_deref());
     let live = driver.control_catalog(&ctx, key.as_ref(), query.cwd.as_deref()).await;
+    if inventory.is_err() || runtime.at_rest_controls.inventory_revision(&ctx.profile, provider, ctx.runtime_id.as_deref()) != inventory {
+        return err_response(DriverError::conflict("Provider package inventory changed during catalog read"));
+    }
     let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
     let (mut catalog, source, freshness, mut updated_at_ms, error) = match live {
         Ok(catalog) => (catalog, "native", "fresh", None, None),
@@ -589,7 +631,9 @@ async fn get_provider_controls(
         }
     }
     if source == "native" {
-        let persisted = runtime.at_rest_controls.upsert(&ctx.profile, ctx.runtime_id.as_deref(), catalog.clone(), None);
+        let Some(persisted) = runtime.at_rest_controls.upsert_observed(&ctx.profile, ctx.runtime_id.as_deref(), catalog.clone(), None, inventory) else {
+            return err_response(DriverError::conflict("Provider package inventory changed during catalog read"));
+        };
         updated_at_ms = Some(persisted.updated_at_ms);
     }
     let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
@@ -709,22 +753,21 @@ async fn post_providers_prewarm(
                 }))
                 .into_response();
             };
+            let inventory=runtime.at_rest_controls.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref());
             match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
                 Ok(catalog) => {
-                    if catalog.provider == provider {
-                        runtime.at_rest_controls.upsert(
+                    let captured = catalog.provider == provider && runtime.at_rest_controls.upsert_observed(
                             &base_ctx.profile,
                             base_ctx.runtime_id.as_deref(),
                             catalog,
-                            None,
-                        );
-                    }
+                            None, inventory,
+                        ).is_some();
                     Json(json!({
                         "success": true,
                         "mode": "typing",
                         "profile": base_ctx.profile,
-                        "warmedCount": 1,
-                        "results": [{"provider": provider, "status": "warmed", "parked": false}],
+                        "warmedCount": if captured { 1 } else { 0 },
+                        "results": [{"provider": provider, "status": if captured { "warmed" } else { "inventoryChanged" }, "parked": false}],
                     }))
                     .into_response()
                 }
@@ -793,15 +836,15 @@ async fn post_providers_prewarm(
                 let mut captured_any = false;
                 let mut error_msg: Option<String> = None;
 
+                let inventory=runtime.at_rest_controls.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref());
                 match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
                     Ok(catalog) if catalog.provider == provider => {
-                        runtime.at_rest_controls.upsert(
+                        captured_any = runtime.at_rest_controls.upsert_observed(
                             &base_ctx.profile,
                             base_ctx.runtime_id.as_deref(),
                             catalog,
-                            None,
-                        );
-                        captured_any = true;
+                            None, inventory,
+                        ).is_some();
                     }
                     Ok(_) => {}
                     Err(err) => {
@@ -809,10 +852,12 @@ async fn post_providers_prewarm(
                     }
                 }
 
+                let inventory=runtime.auth.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref());
                 match driver.probe_auth(&base_ctx).await {
                     Ok(mut observed)
                         if observed.profile == base_ctx.profile
-                            && observed.provider == provider =>
+                            && observed.provider == provider
+                            && !observed.runtime_id.as_deref().zip(base_ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a!=b) =>
                     {
                         if observed.runtime_id.is_none() {
                             observed.runtime_id = base_ctx.runtime_id.clone();
@@ -820,9 +865,8 @@ async fn post_providers_prewarm(
                         if !(provider == ProviderId::Acp && base_ctx.instance_id.is_some())
                             && !(observed.runtime_id.is_none() && base_ctx.instance_id.is_some())
                         {
-                            runtime.auth.upsert(observed);
-                        }
-                        captured_any = true;
+                            captured_any |= runtime.auth.upsert_observed(observed,inventory).is_some();
+                        } else if inventory.is_ok() && runtime.auth.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref())==inventory { captured_any=true; }
                     }
                     Ok(_) => {}
                     Err(err) => {
@@ -896,16 +940,18 @@ async fn post_provider_auth_status(
     ctx.host_requests=runtime.host_requests.clone();
     let (status, source, freshness, probe_error) = if req.probe_only {
         let driver=match runtime.driver(req.provider) {Ok(driver)=>driver,Err(err)=>return err_response(err)};
+        let inventory=runtime.auth.inventory_revision(&ctx.profile,req.provider,ctx.runtime_id.as_deref());
         match driver.probe_auth(&ctx).await {
             Ok(mut observed) => {
                 if observed.profile!=ctx.profile || observed.provider!=req.provider || observed.runtime_id.as_deref().zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a!=b) {
                     return err_response(DriverError::conflict("Provider auth owner changed"));
                 }
                 if observed.runtime_id.is_none() { observed.runtime_id = ctx.runtime_id.clone(); }
+                if inventory.is_err() || runtime.auth.inventory_revision(&ctx.profile,req.provider,ctx.runtime_id.as_deref())!=inventory {return err_response(DriverError::conflict("Provider package inventory changed during auth probe"));}
                 let saved = if req.provider == ProviderId::Acp && ctx.instance_id.is_some() || observed.runtime_id.is_none() && ctx.instance_id.is_some() {
                     observed.native_ext=auth_catalog::scrub_native_ext(observed.native_ext);
                     observed
-                } else { runtime.auth.upsert(observed) };
+                } else { match runtime.auth.upsert_observed(observed,inventory) {Some(saved)=>saved,None=>return err_response(DriverError::conflict("Provider package inventory changed during auth probe"))} };
                 (saved, "native", "fresh", None)
             }
             Err(err) => {

@@ -73,25 +73,13 @@ internal fun ChatHistoryDrawerDialogs(
             onConfirm = {
                 onDismissExit()
                 try {
-                    ai.antigem.data.remote.DataUiBridge.stopForegroundService?.invoke(context)
+                    val exit = checkNotNull(ai.antigem.data.remote.DataUiBridge.stopForegroundService)
+                    exit(context)
                 } catch (e: Exception) {
-                    Log.e("ChatHistoryDrawer", "Error stopping service", e)
-                    try {
-                        ai.antigem.data.local.LocalServerManager.forceKillAll()
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        ai.antigem.data.local.LocalTerminalManager.closeAll()
-                    } catch (_: Exception) {
-                    }
-                    (context as? android.app.Activity)?.finishAffinity()
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                    kotlin.system.exitProcess(0)
-                }
-                try {
-                    (context as? android.app.Activity)?.finishAffinity()
-                } catch (e: Exception) {
-                    Log.e("ChatHistoryDrawer", "Error finishing activity", e)
+                    Log.e("ChatHistoryDrawer", "Error requesting application exit", e)
+                    android.widget.Toast.makeText(context,
+                        context.getString(R.string.notification_terminal_exit_unconfirmed),
+                        android.widget.Toast.LENGTH_LONG).show()
                 }
             },
             onDismiss = { onDismissExit() },

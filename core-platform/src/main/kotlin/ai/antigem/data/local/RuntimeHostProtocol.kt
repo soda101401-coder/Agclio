@@ -26,7 +26,9 @@ internal object RuntimeHostProtocol {
     const val BRIDGE_ACTIVITY = 12
     const val BRIDGE_HOST_CALL = 13
     const val BRIDGE_RELEASE_ACTIVITY = 14
+    const val EXIT_STOP = 15
     const val BRIDGE_STATE = 103
+    const val ADMISSION_TIME = "admissionElapsedMs"
     const val BRIDGE_PAYLOAD_BYTES = 192 * 1024
     const val BRIDGE_START = "ai.antigem.runtime.BRIDGE_START"
     const val MAX_PTY_INPUT = 8192
@@ -48,6 +50,28 @@ internal object RuntimeHostProtocol {
 }
 
 enum class RuntimeSharedBridgePhase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
+
+/** System monotonic time; repeated background observations are not new transitions. */
+internal fun runtimeBackgroundSince(foreground: Boolean, previous: Long?, now: Long): Long? =
+    if (foreground) null else previous ?: now
+
+/** Main-handler admission fence for an explicit stop, not a restriction on later user work. */
+internal class RuntimeExitAdmission {
+    private var stopping = false
+    private var cutoff = -1L
+    fun begin(now: Long) {
+        stopping = true
+        cutoff = maxOf(cutoff, now)
+    }
+    fun finish() { stopping = false }
+    fun permitsStart(issuedAt: Long): Boolean = !stopping && issuedAt > cutoff
+}
+
+internal fun runtimeExitBridgeConfirmed(wasActive: Boolean, oldOwner: String?, newOwner: String?,
+    phase: RuntimeSharedBridgePhase): Boolean =
+    if (wasActive) oldOwner != null && newOwner == oldOwner && phase == RuntimeSharedBridgePhase.IDLE
+    else phase == RuntimeSharedBridgePhase.IDLE || phase == RuntimeSharedBridgePhase.FAILED
+
 
 internal fun runtimeBridgeNeedsWake(
     phase: RuntimeSharedBridgePhase, foreground: Boolean, nativeIdleConfirmed: Boolean,

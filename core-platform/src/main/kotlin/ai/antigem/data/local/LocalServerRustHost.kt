@@ -88,6 +88,7 @@ internal suspend fun LocalServerManager.ensureRustHostImpl(
         runCatching { kotlinx.coroutines.withTimeout(10_000L) { pending.await() } }
     }
     rustHostLock.withLock {
+        check(!appExitInProgress) { "Application exit is in progress" }
         if (userInitiated) rustHostPaused = false
         check(!rustHostPaused || rustHostRestarting) { "Rust host was stopped. Start it from the connection settings." }
         startRustHostLocked(context)
@@ -215,7 +216,9 @@ private fun LocalServerManager.stopRustHostLocked() {
     }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private fun LocalServerManager.startRustHostLocked(context: Context, skipRecoveryRuntimeId: String? = null): RustLocalBridge.Session {
+    check(!appExitInProgress) { "Application exit is in progress" }
     check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
     // The private service owns the native process. A missing Binder receipt
     // is not a new launch permit for the UI process.
@@ -271,6 +274,13 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
                     AuthPreferences.getInstance(selected).observeRemoteMode().map { Unit },
                     AuthPreferences.getInstance(selected).observeBridgeEndpoints().map { Unit },
                     AgentPersistentStorage.observeActiveProfile(selected).map { Unit },
+                    LocalAgentLifecycleSignal.uiOperations.map { Unit },
+                    LocalCliJobs.busy.map { Unit },
+                    LocalTerminalManager.sessions.flatMapLatest { sessions ->
+                        val local = sessions.filterNot { it.serviceOwned }
+                        if (local.isEmpty()) flowOf(Unit) else combine(local.map { it.isExited }) { Unit }
+                    },
+                    LocalAutomationScheduler.runningTaskId.map { Unit }, BackgroundChatTurn.receipt.map { Unit },
                     RuntimeBridgeHooks.nativeMemoryChanges)
                 val heartbeat = flow {
                     while (rustHost === session && !session.processExited) { emit(Unit); delay(15_000) }
@@ -310,6 +320,7 @@ internal fun LocalServerManager.scheduleLocalOperation(
     automaticStart: Boolean = false,
     operation: suspend () -> Unit,
 ): Unit = synchronized(this) {
+    if (appExitInProgress) return@synchronized
     val previous = activeJob
     // Startup can be requested by both Application and Activity before either sees activeJob.
     // Only explicit controls may replace work; an automatic start never overtakes shutdown.
@@ -333,15 +344,38 @@ internal fun LocalServerManager.scheduleLocalOperation(
     }
 }
 
-internal fun LocalServerManager.forceKillAllImpl() {
-    if (AuthPreferences.currentRemoteMode) {
-        // Leaving the app must not stop the server: only drop the SSH connection and its forwards
-        RuntimeBridgeHooks.remoteDisconnect()
-        return
+internal suspend fun LocalServerManager.stopForAppExitImpl(context: Context) = withContext(Dispatchers.IO) {
+    // Do not destroy an active environment install or native package transaction.
+    check(!LocalCliJobs.hasActiveOperations() &&
+        LinuxEnvironmentManager.states.value.values.none { it.phase.busy }) {
+        "An environment or CLI installation is still active"
     }
-    activeJob?.cancel()
-    activeJob = null
-    _status.value = LocalServerStatus.Stopped(exitCode = 0)
+    val preceding = synchronized(this@stopForAppExitImpl) {
+        check(!appExitInProgress) { "Application exit is already in progress" }
+        appExitInProgress = true
+        rustHostPaused = true
+        activeJob.also { activeJob = null; it?.cancel() }
+    }
+    try {
+        preceding?.join()
+        operationLock.withLock {
+            rustHostLock.withLock {
+                rustHostPaused = true
+                // Even after the UI has detached, the local service's actual
+                // generation/cleanup is authoritative. This never launches a Bridge.
+                RuntimeHostClient.stopForAppExit(context)
+                rustHost?.close()
+                rustHost = null
+                teamHost.value = null
+                publishRustHostStatus(LocalServerStatus.Stopped(exitCode = 0))
+            }
+        }
+        // Disconnect the remote transport only; never stop the remote server.
+        if (AuthPreferences.currentRemoteMode) RuntimeBridgeHooks.remoteDisconnect()
+    } catch (failure: Throwable) {
+        appExitInProgress = false
+        throw failure
+    }
 }
 
 internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {

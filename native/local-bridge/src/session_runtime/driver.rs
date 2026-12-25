@@ -130,6 +130,11 @@ impl DriverContext {
 }
 
 pub trait ProviderDriver: Send + Sync {
+    /// Provider-native package mutation, confirmed by the same native inventory.
+    fn install_native_plugin<'a>(&'a self,_ctx:&'a DriverContext,_directory:&'a str,_spec:&'a str)->BoxFuture<'a,Result<Value,DriverError>>{
+        Box::pin(async{Err(DriverError::not_implemented("Native provider plugin install unavailable"))})
+    }
+
     fn id(&self) -> ProviderId;
 
     /// Admit dispatch only to an already-published native session with

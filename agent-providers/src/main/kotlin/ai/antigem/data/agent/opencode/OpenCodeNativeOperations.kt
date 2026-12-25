@@ -313,32 +313,19 @@ internal suspend fun OpenCodeSessionFacade.installNativePluginImpl(
     val runtime = RuntimeEnvironments.current(application)
     ComponentTasks.awaitOwned("opencode:plugin-write:${snapshot.directory}", application.getString(R.string.shared_tools_working)) {
         withContext(Dispatchers.IO) {
-            val spec = packageSpec.trim()
-            require(
-                spec.length in 1..214 &&
-                    spec.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$")),
-            ) {
-                "请输入有效的 npm 插件包名（例如 @tavily/opencode-plugin 或 opencode-mem）。"
-            }
             check(!AuthPreferences.currentRemoteMode) {
-                "远程模式暂不支持直接安装 npm 插件，请在远程终端运行 opencode plugin add $spec。"
+                "远程模式暂不支持直接安装 npm 插件，请在远程终端运行 opencode plugin add ${packageSpec.trim()}。"
             }
-            check(RuntimeEnvironments.current(application).identity == runtime.identity) { "运行环境已变化，请刷新后重试。" }
-            check(runtime.isInstalled && runtime.supportsStdio) { "本地 OpenCode 运行环境不可用。" }
-            check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新后重试。" }
-            val binary = RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
-                ?: runtime.resolveExecutable("opencode", runtime.homePath, emptyMap())
-            val result = runtime.executeArgv(
-                listOf(binary, "plugin", "add", spec),
-                timeoutSeconds = 180,
-                workingDir = snapshot.directory,
-            )
-            check(result.exitCode == 0) {
-                val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }?.take(160)
-                if (detail.isNullOrBlank()) "安装插件失败（退出码 ${result.exitCode}）。"
-                else "安装插件失败：$detail"
-            }
-            _nativePluginRevision.value += 1
+            val profile=ai.antigem.data.local.AgentPersistentStorage.activeProfile(application)
+            check(RuntimeEnvironments.current(application).identity==runtime.identity &&
+                snapshot.location.runtimeId==runtime.id && nativeTransferDirectory()==snapshot.directory)
+            val entries=client.installNativePlugin(packageSpec.trim(),snapshot.location,profile).getOrThrow()
+            check(ai.antigem.data.local.AgentPersistentStorage.activeProfile(application)==profile &&
+                RuntimeEnvironments.current(application).identity==runtime.identity && nativeTransferDirectory()==snapshot.directory)
+            // This is the verified native inventory receipt, not a synthetic revision count.
+            _nativePluginChanges.emit(NativePluginInventory(snapshot.directory,entries,
+                snapshot.location.isNativeConnected,snapshot.location.isNativeConnected,snapshot.location))
+
         }
     }
 }.onFailure { if (it is CancellationException) throw it }

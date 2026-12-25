@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal enum class OpenCodePluginLoadStatus { LOADED, FAILED, UNCONFIRMED }
@@ -54,7 +55,6 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeSessionFacade) {
 private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInstall: Boolean) {
     val resources = LocalResources.current
     val project by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
-    val revision by backend.nativePluginRevision.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var inventory by remember(backend, project?.path) { mutableStateOf<OpenCodeSessionFacade.NativePluginInventory?>(null) }
     val pageOperation = rememberSettingsOperation(backend, project?.path)
@@ -77,8 +77,13 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInst
         }
     }
 
-    LaunchedEffect(backend, project?.path, revision) {
+    LaunchedEffect(backend, project?.path) {
         pageOperation.run { reload() }
+    }
+    LaunchedEffect(backend,project?.path) {
+        backend.nativePluginChanges.collect { receipt ->
+            if(inventory?.directory==receipt.directory) pageOperation.run { reload() }
+        }
     }
     DsSpacedColumn(Modifier.fillMaxWidth(), verticalSpacing = AgclioDesign.spacing.sm) {
         DsSectionHeader(
