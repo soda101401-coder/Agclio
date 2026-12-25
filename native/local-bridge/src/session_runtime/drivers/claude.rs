@@ -93,7 +93,7 @@ impl ClaudeDriver {
 
     fn managed_profile_config(&self, profile: &str) -> Result<Option<PathBuf>, DriverError> {
         if !matches!(&self.source, ClaudeSource::Local { .. }) ||
-            std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_none() {
+            crate::bootstrap::persistence_lease_root().is_none() {
             return Ok(None);
         }
         if !crate::session_runtime::types::valid_profile(profile) {
@@ -204,7 +204,7 @@ impl ClaudeDriver {
                 remote.control_plan(cwd).map_err(map_io_err)
             }
             ClaudeSource::Local { .. } => {
-                if std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() {
+                if crate::bootstrap::persistence_lease_root().is_some() {
                     return Err(DriverError::unavailable("Claude managed control requires trusted host preparation"));
                 }
                 if params["plan"].is_object() {

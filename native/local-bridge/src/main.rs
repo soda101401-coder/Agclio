@@ -1,4 +1,5 @@
 mod auth;
+mod bootstrap;
 mod auth_callback;
 mod acp_host;
 mod codex_attachment;
@@ -137,7 +138,13 @@ struct Ready {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<_> = env::args().skip(1).collect();
+    let mut args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == bootstrap::ARG) {
+        if args.len() != 2 { return Err("Android bootstrap must be the only launch argument".into()); }
+        bootstrap::install(std::path::Path::new(&args[1]))?;
+        // Android never self-advertises a fixed port or server-managed mode.
+        args = vec!["--port".to_owned(), "0".to_owned()];
+    }
     if args.first().is_some_and(|mode| mode == "attachment-index-v1") {
         if args.len() != 2 { return Err("missing attachment index directory".into()); }
         services::attachment_resources::run(std::path::Path::new(&args[1]))?;
@@ -322,6 +329,13 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
     }
 
+    if let Some(config) = bootstrap::android() {
+        token_file = Some(config.bridge_token_file.clone());
+        home_dir_arg = Some(config.files_dir.clone());
+        workspace_dir_arg = Some(config.projects_dir());
+        projects_dir_arg = Some(config.projects_dir());
+        components_dir_arg = Some(config.components_dir());
+    }
     let Some(port) = port_arg else {
         return Err("missing required --port argument".into());
     };
@@ -333,7 +347,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         Some(path) => Some(auth::Auth::from_file(&path)?),
         None => None,
     };
-    let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
+    let host_core = bootstrap::runtime_core();
     let mut opencode = match (opencode_endpoint_file, opencode_port, opencode_password_file) {
         (Some(file), None, None) => Some(opencode_proxy::OpenCodeProxy::published(file)?),
         (None, Some(p), Some(pw)) => Some(opencode_proxy::OpenCodeProxy::new(p, &pw)?),
@@ -362,9 +376,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         return Err("Claude preview requires the authenticated Rust host".into());
     }
     let claude_enabled = host_core.is_some()
-        && claude_preview_flag.as_deref() != Some(std::ffi::OsStr::new("0"));
-    // Explicit staging opt-in. The production Android host does not set this yet.
-    let agy_hub_preview = env::var_os("AGCLIO_AGY_HUB_PREVIEW_DIR").map(PathBuf::from);
+        && (bootstrap::android().is_some() || claude_preview_flag.as_deref() != Some(std::ffi::OsStr::new("0")));
+    let agy_hub_preview = bootstrap::agy_preview_dir();
     if agy_hub_preview.is_some() && host_core.is_none() {
         return Err("AGY Hub preview requires the authenticated Rust host".into());
     }
@@ -383,9 +396,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if let Some(upstream) = &mut opencode {
         upstream.bind_listener(address.port())?;
     }
-    let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
-        .ok()
-        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let nonce = bootstrap::android().map(|config| config.owner_generation.clone())
+        .or_else(|| env::var("AGCLIO_BRIDGE_READY_NONCE").ok()
+            .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())));
     let (shutdown_requested, shutdown) = watch::channel(false);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -452,6 +465,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if server_managed {
         capabilities.push("server-managed-v1");
     }
+    if bootstrap::android().is_some() {
+        capabilities.push(bootstrap::CAPABILITY);
+    }
     capabilities.extend([
         "projects",
         "files",
@@ -471,9 +487,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     ]);
     if host_core.is_some() {
         capabilities.extend(["acp-stdio-host-v1", "acp-owned-connection-v1", "services-inventory-v1"]);
-        if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
+        if bootstrap::persistence_lease_root().is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
-        if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() {
+        if bootstrap::shared_mcp_catalog().is_some() {
             capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "guest-skills-catalog-v1", "guest-skills-scope-v1"]);
         }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
@@ -554,7 +570,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         } else { None };
         if let (Some(host),Some((state,addr)))=(&local_opencode_cleanup,&native_team){host.attach_team_state(state.clone(),*addr);}
         let managed_profiles = host_core.is_some() && address.ip().is_loopback() && !server_managed
-            && env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some();
+            && bootstrap::persistence_lease_root().is_some();
         protected = protected.merge(services.routes(managed_profiles));
         if let Some((core,binary,hub_port))=agy_hub_arg {
             if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
@@ -566,7 +582,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone()).with_workspace_root(projects_dir.clone())
             .with_shutdown(shutdown_requested.subscribe());
-        if let Some(path)=std::env::var_os("AGCLIO_HOST_CONTROL_FILE") {
+        if let Some(path)=bootstrap::host_control_file() {
             let secret=std::fs::read_to_string(&path)?;
             std::fs::remove_file(&path)?;
             session_builder=session_builder.with_host_requests(session_runtime::host_requests::HostRequests::new(secret)?);

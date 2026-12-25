@@ -74,7 +74,7 @@ fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
     Ok(rel.to_owned())
 }
 fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &Path) -> io::Result<T>) -> io::Result<T> {
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
+    if crate::bootstrap::runtime_core().is_none() { return Err(bad("guest explorer requires Android runtime")); }
     let prefix = namespace(headers)?;
     with_scope(&SharedStoreState { home_dir: state.home_dir.clone(), memory_namespace: None }, headers, |scope| {
         if let Some((_, directory, identity)) = system_scope(headers)? {
@@ -88,7 +88,7 @@ fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &P
 fn read_scope<T>(state: &FsState, headers: &HeaderMap, termux: bool,
     action: impl FnOnce(&Path,&Path)->io::Result<T>) -> io::Result<T> {
     if !termux { return scoped(state,headers,action); }
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("Termux explorer requires Android runtime")); }
+    if crate::bootstrap::runtime_core().is_none() { return Err(bad("Termux explorer requires Android runtime")); }
     let root=state.home_dir.canonicalize()?.join("home");
     let meta=fs::symlink_metadata(&root)?;
     if !meta.is_dir() || root.canonicalize()? != root { return Err(bad("unsafe Termux HOME")); }

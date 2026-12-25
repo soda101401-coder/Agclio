@@ -358,7 +358,7 @@ pub struct GitCloneReq {
 }
 
 pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
+    if crate::bootstrap::runtime_core().is_some() {
         return (StatusCode::NOT_IMPLEMENTED, Json(json!({"success": false, "error": "Clone is not yet migrated to the selected runtime"}))).into_response();
     }
     if !is_allowed_git_url(&req.url) {

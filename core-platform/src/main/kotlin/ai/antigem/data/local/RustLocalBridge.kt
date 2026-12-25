@@ -7,6 +7,9 @@ import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -359,39 +362,45 @@ object RustLocalBridge {
     fun start(context: Context): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
-        val home = app.filesDir
-        val projects = File(home.canonicalFile, "home/projects")
+        val home = app.filesDir.canonicalFile
+        val projects = File(home, "home/projects")
         check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
         check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
-        val components = SharedTools.root(app)
+        RustAgyHubRuntime.ownerDirectory(app)
         val token = AuthPreferences.generateRandomToken()
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val startMs = SystemClock.elapsedRealtime()
-        val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
-        val hostControlFile = File.createTempFile("rust-host-control-", ".secret", app.cacheDir)
+        val cache = app.cacheDir.canonicalFile
+        val privateMode = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+        val launchFiles = mutableListOf<File>()
+        fun privateFile(prefix: String): File = Files.createTempFile(cache.toPath(), prefix, null, privateMode)
+            .toFile().also(launchFiles::add)
         val hostControlSecret = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
         try {
-            tokenFile.writeText(token)
-            hostControlFile.writeText(hostControlSecret)
-            val env = mapOf(
-                "HOME" to home.absolutePath,
-                "AGCLIO_HOST_CONTROL_FILE" to hostControlFile.absolutePath,
-                "AGCLIO_PROVIDER_SELECTION_SEED" to JSONObject().put("chosen",ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)).put("enabled",org.json.JSONArray(ai.antigem.data.agent.AgentPreferences.enabledSync(app).map{it.name.lowercase(java.util.Locale.ROOT)})).put("selectable",org.json.JSONArray(ai.antigem.domain.model.AgentKind.entries.map{it.name.lowercase(java.util.Locale.ROOT)})).toString(),
-                "AGCLIO_COMPONENTS_DIR" to components.absolutePath,
-                "AGCLIO_PROJECTS_DIR" to projects.absolutePath,
-                "PATH" to "/system/bin",
-                "AGCLIO_BRIDGE_READY_NONCE" to nonce,
-                "WORKSPACE_DIR" to projects.absolutePath,
-                "AGCLIO_RUNTIME_CORE" to checkNotNull(RustProcessRuntime.executable(app)).absolutePath,
-                "AGCLIO_CLAUDE_PREVIEW" to "1",
-                "AGCLIO_AGY_HUB_PREVIEW_DIR" to RustAgyHubRuntime.ownerDirectory(app).absolutePath,
-                "AGCLIO_SHARED_MCP_CATALOG" to File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath,
-                "AGCLIO_PERSISTENCE_LEASE_ROOT" to File(app.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1").absolutePath
-            )
-            val argv = listOf(executable(app).absolutePath, "--port", "0",
-                "--token-file", tokenFile.absolutePath, "--home-dir", home.absolutePath,
-                "--components-dir", components.absolutePath, "--workspace-dir", projects.absolutePath,
-                "--projects-dir", projects.absolutePath)
+            val tokenFile = privateFile("rust-bridge-token-").apply { writeText(token) }
+            val hostControlFile = privateFile("rust-host-control-").apply { writeText(hostControlSecret) }
+            val bootstrap = privateFile("rust-bridge-bootstrap-").apply {
+                writeText(JSONObject()
+                    .put("version", 1)
+                    .put("ownerGeneration", nonce)
+                    .put("filesDir", home.path)
+                    .put("cacheDir", cache.path)
+                    .put("noBackupDir", app.noBackupFilesDir.canonicalPath)
+                    .put("nativeLibraryDir", File(app.applicationInfo.nativeLibraryDir).canonicalPath)
+                    .put("runtimeCore", checkNotNull(RustProcessRuntime.executable(app)).canonicalPath)
+                    .put("bridgeTokenFile", tokenFile.path)
+                    .put("hostControlFile", hostControlFile.path)
+                    .put("providerSelection", JSONObject()
+                        .put("chosen", ai.antigem.data.agent.AgentPreferences.hasChosenSync(app))
+                        .put("enabled", JSONArray(ai.antigem.data.agent.AgentPreferences.enabledSync(app)
+                            .map { it.name.lowercase(Locale.ROOT) }))
+                        .put("selectable", JSONArray(ai.antigem.domain.model.AgentKind.entries
+                            .map { it.name.lowercase(Locale.ROOT) })))
+                    .toString())
+            }
+            val argv = listOf(executable(app).absolutePath, "--android-bootstrap", bootstrap.path)
+            // Only ordinary child environment entries remain; the launch contract has one authority.
+            val env = mapOf("HOME" to home.path, "PATH" to "/system/bin", "WORKSPACE_DIR" to projects.path)
             val spawnStartMs = SystemClock.elapsedRealtime()
             val handle = RuntimeExecutions.start(runtimeId = "app:android",
                 owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
@@ -437,6 +446,7 @@ object RustLocalBridge {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
+                check("android-bootstrap-v1" in capabilities) { "Rust Android bootstrap was not acknowledged" }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
                     generation = nonce, hostControlSecret = hostControlSecret)
             } catch (failure: Exception) {
@@ -448,8 +458,7 @@ object RustLocalBridge {
                 throw failure
             }
         } finally {
-            tokenFile.delete()
-            hostControlFile.delete()
+            launchFiles.forEach { it.delete() }
         }
     }
 

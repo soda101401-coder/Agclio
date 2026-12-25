@@ -13,7 +13,7 @@ thread_local!{static HOST:RefCell<Option<HostCheckpoint>>=const{RefCell::new(Non
 pub(in crate::services::mcp_memory) fn checkpoint_scope<T>(
     state:&SharedStoreState,binding:Option<Arc<Binding>>,environment:Option<&str>,identity:Option<&str>,
     action:impl FnOnce()->Result<T>)->Result<T>{
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return action();}
+    if crate::bootstrap::runtime_core().is_none(){return action();}
     let Some(binding)=binding else{return action();};
     if !binding.persistence_matches(environment.unwrap_or(""),identity.unwrap_or("")){
         return Err(io::Error::new(io::ErrorKind::WouldBlock,"checkpoint Git binding does not match selected HOME"));
@@ -44,7 +44,7 @@ fn direct_path(root:&Path,relative:&Path)->Result<PathBuf>{
     Ok(path)
 }
 pub(super) fn project_disk(project:&str)->Result<PathBuf>{
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return Ok(PathBuf::from(project));}
+    if crate::bootstrap::runtime_core().is_none(){return Ok(PathBuf::from(project));}
     HOST.with(|slot|{
         let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
         let prefix=if h.termux{h.shared.as_path()}else{Path::new("/opt/agclio/projects")};
@@ -168,7 +168,7 @@ impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 struct Git<'a>{scratch:&'a Scratch,dir:PathBuf,shadow:Option<PathBuf>,work:Option<PathBuf>,index:Option<PathBuf>}
 impl<'a> Git<'a>{
     fn run(&self,args:&[&str],stdin:&[u8])->Result<Vec<u8>>{
-        if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){return host_git(self,args,stdin);}
+        if crate::bootstrap::runtime_core().is_some(){return host_git(self,args,stdin);}
         let work=&self.scratch.0;
         let input=work.join("stdin");
         let output=work.join("stdout");

@@ -395,7 +395,7 @@ fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
     if id.len()!=32||!id.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){
         return Err(invalid("Invalid Claude Runtime record identity"));
     }
-    let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from).ok_or_else(||invalid("Linux lease root unavailable"))?;
+    let leases=crate::bootstrap::persistence_lease_root().ok_or_else(||invalid("Linux lease root unavailable"))?;
     let app=leases.parent().and_then(FsPath::parent).ok_or_else(||invalid("Invalid Linux lease root"))?;
     let path=app.join("files/runtime-stdio").join(id);
     let meta=std::fs::symlink_metadata(&path)?;

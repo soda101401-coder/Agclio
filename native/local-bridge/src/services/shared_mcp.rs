@@ -35,7 +35,7 @@ struct Update {
 }
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(broker:Option<crate::session_runtime::host_requests::HostRequests>) -> Router<S> {
-    let Some(path) = std::env::var_os("AGCLIO_SHARED_MCP_CATALOG").map(PathBuf::from) else {
+    let Some(path) = crate::bootstrap::shared_mcp_catalog() else {
         return Router::new();
     };
     if !path.is_absolute() || path.file_name().and_then(|s| s.to_str()) != Some("shared-mcp.json") {

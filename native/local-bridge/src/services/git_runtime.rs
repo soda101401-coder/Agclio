@@ -66,7 +66,7 @@ tokio::task_local! {
 impl GitRuntime {
     pub fn new(root: PathBuf) -> Self {
         Self {
-            core: std::env::var_os("AGCLIO_RUNTIME_CORE").map(PathBuf::from),
+            core: crate::bootstrap::runtime_core(),
             root,
             current: Arc::new(RwLock::new(None)),
             next: Arc::new(AtomicU64::new(1)),

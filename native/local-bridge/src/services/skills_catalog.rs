@@ -57,7 +57,7 @@ struct Request {
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
-    if std::env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_none() { return Router::new(); }
+    if crate::bootstrap::shared_mcp_catalog().is_none() { return Router::new(); }
     Router::new().route("/api/local/extensions/skills", post(dispatch))
         .with_state(Store { home, lock: Arc::new(Mutex::new(())) })
 }

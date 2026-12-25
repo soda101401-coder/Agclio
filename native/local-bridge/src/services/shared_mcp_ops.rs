@@ -14,7 +14,7 @@ fn select_acp(catalog:&Value,profile:&str,runtime:&str)->Vec<Value>{
 }
 pub(crate) fn assigned_acp(profile:&str,runtime:&str)->io::Result<Vec<Value>>{
  if !scope(profile,runtime){return Err(io::Error::new(io::ErrorKind::InvalidInput,"Invalid shared MCP scope"));}
- let Some(path)=std::env::var_os("AGCLIO_SHARED_MCP_CATALOG").map(PathBuf::from)else{return Ok(Vec::new())};
+ let Some(path)=crate::bootstrap::shared_mcp_catalog()else{return Ok(Vec::new())};
  if !path.is_absolute()||path.file_name().and_then(|s|s.to_str())!=Some("shared-mcp.json"){return Err(io::Error::other("Invalid shared MCP path"));}
  Ok(select_acp(&load(&path)?.0,profile,runtime))
 }

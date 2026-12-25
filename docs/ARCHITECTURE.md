@@ -52,6 +52,9 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 
 ### Rust 原生层
 
+Android 启动本机 Bridge 时，经进程监管器一次性交付 `--android-bootstrap` 私有 v1 启动文件，声明真实 App 路径、原生执行器、宿主代次、密钥文件及原有 Provider 首次导入信息。Bridge 校验版本、路径与凭证文件后才监听回环端口；宿主核对 nonce 和能力回执后才发布连接，启动临时文件随后清理。未使用 Android 启动文件的独立服务继续沿用自身启动方式。此契约不包含会话状态或授权用户操作，不改变 Android 生命周期、沙箱或外部权限。
+
+
 跨平台客户端共用 Rust 会话和 Agent 执行契约。Kotlin 承担迁移中的 Android 界面和系统接入。已迁移操作由客户端调用 Rust 宿主，使用原生回执和事件更新界面。
 
 [Cargo Workspace](../native/Cargo.toml) 由以下三个 crate 组成。

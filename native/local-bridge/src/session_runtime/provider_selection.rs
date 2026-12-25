@@ -7,7 +7,7 @@ use serde::{Deserialize,Serialize};use serde_json::json;use std::{path::PathBuf,
 struct Selection{revision:u64,enabled:Vec<ProviderId>}
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct Update{expected_revision:u64,enabled:Vec<ProviderId>,profile:Option<String>,runtime_id:Option<String>}
-#[derive(Deserialize)]struct Seed{chosen:bool,enabled:Vec<ProviderId>,selectable:Vec<ProviderId>}
+use crate::bootstrap::ProviderSeed as Seed;
 #[derive(Clone)]struct SelectionState{path:Option<PathBuf>,memory:Arc<std::sync::Mutex<Selection>>,gate:Arc<tokio::sync::Mutex<()>>,host:Option<HostRequests>,seed:Option<Arc<Seed>>}
 fn unique(mut ids:Vec<ProviderId>)->Vec<ProviderId>{ids.sort_by_key(|id|id.as_str());ids.dedup();ids}
 impl SelectionState{
@@ -20,7 +20,7 @@ impl SelectionState{
  fn save(&self,next:&Selection)->Result<(),DriverError>{if let Some(path)=self.path.as_ref(){write_json_atomic(path,next).map_err(|_|DriverError::internal("Cannot save host provider selection"))}else{*self.memory.lock().unwrap_or_else(|e|e.into_inner())=next.clone();Ok(())}}
 }
 pub(super) fn routes<S:Clone+Send+Sync+'static>(path:Option<PathBuf>,host:Option<HostRequests>)->Router<S>{
- let seed=if host.is_some(){std::env::var("AGCLIO_PROVIDER_SELECTION_SEED").ok().and_then(|raw|serde_json::from_str::<Seed>(&raw).ok()).map(Arc::new)}else{None};
+ let seed=if host.is_some(){crate::bootstrap::provider_seed().map(Arc::new)}else{None};
  let state=SelectionState{path,memory:Arc::new(std::sync::Mutex::new(Selection::default())),gate:Arc::new(tokio::sync::Mutex::new(())),host,seed};
  Router::new().route("/api/v2/providers/selection",get(read).post(update)).with_state(state)
 }

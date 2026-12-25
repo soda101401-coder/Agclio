@@ -390,7 +390,7 @@ pub(super) async fn archive_restore(
     headers: axum::http::HeaderMap,
     Json(request): Json<Value>,
 ) -> Response {
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() ||
+    if crate::bootstrap::runtime_core().is_none() ||
         headers.get("x-agclio-persistence-environment").and_then(|v| v.to_str().ok()) != Some("termux") {
         return persistence_reply(Err(io::Error::new(io::ErrorKind::InvalidInput,
             "Local Termux restore scope required")));
@@ -454,7 +454,7 @@ pub(super) fn checkpoint_maintenance(state:&SharedStoreState,binding:Option<std:
         let (environment,identity)=binding.persistence_identity().ok_or_else(||io::Error::other("missing checkpoint maintenance identity"))?;
         headers.insert("x-agclio-persistence-environment",environment.parse().map_err(io::Error::other)?);
         headers.insert("x-agclio-persistence-home-identity",identity.parse().map_err(io::Error::other)?);
-    }else if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){
+    }else if crate::bootstrap::runtime_core().is_some(){
         return Ok(());
     }
     persistence_scope::with_scope(state,&headers,|state|{

@@ -980,7 +980,7 @@ fn project_status(settings:&Value,project:&str)->Result<Value>{
     let mode=field(settings,"mode");
     let disk=match checkpoint_git::project_disk(project){Ok(p)=>Some(p),Err(e) if e.kind()==io::ErrorKind::Unsupported=>None,Err(e)=>return Err(e)};
     let exists=disk.as_ref().is_some_and(|p|p.is_dir());
-    let is_git=if exists&&std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){checkpoint_git::host_is_git(disk.as_ref().unwrap())?}else if exists{
+    let is_git=if exists&&crate::bootstrap::runtime_core().is_some(){checkpoint_git::host_is_git(disk.as_ref().unwrap())?}else if exists{
         let status=std::process::Command::new("git").args(["-C",project,"rev-parse","--is-inside-work-tree"])
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
         status.status.success() && status.stdout.starts_with(b"true")
@@ -1091,7 +1091,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
                 // Standalone Git is available now. Android settings are
                 // metadata-only: the next bound projects request sweeps
                 // the same HOME using its persisted policy.
-                if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
+                if crate::bootstrap::runtime_core().is_none(){
                     match checkpoint_git::cleanup_if_due(state,&response["settings"]){
                         Ok(Some(cleanup))=>response["cleanup"]=cleanup,
                         Ok(None)=>{},

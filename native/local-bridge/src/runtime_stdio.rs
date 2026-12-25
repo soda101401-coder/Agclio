@@ -119,7 +119,7 @@ fn scoped_execution_record(id: &str) -> io::Result<std::path::PathBuf> {
     if id.len()!=32 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(io::Error::other("invalid execution record ID"));
     }
-    let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+    let leases=crate::bootstrap::persistence_lease_root()
         .map(std::path::PathBuf::from).ok_or_else(||io::Error::other("missing environment lease root"))?;
     let app=leases.parent().and_then(std::path::Path::parent)
         .ok_or_else(||io::Error::other("invalid environment lease root"))?;
