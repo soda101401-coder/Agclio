@@ -1,0 +1,33 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Resolve ordinary external Maven artifacts only. No compile/assemble dependency
+// is attached to this task; project outputs are excluded by component identity.
+gradle.projectsEvaluated {
+    gradle.rootProject.tasks.register("resolveCloudDependencies") {
+        doLast {
+            int configurationsResolved = 0
+            int count = 0
+            gradle.rootProject.allprojects.each { project ->
+                project.configurations.findAll { configuration ->
+                    def name = configuration.name.toLowerCase(Locale.ROOT)
+                    configuration.canBeResolved && (
+                        name == "releasecompileclasspath" ||
+                        name == "compileclasspath" ||
+                        name == "kotlincompilerclasspath" ||
+                        (name.startsWith("kotlincompilerpluginclasspath") &&
+                            !name.contains("test") && !name.contains("debug")) ||
+                        name == "wirecompilerclasspath")
+                }.each { configuration ->
+                    def artifacts = configuration.incoming.artifactView {
+                        componentFilter { identifier -> identifier instanceof ModuleComponentIdentifier }
+                    }.files.files
+                    configurationsResolved++
+                    count += artifacts.size()
+                    println("Resolved ${project.path}:${configuration.name} (${artifacts.size()} external artifacts)")
+                }
+            }
+            if (configurationsResolved == 0) throw new GradleException("No release compile configurations resolved")
+            println("Public dependency resolution complete: ${configurationsResolved} configurations, ${count} artifact references")
+        }
+    }
+}

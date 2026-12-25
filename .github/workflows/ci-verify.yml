@@ -16,6 +16,12 @@ on:
           - rust-only
           - rust-edition-audit
           - ui-only
+          - dependency-cache
+      cache_path_ids:
+        description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -26,6 +32,7 @@ concurrency:
 
 jobs:
   host-boundary:
+    if: ${{ inputs.profile != 'dependency-cache' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -56,13 +63,48 @@ jobs:
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
+        if: ${{ inputs.profile != 'dependency-cache' }}
         with:
           cache-read-only: false
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # Same job identity restores the release dependency cache, without loading
+      # encrypted configuration-cache state or writing back a new CI cache.
+      - uses: gradle/actions/setup-gradle@v4
+        if: ${{ inputs.profile == 'dependency-cache' }}
+        with:
+          cache-read-only: true
+
       - name: Prepare Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Resolve public release compilation dependencies (no compilation)
+        if: ${{ inputs.profile == 'dependency-cache' }}
+        run: |
+          set -euo pipefail
+          args=(--no-daemon --no-configuration-cache --max-workers=2 --console=plain -I scripts/resolve-cloud-dependencies.init.gradle resolveCloudDependencies)
+          if ! ./gradlew --offline "${args[@]}"; then
+            ./gradlew "${args[@]}"
+          fi
+
+      - name: Export bounded portable dependency-cache delta
+        if: ${{ inputs.profile == 'dependency-cache' }}
+        env:
+          KNOWN_ARTIFACT_PATH_IDS: ${{ inputs.cache_path_ids }}
+        run: |
+          python3 scripts/export-gradle-dependency-cache.py \
+            --gradle-home "$HOME/.gradle" --output "$RUNNER_TEMP/agclio-gradle-dependencies"
+
+      - name: Upload dependency-cache delta (one-day retention)
+        if: ${{ inputs.profile == 'dependency-cache' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: agclio-gradle-dependencies
+          path: ${{ runner.temp }}/agclio-gradle-dependencies/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
       - name: Compile all Release sources
         id: compile
