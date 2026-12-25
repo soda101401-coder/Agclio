@@ -183,6 +183,7 @@ internal fun DsFluidPopupWindowBody(
     onDismissRequest: () -> Unit,
     onClosed: (() -> Unit)? = null,
     onSourceTap: ((IntOffset) -> Boolean)? = null,
+    sameWindow: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -209,7 +210,7 @@ internal fun DsFluidPopupWindowBody(
     var opening by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var settledOpen by remember { mutableStateOf(false) }
-    val frostedBackdrop = dsFrostedCardBackdrop()
+    val frostedBackdrop = LocalFluidOverlayBackdrop.current ?: dsFrostedCardBackdrop()
     val frostedLayer = if (frostedBackdrop != null) rememberGraphicsLayer() else null
     val frostedBase = dsGroupedCardColor()
     val maskPaint = remember { Paint() }
@@ -281,12 +282,16 @@ internal fun DsFluidPopupWindowBody(
             settledOpen = false
             moving = true
             trigger.represented = true
+            if (sameWindow && !closedBeforeVisibleOpen) {
+                // Same-window overlay commits in the exact same VSync as the host trigger,
+                // so takeover is atomic with zero 1-frame cross-window handoff latency.
+                trigger.takenOver = true
+            }
         }
         val duration = (if (expanded) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
         if (!closedBeforeVisibleOpen) {
-            // Hide the host-window trigger only after the popup window has committed its first frame,
-            // then anchor the animation clock on that handoff vsync so frame 1 never jumps ahead.
-            val start = if (!trigger.takenOver) {
+            val start = if (!sameWindow && !trigger.takenOver) {
+                // Cross-window fallback (e.g. Dialog): wait one frame before hiding host trigger.
                 withFrameNanos { it }
                 trigger.takenOver = true
                 withFrameNanos { it }
@@ -299,14 +304,13 @@ internal fun DsFluidPopupWindowBody(
         } else {
             seconds = duration
         }
-        if (!expanded || !overlaps) {
-            // Re-expose the host-window trigger for one vsync. On close, the popup shell & shadow
-            // have already dissolved to 0 so nothing white covers the real button; on open (!overlaps),
-            // !trigger.takenOver tucks the shader drop inside the settled card so nothing covers the real host button.
-            trigger.takenOver = false
-            withFrameNanos { it }
-        } else {
-            trigger.takenOver = true
+        if (!sameWindow) {
+            if (!expanded || !overlaps) {
+                trigger.takenOver = false
+                withFrameNanos { it }
+            } else {
+                trigger.takenOver = true
+            }
         }
         Snapshot.withMutableSnapshot {
             moving = false
@@ -315,6 +319,8 @@ internal fun DsFluidPopupWindowBody(
                 lastDrawn[0] = null
                 trigger.represented = false
                 trigger.takenOver = false
+            } else {
+                trigger.takenOver = overlaps
             }
         }
         trigger.remapTouches = false
@@ -322,150 +328,26 @@ internal fun DsFluidPopupWindowBody(
         if (!expanded) closeAction?.invoke()
     }
 
+    val activeVisible = ready && (moving || (expanded && trigger.represented))
     Box(
         Modifier.onGloballyPositioned {
             popupScreen = it.localToScreen(Offset.Zero).takeIf { p -> p.x.isFinite() && p.y.isFinite() }
             popupHeight = it.size.height
-        }.drawWithContent {
-            if (!ready || (!moving && (!expanded || !trigger.represented))) return@drawWithContent
-            if (!moving) {
-                lastDrawn[0] = PopupFluidSample(
-                    popupFluidOpen(placement.control, placement.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f),
-                    placement.origin,
-                )
-                drawContent()
-                return@drawWithContent
-            }
-            val p = placement
-            val from = initial?.at(p.origin) ?: return@drawWithContent
-            val overlaps = popupFluidOverlapsAnchor(p.control, p.body)
-            val duration = (if (opening) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
-            val pose = if (opening) popupFluidOpen(p.control, p.body, radiusPx, densityValue, seconds, from.takeIf { interrupted })
-                else popupFluidReturn(p.control, from, densityValue, seconds)
-            val paintDetachedTrigger = !overlaps && !trigger.takenOver
-            val renderDrop = if (overlaps || paintDetachedTrigger) pose.drop
-                else popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
-            val dropAlpha = if (overlaps) pose.sourceAlpha else 1f
-            lastDrawn[0] = PopupFluidSample(pose, p.origin)
-            trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
-                PopupFluidHitMap(pose.platter, p.body, it)
-            }
-            val currentSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-            if (currentSize.width > 0 && currentSize.height > 0 && capturedBodySize[0] != currentSize) {
-                bodyLayer.record { this@drawWithContent.drawContent() }
-                capturedBodySize[0] = currentSize
-            }
-            shader.setFloatUniform("plate", pose.platter.left, pose.platter.top, pose.platter.right, pose.platter.bottom)
-            shader.setFloatUniform("drop", renderDrop.left, renderDrop.top, renderDrop.right, renderDrop.bottom)
-            shader.setFloatUniform("rim", pose.platterRadius, pose.blend, densityValue)
-            shader.setFloatUniform("tint", base.red, base.green, base.blue, if (frostedLayer == null) base.alpha else 0f)
-            shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
-            shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
-            shader.setFloatUniform(
-                "frostedSpecRim",
-                rimSpec.specularPrimaryAlpha,
-                rimSpec.specularShoulderAlpha,
-                rimSpec.specularMidAlpha,
-                rimSpec.specularSecondaryAlpha,
-            )
-            shader.setFloatUniform(
-                "frostedChromRim",
-                rimSpec.chromaticPrimaryAlpha,
-                rimSpec.chromaticMidAlpha,
-                rimSpec.chromaticSecondaryAlpha,
-                if (frostedLayer != null) 1f else 0f,
-            )
-            shader.setFloatUniform(
-                "frostedRimWidth",
-                rimSpec.chromaticRimWidth.toPx(),
-                rimSpec.specularRimWidth.toPx(),
-            )
-            val fluidAlpha = popupFluidShellAlpha(
-                opening = opening,
-                interrupted = interrupted,
-                seconds = seconds,
-                duration = duration,
-            )
-            val shadowStrength = popupFluidShadowScale(
-                opening = opening,
-                seconds = seconds,
-                duration = duration,
-                platterWidth = pose.platter.width,
-                bodyWidth = p.body.width,
-            )
-            val shadowAlpha = shadowStrength * base.alpha
-            shader.setFloatUniform(
-                "shadow",
-                (shadowSpec.ambientBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
-                shadowSpec.ambientOffsetY.toPx() * shadowElevationStrength * shadowStrength,
-                shadowSpec.ambientAlpha * shadowAlpha,
-            )
-            shader.setFloatUniform(
-                "contactShadow",
-                (shadowSpec.contactBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
-                shadowSpec.contactOffsetY.toPx() * shadowElevationStrength * shadowStrength,
-                shadowSpec.contactAlpha * shadowAlpha,
-            )
-            shader.setFloatUniform("masterAlpha", fluidAlpha)
-            val feather = 42f * densityValue
-            val left = (min(pose.platter.left, renderDrop.left) - feather).coerceAtLeast(0f)
-            val topY = (min(pose.platter.top, renderDrop.top) - feather).coerceAtLeast(0f)
-            val right = (max(pose.platter.right, renderDrop.right) + feather).coerceAtMost(size.width)
-            val bottomY = (max(pose.platter.bottom, renderDrop.bottom) + feather).coerceAtMost(size.height)
-            if (fluidAlpha > .002f && right > left && bottomY > topY) {
-                val bounds = Rect(left, topY, right, bottomY)
-                if (frostedLayer != null) {
-                    // Apply the exact 45-degree ColorDodge chromatic rim directly onto the frosted backdrop
-                    // before masking the moving silhouette so landing onto dsFrostedOpticalRim has zero highlight pop.
-                    clipRect(left, topY, right, bottomY) {
-                        val canvas = drawContext.canvas
-                        canvas.saveLayer(bounds, maskPaint)
-                        drawLayer(frostedLayer)
-                        shader.setFloatUniform("renderMode", 2f)
-                        drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.ColorDodge)
-                        shader.setFloatUniform("renderMode", 1f)
-                        drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.DstIn)
-                        canvas.restore()
-                    }
-                }
-                shader.setFloatUniform("renderMode", 0f)
-                drawRect(brush, bounds.topLeft, bounds.size)
-            }
-            if (pose.bodyAlpha > .002f) {
-                maskPath.reset()
-                maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
-                clipPath(maskPath) {
-                    val scaleX = (pose.platter.width / p.body.width).coerceAtLeast(.01f)
-                    val scaleY = (pose.platter.height / p.body.height).coerceAtLeast(.01f)
-                    val old = p.body.topLeft
-                    val target = pose.platter.topLeft
-                    bodyLayer.alpha = pose.bodyAlpha
-                    val nextEffect = dsCachedBlurEffect(
-                        cache = blurs,
-                        rawBlurPx = pose.bodyBlurDp * densityValue,
-                        tileMode = Shader.TileMode.DECAL,
-                    )
-                    if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
-                    withTransform({
-                        translate(target.x - old.x * scaleX, target.y - old.y * scaleY)
-                        scale(scaleX, scaleY, Offset.Zero)
-                    }) { drawLayer(bodyLayer) }
-                }
-            }
-            if (dropAlpha > .002f && trigger.takenOver) {
-                drawFluidSource(trigger, renderDrop, dropAlpha, sourceMask, sourcePaint)
-            }
         },
     ) {
-        if (frostedLayer != null) {
+        // Layer 0 (recorder): always records the live frosted backdrop BEFORE Layer 1 composites it,
+        // so opening frame 1, mid-flight frames, settled open, and closing never lag or go stale.
+        if (frostedLayer != null && activeVisible) {
             Box(
                 Modifier.matchParentSize()
                     .drawWithContent {
-                        if (moving) frostedLayer.record { this@drawWithContent.drawContent() }
+                        frostedLayer.record { this@drawWithContent.drawContent() }
                     }
                     .dsFrostedSurface(frostedBackdrop, RectangleShape, frostedBase, isDark, rim = false),
             )
         }
+        // Layer 1 (single unified renderer): draws backdrop, shadow, optical rim, card content, and
+        // anchor droplet atomically in one draw pass across opening, settled open, and closing.
         val bodyHit = if (!moving) Modifier else Modifier.pointerInput(Unit) {
             // The laid-out rows are not hit at their final coordinates while the visible menu moves.
             // Carried long presses and source-band taps are handled separately.
@@ -473,11 +355,162 @@ internal fun DsFluidPopupWindowBody(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
-        Box(Modifier.padding(top = top, bottom = bottom).then(bodyHit)) {
-            CompositionLocalProvider(
-                LocalFluidPopupBody provides moving,
-                content = content,
-            )
+        Box(
+            Modifier.drawWithContent {
+                if (!activeVisible) return@drawWithContent
+                val p = placement ?: return@drawWithContent
+                val isMovingNow = moving
+                val pose: PopupFluidPose
+                val renderDrop: Rect
+                val dropAlpha: Float
+                val fluidAlpha: Float
+                val shadowStrength: Float
+                if (!isMovingNow) {
+                    pose = popupFluidSettled(p.body, radiusPx)
+                    renderDrop = pose.drop
+                    dropAlpha = 0f
+                    fluidAlpha = 1f
+                    shadowStrength = 1f
+                    lastDrawn[0] = PopupFluidSample(
+                        popupFluidOpen(p.control, p.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f),
+                        p.origin,
+                    )
+                } else {
+                    val from = initial?.at(p.origin) ?: return@drawWithContent
+                    val overlaps = popupFluidOverlapsAnchor(p.control, p.body)
+                    val duration = (if (opening) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
+                    pose = if (opening) popupFluidOpen(p.control, p.body, radiusPx, densityValue, seconds, from.takeIf { interrupted })
+                        else popupFluidReturn(p.control, from, densityValue, seconds)
+                    val paintDetachedTrigger = !overlaps && !trigger.takenOver
+                    renderDrop = if (overlaps || paintDetachedTrigger) pose.drop
+                        else popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
+                    dropAlpha = if (overlaps) pose.sourceAlpha else 1f
+                    fluidAlpha = popupFluidShellAlpha(
+                        opening = opening,
+                        interrupted = interrupted,
+                        seconds = seconds,
+                        duration = duration,
+                    )
+                    shadowStrength = popupFluidShadowScale(
+                        opening = opening,
+                        seconds = seconds,
+                        duration = duration,
+                        platterWidth = pose.platter.width,
+                        bodyWidth = p.body.width,
+                    )
+                    lastDrawn[0] = PopupFluidSample(pose, p.origin)
+                    trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
+                        PopupFluidHitMap(pose.platter, p.body, it)
+                    }
+                    val currentSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    if (currentSize.width > 0 && currentSize.height > 0 && capturedBodySize[0] != currentSize) {
+                        bodyLayer.record { this@drawWithContent.drawContent() }
+                        capturedBodySize[0] = currentSize
+                    }
+                }
+                shader.setFloatUniform("plate", pose.platter.left, pose.platter.top, pose.platter.right, pose.platter.bottom)
+                shader.setFloatUniform("drop", renderDrop.left, renderDrop.top, renderDrop.right, renderDrop.bottom)
+                shader.setFloatUniform("rim", pose.platterRadius, pose.blend, densityValue)
+                shader.setFloatUniform("tint", base.red, base.green, base.blue, if (frostedLayer == null) base.alpha else 0f)
+                shader.setFloatUniform("outerRim", hairline.side, hairline.corner, hairline.flat, if (isDark) 1f else 0f)
+                shader.setFloatUniform("innerRim", DS_PRISM_HAIRLINE_WIDTH.toPx(), .55.dp.toPx(), bevelAlpha)
+                shader.setFloatUniform(
+                    "frostedSpecRim",
+                    rimSpec.specularPrimaryAlpha,
+                    rimSpec.specularShoulderAlpha,
+                    rimSpec.specularMidAlpha,
+                    rimSpec.specularSecondaryAlpha,
+                )
+                shader.setFloatUniform(
+                    "frostedChromRim",
+                    rimSpec.chromaticPrimaryAlpha,
+                    rimSpec.chromaticMidAlpha,
+                    rimSpec.chromaticSecondaryAlpha,
+                    if (frostedLayer != null) 1f else 0f,
+                )
+                shader.setFloatUniform(
+                    "frostedRimWidth",
+                    rimSpec.chromaticRimWidth.toPx(),
+                    rimSpec.specularRimWidth.toPx(),
+                )
+                val shadowAlpha = shadowStrength * base.alpha
+                shader.setFloatUniform(
+                    "shadow",
+                    (shadowSpec.ambientBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
+                    shadowSpec.ambientOffsetY.toPx() * shadowElevationStrength * shadowStrength,
+                    shadowSpec.ambientAlpha * shadowAlpha,
+                )
+                shader.setFloatUniform(
+                    "contactShadow",
+                    (shadowSpec.contactBlur.toPx() * shadowElevationStrength).coerceAtLeast(1f),
+                    shadowSpec.contactOffsetY.toPx() * shadowElevationStrength * shadowStrength,
+                    shadowSpec.contactAlpha * shadowAlpha,
+                )
+                shader.setFloatUniform("masterAlpha", fluidAlpha)
+                val feather = 42f * densityValue
+                val minLeft = if (renderDrop.isEmpty) pose.platter.left else min(pose.platter.left, renderDrop.left)
+                val minTop = if (renderDrop.isEmpty) pose.platter.top else min(pose.platter.top, renderDrop.top)
+                val maxRight = if (renderDrop.isEmpty) pose.platter.right else max(pose.platter.right, renderDrop.right)
+                val maxBottom = if (renderDrop.isEmpty) pose.platter.bottom else max(pose.platter.bottom, renderDrop.bottom)
+                val left = (minLeft - feather).coerceAtLeast(0f)
+                val topY = (minTop - feather).coerceAtLeast(0f)
+                val right = (maxRight + feather).coerceAtMost(size.width)
+                val bottomY = (maxBottom + feather).coerceAtMost(size.height)
+                if (fluidAlpha > .002f && right > left && bottomY > topY) {
+                    val bounds = Rect(left, topY, right, bottomY)
+                    if (frostedLayer != null) {
+                        clipRect(left, topY, right, bottomY) {
+                            val canvas = drawContext.canvas
+                            canvas.saveLayer(bounds, maskPaint)
+                            drawLayer(frostedLayer)
+                            shader.setFloatUniform("renderMode", 2f)
+                            drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.ColorDodge)
+                            shader.setFloatUniform("renderMode", 1f)
+                            drawRect(brush, bounds.topLeft, bounds.size, blendMode = BlendMode.DstIn)
+                            canvas.restore()
+                        }
+                    }
+                    shader.setFloatUniform("renderMode", 0f)
+                    drawRect(brush, bounds.topLeft, bounds.size)
+                }
+                if (!isMovingNow) {
+                    maskPath.reset()
+                    maskPath.addRoundRect(RoundRect(p.body, CornerRadius(radiusPx)))
+                    clipPath(maskPath) {
+                        drawContent()
+                    }
+                } else if (pose.bodyAlpha > .002f) {
+                    maskPath.reset()
+                    maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
+                    clipPath(maskPath) {
+                        val scaleX = (pose.platter.width / p.body.width).coerceAtLeast(.01f)
+                        val scaleY = (pose.platter.height / p.body.height).coerceAtLeast(.01f)
+                        val old = p.body.topLeft
+                        val target = pose.platter.topLeft
+                        bodyLayer.alpha = pose.bodyAlpha
+                        val nextEffect = dsCachedBlurEffect(
+                            cache = blurs,
+                            rawBlurPx = pose.bodyBlurDp * densityValue,
+                            tileMode = Shader.TileMode.DECAL,
+                        )
+                        if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
+                        withTransform({
+                            translate(target.x - old.x * scaleX, target.y - old.y * scaleY)
+                            scale(scaleX, scaleY, Offset.Zero)
+                        }) { drawLayer(bodyLayer) }
+                    }
+                }
+                if (isMovingNow && dropAlpha > .002f && trigger.takenOver) {
+                    drawFluidSource(trigger, renderDrop, dropAlpha, sourceMask, sourcePaint)
+                }
+            },
+        ) {
+            Box(Modifier.padding(top = top, bottom = bottom).then(bodyHit)) {
+                CompositionLocalProvider(
+                    LocalFluidPopupBody provides true,
+                    content = content,
+                )
+            }
         }
         // Only the small extra geometry bands belong to this Popup, not the whole activity.
         // Dismiss immediately on pointer-down (matching iOS / Popup outside touch) for crisp interruption.
@@ -532,6 +565,16 @@ private fun DrawScope.drawFluidSource(
         }
     }
 }
+
+internal fun popupFluidSettled(body: Rect, radiusPx: Float): PopupFluidPose = PopupFluidPose(
+    platter = body,
+    platterRadius = radiusPx.coerceAtMost(min(body.width, body.height) * 0.5f),
+    drop = Rect(body.center.x, body.center.y, body.center.x, body.center.y),
+    blend = 0f,
+    bodyAlpha = 1f,
+    bodyBlurDp = 0f,
+    sourceAlpha = 0f,
+)
 
 internal fun popupFluidResolveStartPose(
     lastDrawn: PopupFluidSample?,
@@ -623,8 +666,9 @@ float roundedDistance(float2 p, float4 b, float r) {
 }
 float fluidDistance(float2 p) {
     float a = roundedDistance(p, plate, rim.x);
+    if (rim.y <= .001 || drop.z <= drop.x || drop.w <= drop.y) return a;
     float b = roundedDistance(p, drop, min(drop.z - drop.x, drop.w - drop.y) * .5);
-    float k = max(rim.y, .001);
+    float k = rim.y;
     float h = clamp(.5 + .5 * (b-a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0-h);
 }

@@ -323,32 +323,48 @@ fun DsButtonAnchoredPopup(
             }
         }
     }
-    Popup(
-        popupPositionProvider = provider,
-        onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = focusable, clippingEnabled = fluid == null)
-    ) {
-        DsClearMaterialBackdrop {
-            val body: @Composable () -> Unit = {
-              Box(Modifier.heightIn(max = available)) {
-                CompositionLocalProvider(
-                    LocalPopoverShadowInset provides inset,
-                    LocalButtonPopupOrigin provides origin,
-                    LocalButtonMorphTarget provides morphTarget,
-                    LocalButtonContainerBounds provides containerBounds,
-                    LocalOptionalButtonPopupOrigin provides origin,
-                    LocalButtonRevealReady provides (placed?.value ?: true)
-                ) {
-                    content()
-                }
-              }
+    val body: @Composable () -> Unit = {
+        Box(Modifier.heightIn(max = available)) {
+            CompositionLocalProvider(
+                LocalPopoverShadowInset provides inset,
+                LocalButtonPopupOrigin provides origin,
+                LocalButtonMorphTarget provides morphTarget,
+                LocalButtonContainerBounds provides containerBounds,
+                LocalOptionalButtonPopupOrigin provides origin,
+                LocalButtonRevealReady provides (placed?.value ?: true)
+            ) {
+                content()
             }
-            if (fluid != null) {
-                DsFluidPopupWindowBody(
-                    fluid, fluidExpanded, fluidPlacement.value, space, fluidRadius, onDismissRequest,
-                    onClosed = onFluidClosed, onSourceTap = onFluidTriggerTap, content = body,
-                )
-            } else body()
+        }
+    }
+    if (fluid != null) {
+        DsFluidPopupHost(
+            positionProvider = provider,
+            anchorBounds = anchor,
+            focusable = focusable,
+            onDismissRequest = onDismissRequest,
+            onOutsideTap = onFluidTriggerTap,
+        ) { sameWindow ->
+            DsFluidPopupWindowBody(
+                trigger = fluid,
+                expanded = fluidExpanded,
+                placement = fluidPlacement.value,
+                space = space,
+                radius = fluidRadius,
+                onDismissRequest = onDismissRequest,
+                onClosed = onFluidClosed,
+                onSourceTap = onFluidTriggerTap,
+                sameWindow = sameWindow,
+                content = body,
+            )
+        }
+    } else {
+        Popup(
+            popupPositionProvider = provider,
+            onDismissRequest = onDismissRequest,
+            properties = PopupProperties(focusable = focusable, clippingEnabled = true)
+        ) {
+            DsClearMaterialBackdrop { body() }
         }
     }
 }
@@ -742,47 +758,49 @@ fun DsAnchoredPopup(
     }
     val mounted = if (fluid == null) motionState.mounted else expanded || fluid.retainsPopup
     if (mounted) {
-        Popup(popupPositionProvider = provider,
-            onDismissRequest = { if (expanded) onDismissRequest() },
-            properties = PopupProperties(focusable = focusable, clippingEnabled = fluid == null)) {
-            DsClearMaterialBackdrop {
-            val menu: @Composable () -> Unit = {
-                CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
-                    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-                    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                    val insetHeight = with(density) {
-                        (statusBarsInsets.getTop(density) + bottomSafeInsets.getBottom(density)).toDp()
-                    }
-                    val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
-                    val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
-                    val slideController = remember { DsPopupSlideController() }
-                    val scrollState = if (scrollContent) rememberScrollState() else null
-                    LaunchedEffect(expanded) { if (!expanded) slideController.clearAll() }
-                    Box(Modifier.dsPopupSlideTracking(slideController, expanded, carryState, scrollState)) {
-                        DsFloatingPopover(
-                            modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
-                            else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
-                                .dsPopupOvershootStretch(slideController, expanded, RoundedCornerShape(AgclioDesign.radii.popover)),
-                            contentPadding = PaddingValues(0.dp),
-                            backdrop = true,
-                            elasticPress = false
-                        ) {
-                            CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded, LocalPopupSlideController provides slideController) {
-                                Column(
-                                    Modifier
-                                        .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier)
-                                        .heightIn(max = maxHeight)
-                                        .then(if (scrollState != null) Modifier.verticalScroll(scrollState) else Modifier)
-                                        .dsPopupSlidePillBackground(slideController)
-                                        .padding(vertical = AgclioDesign.spacing.xs),
-                                    content = content
-                                )
-                            }
+        val menu: @Composable () -> Unit = {
+            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
+                val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+                val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+                val insetHeight = with(density) {
+                    (statusBarsInsets.getTop(density) + bottomSafeInsets.getBottom(density)).toDp()
+                }
+                val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
+                val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
+                val slideController = remember { DsPopupSlideController() }
+                val scrollState = if (scrollContent) rememberScrollState() else null
+                LaunchedEffect(expanded) { if (!expanded) slideController.clearAll() }
+                Box(Modifier.dsPopupSlideTracking(slideController, expanded, carryState, scrollState)) {
+                    DsFloatingPopover(
+                        modifier = (if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+                        else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth))
+                            .dsPopupOvershootStretch(slideController, expanded, RoundedCornerShape(AgclioDesign.radii.popover)),
+                        contentPadding = PaddingValues(0.dp),
+                        backdrop = true,
+                        elasticPress = false
+                    ) {
+                        CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded, LocalPopupSlideController provides slideController) {
+                            Column(
+                                Modifier
+                                    .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier)
+                                    .heightIn(max = maxHeight)
+                                    .then(if (scrollState != null) Modifier.verticalScroll(scrollState) else Modifier)
+                                    .dsPopupSlidePillBackground(slideController)
+                                    .padding(vertical = AgclioDesign.spacing.xs),
+                                content = content
+                            )
                         }
                     }
                 }
             }
-            if (fluid != null) {
+        }
+        if (fluid != null) {
+            DsFluidPopupHost(
+                positionProvider = provider,
+                anchorBounds = fluid.bounds ?: IntRect.Zero,
+                focusable = focusable,
+                onDismissRequest = { if (expanded) onDismissRequest() },
+            ) { sameWindow ->
                 DsFluidPopupWindowBody(
                     trigger = fluid,
                     expanded = expanded,
@@ -791,10 +809,16 @@ fun DsAnchoredPopup(
                     radius = AgclioDesign.radii.popover,
                     onDismissRequest = { if (expanded) onDismissRequest() },
                     onClosed = onClosed,
+                    sameWindow = sameWindow,
                 ) { Box(Modifier.padding(padding)) { menu() } }
-            } else {
-                DsPopupMotionBox(motionState, expanded, shadowInset = padding, openRadius = AgclioDesign.radii.popover, content = menu)
             }
+        } else {
+            Popup(popupPositionProvider = provider,
+                onDismissRequest = { if (expanded) onDismissRequest() },
+                properties = PopupProperties(focusable = focusable, clippingEnabled = true)) {
+                DsClearMaterialBackdrop {
+                    DsPopupMotionBox(motionState, expanded, shadowInset = padding, openRadius = AgclioDesign.radii.popover, content = menu)
+                }
             }
         }
     }

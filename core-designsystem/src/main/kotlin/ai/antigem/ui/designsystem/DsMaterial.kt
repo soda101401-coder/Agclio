@@ -185,6 +185,17 @@ internal fun dsFrostedCardBackdrop(): Backdrop? {
 }
 
 /**
+ * Backdrop for same-window root overlays hosted outside any [dsMaterialSource] subtree.
+ * Prefers the screen-space window backdrop so popups launched from inside a cleared
+ * [DsClearMaterialBackdrop] subtree still sample the live page backdrop without feedback.
+ */
+@Composable
+internal fun dsOverlayCardBackdrop(): Backdrop? {
+    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID) return null
+    return LocalDsWindowBackdrop.current?.backdrop ?: LocalLiquidBackdrop.current
+}
+
+/**
  * Unified material role tiers. Callers declare *what surface they are* instead of
  * branching on [GlassMaterialStyle], for surface tint calculation:
  * - [FLOATING]: top-bar capsules, dock pills, floating buttons, floating search bar.
