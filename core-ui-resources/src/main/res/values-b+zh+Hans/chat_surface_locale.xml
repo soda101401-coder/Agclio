@@ -98,4 +98,8 @@
     </plurals>
     <string name="chat_send_pending_storage">无法保存原始输入，消息未发送。</string>
     <string name="chat_send_pending_unknown">发送结果尚未确认，原始输入已保留，请核对对话后再决定是否重发。</string>
+    <string name="codex_cloud_saved_header">Codex 云端环境</string>
+    <string name="codex_cloud_saved_note">仅保存环境信息，暂不支持在此发送云端消息。</string>
+    <string name="codex_cloud_saved_id">环境 ID：%1$s</string>
+    <string name="chat_send_codex_cloud_unavailable">暂不支持从此处发送 Codex 云端消息。请为草稿选择本地工作区，或新建本地会话。</string>
 </resources>

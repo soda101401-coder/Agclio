@@ -215,12 +215,6 @@ class CodexSessionFacade(
     internal val earlyLoginCompletions = mutableMapOf<Pair<RustCodexRuntime.Binding?, String>, JsonObject>()
     internal val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
     internal var modelCatalogOwner: Pair<String, String?>? = null
-    internal val cloudWorkspace = CodexCloudWorkspace
-
-    // Cloud-only state holders used by CodexCloudWorkspace
-    internal val _cloudConversations = MutableStateFlow<List<Conversation>>(emptyList())
-    internal val _cloudStreaming = MutableStateFlow(false)
-    internal val _cloudRunState = MutableStateFlow(AgentRunSnapshot.IDLE)
 
     internal fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
         isFocusedNativeChatImpl(conversation)
@@ -253,12 +247,6 @@ class CodexSessionFacade(
     fun setWorkspaceOfNewChat(path: String) {
         val id = wantedId ?: return
         rustBackend.selectDraftWorkspace(id, path)
-    }
-
-    fun setNewChatCloudEnv(envId: String) {
-        val current = store.currentConversation.value ?: return
-        if (current.agent != AgentKind.CODEX) return
-        store.currentConversation.value = current.copy(cloudProjectId = envId.ifBlank { null })
     }
 
     fun canChangeWorkingDirectory(): Boolean = !AuthPreferences.isRemoteEndpoint()

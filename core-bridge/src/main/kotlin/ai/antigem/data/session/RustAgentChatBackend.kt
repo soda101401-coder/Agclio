@@ -509,7 +509,10 @@ class RustAgentChatBackend(
 
     fun selectDraftWorkspace(id: String, workspace: String): Boolean {
         if (!isDraft(id) || currentConversation.value?.id != id) return false
-        store.currentConversation.updateFocusedConversation(id) { it.withDraftWorkspace(workspace) }
+        store.currentConversation.updateFocusedConversation(id) {
+            val local = it.withDraftWorkspace(workspace)
+            if (provider == ProviderId.CODEX && it.isCloud) local.copy(cloudProjectId = null) else local
+        }
         return true
     }
 
@@ -605,6 +608,16 @@ class RustAgentChatBackend(
         val profile = route.profile
         val originalFocus = focus
         val focused = currentConversation.value?.takeIf { it.toProviderId() == provider }
+        if (provider == ProviderId.CODEX) {
+            val target = if (conversationId.isNullOrBlank() || focused?.id == conversationId) focused
+                else _conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
+                    ?.firstOrNull { it.id == conversationId }
+            // The server has a cloud workspace catalog, not a cloud turn route.
+            if (target?.isCloud == true) {
+                onNotSent("Codex Cloud sending is unavailable. No local request was started.")
+                return false
+            }
+        }
         val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
         if (conversationId.isNullOrBlank() && currentKey == null &&
             focused?.id?.let(::isDraft) != true) return false
@@ -630,7 +643,8 @@ class RustAgentChatBackend(
         val sending = scope.launch {
             fun sameFocus() = focus === originalFocus && currentConversation.value.let { current ->
                 current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
-                    current?.workingDirectory == focused?.workingDirectory
+                    current?.workingDirectory == focused?.workingDirectory &&
+                    current?.cloudProjectId == focused?.cloudProjectId
             }
             if (!isCurrentRoute(route)) {
                 onNotSent("The active storage profile changed")

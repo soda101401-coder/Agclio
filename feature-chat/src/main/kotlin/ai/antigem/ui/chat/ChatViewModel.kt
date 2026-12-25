@@ -1108,7 +1108,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.exportNativeSession(id, sanitize)
     internal fun codexNativeRuntimeId(conversationId: String) = codexBackend.nativeRuntimeId(conversationId)
     internal suspend fun readCodexSessionMcpStatus(threadId: String) = codexBackend.readSessionMcpStatus(threadId)
-    internal fun setNewCodexChatCloudEnv(envId: String) = codexBackend.setNewChatCloudEnv(envId)
     internal suspend fun captureCodexTurn(chat: Conversation, modelId: String) =
         codexBackend.captureCodexTurn(chat, modelId)
     internal suspend fun readCodexBackgroundTurn(

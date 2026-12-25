@@ -51,8 +51,6 @@ object ChatCompletionMonitor {
     private var started = false
     private var prefs: android.content.SharedPreferences? = null
     private lateinit var app: Application
-    @Volatile
-
     private val _vibrate = MutableStateFlow(true)
     /** A light buzz once when a chat finishes. */
     val vibrate: StateFlow<Boolean> = _vibrate.asStateFlow()

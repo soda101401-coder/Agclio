@@ -271,6 +271,10 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
+    if (origin.agent == AgentKind.CODEX && origin.cloud && !origin.paseo && origin.acpProvider == null) {
+        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_codex_cloud_unavailable))
+        return SendMessageResult.REJECTED
+    }
     // A pending native security change must never send with the previous permission.
     val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
     if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexCloudEnv
 import ai.antigem.data.agent.codex.CodexCloudWorkspace
 import ai.antigem.theme.AgclioDesign
@@ -28,45 +29,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-/**
- * Cloud workspace section inside the project picker for Codex (`codex exec --cloud [--env <id>]`).
- * Mirrors AGY's `cloudProjectsSection` with zero extra native compilation overhead.
- */
-internal fun LazyListScope.codexCloudSection(
-    envs: List<CodexCloudEnv>,
-    cloudSelected: Boolean,
-    selectedEnvId: String?,
-    onSelect: (String) -> Unit,
-    onAdded: (String) -> Unit,
-) {
-    val allEntries = listOf(CodexCloudEnv(CodexCloudWorkspace.DEFAULT_ENV_ID, "Codex 默认云端")) + envs
+/** Preserve the saved environment catalog without presenting it as a send destination. */
+internal fun LazyListScope.codexCloudSection(envs: List<CodexCloudEnv>) {
     item(key = "codex_cloud_header") {
         DsSectionHeader(
-            title = "Codex 云端",
+            title = stringResource(R.string.codex_cloud_saved_header),
+            subtitle = stringResource(R.string.codex_cloud_saved_note),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
-    itemsIndexed(allEntries, key = { _, env -> "codex_cloud_${env.id.ifBlank { "default" }}" }) { index, env ->
-        val isDefault = env.id.isBlank()
-        val isSelected = cloudSelected && (selectedEnvId.orEmpty() == env.id)
+    itemsIndexed(envs, key = { _, env -> "codex_cloud_${env.id}" }) { index, env ->
         WorkspacePickerRow(
             title = env.label,
-            description = if (isDefault) "通过本机 codex --cloud 自动使用默认云端环境" else "ENV_ID: ${env.id}",
+            description = stringResource(R.string.codex_cloud_saved_id, env.id),
             icon = DsRoundedIcons.Cloud,
-            selected = isSelected,
+            selected = false,
+            enabled = false,
             index = index,
-            count = allEntries.size,
-        ) {
-            onSelect(env.id)
-        }
+            count = envs.size,
+        ) {}
     }
     item(key = "codex_cloud_add_env") {
-        CodexCloudAddEnvRow(onAdded = onAdded)
+        CodexCloudAddEnvRow()
     }
 }
 
 @Composable
-private fun CodexCloudAddEnvRow(onAdded: (String) -> Unit) {
+private fun CodexCloudAddEnvRow() {
     val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
     var envId by remember { mutableStateOf("") }
@@ -124,7 +113,6 @@ private fun CodexCloudAddEnvRow(onAdded: (String) -> Unit) {
                         envId = ""
                         label = ""
                         error = null
-                        onAdded(clean)
                     }
                 }
             )

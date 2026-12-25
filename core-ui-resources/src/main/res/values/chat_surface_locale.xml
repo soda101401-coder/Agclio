@@ -100,4 +100,8 @@
     </plurals>
     <string name="chat_send_pending_storage">Could not save your input. It has not been sent.</string>
     <string name="chat_send_pending_unknown">Send result is unconfirmed. Your original input is kept; check the conversation before sending again.</string>
+    <string name="codex_cloud_saved_header">Codex Cloud environments</string>
+    <string name="codex_cloud_saved_note">Saved for reference. Sending to Codex Cloud is not available here.</string>
+    <string name="codex_cloud_saved_id">Environment ID: %1$s</string>
+    <string name="chat_send_codex_cloud_unavailable">Codex Cloud sending is unavailable here. Choose a local workspace for a draft or start a new local chat.</string>
 </resources>

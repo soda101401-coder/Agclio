@@ -12,12 +12,10 @@ import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshHostEvent
 import ai.antigem.protocol.dsh.DshProtocol
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
-import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -26,12 +24,10 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import ai.antigem.data.agent.dsh.DshBackendService.*
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.TAG
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.AUTO_RESTART_WINDOW_MS
-import ai.antigem.data.agent.dsh.DshBackendService.Companion.AUTO_RESTART_DELAYS_MS
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.REFRESH_TRIGGER_EVENTS
 import ai.antigem.data.agent.dsh.DshBackendService.Companion.EXTENSION_REFRESH_EVENTS
 
-// Connection lifecycle, local runtime auto-restart, boot cache, RPC transport, and host/session/MCP watchers.
+// Connection lifecycle, boot cache, RPC transport, and host/session/MCP watchers.
 
 internal fun DshBackendService.currentCacheOrigin(): String {
     val remote = preferences.remoteBaseUrl.value.trim()
@@ -59,43 +55,6 @@ internal fun DshBackendService.canAutoStartLocal(allowOnDemandWake: Boolean = fa
     !userDisconnected.get() &&
         if (allowOnDemandWake) DshLocalRuntime.mayConnectOnDemand(context)
         else DshLocalRuntime.mayConnectPassively(context)
-
-internal fun DshBackendService.cancelAutoRestart() {
-    synchronized(autoRestartLock) {
-        autoRestartJob?.cancel()
-        autoRestartJob = null
-    }
-}
-
-internal fun DshBackendService.nextAutoRestartDelayMs(): Long? = synchronized(autoRestartLock) {
-    val now = SystemClock.elapsedRealtime()
-    while (autoRestartTimestamps.isNotEmpty() && now - autoRestartTimestamps.first() >= AUTO_RESTART_WINDOW_MS) {
-        autoRestartTimestamps.removeFirst()
-    }
-    val attempt = autoRestartTimestamps.size
-    val delayMs = AUTO_RESTART_DELAYS_MS.getOrNull(attempt) ?: return@synchronized null
-    autoRestartTimestamps.addLast(now)
-    delayMs
-}
-
-internal fun DshBackendService.scheduleLocalAutoRestart() {
-    val delayMs = synchronized(autoRestartLock) {
-        if (autoRestartJob?.isActive == true) return
-        nextAutoRestartDelayMs()
-    } ?: run {
-        Log.w(TAG, "DSH auto-restart budget exhausted within 10m window; waiting for manual or foreground recovery")
-        return
-    }
-    Log.i(TAG, "Local DSH exited unexpectedly; scheduling auto-restart in ${delayMs / 1000}s")
-    synchronized(autoRestartLock) {
-        autoRestartJob = scope.launch {
-            delay(delayMs)
-            if (!canAutoStartLocal() || DshLocalRuntime.usesRemoteEndpoint(context)) return@launch
-            if (currentLocalRpc() != null) return@launch
-            connectLocal(userInitiated = false)
-        }
-    }
-}
 
 private suspend fun DshBackendService.connectionFailure(
     generation: DshConnectionTransitions.Generation,
@@ -284,10 +243,7 @@ internal fun DshBackendService.clearRemoteEndpointImpl() {
 internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean = false) {
     val liveRpc = rpc
     DshChatBackend.activeInstance?.takeIf { it.service === this }?.localTeam?.onDisconnect(liveRpc)
-    if (stopLocalEngine) {
-        userDisconnected.set(true)
-        cancelAutoRestart()
-    }
+    if (stopLocalEngine) userDisconnected.set(true)
     followJob?.cancel()
     followJob = null
     hostEventsJob?.cancel()

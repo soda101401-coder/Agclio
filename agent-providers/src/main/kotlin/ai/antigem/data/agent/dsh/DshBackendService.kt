@@ -97,7 +97,6 @@ class DshWebConsoleSession internal constructor(
 class DshBackendService(
     internal val context: Context,
     internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val autoConnectLocalChat: Boolean = true,
     val preferences: DshPreferences = DshPreferences(context),
     internal val nativeSettingsOwner: DshNativeChat? = null,
 ) {
@@ -267,10 +266,6 @@ class DshBackendService(
     @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
     @Volatile internal var pendingWorkspaceCwd: String? = null
 
-    internal val autoRestartLock = Any()
-    internal val autoRestartTimestamps = ArrayDeque<Long>()
-    internal var autoRestartJob: Job? = null
-
     @Volatile
     internal var connectedLocalSessionKey: String? = null
 
@@ -278,28 +273,12 @@ class DshBackendService(
         scope.launch {
             DshLocalRuntime.status.collect { status ->
                 if (DshLocalRuntime.usesRemoteEndpoint(context)) return@collect
-                when (status.phase) {
-                    DshLocalRuntime.Phase.RUNNING -> {
-                        cancelAutoRestart()
-                        val currentKey = DshLocalRuntime.selectedSession(context)?.let { localSessionKey(it) } ?: return@collect
-                        val sessionChanged = currentKey != connectedLocalSessionKey
-                        if (autoConnectLocalChat && (!_connected.value || sessionChanged) && canAutoStartLocal()) {
-                            connectLocal(userInitiated = false)
-                        }
-                    }
-                    DshLocalRuntime.Phase.STOPPED, DshLocalRuntime.Phase.ERROR -> {
-                        if (_connected.value || rpc != null || mux != null) {
-                            disconnect(stopLocalEngine = false)
-                        }
-                        if (autoConnectLocalChat && status.phase == DshLocalRuntime.Phase.ERROR &&
-                            canAutoStartLocal() &&
-                            status.installed &&
-                            DshLocalRuntime.isAgentEnabled(context)
-                        ) {
-                            scheduleLocalAutoRestart()
-                        }
-                    }
-                    else -> Unit
+                // Rust owns native chat startup and recovery. Only invalidate an existing
+                // settings/account connection when its local engine is no longer running.
+                if ((status.phase == DshLocalRuntime.Phase.STOPPED || status.phase == DshLocalRuntime.Phase.ERROR) &&
+                    (_connected.value || rpc != null || mux != null)
+                ) {
+                    disconnect(stopLocalEngine = false)
                 }
             }
         }
@@ -510,8 +489,6 @@ class DshBackendService(
 
     companion object {
         internal const val TAG = "DshBackendService"
-        internal const val AUTO_RESTART_WINDOW_MS = 600_000L
-        internal val AUTO_RESTART_DELAYS_MS = longArrayOf(5_000L, 15_000L, 45_000L)
         internal const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
         internal const val MCP_MANAGER_NAMESPACE = "mcp-manager"
         internal val REFRESH_TRIGGER_EVENTS = setOf(
