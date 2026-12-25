@@ -143,48 +143,19 @@ class ClaudeBridgeClient(
 
     suspend fun logout(targetRuntimeId: String? = null): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout", targetRuntimeId = targetRuntimeId) ?: post("/auth/logout")
 
-    /**
-     * A chat's transcript. [full]: everything written so far, also while its process is live (for reading a chat
-     * without attaching to it); otherwise a live process' part is left to the session's event stream.
-     */
-    suspend fun prepareSend(id: String, spawn: BridgeConfigFrame, existing: Boolean): Result<Boolean> =
-        try {
-            if (managedRemote()) {
-                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                val header = AuthPreferences.currentFramedHeader
-                val options = JSONObject(ClaudeJson.encodeToString(spawn)).apply { remove("type") }
-                val state = JSONObject(call<kotlinx.serialization.json.JsonObject>(
-                    Request.Builder().url("$base/api/claude/sessions/$id/prepare")
-                        .post(options.toString().toRequestBody(jsonType)).build(), slowClient
-                ).getOrThrow().toString())
-                val binding = remoteBinding(state, base, header)
-                check(binding.isCurrent() && managedRemote()) { "Claude 远程环境已切换" }
-                remoteBindings[id] = binding
-                Result.success(state.getBoolean("newGeneration"))
-            } else Result.success(RustClaudeRuntime.prepareSend(id, JSONObject(ClaudeJson.encodeToString(spawn)), existing))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-
-    private suspend fun nativeStop(id: String, restart: Boolean): Result<BridgeSimpleResponse>? {
+    private suspend fun nativeStop(id: String): Result<BridgeSimpleResponse>? {
         return try {
             if (managedRemote()) {
                 val state = remoteState(id)
                 if (!state.optBoolean("exists") || state.optBoolean("reaped"))
                     return Result.success(BridgeSimpleResponse(success = true))
-                val action = if (restart) "restart-native" else "stop"
-                return post("/sessions/$id/$action", JSONObject().put("generation", state.getLong("generation")).toString())
+                return post("/sessions/$id/restart-native", JSONObject().put("generation", state.getLong("generation")).toString())
             }
             if (AuthPreferences.isRemoteEndpoint()) return null
-            Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, restart)))
+            Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, true)))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { Result.failure(failure) }
     }
-
-    suspend fun kill(sessionId: String): Result<BridgeSimpleResponse> =
-        nativeStop(sessionId, false) ?: post("/sessions/$sessionId/kill")
 
     suspend fun usage(refresh: Boolean = false, sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeUsageResponse> =
         rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId) ?: get(if (refresh) "/usage?refresh=1" else "/usage")
@@ -400,7 +371,7 @@ class ClaudeBridgeClient(
 
     /** Stops the chat's process (when idle); its next message starts one with the current settings. */
     suspend fun restartSession(id: String): Result<BridgeSimpleResponse> =
-        nativeStop(id, true) ?: post("/sessions/$id/restart")
+        nativeStop(id) ?: post("/sessions/$id/restart")
 
     /** Restarts the idle running chats of provider [id]. */
     suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> =

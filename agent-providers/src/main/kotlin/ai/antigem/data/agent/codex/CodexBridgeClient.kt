@@ -432,13 +432,6 @@ class CodexBridgeClient(
         return RpcEnvelope(o["result"] ?: JsonNull, o.long("event_next_seq")?.takeIf { it >= 0 })
     }
 
-    private val requestHttp by lazy {
-        client.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
-    }
-    private val directRequestHttp by lazy {
-        directClient.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
-    }
-
     internal fun eventsOnBinding(since: Long, binding: RustCodexRuntime.Binding?): Flow<CodexSocketEvent> = callbackFlow {
         val wsUrl = url("/ws?since=$since").replaceFirst("http", "ws")
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)

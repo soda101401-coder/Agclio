@@ -19,7 +19,6 @@ val OpenCodeJson = Json {
 }
 
 fun JsonElement?.obj(): JsonObject? = this as? JsonObject
-fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 fun JsonObject?.str(key: String): String? =
     (this?.get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 fun JsonObject?.long(key: String): Long? =

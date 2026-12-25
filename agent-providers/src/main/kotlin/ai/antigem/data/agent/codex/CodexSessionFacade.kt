@@ -477,9 +477,6 @@ class CodexSessionFacade(
         setNativeSkillEnabledImpl(path, enabled, settingsTarget)
     fun refreshSkills(force: Boolean = true, includeExtensions: Boolean = false) = refreshSkillsImpl(force, includeExtensions)
 
-    fun compact() = compactImpl()
-    fun startReview(instructions: String?) = startReviewImpl(instructions)
-
     fun regenerate(assistantMessageId: String) {
         val id = attachedId ?: return
         val messages = rustBackend.messages.value

@@ -79,10 +79,3 @@ internal fun codexModeSelection(plan: Boolean?): String = when (plan) {
 // Native Option<Option<Effort>> serializes an absent mask as JSON null, not as an App-side reset.
 internal fun codexPresetEffort(preset: JsonObject?, model: String, allowed: List<String>): String? =
     preset.str("reasoning_effort")?.takeIf { it.isNotBlank() && (model.isBlank() || it in allowed) }
-
-internal fun codexPlanPrompt(command: String): String? =
-    command.takeIf { it.startsWith("/plan", ignoreCase = true) && (it.length == 5 || it[5].isWhitespace()) }
-        ?.drop(5)?.trim()
-
-internal fun codexStartedModel(selected: String, response: JsonObject?): String =
-    response.str("model")?.takeIf { it.isNotBlank() } ?: selected

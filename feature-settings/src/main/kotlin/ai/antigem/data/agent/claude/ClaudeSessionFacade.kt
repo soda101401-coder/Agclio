@@ -482,12 +482,6 @@ class ClaudeSessionFacade(
 
     fun cancelChoices(toolCall: ToolCall) { currentPermission(toolCall)?.let(::cancelChoices) }
 
-    fun editMessage(
-        @Suppress("UNUSED_PARAMETER") userMessageId: String,
-        @Suppress("UNUSED_PARAMETER") restoreCode: Boolean,
-        @Suppress("UNUSED_PARAMETER") onRestored: (String) -> Unit,
-    ) = Unit
-    fun regenerate(@Suppress("UNUSED_PARAMETER") assistantMessageId: String) = Unit
     fun sendQueuedNow(id: String) = queuedAction("send_queued_now", id)
     fun deleteQueued(id: String) = queuedAction("cancel_queued", id)
 

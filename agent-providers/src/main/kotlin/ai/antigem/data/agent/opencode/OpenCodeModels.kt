@@ -40,8 +40,6 @@ object OpenCodeTranscript {
         val fields: List<JsonObject>,
         val metadata: JsonObject = JsonObject(emptyMap()),
     ) {
-        val keyByPrompt = HashMap<String, String>()
-        var questionKeys: List<String> = emptyList()
         val isQuestion: Boolean get() = metadata.str("kind") == "question"
         val toolCallId: String? get() = metadata.o("tool").str("id")?.takeIf { it.isNotBlank() }
     }
@@ -72,5 +70,3 @@ object OpenCodeIds {
         return "${prefix}_$hex$rand"
     }
 }
-
-internal class OpenCodePromptHttpError(val status: Int, message: String) : IllegalStateException(message)

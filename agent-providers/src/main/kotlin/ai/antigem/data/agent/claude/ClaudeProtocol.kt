@@ -28,19 +28,8 @@ data class BridgeFrame(
     val seq: Long? = null,
     val data: JsonObject? = null,
     val event: String? = null,
-    val state: BridgeSessionState? = null,
     val exit_code: Int? = null,
     val error: String? = null
-)
-
-@Serializable
-data class BridgeSessionState(
-    val live: Boolean = false,
-    val busy: Boolean = false,
-    val pending_turns: Int = 0,
-    val buffer_start_seq: Long = 0,
-    val next_seq: Long = 0,
-    val history_offset: Long = 0
 )
 
 @Serializable
@@ -74,51 +63,22 @@ data class ClaudeContentBlock(
     val tool_use_id: String? = null,
     val content: JsonElement? = null,
     val is_error: Boolean? = null,
-    val source: ClaudeBlockSource? = null,
     val title: String? = null
 )
 
-@Serializable
-data class ClaudeBlockSource(
-    val type: String,
-    val media_type: String? = null,
-    val data: String? = null
-)
-
 // ---------------------------------------------------------------- incoming (claude → app)
-
-@Serializable
-data class ClaudeUsage(
-    val input_tokens: Int = 0,
-    val output_tokens: Int = 0,
-    val cache_read_input_tokens: Int = 0,
-    val cache_creation_input_tokens: Int = 0,
-    val cache_creation: ClaudeCacheCreation? = null
-)
-
-@Serializable
-data class ClaudeCacheCreation(
-    val ephemeral_1h_input_tokens: Int = 0,
-    val ephemeral_5m_input_tokens: Int = 0
-)
 
 @Serializable
 data class ClaudeApiMessage(
     val id: String? = null,
     val model: String? = null,
     val role: String? = null,
-    val content: List<ClaudeContentBlock> = emptyList(),
-    val usage: ClaudeUsage? = null
+    val content: List<ClaudeContentBlock> = emptyList()
 )
 
 @Serializable
 data class ClaudeAssistantEvent(
-    val message: ClaudeApiMessage,
-    val parent_tool_use_id: String? = null,
-    val uuid: String? = null,
-    val parentUuid: String? = null,
-    val isSidechain: Boolean = false,
-    val timestamp: String? = null
+    val message: ClaudeApiMessage
 )
 
 @Serializable
@@ -130,8 +90,7 @@ data class ClaudeResultEvent(
     val terminal_reason: String? = null,
     val duration_ms: Long = 0,
     val total_cost_usd: Double = 0.0,
-    val num_turns: Int = 0,
-    val usage: ClaudeUsage? = null
+    val num_turns: Int = 0
 )
 
 @Serializable
@@ -146,11 +105,7 @@ data class ClaudeIncomingControlRequest(
     val tool_name: String? = null,
     val input: JsonObject? = null,
     val tool_use_id: String? = null,
-    val permission_suggestions: JsonArray? = null,
-    val description: String? = null,
-    val title: String? = null,
-    val decision_reason: String? = null,
-    val blocked_path: String? = null
+    val permission_suggestions: JsonArray? = null
 )
 
 // ---------------------------------------------------------------- bridge REST
@@ -193,23 +148,10 @@ data class ClaudeCommandInfo(
 )
 
 @Serializable
-data class ClaudeAccountInfo(
-    val email: String? = null,
-    val organization: String? = null,
-    val subscriptionType: String? = null
-)
-
-@Serializable
 data class ClaudeInitializeInfo(
     val models: List<ClaudeModelInfo> = emptyList(),
-    val unavailable_models: List<ClaudeModelInfo> = emptyList(),
     val commands: List<ClaudeCommandInfo> = emptyList(),
-    val output_style: String? = null,
-    val available_output_styles: List<String> = emptyList(),
-    val account: ClaudeAccountInfo? = null,
-    val current_permission_mode: String? = null,
-    val fast_mode_state: String? = null,
-    val fast_mode_disabled_reason: String? = null
+    val current_permission_mode: String? = null
 )
 
 @Serializable

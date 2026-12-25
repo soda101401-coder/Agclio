@@ -8,7 +8,6 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -426,43 +425,6 @@ internal fun CodexSessionFacade.refreshSkillsImpl(force: Boolean, includeExtensi
         if (includeExtensions) {
             val extensions = nativeExtensionItems()
             if (sameScope()) _slashCommands.value = commands + extensions
-        }
-    }
-}
-
-/** Runs a Codex command typed as a message ("/compact", "/review …", "/fork"); false when it is not one. */
-internal fun CodexSessionFacade.runCommand(conv: Conversation, text: String) : Boolean {
-    if (!text.startsWith("/")) return false
-    val name = text.substringBefore(' ').lowercase()
-    val arg = text.substringAfter(' ', "").trim()
-    when (name) {
-        "/goal" -> runGoalCommand(conv, arg)
-        "/compact" -> compact()
-        "/review" -> startReview(arg.ifBlank { null })
-        "/fork" -> if (conv.id in created) forkConversation(conv.id) else _toasts.tryEmit("请先发送消息：目前还没有内容可复制。")
-        "/stop" -> stopStreaming()
-        else -> return false
-    }
-    return true
-}
-
-internal fun CodexSessionFacade.compactImpl() {
-    val id = attachedId ?: run { _toasts.tryEmit("暂无可压缩的内容。"); return }
-    if (isStreaming.value) { _toasts.tryEmit("请先等待回复完成"); return }
-    rustBackend.compactConversation(id) { msg -> _toasts.tryEmit("无法压缩：$msg") }
-}
-
-internal fun CodexSessionFacade.startReviewImpl(instructions: String?) {
-    val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
-    backendScope.launch(worker) {
-        if (isStreaming.value) { _toasts.tryEmit("请先等待回复完成"); return@launch }
-        val id = attachedId ?: createThread(conv) ?: return@launch
-        client.rpc("review/start", buildJsonObject {
-            put("threadId", id)
-            put("target", if (instructions == null) buildJsonObject { put("type", "uncommittedChanges") }
-            else buildJsonObject { put("type", "custom"); put("instructions", instructions) })
-        }).onFailure {
-            _toasts.tryEmit("无法启动审查：${it.message}")
         }
     }
 }

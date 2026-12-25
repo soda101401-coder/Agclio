@@ -747,7 +747,7 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
             if (origin.conversationId != conversation.id || origin.agent != agent || checkSendOrigin(origin) != null) return
             markExplicitNativeUse(origin, agent)
             when (agent) {
-                AgentKind.CLAUDE -> claudeBackend.regenerate(target.id)
+                AgentKind.CLAUDE -> Unit
                 AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
                 AgentKind.CODEX -> codexBackend.regenerate(target.id)
                 AgentKind.AGY -> agyBackend.retryMessage(target.id)
@@ -810,7 +810,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
     when (agent) {
         AgentKind.CODEX -> editCodexUserMessage(conversation, targetMsg.id, restored)
         AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
-        AgentKind.CLAUDE -> claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
+        AgentKind.CLAUDE -> Unit
         AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
         AgentKind.DSH -> {
             val editFocus = attachmentFocus()

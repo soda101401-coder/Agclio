@@ -4,7 +4,6 @@ import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RustOpenCodeRuntime
 import ai.antigem.data.local.SharedHttpClient
 import android.content.Context
@@ -16,19 +15,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.buffer
 import okhttp3.Call
 import okhttp3.Response
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -126,9 +117,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
     }
-    private val directStreamClient by lazy {
-        directClient.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
-    }
 
     private val directWsClient by lazy {
         directClient.newBuilder()
@@ -176,9 +164,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** Cold starts of `opencode serve` can take a while on a phone. */
     private val client by lazy { bridge.client.newBuilder().readTimeout(75, TimeUnit.SECONDS).build() }
-
-    /** The event stream: OpenCode sends a heartbeat every 15 s; 120 s tolerates brief mobile/Doze pauses while still catching dead sockets. */
-    private val streamClient by lazy { bridge.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
 
     /** Close the actual socket when the calling coroutine is cancelled, even
      * while the IO thread is blocked in a native response or SSE read. */
@@ -279,7 +264,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 val msg = runCatching { OpenCodeJson.parseToJsonElement(text).obj() }.getOrNull()
                     ?.let { it.str("error") ?: it.str("message") }
                     ?: text.trim().take(200)
-                throw OpenCodePromptHttpError(resp.code, msg.ifBlank { "HTTP ${resp.code}" })
+                throw IllegalStateException(msg.ifBlank { "HTTP ${resp.code}" })
             }
             text
         }
