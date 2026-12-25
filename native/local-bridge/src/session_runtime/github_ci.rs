@@ -42,6 +42,16 @@ struct PreviewRequest {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChecksRequest {
+    profile: String,
+    provider: ProviderId,
+    conversation_id: String,
+    runtime_id: Option<String>,
+    repository: String,
+    pull_request: u64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConfirmRequest {
     request: PreviewRequest,
     preview_hash: String,
@@ -520,10 +530,12 @@ fn validated_target(
     headers: &HeaderMap,
     req: &PreviewRequest,
 ) -> Result<(DriverContext, SessionKey, String), DriverError> {
-    req.validate()?;
     let ctx = transport_context(headers, Some(req.profile.clone()), req.runtime_id.clone())?;
     let key = SessionKey::validated(&ctx.profile, req.provider, &req.conversation_id)
         .map_err(DriverError::bad_request)?;
+    if key.profile != req.profile || key.conversation_id != req.conversation_id {
+        return Err(DriverError::bad_request("Invalid session target"));
+    }
     let meta = runtime
         .store
         .inspect_snapshot(&key, |snapshot| snapshot.canonical_meta.clone())
@@ -575,6 +587,100 @@ async fn scoped_reader(
     ))
 }
 
+async fn failed_checks(
+    reader: &impl Reader,
+    mut req: PreviewRequest,
+) -> Result<Value, DriverError> {
+    let pr = metadata(reader, &req.path(&format!("pulls/{}", req.pull_request))).await?;
+    req.head_sha = pr["head"]["sha"]
+        .as_str()
+        .filter(|v| valid_sha(v))
+        .ok_or_else(|| DriverError::conflict("GitHub PR head unavailable"))?
+        .to_owned();
+    validate_pull(&req, &pr)?;
+    let mut checks = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut truncated = false;
+    for page in 1..=3 {
+        let endpoint = req.path(&format!(
+            "commits/{}/check-runs?per_page=20&page={page}&filter=latest",
+            req.head_sha
+        ));
+        let result = metadata(reader, &endpoint).await?;
+        let rows = result["check_runs"]
+            .as_array()
+            .ok_or_else(|| DriverError::unavailable("Invalid GitHub check list"))?;
+        if rows.len() > 20 {
+            return Err(DriverError::unavailable("GitHub check page exceeded limit"));
+        }
+        for check in rows {
+            let Some(id) = check["id"].as_u64().filter(|id| valid_id(*id)) else {
+                continue;
+            };
+            req.check_id = id;
+            if validate_check(&req, check).is_ok() && seen.insert(id) {
+                let (name, _) =
+                    preview_text(check["name"].as_str().unwrap_or_default(), 256, false);
+                checks.push(json!({"checkId":id,"name":name,"conclusion":check["conclusion"],"checkBrowserUrl":format!("https://github.com/{}/pull/{}/checks?check_run_id={id}",req.repository,req.pull_request)}));
+            }
+        }
+        if rows.len() < 20 {
+            break;
+        }
+        if page == 3 {
+            truncated = true;
+        }
+    }
+    validate_pull(
+        &req,
+        &metadata(reader, &req.path(&format!("pulls/{}", req.pull_request))).await?,
+    )?;
+    Ok(
+        json!({"success":true,"repository":req.repository,"pullRequest":req.pull_request,
+        "headSha":req.head_sha,"checks":checks,"truncated":truncated}),
+    )
+}
+async fn list_checks(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Json(body): Json<ChecksRequest>,
+) -> Response {
+    let _active = runtime.command_lease();
+    if runtime.is_shutting_down() {
+        return err_response(DriverError::unavailable("Bridge is shutting down"));
+    }
+    if !valid_repo(&body.repository) || !valid_id(body.pull_request) {
+        return err_response(DriverError::bad_request(
+            "Expected GitHub owner/repo and positive PR number",
+        ));
+    }
+    // Scope acquisition needs only the existing session key. The actual SHA and IDs come exclusively from GitHub.
+    let req = PreviewRequest {
+        profile: body.profile,
+        provider: body.provider,
+        conversation_id: body.conversation_id,
+        runtime_id: body.runtime_id,
+        repository: body.repository,
+        pull_request: body.pull_request,
+        head_sha: String::new(),
+        check_id: 0,
+        include_logs: false,
+    };
+    let value = async {
+        let (reader, cwd) = scoped_reader(&runtime, &headers, &req).await?;
+        let result = failed_checks(&reader, req.clone()).await?;
+        let (_, _, current) = validated_target(&runtime, &headers, &req)?;
+        if current != cwd {
+            return Err(DriverError::conflict("Target workspace changed"));
+        }
+        Ok(result)
+    }
+    .await;
+    match value {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err_response(e),
+    }
+}
 async fn preview(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -629,6 +735,9 @@ async fn confirm(
         ));
     }
     let req = body.request;
+    if let Err(error) = req.validate() {
+        return err_response(error);
+    }
     // Reuse the exact Send fingerprint to recover a prior confirmed admission
     // before contacting GitHub again. The UI keeps the reviewed prompt together
     // with its clientTxnId; do not replace it on a retry. This reads the existing
@@ -731,6 +840,7 @@ async fn confirm(
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(runtime: SessionRuntime) -> Router<S> {
     Router::new()
+        .route("/api/v2/github/ci/checks", post(list_checks))
         .route("/api/v2/github/ci/preview", post(preview))
         .route("/api/v2/github/ci/confirm", post(confirm))
         .layer(DefaultBodyLimit::max(64 * 1024))

@@ -314,3 +314,27 @@ fn ci_target_rejects_deleted_archived_and_wrong_workspace_or_owner() {
     ));
     assert!(validated_target(&runtime, &HeaderMap::new(), &req).is_err());
 }
+
+#[tokio::test]
+async fn failed_check_picker_validates_current_pr_and_ignores_successful_checks() {
+    let mut req = request();
+    let mut transport = fixture(&req);
+    let failed: Value =
+        serde_json::from_str(&transport.values[&req.path("check-runs/42")]).unwrap();
+    let mut passed = failed.clone();
+    passed["id"] = json!(43);
+    passed["conclusion"] = json!("success");
+    let endpoint = req.path(&format!(
+        "commits/{}/check-runs?per_page=20&page=1&filter=latest",
+        req.head_sha
+    ));
+    transport
+        .values
+        .insert(endpoint, json!({"check_runs":[failed,passed]}).to_string());
+    req.head_sha.clear();
+    req.check_id = 0;
+    let got = failed_checks(&transport, req).await.unwrap();
+    assert_eq!(got["checks"].as_array().unwrap().len(), 1);
+    assert_eq!(got["checks"][0]["checkId"], 42);
+    assert_eq!(got["headSha"], "a".repeat(40));
+}

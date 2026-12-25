@@ -1,0 +1,28 @@
+<resources>
+    <string name="ci_repair_title">Repair failed GitHub check</string>
+    <string name="ci_repair_target">Choose existing conversation in this workspace</string>
+    <string name="ci_repair_repo">GitHub repository</string>
+    <string name="ci_repair_pr">Pull request number</string>
+    <string name="ci_repair_find">Find failed checks</string>
+    <string name="ci_repair_no_checks">No confirmed failed checks found on this PR head.</string>
+    <string name="ci_repair_truncated">Showing the first 60 checks. Additional results may exist.</string>
+    <string name="ci_repair_logs">Include available job logs</string>
+    <string name="ci_repair_preview">Preview repair task</string>
+    <string name="ci_repair_review_notice">Review exact target and text. Redaction is best effort; local checkout has not been verified.</string>
+    <string name="ci_repair_send">Send repair task</string>
+    <string name="ci_repair_cancel">Cancel</string>
+    <string name="ci_repair_confirm_notice">Send this reviewed draft to the chosen conversation? No automatic merge, push or approval.</string>
+    <string name="ci_repair_loading">Reading GitHub or native receipt…</string>
+    <string name="ci_repair_accepted">Native session accepted the task. Check the conversation for progress.</string>
+    <string name="ci_repair_unknown">Delivery unconfirmed. Do not send again; check the original receipt.</string>
+    <string name="ci_repair_rejected">Native send explicitly rejected. You may retry the original intent or discard it.</string>
+    <string name="ci_repair_recover">Check original receipt</string>
+    <string name="ci_repair_retry">Retry same intent</string>
+    <string name="ci_repair_discard">Discard rejected intent</string>
+    <string name="ci_repair_scope_changed">Return to the original connection and workspace before recovery.</string>
+    <string name="ci_repair_failed">GitHub repair request failed</string>
+    <string name="ci_repair_no_session">Open an existing conversation in this project first.</string>
+    <string name="ci_repair_refresh">Refresh conversations</string>
+    <string name="ci_repair_forget">Forget receipt tracking</string>
+    <string name="ci_repair_forget_notice">This does not cancel or prove the task was unsent. Check the original conversation manually before starting a separate repair.</string>
+</resources>

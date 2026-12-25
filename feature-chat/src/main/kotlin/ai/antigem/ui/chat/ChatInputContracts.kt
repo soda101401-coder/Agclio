@@ -69,6 +69,10 @@ internal class ChatDraftStore(
 
     @Synchronized fun stagePending(scope: String, text: String): String {
         val superseded = pending.keys.filter { it in presented && it !in inFlight && pending[it]?.startsWith("$scope\n") == true }
+        // Re-submitting an unchanged restored editor recovery row is the same
+        // logical intent. Reuse its receipt ID rather than create a duplicate.
+        val existing=superseded.singleOrNull{pending[it]=="$scope\n$text"}
+        if(existing!=null){ inFlight.add(existing); return existing }
         val id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
         val row = "$scope\n$text"
         check(persistPending(id, row)) { "Pending input could not be saved" }
@@ -99,6 +103,18 @@ internal class ChatDraftStore(
         if (persistPending(id, null)) { pending.remove(id); presented.remove(id) }
         inFlight.remove(id)
     }
+
+    /** Commit only the exact editor-intent transfer. A missing record means a
+     * prior process already committed this step. Never clear another scope. */
+    @Synchronized fun transferPendingToOutbox(id:String,scope:String):Boolean {
+        val raw=pending[id] ?: return true
+        if(!raw.startsWith("$scope\n")) return false
+        if(!persistPending(id,null)) return false
+        pending.remove(id); presented.remove(id); inFlight.remove(id)
+        return true
+    }
+    @Synchronized fun restoredPendingText(id:String,scope:String):String? =
+        pending[id]?.takeIf{ id in presented && it.startsWith("$scope\n") }?.substringAfter('\n')
 
     @Synchronized fun recoverPending(scope: String, draft: TextFieldValue): TextFieldValue {
         val prefix = "$scope\n"

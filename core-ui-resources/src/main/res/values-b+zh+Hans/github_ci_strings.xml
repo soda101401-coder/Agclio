@@ -1,0 +1,28 @@
+<resources>
+    <string name="ci_repair_title">修复 GitHub 检查失败</string>
+    <string name="ci_repair_target">选择此工作区的现有会话</string>
+    <string name="ci_repair_repo">GitHub 仓库</string>
+    <string name="ci_repair_pr">PR 编号</string>
+    <string name="ci_repair_find">查找失败检查</string>
+    <string name="ci_repair_no_checks">此 PR HEAD 未发现已确认失败的检查。</string>
+    <string name="ci_repair_truncated">仅检查前 60 项，可能还有更多结果。</string>
+    <string name="ci_repair_logs">包含可用任务日志</string>
+    <string name="ci_repair_preview">预览修复任务</string>
+    <string name="ci_repair_review_notice">请核对目标与全文。脱敏尽力而为，本地代码版本尚未核实。</string>
+    <string name="ci_repair_send">发送修复任务</string>
+    <string name="ci_repair_cancel">取消</string>
+    <string name="ci_repair_confirm_notice">向所选会话发送已复核草稿？不会自动合并、推送或审批。</string>
+    <string name="ci_repair_loading">正在读取 GitHub 或原生回执…</string>
+    <string name="ci_repair_accepted">原生会话已接收任务，请到对话查看进度。</string>
+    <string name="ci_repair_unknown">发送未确认。请查询原回执，不要再次发送。</string>
+    <string name="ci_repair_rejected">原生发送明确被拒绝。可重试原意图或丢弃。</string>
+    <string name="ci_repair_recover">查询原回执</string>
+    <string name="ci_repair_retry">重试同一意图</string>
+    <string name="ci_repair_discard">丢弃已拒绝意图</string>
+    <string name="ci_repair_scope_changed">请返回原连接及工作区查询回执。</string>
+    <string name="ci_repair_failed">GitHub 修复请求失败</string>
+    <string name="ci_repair_no_session">请先打开此项目的现有会话。</string>
+    <string name="ci_repair_refresh">刷新会话</string>
+    <string name="ci_repair_forget">停止跟踪回执</string>
+    <string name="ci_repair_forget_notice">这不会取消任务，也不代表未发送。请先手动检查原会话，再决定是否另建修复任务。</string>
+</resources>

@@ -732,6 +732,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         dotDisableTools: Boolean = true,
         originalEditorText: String? = null,
         onSubmissionStored: (() -> Unit)? = null,
+        requestOfflineQueue: Boolean = false,
     ): SendMessageResult {
         val origin = currentSendOrigin()
         if (!hasChosenAgents.value && !origin.paseo && origin.acpProvider == null) {
@@ -739,7 +740,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
-        val pendingId = if (originalEditorText != null && originalEditorText.isNotBlank() &&
+        val pendingId = if (originalEditorText != null && (originalEditorText.isNotBlank() || requestOfflineQueue && origin.attachmentIds.isNotEmpty()) &&
             !(origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
             !(origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
             try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), originalEditorText) }
@@ -752,6 +753,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return sendMessageImpl(
         content = content,
         pendingSubmissionId = pendingId,
+        requestOfflineQueue = requestOfflineQueue,
         paseoTurnBehavior = paseoTurnBehavior,
         deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
@@ -766,6 +768,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         dotDisableTools = dotDisableTools,
         )
     }
+    internal fun offlineQueueBackend(conversation: Conversation?): ai.antigem.data.session.RustAgentChatBackend? {
+        if(conversation==null || conversation.id.isBlank() || conversation.isCloud || conversation.readOnly ||
+            AuthPreferences.isRemoteEndpoint()) return null
+        if(conversation.paseo && paseoBackend.connectionConfig.value.mode ==
+            ai.antigem.data.agent.paseo.PaseoConnectionMode.MANUAL) return null
+        return backendRegistry.rustBackendFor(conversation)?.takeIf{it.canQueueOffline(conversation.id)}
+    }
+    internal fun recoveredOfflineDraft(id:String,scope:String):String? = draftStore.restoredPendingText(id,scope)
+    internal fun transferOfflineDraft(id:String,scope:String):Boolean = draftStore.transferPendingToOutbox(id,scope)
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) = revertAndEditLastUserMessageImpl(targetMsg, onRestored)
     private suspend fun readHistoryForOwner(

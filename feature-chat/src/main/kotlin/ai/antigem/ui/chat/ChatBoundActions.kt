@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -127,6 +128,24 @@ internal fun ChatBoundActionDialogs(viewModel: ChatViewModel, onUserSentMessage:
                 boundRuntime = remember(action) { RuntimeEnvironments.byId(app, checkNotNull(action.target.gitRuntime).id) },
                 onSelectWorkspace = { targetPath, targetName ->
                     isCurrent() && viewModel.selectVerifiedWorktree(ProjectItem(targetName, targetPath),checkNotNull(action.target.gitRuntime).id)
+                },
+                onOpenComparisonSession = { key, path, runtimeId ->
+                    if (!isCurrent() || key.profile != viewModel.rustSessionHub.chatStorageProfile() ||
+                        (!AuthPreferences.isRemoteEndpoint() && runtimeId != RuntimeEnvironments.current(app).id)) false
+                    else {
+                        val backend = viewModel.backendRegistry.rustBackend(key.provider)
+                        if (backend == null || backend.currentRunHost().scope != ai.antigem.data.local.RustPublicServices.sharedBridgeScope()) false else {
+                            // The exact native key was checked against Rust's canonical workspace receipt by the comparison UI.
+                            viewModel.saveCurrentAttachments()
+                            viewModel.clearPendingThreadContexts()
+                            viewModel.backendRegistry.detachAllExceptProvider(key.provider)
+                            backend.selectConversation(key.conversationId)
+                            viewModel.restoreAttachmentsFor(key.conversationId)
+                            IdeDaemonManager.setActiveProject(ProjectItem(path.substringAfterLast('/'), path))
+                            close()
+                            true
+                        }
+                    }
                 },
                 onDismiss = ::close,
             )

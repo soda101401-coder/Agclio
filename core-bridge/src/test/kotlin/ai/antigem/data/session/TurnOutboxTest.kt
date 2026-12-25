@@ -56,6 +56,22 @@ class TurnOutboxTest {
         assertNotNull(store.transition(claim,OutboxPhase.UNKNOWN))
         assertEquals(OutboxPhase.UNKNOWN,store.list(first.key,first.routeDigest).single().phase)
     }
+    @Test fun interruptedEditorTransferCannotDispatchOrRetarget()=fixture{store,root,row->
+        val queued=row.copy(awaitingEditorTransfer=true,resourceTxn="outbox-intent-1",
+            resourceKeys=listOf("app-blob:fixture"),attachmentCount=1)
+        store.insert(queued)
+        val reopened=TurnOutbox(root);reopened.recoverInterrupted()
+        assertTrue(reopened.list(row.key,row.routeDigest).single().awaitingEditorTransfer)
+        assertNull(reopened.claim(row.intentId,row.key,row.routeDigest))
+        assertFalse(reopened.acknowledgeEditorTransfer(row.intentId,row.key.copy(profile="other"),row.routeDigest))
+        assertFalse(reopened.acknowledgeEditorTransfer(row.intentId,row.key,outboxDigest(listOf("other host"))))
+        assertTrue(reopened.acknowledgeEditorTransfer(row.intentId,row.key,row.routeDigest))
+        assertTrue(reopened.acknowledgeEditorTransfer(row.intentId,row.key,row.routeDigest))
+        val claimed=reopened.claim(row.intentId,row.key,row.routeDigest)!!
+        assertFalse(claimed.awaitingEditorTransfer)
+        assertEquals(queued.resourceKeys,claimed.resourceKeys)
+        assertNull(reopened.claim(row.intentId,row.key,row.routeDigest))
+    }
     @Test fun acceptedBodyIsCompactedButPhysicalOwnerKeysRemain()=fixture{store,root,row->
         val held=row.copy(resourceTxn="outbox-intent-1",resourceKeys=listOf("app-blob:fixture"),attachmentCount=1)
         store.insert(held)

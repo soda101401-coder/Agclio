@@ -113,6 +113,7 @@ fun GitWorkbenchSheet(
     boundRuntime: RuntimeEnvironment? = null,
     onInstallRuntime: (() -> Unit)? = null,
     worktreesOnly:Boolean=false,
+    onOpenComparisonSession: ((ai.antigem.data.session.SessionKey, String, String?) -> Boolean)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -243,6 +244,12 @@ fun GitWorkbenchSheet(
             )
 
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
+            snapshot?.let { snap ->
+                val ciCwd = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) snap.repoRoot
+                    else RuntimeEnvironments.projectPathForRuntime(context, runtime(), snap.repoRoot)
+                GitHubCiRepairSection(ciCwd, isTargetCurrent)
+            }
+
 
             when {
                 loading -> DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
@@ -464,6 +471,7 @@ fun GitWorkbenchSheet(
                                     }
                                 },
                             )
+                            GitComparisonContent(snap, runtime(), isTargetCurrent, onOpenComparisonSession)
                         }
                         }
                     }

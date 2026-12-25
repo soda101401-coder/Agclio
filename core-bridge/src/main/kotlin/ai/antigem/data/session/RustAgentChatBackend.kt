@@ -614,7 +614,7 @@ class RustAgentChatBackend(
         }
     }
     private val offlineControllerDelegate = lazy {
-        attachmentContext?.let { NativeOutboxController(it.applicationContext,client,scope,{outboxBinding(true)},prepareChatHost) }
+        attachmentContext?.let { NativeOutboxController(it.applicationContext,client,scope,{outboxBinding(true)},{outboxBinding(false)},prepareChatHost) }
     }
     private val offlineController by offlineControllerDelegate
     private val emptyOutbox=MutableStateFlow<List<OfflineOutboxEntry>>(emptyList())
@@ -622,6 +622,10 @@ class RustAgentChatBackend(
         get()=offlineController?.rows ?: emptyOutbox.asStateFlow()
     private val emptyOutboxError=MutableStateFlow<String?>(null)
     val offlineOutboxError: StateFlow<String?> get()=offlineController?.storageError ?: emptyOutboxError.asStateFlow()
+    fun canQueueOffline(conversationId:String):Boolean = outboxBinding(false)?.let {
+        it.key.conversationId==conversationId && !isDraft(conversationId) && it.isCurrent()
+    }==true
+    suspend fun acknowledgeOfflineEditorTransfer(id:String):Boolean = offlineController?.acknowledgeTransfer(id) ?: false
     fun refreshOfflineOutbox() { offlineController?.refreshAndDrain() }
     suspend fun retryOfflineIntent(id:String):Boolean = offlineController?.retry(id) ?: false
     suspend fun cancelOfflineIntent(id:String):Boolean = offlineController?.cancel(id) ?: false
@@ -668,7 +672,7 @@ class RustAgentChatBackend(
         nativeSlashName: String? = null,
         memoryExtraction: JsonObject? = null,
         queueOffline: Boolean = false,
-        onQueued: (String) -> Unit = {},
+        onQueued: (String) -> Boolean = { false },
         queueDisplayText:String = "",
     ): Boolean {
         val text = if (nativeSlashName == null) content.trim() else content
@@ -689,7 +693,7 @@ class RustAgentChatBackend(
             }
         }
         val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
-        if (conversationId.isNullOrBlank() && currentKey == null &&
+        if (!queueOffline && conversationId.isNullOrBlank() && currentKey == null &&
             focused?.id?.let(::isDraft) != true) return false
         val openCodeDraft = if (focused?.id?.let(::isDraft) == true) openCodeDraftOptions?.invoke() else null
         val claudeDraft = focused?.takeIf {
@@ -716,7 +720,7 @@ class RustAgentChatBackend(
                 onNotSent("Offline queue requires an owned native conversation")
                 return false
             }
-            val intent=submissionTxnId ?: UUID.randomUUID().toString()
+            val intent=submissionTxnId ?: return false
             val composer=buildJsonObject {
                 put("firstTurn",false)
                 if(provider==ProviderId.AGY){
@@ -731,12 +735,19 @@ class RustAgentChatBackend(
             scope.launch {
                 try {
                     controller.enqueue(binding,intent,text,attachments,params,deliveryMode,queueDisplayText)
-                    // Persisted is not native acceptance; do not call native or
-                    // onAccepted callbacks. UI transfers the staged editor draft.
-                    onQueued(intent)
-                    controller.startDelivery(binding)
                 } catch(cancelled:CancellationException){throw cancelled}
-                catch(failure:Exception){onNotSent(failure.message ?: "Offline message could not be stored")}
+                catch(failure:Exception){
+                    onNotSent(failure.message ?: "Offline message could not be stored")
+                    return@launch
+                }
+                // Once the journal owns this intent, never report it as unsent
+                // because draft-transfer acknowledgement or wake failed. Recover
+                // the editor transfer from the visible local row next time.
+                try {
+                    if(onQueued(intent)) controller.acknowledgeTransfer(intent)
+                } catch(cancelled:CancellationException){throw cancelled}
+                catch(_:Exception){ /* durable pending row is retained */ }
+                controller.refreshAndDrain()
             }
             return true
         }

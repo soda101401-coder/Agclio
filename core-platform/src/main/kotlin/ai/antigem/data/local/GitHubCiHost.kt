@@ -15,6 +15,9 @@ object GitHubCiHost {
         if (parts.size < 5 || parts[0] != "repos" || !validSegment(parts[1]) || !validSegment(parts[2])) return false
         return when {
             parts.size == 5 && !logs && parts[3] in setOf("pulls", "check-runs") -> id(parts[4])
+            parts.size == 6 && !logs && parts[3] == "commits" &&
+                parts[4].matches(Regex("[0-9a-fA-F]{40}")) ->
+                parts[5].matches(Regex("check-runs\\?per_page=20&page=[1-3]&filter=latest"))
             parts.size == 6 && !logs && parts[3] == "actions" && parts[4] == "jobs" -> id(parts[5])
             parts.size == 7 && logs && parts[3] == "actions" && parts[4] == "jobs" && parts[6] == "logs" -> id(parts[5])
             else -> false

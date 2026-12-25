@@ -336,4 +336,16 @@
     <string name="notice_collapse_details">收起详情</string>
     <string name="local_server_output_dialog_bridge_section">本地运行服务</string>
     <string name="local_server_output_dialog_core_service">核心服务</string>
+    <string name="outbox_local_title">本地待发送（%1$d）</string>
+    <string name="outbox_refresh">刷新</string>
+    <string name="outbox_retry">重试</string>
+    <string name="outbox_cancel">取消</string>
+    <string name="outbox_pending">已本地保存 · 等待发送</string>
+    <string name="outbox_dispatching">发送中 · 等待回执</string>
+    <string name="outbox_unknown">投递未确认 · 仅核对回执</string>
+    <string name="outbox_rejected">确认未发送 · 可重试或取消</string>
+    <string name="outbox_accepted">Agent 已接收 · 等待附件确认</string>
+    <string name="outbox_transfer_pending">已本地保存 · 正在恢复草稿交接</string>
+    <string name="outbox_storage_error">无法确认本地队列存储或投递，请刷新核对。</string>
+    <string name="outbox_action_unavailable">队列条目已变化，请刷新后检查状态。</string>
 </resources>

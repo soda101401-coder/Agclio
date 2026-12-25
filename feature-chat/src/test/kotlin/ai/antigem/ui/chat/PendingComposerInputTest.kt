@@ -26,6 +26,30 @@ class PendingComposerInputTest {
         assertTrue(disk.isEmpty())
     }
 
+    @Test fun offlineTransferCommitsOnlyExactPendingScopeAndRecoversAfterFailure() {
+        val disk=mutableMapOf<String,String>()
+        var failDelete=false
+        fun reopen()=ChatDraftStore({disk.toMap()},{id,raw->
+            if(raw==null && failDelete) false else {
+                if(raw==null) disk.remove(id) else disk[id]=raw
+                true
+            }
+        })
+        val id=reopen().stagePending("owner-A","hello offline")
+        val restored=reopen()
+        assertEquals("hello offline",restored.recoverPending("owner-A",TextFieldValue("")).text)
+        assertEquals(id, restored.stagePending("owner-A","hello offline"))
+        restored.releasePending(id)
+        assertFalse(restored.transferPendingToOutbox(id,"owner-B"))
+        failDelete=true
+        assertFalse(restored.transferPendingToOutbox(id,"owner-A"))
+        assertEquals("hello offline",reopen().recoverPending("owner-A",TextFieldValue("")).text)
+        failDelete=false
+        assertTrue(restored.transferPendingToOutbox(id,"owner-A"))
+        assertTrue(reopen().transferPendingToOutbox(id,"owner-A"))
+        assertEquals("",reopen().recoverPending("owner-A",TextFieldValue("")).text)
+    }
+
     @Test fun optimisticClearPreservesNewTypingAndFencesOldWrites() {
         val store = ChatDraftStore()
         store.save("scope", TextFieldValue("old"))

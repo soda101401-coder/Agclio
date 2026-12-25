@@ -32,15 +32,17 @@ internal data class QueuedNativeTurn(
     val phase: OutboxPhase = OutboxPhase.PENDING,
     val error: String? = null,
     val schemaVersion:Int=1,
+    val awaitingEditorTransfer: Boolean = false,
 )
 
 /** UI-facing summary; never expose frozen hidden prompts, settings or base64. */
 data class OfflineOutboxEntry(
     val intentId:String,val key:SessionKey,val createdAtMs:Long,val phase:OutboxPhase,
     val text:String,val attachmentCount:Int,val error:String?,
+    val awaitingEditorTransfer:Boolean=false,
 )
 internal fun QueuedNativeTurn.summary() = OfflineOutboxEntry(intentId,key,createdAtMs,phase,
-    displayText,attachmentCount,error)
+    displayText,attachmentCount,error,awaitingEditorTransfer)
 
 internal fun outboxDigest(fields: List<String>): String = MessageDigest.getInstance("SHA-256")
     .digest(fields.joinToString("") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8))
@@ -132,7 +134,7 @@ internal class TurnOutbox(private val directory: File, private val maxTotalBytes
         val f = file(row.intentId)
         if (f.exists()) {
             val previous = read(f)
-            check(previous.copy(phase = row.phase, error = row.error, createdAtMs = row.createdAtMs) == row) { "Outbox intent conflicts with existing submission" }
+            check(previous.copy(phase = row.phase, error = row.error, createdAtMs = row.createdAtMs, awaitingEditorTransfer = row.awaitingEditorTransfer) == row) { "Outbox intent conflicts with existing submission" }
             return@locked previous
         }
         check(files().size < MAX_ROWS) { "Offline message queue is full" }
@@ -151,9 +153,21 @@ internal class TurnOutbox(private val directory: File, private val maxTotalBytes
         files().asSequence().map(::read).filter{sameScope(it,key,route)&&it.phase!=OutboxPhase.ACCEPTED}
             .minWithOrNull(compareBy({it.createdAtMs},{it.intentId}))
     }
+    /** The editor recovery record is released before network delivery is allowed.
+     * A process death between journal insertion and UI callback leaves a visible
+     * recoverable local row, never an automatically dispatched duplicate. */
+    fun acknowledgeEditorTransfer(id:String,key:SessionKey,route:String):Boolean = locked {
+        val row=file(id).takeIf(File::exists)?.let(::read) ?: return@locked false
+        if(!sameScope(row,key,route)) return@locked false
+        if(row.awaitingEditorTransfer) {
+            check(row.phase==OutboxPhase.PENDING)
+            write(row.copy(awaitingEditorTransfer=false))
+        }
+        true
+    }
     fun claim(id: String, key: SessionKey, route: String): QueuedNativeTurn? = locked {
         val row = file(id).takeIf(File::exists)?.let(::read) ?: return@locked null
-        if (!sameScope(row,key,route) || row.phase != OutboxPhase.PENDING) return@locked null
+        if (!sameScope(row,key,route) || row.phase != OutboxPhase.PENDING || row.awaitingEditorTransfer) return@locked null
         val next = row.copy(phase = OutboxPhase.DISPATCHING, error = null); write(next); next
     }
     fun transition(row: QueuedNativeTurn, phase: OutboxPhase, error: String? = null): QueuedNativeTurn? = locked {

@@ -141,6 +141,7 @@ enum Operation {
         checks: Vec<Check>,
     },
     Get,
+    Capabilities,
     Bind {
         slot: usize,
         provider: ProviderId,
@@ -576,6 +577,12 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
             "Select the owning execution environment",
         ));
     }
+    if matches!(&req.operation, Operation::Capabilities) {
+        return Ok(json!({
+            "parallelDispatchSupported": s.parallel_allowed(),
+            "paseoFreshCreateSupported": false,
+        }));
+    }
     let id = req.comparison_id;
     if matches!(&req.operation, Operation::Get) {
         let mut r = s.load(&ctx, &id)?;
@@ -624,7 +631,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
             )
             .await?
         }
-        Operation::Get => unreachable!(),
+        Operation::Get | Operation::Capabilities => unreachable!(),
         other => {
             let mut r = s.load(&ctx, &id)?;
             // A run left Running after the only bridge owner disappeared is uncertain.

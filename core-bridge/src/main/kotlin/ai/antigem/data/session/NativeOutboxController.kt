@@ -39,6 +39,7 @@ internal class NativeOutboxController(
     private val client: AgclioSessionClient,
     private val scope: CoroutineScope,
     private val binding: () -> NativeOutboxBinding?,
+    private val localBinding: () -> NativeOutboxBinding?,
     private val wake: (suspend () -> Unit)?,
 ) {
     private val gate = Mutex()
@@ -74,7 +75,7 @@ internal class NativeOutboxController(
     private fun publish(rows:List<OfflineOutboxEntry>){_rows.value=rows;observeWhenNeeded(rows)}
     fun refreshAndDrain() { scope.launch { runDrain(false) } }
     private suspend fun runDrain(wake:Boolean) {
-        val owner=binding()
+        val owner=localBinding()
         try { if(owner?.isCurrent()==true) _storageError.value=null; drain(wake) }
         catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){if(owner?.isCurrent()==true)_storageError.value="Offline queue storage or delivery could not be confirmed"}
@@ -99,10 +100,20 @@ internal class NativeOutboxController(
             // Never release staged references on an ambiguous journal write.
             journal.insert(QueuedNativeTurn(id,owner.key,owner.routeDigest,owner.runtimeId,body,
                 txn.takeIf { physical.isNotEmpty() },System.currentTimeMillis(),displayText.take(4096),
-                resourceKeys=physical,attachmentCount=attachments.size)).also {
+                resourceKeys=physical,attachmentCount=attachments.size,awaitingEditorTransfer=true)).also {
                 if(owner.isCurrent()) publish(journal.list(owner.key,owner.routeDigest))
             }
         }
+    }
+
+    suspend fun acknowledgeTransfer(id:String):Boolean=withContext(Dispatchers.IO) {
+        gate.withLock {
+            val owner=localBinding() ?: return@withLock false
+            if(!owner.isCurrent()) return@withLock false
+            val ok=journal.acknowledgeEditorTransfer(id,owner.key,owner.routeDigest)
+            if(ok && owner.isCurrent()) publish(journal.list(owner.key,owner.routeDigest))
+            ok
+        }.also { if(it) startDelivery(localBinding()) }
     }
 
     /** Explicit enqueue/Retry is permission to wake; reconnect is passive. */
@@ -131,7 +142,11 @@ internal class NativeOutboxController(
     private suspend fun drain(allowWake:Boolean) = withContext(Dispatchers.IO) {
         if(!gate.tryLock()) return@withContext
         try {
+            val local=localBinding() ?: return@withContext
+            if(!local.isCurrent()) return@withContext
+            publish(journal.list(local.key,local.routeDigest))
             val owner=binding() ?: return@withContext
+            if(owner.key!=local.key || owner.routeDigest!=local.routeDigest) return@withContext
             fun current() = owner.isCurrent()
             fun refresh() { if(current()) publish(journal.list(owner.key,owner.routeDigest)) }
             refresh()
@@ -224,20 +239,20 @@ internal class NativeOutboxController(
 
     suspend fun retry(id:String):Boolean = withContext(Dispatchers.IO) {
         gate.withLock {
-            val owner=binding() ?: return@withLock false
+            val owner=localBinding() ?: return@withLock false
             val row=journal.find(id,owner.key,owner.routeDigest) ?: return@withLock false
             if(!owner.isCurrent()) return@withLock false
-            if(row.phase!=OutboxPhase.REJECTED && row.phase!=OutboxPhase.PENDING)return@withLock false
+            if(row.awaitingEditorTransfer || (row.phase!=OutboxPhase.REJECTED && row.phase!=OutboxPhase.PENDING))return@withLock false
             if(row.phase==OutboxPhase.REJECTED && journal.transition(row,OutboxPhase.PENDING)==null) return@withLock false
             retryAt.remove(row.intentId)
             true
-        }.also { if(it) startDelivery() }
+        }.also { if(it) startDelivery(localBinding()) }
     }
     suspend fun cancel(id:String):Boolean=withContext(Dispatchers.IO) {
         gate.withLock {
-            val owner=binding() ?: return@withLock false
+            val owner=localBinding() ?: return@withLock false
             val row=journal.find(id,owner.key,owner.routeDigest) ?: return@withLock false
-            if(!owner.isCurrent() || row.phase !in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED))return@withLock false
+            if(!owner.isCurrent() || row.awaitingEditorTransfer || row.phase !in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED))return@withLock false
             if(!journal.remove(row)) return@withLock false
             // Delete the intent before releasing its file lease. Interruption
             // can retain a file, never leave a sendable intent with no file.

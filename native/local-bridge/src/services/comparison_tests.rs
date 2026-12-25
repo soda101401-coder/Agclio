@@ -160,6 +160,11 @@ async fn real_git_two_alternatives_and_explicit_scoped_checks() {
         .timeout(Duration::from_secs(30))
         .build()
         .unwrap();
+    let (code, cap) = call(&client, &url, intent("capabilities")).await;
+    assert_eq!(code, 200, "{cap}");
+    assert_eq!(cap["comparison"]["parallelDispatchSupported"], true);
+    assert_eq!(cap["comparison"]["paseoFreshCreateSupported"], false);
+    assert!(!home.join("workspace-comparisons-v1").exists());
     let (code, list) = call(
         &client,
         &format!("{base}/api/v2/workspaces/worktrees"),
@@ -527,6 +532,10 @@ async fn old_plan_is_serial_and_android_or_unknown_owner_rejects_parallel() {
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
+    let (cap_code, cap) = call(&client, &url, json!({"operation":"capabilities","profile":"default","runtimeId":"desktop-spoof","comparisonId":"not-a-record"})).await;
+    assert_eq!(cap_code, 200, "{cap}");
+    assert_eq!(cap["comparison"]["parallelDispatchSupported"], false);
+    assert!(!home.join("workspace-comparisons-v1").exists());
     let p = json!({"operation":"prepare","profile":"default","runtimeId":"desktop-spoof","comparisonId":"blocked","project":"/fixture",
         "repositoryId":"a".repeat(64),"baseSha":"b".repeat(40),"task":"fix","checks":[{"label":"unit","argv":["true"],"timeoutSeconds":1}],"dispatchMode":"parallel"});
     let (c, r) = call(&client, &url, p).await;

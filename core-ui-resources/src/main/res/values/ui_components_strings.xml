@@ -336,4 +336,16 @@
     <string name="notice_collapse_details">Collapse details</string>
     <string name="local_server_output_dialog_bridge_section">Local runtime service</string>
     <string name="local_server_output_dialog_core_service">Core service</string>
+    <string name="outbox_local_title">Local outbox (%1$d)</string>
+    <string name="outbox_refresh">Refresh</string>
+    <string name="outbox_retry">Retry</string>
+    <string name="outbox_cancel">Cancel</string>
+    <string name="outbox_pending">Saved locally · waiting to send</string>
+    <string name="outbox_dispatching">Sending · awaiting receipt</string>
+    <string name="outbox_unknown">Delivery unconfirmed · checking receipt only</string>
+    <string name="outbox_rejected">Not sent · retry or cancel</string>
+    <string name="outbox_accepted">Accepted by agent · awaiting attachment confirmation</string>
+    <string name="outbox_transfer_pending">Saved locally · restoring draft transfer</string>
+    <string name="outbox_storage_error">Could not confirm outbox storage or delivery. Refresh to check.</string>
+    <string name="outbox_action_unavailable">Outbox entry changed. Refresh and check its status.</string>
 </resources>

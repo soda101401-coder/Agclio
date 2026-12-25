@@ -16,6 +16,15 @@ class GitHubCiHostTest {
         assertEquals("1", env["GH_PROMPT_DISABLED"])
     }
 
+    @Test fun checkListPageIsExactAndReadOnly() {
+        val list = "repos/owner/repo/commits/" + "a".repeat(40) + "/check-runs?per_page=20&page=1&filter=latest"
+        assertTrue(GitHubCiHost.allowedEndpoint(list, false))
+        assertFalse(GitHubCiHost.allowedEndpoint(list, true))
+        assertFalse(GitHubCiHost.allowedEndpoint(list + "&url=evil", false))
+        assertFalse(GitHubCiHost.allowedEndpoint(list.replace("page=1", "page=4"), false))
+        assertFalse(GitHubCiHost.allowedEndpoint(list.replace("per_page=20", "per_page=100"), false))
+    }
+
     @Test fun onlyFixedGithubReadEndpointsAreAllowed() {
         assertTrue(GitHubCiHost.allowedEndpoint("repos/owner/repo-name/pulls/10", false))
         assertTrue(GitHubCiHost.allowedEndpoint("repos/owner/repo/check-runs/42", false))

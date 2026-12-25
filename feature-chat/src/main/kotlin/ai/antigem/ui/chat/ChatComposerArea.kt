@@ -41,6 +41,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
@@ -233,12 +235,47 @@ internal fun ChatComposerArea(
     val observedChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val rustChrome = observedChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
     val queuedMessages = rustChrome.queuedMessages
+    val offlineBackend = viewModel.offlineQueueBackend(currentConv)
+    val offlineSessionKey = viewModel.chatSessionKeyFor(currentConv)
+    val offlineRows = if(offlineBackend!=null && offlineSessionKey!=null)
+        key(offlineBackend,offlineSessionKey) {
+            val rows by offlineBackend.offlineOutbox.collectAsStateWithLifecycle()
+            rows.filter { it.key==offlineSessionKey }
+        } else emptyList()
+    val offlineError = if(offlineBackend!=null && offlineSessionKey!=null)
+        key(offlineBackend,offlineSessionKey) {
+            val error by offlineBackend.offlineOutboxError.collectAsStateWithLifecycle()
+            error
+        } else null
+    val outboxActions = rememberCoroutineScope()
+    val localHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val pendingAcpSend by viewModel.pendingAcpFirstSend.collectAsStateWithLifecycle()
     val acpQueuedMessage = pendingAcpSend?.takeIf { it.conversationId == currentConv?.id }?.message
     val paseoTurnBehavior = state.paseoTurnBehavior
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
     val latestStorageScope by rememberUpdatedState(viewModel.composerDraftScope(activeConversationKey))
+    // If the process stopped after queue persistence but before draft transfer,
+    // the queue row stays non-dispatchable. Resume only the exact editor intent.
+    var outboxRefreshRevision by remember(offlineSessionKey) { mutableStateOf(0) }
+    var offlineSubmissionInFlight by remember(offlineSessionKey,latestStorageScope) { mutableStateOf(false) }
+    LaunchedEffect(offlineBackend,offlineSessionKey,offlineRows,outboxRefreshRevision) {
+        if(offlineRows.any{it.awaitingEditorTransfer}) offlineSubmissionInFlight=false
+        val backend=offlineBackend ?: return@LaunchedEffect
+        val scope=latestStorageScope
+        offlineRows.filter{it.awaitingEditorTransfer}.forEach { row ->
+            if(viewModel.chatSessionKeyFor(viewModel.currentConversation.value)!=row.key ||
+                viewModel.composerDraftScope(row.key.conversationId)!=scope || !backend.canQueueOffline(row.key.conversationId)) return@LaunchedEffect
+            val restored=viewModel.recoveredOfflineDraft(row.intentId,scope)
+            if(viewModel.transferOfflineDraft(row.intentId,scope)) {
+                if(restored!=null && latestStorageScope==scope && inputState.text.toString()==restored) {
+                    viewModel.clearDraft(row.key.conversationId,scope)
+                    inputState.clearText()
+                }
+                backend.acknowledgeOfflineEditorTransfer(row.intentId)
+            }
+        }
+    }
     val systemConnectionState = state.systemConnectionState
     val isClaudeChat = state.isClaudeChat
     val isCodexChat = state.isCodexChat
@@ -348,7 +385,7 @@ internal fun ChatComposerArea(
     val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
     val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage
     val hasBlockingComposerOverlay = requestPhase != null ||
-        allQueuedMessages.isNotEmpty() ||
+        allQueuedMessages.isNotEmpty() || offlineRows.isNotEmpty() || offlineError!=null ||
         !availability.isOnline ||
         !availability.isAuth
     val scrollCollapseAllowed = !hasBlockingComposerOverlay &&
@@ -422,6 +459,22 @@ internal fun ChatComposerArea(
         },
     )
 
+    if(!isReadOnlyChat && offlineBackend!=null) {
+        OfflineOutboxCard(
+            rows=offlineRows,error=offlineError,
+            onRefresh={ outboxRefreshRevision++; offlineBackend.refreshOfflineOutbox() },
+            onRetry={ row -> outboxActions.launch {
+                if(viewModel.chatSessionKeyFor(viewModel.currentConversation.value)==row.key &&
+                    !offlineBackend.retryOfflineIntent(row.intentId)) AppToastHelper.showToast(
+                    context.getString(R.string.outbox_action_unavailable), ChatToastType.INFO)
+            }},
+            onCancel={ row -> outboxActions.launch {
+                if(viewModel.chatSessionKeyFor(viewModel.currentConversation.value)==row.key &&
+                    !offlineBackend.cancelOfflineIntent(row.intentId)) AppToastHelper.showToast(
+                    context.getString(R.string.outbox_action_unavailable), ChatToastType.INFO)
+            }},
+        )
+    }
     val executionStatus: (@Composable () -> Unit)? = if (
         currentConv != null && hasChatExecutionStatus(latestPlan, activeSubagents)
     ) {
@@ -471,7 +524,7 @@ internal fun ChatComposerArea(
         contextState = if (state.showContextUsage) state.activeContextState else null,
         contextAtTop = state.contextAtComposerTop,
         onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-        isOnline = availability.isOnline || allowAcpConnectionWait,
+        isOnline = availability.isOnline || allowAcpConnectionWait || offlineBackend!=null,
         isAuth = availability.isAuth,
         offlineMessage = availability.offlineMessage(context),
         selectedModel = state.currentModel,
@@ -531,7 +584,20 @@ internal fun ChatComposerArea(
         isStreaming = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         onSendMessage = { text ->
-            if (liveComposerControls?.canSend == false || (isActivelyRunning && !canSendWhileRunning)) {
+            if(offlineSubmissionInFlight || offlineRows.any{it.awaitingEditorTransfer}) {
+                offlineBackend?.refreshOfflineOutbox()
+                AppToastHelper.showToast(context.getString(R.string.outbox_transfer_pending),ChatToastType.INFO)
+                return@ChatInputBar
+            }
+            val queueLocal = offlineBackend!=null && availability.isAuth &&
+                !text.trimStart().startsWith("/") && !state.isDictating && effectiveDeliveryMode!="steer" &&
+                (localHostStatus !is ai.antigem.data.local.LocalServerStatus.Running ||
+                    !availability.isOnline || offlineRows.any{it.phase!=ai.antigem.data.session.OutboxPhase.ACCEPTED})
+            if(!queueLocal && !availability.isOnline && !allowAcpConnectionWait) {
+                AppToastHelper.showToast(availability.offlineMessage(context),ChatToastType.ERROR)
+                return@ChatInputBar
+            }
+            if ((!queueLocal && liveComposerControls?.canSend == false) || (isActivelyRunning && !canSendWhileRunning)) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),
@@ -576,11 +642,13 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             val attemptEpoch = viewModel.sendEpoch.get() + 1L
-            val canOptimisticClear = currentConv?.acpProvider == null && !isUploadingAttachment &&
+            val canOptimisticClear = !queueLocal && currentConv?.acpProvider == null && !isUploadingAttachment &&
                 (attachments.isEmpty() || !isReadOnlyChat)
+            if(queueLocal) offlineSubmissionInFlight=true
             val sendResult = viewModel.sendMessage(
                 content = text,
                 originalEditorText = submittedDraft,
+                requestOfflineQueue = queueLocal,
                 onSubmissionStored = {
                     if (canOptimisticClear) {
                         callbacks.onUserSentMessage()
@@ -602,6 +670,8 @@ internal fun ChatComposerArea(
                     }
                 },
                 onOutcome = { result ->
+                    if(queueLocal && result!=SendMessageResult.QUEUED_FOR_CONNECTION && result!=SendMessageResult.QUEUED_FOR_UPLOAD)
+                        offlineSubmissionInFlight=false
                     if (result == SendMessageResult.SUBMITTED) {
                         if (!canOptimisticClear) {
                             callbacks.onUserSentMessage()

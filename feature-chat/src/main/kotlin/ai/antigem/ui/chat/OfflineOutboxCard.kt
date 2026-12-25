@@ -1,0 +1,70 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.session.OfflineOutboxEntry
+import ai.antigem.data.session.OutboxPhase
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsInsetDivider
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Local durable intents are not server-queued turns. Keep them beside the
+ * existing input queue, with their own labels and native receipt semantics. */
+@Composable
+internal fun OfflineOutboxCard(
+    rows:List<OfflineOutboxEntry>,error:String?,
+    onRefresh:()->Unit,onRetry:(OfflineOutboxEntry)->Unit,onCancel:(OfflineOutboxEntry)->Unit,
+) {
+    DsExpandableContent(expanded=rows.isNotEmpty() || error!=null,
+        modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp)) {
+        DsGroupedCard(modifier=Modifier.padding(bottom=4.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.outbox_local_title,rows.size),style=AgclioDesign.typography.rowTitle)
+                DsButton(stringResource(R.string.outbox_refresh),onRefresh,kind=DsButtonKind.TEXT)
+            }
+            if(error!=null) Text(stringResource(R.string.outbox_storage_error),
+                modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),
+                color=MaterialTheme.colorScheme.onSurfaceVariant,style=AgclioDesign.typography.rowSubtitle)
+            rows.forEach { row -> key(row.intentId) {
+                DsInsetDivider(startIndent=14.dp)
+                Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),
+                    verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(row.text.ifBlank { pluralStringResource(R.plurals.queued_message_attachment_count,row.attachmentCount,row.attachmentCount) },
+                        style=AgclioDesign.typography.rowTitle,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text(stringResource(if(row.awaitingEditorTransfer) R.string.outbox_transfer_pending else when(row.phase){
+                            OutboxPhase.PENDING->R.string.outbox_pending
+                            OutboxPhase.DISPATCHING->R.string.outbox_dispatching
+                            OutboxPhase.UNKNOWN->R.string.outbox_unknown
+                            OutboxPhase.REJECTED->R.string.outbox_rejected
+                            OutboxPhase.ACCEPTED->R.string.outbox_accepted
+                        }),modifier=Modifier.weight(1f),style=AgclioDesign.typography.rowSubtitle,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(!row.awaitingEditorTransfer && row.phase in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED)) {
+                            DsButton(stringResource(R.string.outbox_retry),{onRetry(row)},kind=DsButtonKind.TEXT)
+                            DsButton(stringResource(R.string.outbox_cancel),{onCancel(row)},kind=DsButtonKind.TEXT)
+                        }
+                    }
+                }
+            }}
+        }
+    }
+}
