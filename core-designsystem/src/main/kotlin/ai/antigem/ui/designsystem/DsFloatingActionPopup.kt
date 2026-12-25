@@ -224,7 +224,7 @@ fun DsFloatingActionPopup(
                     shadowInset = shadowInset,
                     openRadius = openRadius,
                 ) {
-                    val surfaceShape = if (usePill) CircleShape else RoundedCornerShape(AgclioDesign.radii.cardGroup)
+                    val surfaceShape = if (usePill) CircleShape else DsSquircleShape(AgclioDesign.radii.cardGroup)
                     DsSolidFloatingSurface(
                         shape = surfaceShape,
                         frosted = true,

@@ -179,7 +179,7 @@ internal fun DsConfirmDialogImpl(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val cardShape = RoundedCornerShape(Ios27Motion.AlertCornerRadius)
+            val cardShape = DsSquircleShape(Ios27Motion.AlertCornerRadius)
             // Intercept clicks on the card so they never fall through to the scrim.
             val cardInteraction = remember { MutableInteractionSource() }
             Surface(
