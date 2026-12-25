@@ -40,8 +40,4 @@
         <item quantity="one">%1$d model available</item>
         <item quantity="other">%1$d models available</item>
     </plurals>
-    <plurals name="agclio_dsh_native_log_count">
-        <item quantity="one">%1$d log entry</item>
-        <item quantity="other">%1$d log entries</item>
-    </plurals>
 </resources>

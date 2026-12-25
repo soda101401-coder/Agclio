@@ -40,10 +40,6 @@
         <item quantity="one">%1$d provider</item>
         <item quantity="other">%1$d providers</item>
     </plurals>
-    <plurals name="agclio_settings_dsh_running_models">
-        <item quantity="one">Running · %1$d model</item>
-        <item quantity="other">Running · %1$d models</item>
-    </plurals>
     <plurals name="agclio_settings_dsh_skill_count">
         <item quantity="one">%1$d skill</item>
         <item quantity="other">%1$d skills</item>

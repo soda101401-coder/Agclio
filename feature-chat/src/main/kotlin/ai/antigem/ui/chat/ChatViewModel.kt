@@ -305,8 +305,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
     }
 
-    fun resolveRunConversation(id: String): Conversation? = conversationFor(id)
-
     fun canOpenRunOwner(owner: ai.antigem.data.session.SessionRunOwner): Boolean {
         val directory = activeRunStates.value
         val backend = backendRegistry.rustBackend(owner.key.provider) ?: return false

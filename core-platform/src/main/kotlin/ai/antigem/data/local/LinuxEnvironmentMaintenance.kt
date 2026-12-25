@@ -61,11 +61,6 @@ internal suspend fun LinuxEnvironmentManager.inspectNetworkImpl(context: Context
             .getSerializable("report", LinuxNetworkReport::class.java))
     }
 
-/** Host directory for an installed independent runtime's fixed Linux home. */
-internal fun LinuxEnvironmentManager.installedHomeDirectoryImpl(context: Context, distro: LinuxTerminalRuntime): File? =
-    if (installed(context, distro)) File(rootfs(context, distro), "root").takeIf { it.isDirectory }
-    else null
-
 /**
  * A fixed, app-managed service directory inside an independent guest.
  * The service can retain its own data without mapping the app HOME or

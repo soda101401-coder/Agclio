@@ -357,13 +357,6 @@ object AgentAccountVault {
         atomicWriteBytes(target, obj.toString().toByteArray(Charsets.UTF_8))
     }
 
-    suspend fun loadState(context: Context, provider: VaultProvider): VaultState =
-        withContext(Dispatchers.IO) {
-            lockFor(provider).withLock {
-                buildStateLocked(context, provider)
-            }
-        }
-
     /**
      * Saves the currently active live credential snapshot for [provider], or updates the matching
      * slot in place (e.g. when OAuth refresh tokens rotate).

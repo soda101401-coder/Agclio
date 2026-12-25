@@ -73,21 +73,4 @@ object DsMaterialPreset {
         GlassMaterialStyle.LIQUID_GLASS -> translucentBase.copy(alpha = previewCardMinAlpha)
     }
 
-    fun resolvePreviewChromeColor(
-        base: Color,
-        material: GlassMaterialStyle,
-        frostedTransparency: Float,
-        isDark: Boolean = false,
-    ): Color = when (material) {
-        GlassMaterialStyle.SOLID -> base
-        GlassMaterialStyle.FROSTED -> base.copy(
-            alpha = (1f - frostedTransparency).coerceIn(
-                frostedTintMin.resolve(isDark),
-                frostedTintMax.resolve(isDark),
-            ),
-        )
-        GlassMaterialStyle.LIQUID_GLASS -> base.copy(
-            alpha = liquidGlassFloatingTint.resolve(isDark),
-        )
-    }
 }

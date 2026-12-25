@@ -197,9 +197,6 @@ object LocalServerManager {
 
     fun agyHubAccountRevision(runtimeId: String): Long = hubInstances[runtimeId]?.status?.accountRevision ?: -1L
 
-    fun agyHubStatusForRuntime(runtimeId: String): AgyHubPreviewStatus =
-        hubInstances[runtimeId]?.status ?: AgyHubPreviewStatus(runtimeId = runtimeId)
-
     fun agyHubRpcBindingForCascade(cascadeId: String): AgyHubRpcBinding? {
         val owner = agyHubContext?.let { agyHubCascadeRuntimeId(it, cascadeId) }
         return currentAgyHubRpcBinding(owner)
@@ -382,9 +379,6 @@ object LocalServerManager {
     /** The shared host owns daemon lifecycles, not the environment settings.
      * Retire existing bindings for one environment without stopping the host. */
     internal suspend fun releaseEnvironment(runtimeId: String) = releaseEnvironmentImpl(runtimeId)
-
-    suspend fun restartSelectedAgyHub(context: Context, targetRuntime: RuntimeEnvironment? = null) =
-        restartSelectedAgyHubImpl(context, targetRuntime)
 
     suspend fun stopSelectedAgyHub(runtimeId: String? = null) =
         stopSelectedAgyHubImpl(runtimeId)

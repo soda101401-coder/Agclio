@@ -171,12 +171,6 @@ internal fun LocalServerManager.supportsAgyHub(context: Context, runtime: Runtim
         (runtime is RuntimeEnvironment.Termux ||
             runtime is RuntimeEnvironment.IndependentLinux && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
 
-internal suspend fun LocalServerManager.restartSelectedAgyHubImpl(context: Context, targetRuntime: RuntimeEnvironment? = null) = withContext(Dispatchers.IO) {
-    val runtime = targetRuntime ?: RuntimeEnvironments.current(context)
-    val instance = hubInstance(runtime.id)
-    instance.operation.withLock { restartStandaloneHubLocked(context, runtime) }
-}
-
 internal suspend fun LocalServerManager.stopSelectedAgyHubImpl(runtimeId: String? = null) = withContext(Dispatchers.IO) {
     val instance = if (runtimeId == null) foregroundHub else hubInstance(runtimeId)
     instance.operation.withLock { stopLocalAgyHubLocked(instance) }

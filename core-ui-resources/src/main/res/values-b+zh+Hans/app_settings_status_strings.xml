@@ -39,9 +39,6 @@
     <plurals name="agclio_settings_acp_provider_count">
         <item quantity="other">%1$d 个提供商</item>
     </plurals>
-    <plurals name="agclio_settings_dsh_running_models">
-        <item quantity="other">运行中 · %1$d 个模型</item>
-    </plurals>
     <plurals name="agclio_settings_dsh_skill_count">
         <item quantity="other">%1$d 项</item>
     </plurals>

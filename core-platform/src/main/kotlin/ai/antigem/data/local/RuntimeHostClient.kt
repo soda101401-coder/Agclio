@@ -433,15 +433,6 @@ object RuntimeHostClient {
         }
     }
 
-    internal fun observeTermuxNetwork(context: Context) {
-        // Keep the subscription intent even if the first registration reply is lost.
-        // REGISTER restores observation only, never the original operation.
-        synchronized(lock) { observeTermux = true }
-        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
-            putString("operation", "observe-termux")
-        })
-    }
-
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
         servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle {
         // A DNS subscription is independent of the success of an individual

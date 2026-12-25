@@ -39,7 +39,4 @@
     <plurals name="agclio_dsh_native_available_models">
         <item quantity="other">%1$d 个可用模型</item>
     </plurals>
-    <plurals name="agclio_dsh_native_log_count">
-        <item quantity="other">%1$d 条日志</item>
-    </plurals>
 </resources>

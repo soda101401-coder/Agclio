@@ -134,10 +134,6 @@ object LinuxEnvironmentManager {
     suspend fun inspectNetwork(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): LinuxNetworkReport =
         inspectNetworkImpl(context, distro, policy)
 
-    /** Host directory for an installed independent runtime's fixed Linux home. */
-    fun installedHomeDirectory(context: Context, distro: LinuxTerminalRuntime): File? =
-        installedHomeDirectoryImpl(context, distro)
-
     /**
      * A fixed, app-managed service directory inside an independent guest.
      * The service can retain its own data without mapping the app HOME or
