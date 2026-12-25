@@ -467,6 +467,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     if bootstrap::android().is_some() {
         capabilities.push(bootstrap::CAPABILITY);
+        capabilities.push(bootstrap::OWNER_CAPABILITY);
     }
     capabilities.extend([
         "projects",

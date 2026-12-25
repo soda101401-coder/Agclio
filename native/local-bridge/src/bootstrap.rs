@@ -3,13 +3,21 @@ use crate::session_runtime::types::ProviderId;
 use serde::Deserialize;
 use std::{
     env, fs::{File, OpenOptions}, io::{self, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt}, path::{Path, PathBuf}, sync::OnceLock,
+    os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt}}, path::{Path, PathBuf}, sync::OnceLock,
 };
 
 pub(crate) const ARG: &str = "--android-bootstrap";
 pub(crate) const CAPABILITY: &str = "android-bootstrap-v1";
+pub(crate) const OWNER_CAPABILITY: &str = "android-bridge-single-owner-v1";
 const MAX_CONTRACT: u64 = 16 * 1024;
-static ANDROID: OnceLock<AndroidBootstrap> = OnceLock::new();
+static ANDROID: OnceLock<InstalledAndroid> = OnceLock::new();
+
+struct InstalledAndroid {
+    config: AndroidBootstrap,
+    // The lease belongs to the native bridge, not a UI activity or IPC client.
+    // It is never unlinked while live or passed to a provider child.
+    _process_owner: File,
+}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,11 +106,40 @@ impl AndroidBootstrap {
     pub fn components_dir(&self) -> PathBuf { self.files_dir.join("components") }
 }
 
-pub(crate) fn install(path: &Path) -> io::Result<()> {
-    ANDROID.set(AndroidBootstrap::read(path)?).map_err(|_| invalid("Android bootstrap already installed"))
+fn claim_process_owner(config: &AndroidBootstrap) -> io::Result<File> {
+    let path = config.no_backup_dir.join("local-bridge-owner-v1.lock");
+    let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(&path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() }
+        || meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+        return Err(invalid("Invalid private Android bridge owner lock"));
+    }
+    let ret = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if ret != 0 {
+        let err = io::Error::last_os_error();
+        return if err.kind() == io::ErrorKind::WouldBlock {
+            Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                "Another native Android local bridge already owns this app installation"))
+        } else { Err(err) };
+    }
+    let current = std::fs::symlink_metadata(&path)?;
+    if !current.is_file() || current.dev() != meta.dev() || current.ino() != meta.ino()
+        || current.nlink() != 1 {
+        return Err(invalid("Android bridge owner lock changed during startup"));
+    }
+    Ok(file)
 }
 
-pub(crate) fn android() -> Option<&'static AndroidBootstrap> { ANDROID.get() }
+pub(crate) fn install(path: &Path) -> io::Result<()> {
+    let config = AndroidBootstrap::read(path)?;
+    let process_owner = claim_process_owner(&config)?;
+    ANDROID.set(InstalledAndroid { config, _process_owner: process_owner })
+        .map_err(|_| invalid("Android bootstrap already installed"))
+}
+
+pub(crate) fn android() -> Option<&'static AndroidBootstrap> { ANDROID.get().map(|active| &active.config) }
 
 pub(crate) fn runtime_core() -> Option<PathBuf> {
     android().map(|c| c.runtime_core.clone())
@@ -184,6 +221,36 @@ mod tests {
         config["hostControlFile"] = json!(tmp.path().join("outside"));
         write(&path, &config);
         assert!(AndroidBootstrap::read(&path).is_err());
+    }
+
+    #[test]
+    fn android_bridge_ownership_is_exclusive_per_installation_until_close() {
+        let (_first, path, config) = fixture();
+        write(&path, &config);
+        let installed = AndroidBootstrap::read(&path).unwrap();
+        let owner = claim_process_owner(&installed).unwrap();
+        let flags = unsafe { libc::fcntl(owner.as_raw_fd(), libc::F_GETFD) };
+        assert_ne!(flags & libc::FD_CLOEXEC, 0, "Provider processes cannot inherit ownership");
+        assert_eq!(claim_process_owner(&installed).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+
+        let (_second, other_path, other_config) = fixture();
+        write(&other_path, &other_config);
+        let other = claim_process_owner(&AndroidBootstrap::read(&other_path).unwrap()).unwrap();
+        drop(owner);
+        assert!(claim_process_owner(&installed).is_ok());
+        drop(other);
+    }
+
+    #[test]
+    fn android_bridge_owner_refuses_a_redirected_lock_file() {
+        let (dir, path, config) = fixture();
+        write(&path, &config);
+        let config = AndroidBootstrap::read(&path).unwrap();
+        let other = dir.path().join("unrelated");
+        fs::write(&other, "keep").unwrap();
+        std::os::unix::fs::symlink(&other, config.no_backup_dir.join("local-bridge-owner-v1.lock")).unwrap();
+        assert!(claim_process_owner(&config).is_err());
+        assert_eq!(fs::read_to_string(other).unwrap(), "keep");
     }
 
     #[test]
