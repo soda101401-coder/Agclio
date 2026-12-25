@@ -49,6 +49,15 @@ internal object RuntimeHostProtocol {
 
 enum class RuntimeSharedBridgePhase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
 
+internal fun runtimeBridgeNeedsWake(
+    phase: RuntimeSharedBridgePhase, foreground: Boolean, nativeIdleConfirmed: Boolean,
+): Boolean = when (phase) {
+    RuntimeSharedBridgePhase.STARTING, RuntimeSharedBridgePhase.STOPPING -> true
+    RuntimeSharedBridgePhase.RUNNING -> !foreground && !nativeIdleConfirmed
+    RuntimeSharedBridgePhase.IDLE, RuntimeSharedBridgePhase.FAILED -> false
+}
+
+
 /** Private same-UID reattach metadata. The app API session credential is
  * ephemeral; the Bridge's host-control credential never leaves the owner. */
 class RuntimeSharedBridgeConnection internal constructor(

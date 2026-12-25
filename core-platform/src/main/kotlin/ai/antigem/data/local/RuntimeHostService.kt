@@ -42,6 +42,7 @@ class RuntimeHostService : Service() {
     private var bridgeController: IBinder? = null
     private var bridgeControllerExecutorRevision: Long? = null
     private var bridgeExecutorEpoch = 0L
+    private var bridgeIdleConfirmed = false
     private data class BridgePublication(val request: String?, val phase: RuntimeSharedBridgePhase,
         val nativeGeneration: String?, val detail: String?)
     private var bridgePublication: BridgePublication? = null
@@ -138,6 +139,8 @@ class RuntimeHostService : Service() {
                         bridgeController = reply.binder
                         bridgeControllerExecutorRevision = selection.executorRevision
                         RuntimeSharedBridgeScope.selected.value = selection.copy(executorRevision = bridgeExecutorEpoch)
+                        bridgeIdleConfirmed = false
+                        syncWake()
                         respond(reply, data) { putBridgeOwner() }
                     }
                     RuntimeHostProtocol.BRIDGE_RELEASE_ACTIVITY -> {
@@ -368,6 +371,7 @@ class RuntimeHostService : Service() {
             bridgeExecutorEpoch = 0L
             RuntimeSharedBridgeScope.selected.value = selection.copy(executorRevision = bridgeExecutorEpoch)
             bridgePhase = RuntimeSharedBridgePhase.STARTING
+            bridgeIdleConfirmed = false
             bridgeError = null
             publish()
             scope.launch {
@@ -407,11 +411,16 @@ class RuntimeHostService : Service() {
                             while (owner.isAlive) {
                                 delay(5_000)
                                 val before = RuntimeSharedBridgeScope.selected.value ?: continue
-                                if (before.foreground || SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) < 15_000L) continue
-                                if (!LocalServerManager.canReleaseForegroundLease(applicationContext)) continue
+                                val idleConfirmed = !before.foreground &&
+                                    LocalServerManager.canReleaseForegroundLease(applicationContext)
                                 withContext(Dispatchers.Main.immediate) {
                                     if (!destroyed && bridgeOwnerRequest == id && bridgeSession === owner &&
-                                        RuntimeSharedBridgeScope.selected.value == before) stopBridge()
+                                        RuntimeSharedBridgeScope.selected.value == before) {
+                                        bridgeIdleConfirmed = idleConfirmed
+                                        if (idleConfirmed && SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) >= 15_000L)
+                                            stopBridge()
+                                        else publish() // renew the bounded existing lock even with no UI Binder client
+                                    }
                                 }
                             }
                         }
@@ -811,6 +820,8 @@ class RuntimeHostService : Service() {
             bridgeController = null
             bridgeControllerExecutorRevision = null
             RuntimeSharedBridgeScope.background()
+            bridgeIdleConfirmed = false
+            if (!destroyed) syncWake()
         }
         clientEnvironments.remove(binder)
         inspections.remove(binder)?.forEach { it.cancel() }
@@ -964,8 +975,10 @@ class RuntimeHostService : Service() {
 
     private fun syncWake() {
         val activeJobs = jobs.values.filter { it.active }
-        val hasNonInteractiveJob = bridgeActive() || activeJobs.any { it.pty == null }
-        val needed = foreground && (bridgeActive() || activeJobs.isNotEmpty())
+        val bridgeWake = runtimeBridgeNeedsWake(bridgePhase,
+            RuntimeSharedBridgeScope.selected.value?.foreground == true, bridgeIdleConfirmed)
+        val hasNonInteractiveJob = bridgeWake || activeJobs.any { it.pty == null }
+        val needed = foreground && (bridgeWake || activeJobs.isNotEmpty())
         runCatching {
             if (needed) {
                 if (wake == null) wake = checkNotNull(getSystemService(PowerManager::class.java))
