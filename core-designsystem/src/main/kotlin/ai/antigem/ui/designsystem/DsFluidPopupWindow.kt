@@ -479,7 +479,7 @@ internal fun DsFluidPopupWindowBody(
                     maskPath.reset()
                     maskPath.addRoundRect(RoundRect(p.body, CornerRadius(radiusPx)))
                     clipPath(maskPath) {
-                        drawContent()
+                        this@drawWithContent.drawContent()
                     }
                 } else if (pose.bodyAlpha > .002f) {
                     maskPath.reset()
