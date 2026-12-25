@@ -348,7 +348,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                             refractionHeight = restLensHeight,
                             refractionAmount = restLensAmount,
                             depthEffect = false,
-                            chromaticAberration = false,
+                            chromaticAberration = true,
                         )
                     }
                 }
