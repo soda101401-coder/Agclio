@@ -15,8 +15,8 @@ use tokio::process::Command;
 pub(super) struct GitFileStatus {
     pub(super) path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    old_path: Option<String>,
-    status: String,
+    pub(super) old_path: Option<String>,
+    pub(super) status: String,
     staged: bool,
     pub(super) additions: u32,
     pub(super) deletions: u32,

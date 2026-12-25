@@ -40,6 +40,20 @@ object WorkspaceGitHost {
             "diff_base"->{val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdefABCDEF"});listOf("diff","--no-ext-diff","--no-textconv",base,"--",file())}
             "untracked_exact"->listOf("ls-files","--others","--exclude-standard","-z","--",file())
             "diff_untracked"->listOf("diff","--no-index","--no-ext-diff","--no-textconv","--","/dev/null","./"+file().substringAfterLast('/'))
+            "discard_untracked"->listOf("unlink","./"+file().substringAfterLast('/'))
+            "entries_exact"->listOf("ls-files","--cached","--others","-z","--",file())
+            "restore_worktree"->listOf("restore","--worktree","--",file())
+            "restore_staged"->{
+                val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdefABCDEF"})
+                val old=args.optString("oldFile").takeUnless{args.isNull("oldFile")}
+                if(old!=null)require(old.isNotEmpty()&&!old.startsWith('/')&&'\u0000' !in old&&old.split('/').all{it.isNotEmpty()&&it!="."&&it!=".."})
+                listOf("restore","--source",base,"--staged","--worktree","--",file())+listOfNotNull(old)
+            }
+            "stage_all"->listOf("add","-A")
+            "commit_workbench"->listOf("commit","-m",args.getString("message").also{require(it.isNotBlank()&&it.toByteArray(Charsets.UTF_8).size<=32*1024&&'\u0000' !in it)})
+            "push_workbench"->listOf("push")
+            "current_branch"->listOf("rev-parse","--abbrev-ref","HEAD")
+            "push_upstream"->listOf("push","-u","--","origin",branch())
             "remove"->listOf("worktree","remove","--",path(args.getString("target")))
             "add"->{val target=path(args.getString("target"));val name=branch();if(args.getBoolean("existing"))listOf("worktree","add","--",target,name)else{
                 val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdefABCDEF"});listOf("worktree","add","-b",name,"--",target,base)
@@ -49,17 +63,23 @@ object WorkspaceGitHost {
         check(current()&&installIdentity()==installation){"Workspace execution binding changed"}
         // Discard inherited Git directory/index overrides: actual process working directory is the selected checkout.
         val cleanEnv=listOf("GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS")
-        val git=listOf("env")+cleanEnv.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")+command
-        // Git no-index follows intermediate symlinks. Pin the real parent as this process's
-        // cwd (reject symlink redirection) and pass only the leaf; Git reads a leaf link itself.
-        // This is a fixed host operation, not caller-supplied shell code.
-        val argv=if(operation=="diff_untracked"){
+        // Explicit workbench writes retain normal Git hooks and credential helpers.
+        val write=operation in setOf("discard_untracked","restore_worktree","restore_staged","stage_all","commit_workbench","push_workbench","push_upstream")
+        val readOnlyOptions=if(write)emptyList() else listOf("-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")
+        val nativeCommand=if(operation=="discard_untracked")command else
+            listOf("env")+cleanEnv.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs")+readOnlyOptions+command
+        // Pin the real parent before previewing or unlinking one verified leaf. A pathname
+        // replacement cannot switch cwd; unlink never recursively removes a substituted directory.
+        // Git reads a final link itself. No caller-supplied shell code.
+        val argv=if(operation=="diff_untracked"||operation=="discard_untracked"){
             val relative=file().substringBeforeLast('/',"")
             val parent=if(relative.isEmpty())project else project.trimEnd('/')+"/"+relative
             val script="cd -P -- \""+'$'+"1\" || exit 125; test \""+'$'+"PWD\" = \""+'$'+"1\" || exit 125; shift; exec \""+'$'+"@\""
-            listOf("/bin/sh","-c",script,"agclio-untracked",parent)+git
-        }else git
-        val execution=runtime.start(RuntimeLaunchRequest(argv,project,mapOf("GIT_TERMINAL_PROMPT" to "0","LC_ALL" to "C"),redirectErrorStream=false))
+            listOf("/bin/sh","-c",script,"agclio-untracked",parent)+nativeCommand
+        }else nativeCommand
+        val environment=if(write) mapOf("LC_ALL" to "C")
+            else mapOf("GIT_TERMINAL_PROMPT" to "0","LC_ALL" to "C")
+        val execution=runtime.start(RuntimeLaunchRequest(argv,project,environment,redirectErrorStream=false))
         val process=execution.process
         val stdout=ByteArrayOutputStream();val stderr=ByteArrayOutputStream();val buffer=ByteArray(8192)
         fun drain(stream:java.io.InputStream,out:ByteArrayOutputStream):Int{
@@ -74,8 +94,8 @@ object WorkspaceGitHost {
             check(current()&&installIdentity()==installation){"Workspace execution binding changed"}
             val exit=process.exitValue();val out=decode(stdout.toByteArray());val err=decode(stderr.toByteArray())
             val expectedDifference=operation=="diff_untracked"&&exit==1&&err.isEmpty()&&out.isNotEmpty()
-            val output=if(exit==0||expectedDifference)out else err
-            JSONObject().put("binding",binding).put("exitCode",exit).put("output",output).put("stdout",out).put("stderr",err)
+            val output=if(exit==0||expectedDifference)out else if(write&&err.isBlank())out else err
+            JSONObject().put("binding",binding).put("exitCode",exit).put("output",output).put("expectedDifference",expectedDifference)
         }finally{try{if(process.isAlive)execution.terminateTree()}finally{runCatching{process.inputStream.close()};runCatching{process.errorStream.close()};runCatching{process.outputStream.close()}}}
     }}
 }

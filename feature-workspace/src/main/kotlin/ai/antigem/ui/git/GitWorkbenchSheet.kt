@@ -133,7 +133,7 @@ fun GitWorkbenchSheet(
     var expandedPath by remember { mutableStateOf<String?>(null) }
     val diffCache = remember { mutableStateMapOf<String, String>() }
     var loadingDiffPath by remember { mutableStateOf<String?>(null) }
-    var pendingDiscard by remember { mutableStateOf<GitFileChange?>(null) }
+    var pendingDiscard by remember { mutableStateOf<Pair<GitRepoSnapshot,GitFileChange>?>(null) }
     var pendingRemoveWt by remember { mutableStateOf<GitWorktreeEntry?>(null) }
     var reviewScope by remember(workspacePath) { mutableStateOf<SharedProjectGitScope?>(null) }
     var review by remember(workspacePath) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
@@ -360,7 +360,7 @@ fun GitWorkbenchSheet(
                                             loadingDiffPath = change.path
                                             scope.launch {
                                                 if (!isTargetCurrent()) return@launch
-                                                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope)
+                                                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope, snap.ownerBinding)
                                                     .onSuccess { diffCache[change.path] = it }
                                                     .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
                                                 if (loadingDiffPath == change.path) loadingDiffPath = null
@@ -368,14 +368,14 @@ fun GitWorkbenchSheet(
                                         }
                                     }
                                 },
-                                onRequestDiscard = { pendingDiscard = it },
+                                onRequestDiscard = { pendingDiscard = snap to it },
                                 onCommitMsgChange = { commitMsg = it },
                                 onCommit = { push ->
                                     busy = true
                                     notice = null
                                     scope.launch {
                                         if (!isTargetCurrent()) return@launch
-                                        WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, runtime())
+                                        WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, runtime(), snap)
                                             .onSuccess { msg ->
                                                 commitMsg = ""
                                                 expandedPath = null
@@ -478,8 +478,8 @@ fun GitWorkbenchSheet(
         }
     }
 
-    pendingDiscard?.let { change ->
-        val root = snapshot?.repoRoot
+    pendingDiscard?.let { (selected,change) ->
+        val root = selected.repoRoot
         DsConfirmDialog(
             title = stringResource(R.string.agclio_git_workbench_discard_title),
             message = stringResource(R.string.agclio_git_workbench_discard_message, change.path),
@@ -489,11 +489,11 @@ fun GitWorkbenchSheet(
             onDismiss = { pendingDiscard = null },
             onConfirm = {
                 pendingDiscard = null
-                if (root != null) {
+                if (root.isNotBlank()) {
                     busy = true
                     scope.launch {
                         if (!isTargetCurrent()) return@launch
-                        WorkspaceGitRepository.discardFile(context, root, change, runtime())
+                        WorkspaceGitRepository.discardFile(context, root, change, runtime(), selected)
                             .onSuccess {
                                 if (expandedPath == change.path) expandedPath = null
                                 noticeTone = DsStatusTone.SUCCESS

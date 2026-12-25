@@ -4,7 +4,7 @@ use crate::session_runtime::{SessionRuntime,driver::{DriverContext,DriverError},
 use axum::{extract::State,http::HeaderMap,response::{IntoResponse,Response},routing::post,Json,Router};
 use serde::{Deserialize,Serialize};use serde_json::{Value,json};use sha2::{Digest,Sha256};use std::path::{Path,PathBuf};
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
-struct Request{operation:String,project:String,profile:Option<String>,runtime_id:Option<String>,branch:Option<String>,path:Option<String>,repository_id:Option<String>,expected_head:Option<String>}
+struct Request{operation:String,project:String,profile:Option<String>,runtime_id:Option<String>,branch:Option<String>,path:Option<String>,repository_id:Option<String>,expected_head:Option<String>,expected_binding:Option<String>,expected_staged:Option<bool>,expected_untracked:Option<bool>,message:Option<String>,push:Option<bool>}
 #[derive(Clone,Debug,Serialize)]#[serde(rename_all="camelCase")]
 struct Entry{path:String,branch:String,head:String,is_main:bool,is_current:bool,locked:bool,prunable:bool,detached:bool,worktree_id:String,repository_id:String,leases:u32}
 #[derive(Clone)]struct StateData{runtime:SessionRuntime,root:Option<PathBuf>,binding:std::sync::Arc<std::sync::Mutex<Option<String>>>}
@@ -32,8 +32,7 @@ impl StateData{
    let expected=self.binding.lock().unwrap_or_else(|e|e.into_inner()).clone();let reply=host.request(HostRequest{provider:ProviderId::Acp,profile:ctx.profile.clone(),runtime_id:Some(runtime_id.clone()),conversation_id:None,kind:"workspaceGit".into(),intent:json!({"project":project,"operation":op,"args":args,"binding":expected})}).await?;
    if reply["runtimeId"].as_str()!=Some(runtime_id.as_str()){return Err(DriverError::conflict("Workspace execution environment changed"));}
    let binding=reply["binding"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::internal("Missing workspace execution binding"))?;if expected.as_deref().is_some_and(|v|v!=binding){return Err(DriverError::conflict("Workspace execution binding changed"));}*self.binding.lock().unwrap_or_else(|e|e.into_inner())=Some(binding.to_owned());let code=reply["exitCode"].as_i64().ok_or_else(||DriverError::internal("Missing native Git result"))?;let output=reply["output"].as_str().ok_or_else(||DriverError::internal("Missing native Git output"))?;
-   let expected_difference = op=="diff_untracked" && code==1 && reply["stderr"].as_str()==Some("") &&
-     reply["stdout"].as_str().is_some_and(|text| !text.is_empty() && text==output);
+   let expected_difference=op=="diff_untracked"&&code==1&&reply["expectedDifference"]==true&&!output.is_empty();
    return Ok((code==0||expected_difference,output.to_owned()))
   }
   let root=self.root.clone().ok_or_else(||DriverError::unavailable("Native projects root unavailable"))?;
@@ -54,6 +53,7 @@ impl StateData{
   Ok((root,common,head,rows))
  }
 }
+fn valid_message(s:&str)->bool{!s.trim().is_empty()&&s.len()<=32*1024&&!s.contains('\0')}
 fn oid(s:&str)->bool{matches!(s.len(),40|64)&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn git_args(op:&str,args:&Value)->Result<Vec<String>,DriverError>{let field=|name:&str|args[name].as_str().filter(|s|!s.is_empty()&&!s.chars().any(char::is_control)).ok_or_else(||DriverError::bad_request("Invalid Git argument"));
  let file=||args["file"].as_str().filter(|s|file_path(s)).ok_or_else(||DriverError::bad_request("Invalid repository-relative file"));
@@ -69,20 +69,44 @@ fn git_args(op:&str,args:&Value)->Result<Vec<String>,DriverError>{let field=|nam
  "diff_base"=>{let base=field("base")?;if !oid(base){return Err(DriverError::bad_request("Invalid Git revision"));}vec!["diff","--no-ext-diff","--no-textconv",base,"--",file()?]},
  "untracked_exact"=>vec!["ls-files","--others","--exclude-standard","-z","--",file()?],
  "diff_untracked"=>vec!["diff","--no-index","--no-ext-diff","--no-textconv","--","/dev/null",file()?],
+ "entries_exact"=>vec!["ls-files","--cached","--others","-z","--",file()?],
+ "restore_worktree"=>vec!["restore","--worktree","--",file()?],
+ "restore_staged"=>{let base=field("base")?;if !oid(base){return Err(DriverError::bad_request("Invalid Git revision"));}let mut a=vec!["restore","--source",base,"--staged","--worktree","--",file()?];if let Some(old)=args["oldFile"].as_str(){if !file_path(old){return Err(DriverError::bad_request("Invalid rename source"));}a.push(old);}a},
+ "stage_all"=>vec!["add","-A"],
+ "commit_workbench"=>vec!["commit","-m",args["message"].as_str().filter(|v|valid_message(v)).ok_or_else(||DriverError::bad_request("Commit message required"))?],
+ "push_workbench"=>vec!["push"],
+ "current_branch"=>vec!["rev-parse","--abbrev-ref","HEAD"],
+ "push_upstream"=>{let branch=field("branch")?;if branch.starts_with('-'){return Err(DriverError::bad_request("Invalid Git branch"));}vec!["push","-u","--","origin",branch]},
  "remove"=>vec!["worktree","remove","--",field("target")?],"add"=>{let branch=field("branch")?;let target=field("target")?;if args["existing"]==true{vec!["worktree","add","--",target,branch]}else{vec!["worktree","add","-b",branch,"--",target,field("base")?]}},_=>return Err(DriverError::bad_request("Unsupported workspace Git operation"))};
  if matches!(op,"add"|"remove")&&!valid_path(field("target")?){return Err(DriverError::bad_request("Invalid worktree path"));}if matches!(op,"check_branch"|"branch_exists"|"add")&&field("branch")?.starts_with('-'){return Err(DriverError::bad_request("Invalid branch"));}Ok(v.drain(..).map(str::to_owned).collect())}
 pub(crate) fn routes<S:Clone+Send+Sync+'static>(runtime:SessionRuntime,root:Option<PathBuf>)->Router<S>{Router::new().route("/api/v2/workspaces/worktrees",post(handle)).with_state(StateData{runtime,root,binding:std::sync::Arc::new(std::sync::Mutex::new(None))})}
 async fn handle(State(s):State<StateData>,headers:HeaderMap,Json(req):Json<Request>)->Response{
  let ctx=match transport_context(&headers,req.profile.clone(),req.runtime_id.clone()){Ok(v)=>v,Err(e)=>return err_response(e)};
- let mut s=s;s.binding=std::sync::Arc::new(std::sync::Mutex::new(None));let result=operation(&s,&ctx,req).await;match result{Ok(value)=>Json(value).into_response(),Err(e)=>err_response(e)}
+ let expected=if matches!(req.operation.as_str(),"diff"|"discard"|"commit"){
+    match req.expected_binding.as_ref().filter(|v|!v.is_empty()&&v.len()<=1024&&!v.chars().any(char::is_control)){
+       Some(v)=>Some(v.clone()),None=>return err_response(DriverError::conflict("Workspace owner unavailable; refresh before acting"))
+    }
+ }else{None};
+ let mut s=s;s.binding=std::sync::Arc::new(std::sync::Mutex::new(expected));let result=operation(&s,&ctx,req).await;match result{Ok(value)=>Json(value).into_response(),Err(e)=>err_response(e)}
+}
+async fn verify_head(s:&StateData,ctx:&DriverContext,root:&str,expected:&str)->Result<(),DriverError>{
+ let(ok,out)=s.git(ctx,root,"head",json!({})).await?;
+ let unborn=oid(expected)&&expected.bytes().all(|b|b==b'0')&&!ok&&out.is_empty();
+ if unborn||(ok&&out.trim()==expected){Ok(())}else{Err(DriverError::conflict("Repository HEAD changed; refresh before acting"))}
+}
+fn current_file_state(status:&super::git::WorkbenchStatus,file:&str)->(bool,bool,bool){
+ let staged=status.staged_files.iter().any(|f|f.path==file);
+ let unstaged=status.unstaged_files.iter().any(|f|f.path==file);
+ let untracked=status.untracked_files.iter().any(|f|f.path==file);
+ (staged,unstaged,untracked)
 }
 async fn operation(s:&StateData,ctx:&DriverContext,req:Request)->Result<Value,DriverError>{
- if !matches!(req.operation.as_str(),"list"|"create"|"remove"|"select"|"inspect"|"diff"){return Err(DriverError::bad_request("Unknown worktree operation"));}
- if matches!(req.operation.as_str(),"inspect"|"diff")&&s.runtime.host_requests_handle().is_none(){
+ if !matches!(req.operation.as_str(),"list"|"create"|"remove"|"select"|"inspect"|"diff"|"discard"|"commit"){return Err(DriverError::bad_request("Unknown worktree operation"));}
+ if matches!(req.operation.as_str(),"inspect"|"diff"|"discard"|"commit")&&s.runtime.host_requests_handle().is_none(){
     return Err(DriverError::unavailable("Guest-private workbench requires the platform Git owner; use the native project Git API"));
  }
  // Parallel native admissions take read leases; Git creation/removal is serialized with the actual native directories.
- let _write=if matches!(req.operation.as_str(),"create"|"remove"){Some(s.runtime.workspace_write_guard().await)}else{None};
+ let _write=if matches!(req.operation.as_str(),"create"|"remove"|"discard"|"commit"){Some(s.runtime.workspace_write_guard().await)}else{None};
  let _read=if matches!(req.operation.as_str(),"inspect"|"diff"){Some(s.runtime.workspace_read_guard().await)}else{None};
  let (root,common,head,rows)=s.probe(ctx,&req.project).await?;let repo_id=hash(&[ctx.runtime_id.as_deref().unwrap_or("standalone"),&common]);
  if req.operation=="list"{return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"head":head,"worktrees":rows}));}
@@ -98,7 +122,9 @@ async fn operation(s:&StateData,ctx:&DriverContext,req:Request)->Result<Value,Dr
    }
    let (actual_root,actual_common)=s.identity(ctx,&root).await?;
    if actual_root!=root||actual_common!=common{return Err(DriverError::conflict("Repository identity changed"));}
-   return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"head":head,"worktrees":rows,
+   let owner=s.binding.lock().unwrap_or_else(|e|e.into_inner()).clone().ok_or_else(||DriverError::internal("Workspace owner unavailable"))?;
+   verify_head(s,ctx,&root,&head).await?;
+   return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"head":head,"ownerBinding":owner,"worktrees":rows,
      "status":{"branch":status.branch,"ahead":status.ahead,"behind":status.behind,"stagedFiles":status.staged_files,
        "unstagedFiles":status.unstaged_files,"untrackedFiles":status.untracked_files}}));
  }
@@ -120,6 +146,74 @@ async fn operation(s:&StateData,ctx:&DriverContext,req:Request)->Result<Value,Dr
    let (actual_root,actual_common)=s.identity(ctx,&root).await?;
    if actual_root!=root||actual_common!=common{return Err(DriverError::conflict("Repository identity changed"));}
    return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"path":file,"diff":diff}));
+ }
+ if matches!(req.operation.as_str(),"discard"|"commit"){
+   if req.repository_id.as_deref()!=Some(&repo_id)||req.expected_head.as_deref()!=Some(&head){
+      return Err(DriverError::conflict("Repository selection changed; refresh before acting"));
+   }
+   verify_head(s,ctx,&root,&head).await?;
+   if req.operation=="discard"{
+      let file=req.path.as_deref().filter(|v|file_path(v)).ok_or_else(||DriverError::bad_request("Invalid repository-relative file"))?;
+      let raw=s.read(ctx,&root,"workbench_status",json!({})).await?;
+      let status=super::git::decode_status_porcelain(&raw).map_err(DriverError::internal)?;
+      let (staged,unstaged,untracked)=current_file_state(&status,file);
+      if !staged&&!unstaged&&!untracked{return Err(DriverError::conflict("File no longer has the selected changes"));}
+      if req.expected_staged!=Some(staged)||req.expected_untracked!=Some(untracked){
+          return Err(DriverError::conflict("File changes have changed; refresh before discarding"));
+      }
+      if untracked{
+         let listing=s.read(ctx,&root,"untracked_exact",json!({"file":file})).await?;
+         if listing.strip_suffix('\0')!=Some(file){return Err(DriverError::conflict("Untracked file identity changed"));}
+         s.read(ctx,&root,"discard_untracked",json!({"file":file})).await?;
+         if !s.read(ctx,&root,"entries_exact",json!({"file":file})).await?.is_empty(){return Err(DriverError::conflict("Untracked removal not confirmed; refresh before retry"));}
+      }else if staged{
+         if !oid(&head)||head.bytes().all(|b|b==b'0'){return Err(DriverError::conflict("Initial commit required to restore staged changes"));}
+         let old=status.staged_files.iter().find(|f|f.path==file&&f.status=="R").and_then(|f|f.old_path.as_deref());
+         if let Some(old)=old{
+             let(previous_staged,previous_unstaged,previous_untracked)=current_file_state(&status,old);
+             if !file_path(old)||previous_staged||previous_unstaged||previous_untracked{
+                 return Err(DriverError::conflict("Rename source has separate changes; refresh before restoring"));
+             }
+         }
+         s.read(ctx,&root,"restore_staged",json!({"file":file,"base":head,"oldFile":old})).await?;
+      }else{
+         s.read(ctx,&root,"restore_worktree",json!({"file":file})).await?;
+      }
+      let (actual_root,actual_common)=s.identity(ctx,&root).await?;
+      if actual_root!=root||actual_common!=common{return Err(DriverError::conflict("Repository changed; refresh to confirm discard"));}
+      verify_head(s,ctx,&root,&head).await?;
+      let remaining=s.read(ctx,&root,"workbench_status",json!({})).await?;
+      let remaining=super::git::decode_status_porcelain(&remaining).map_err(DriverError::internal)?;
+      if current_file_state(&remaining,file)!=(false,false,false){return Err(DriverError::conflict("Discard not confirmed; refresh before retry"));}
+      return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"discardedPath":file}));
+   }
+   let message=req.message.as_deref().filter(|v|valid_message(v)).ok_or_else(||DriverError::bad_request("Commit message required"))?;
+   let push=req.push.ok_or_else(||DriverError::bad_request("Specify whether to push"))?;
+   s.read(ctx,&root,"stage_all",json!({})).await?;
+   verify_head(s,ctx,&root,&head).await?;
+   s.read(ctx,&root,"commit_workbench",json!({"message":message})).await?;
+   let new_head=s.read(ctx,&root,"head",json!({})).await?;
+   let new_head=new_head.trim();
+   if !oid(new_head)||new_head==head{return Err(DriverError::conflict("Commit receipt not confirmed; refresh before retry"));}
+   let (actual_root,actual_common)=s.identity(ctx,&root).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; repository identity receipt unavailable; refresh before retry")))?;
+   if actual_root!=root||actual_common!=common{return Err(DriverError::conflict(format!("Commit {new_head} created; repository changed before receipt")));}
+   if push{
+       verify_head(s,ctx,&root,new_head).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; HEAD changed before push; refresh before retry")))?;
+       let (ok,error)=s.git(ctx,&root,"push_workbench",json!({})).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; push receipt unconfirmed; refresh before retry")))?;
+       if !ok{
+           if error.to_ascii_lowercase().contains("no upstream"){
+               let branch=s.read(ctx,&root,"current_branch",json!({})).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; current branch unavailable; push not retried")))?;
+               let branch=branch.trim();
+               if branch.is_empty()||branch=="HEAD"||branch.starts_with('-')||branch.chars().any(char::is_control){
+                    return Err(DriverError::conflict(format!("Commit {new_head} created; push failed: {}",error.chars().take(360).collect::<String>())));
+               }
+               verify_head(s,ctx,&root,new_head).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; HEAD changed before push; refresh before retry")))?;
+               let(ok,detail)=s.git(ctx,&root,"push_upstream",json!({"branch":branch})).await.map_err(|_|DriverError::conflict(format!("Commit {new_head} created; push receipt unconfirmed; refresh before retry")))?;
+               if !ok{return Err(DriverError::conflict(format!("Commit {new_head} created; push failed: {}",detail.chars().take(360).collect::<String>())));}
+           }else{return Err(DriverError::conflict(format!("Commit {new_head} created; push failed: {}",error.chars().take(360).collect::<String>())));}
+       }
+   }
+   return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"commit":new_head,"pushed":push}));
  }
  if req.operation=="create"{
   if !oid(&head)||!head.chars().any(|c|c!='0'){return Err(DriverError::conflict("Create the initial commit before creating a worktree"));}
@@ -204,6 +298,7 @@ mod guest_workbench_tests {
         std::fs::create_dir(repo.join("nested")).unwrap();std::fs::create_dir(repo.join("race")).unwrap();
         std::fs::write(repo.join("race/leaf"),"authorized").unwrap();
         std::fs::write(repo.join("nested/file with spaces"),"preview\n").unwrap();
+        std::fs::write(repo.join("replace-file"),"original").unwrap();
         std::fs::write(temp.path().join("outside"),"DO_NOT_READ_OUTSIDE\n").unwrap();
         std::fs::create_dir(temp.path().join("outside-dir")).unwrap();
         std::fs::write(temp.path().join("outside-dir/leaf"),"DO_NOT_READ_OUTSIDE").unwrap();
@@ -222,41 +317,103 @@ mod guest_workbench_tests {
                 let intent=&item["request"]["intent"];assert_eq!(item["request"]["kind"],"workspaceGit");
                 let op=intent["operation"].as_str().unwrap();let args=&intent["args"];
                 let project=intent["project"].as_str().unwrap();
-                let mut argv=git_args(op,args).unwrap();
-                let mut command=if op=="diff_untracked"{
+                if intent["binding"].as_str().is_some_and(|value|value!="fixed-install"){
+                    let receipt=json!({"requestId":item["requestId"],"success":false,"error":"Workspace execution binding changed"});
+                    http.post(format!("{base}/api/local/session-host/receipt")).header("x-agclio-host-control",&secret).json(&receipt).send().await.unwrap();
+                    continue;
+                }
+                let mut argv=if op=="discard_untracked"{vec![format!("./{}",Path::new(args["file"].as_str().unwrap()).file_name().unwrap().to_str().unwrap())]}else{git_args(op,args).unwrap()};
+                let mut command=if matches!(op,"diff_untracked"|"discard_untracked"){
                     let file=Path::new(args["file"].as_str().unwrap());
-                    let relative_parent=file.parent().unwrap();let parent=if relative_parent.as_os_str().is_empty(){PathBuf::from(project)}else{Path::new(project).join(relative_parent)};
+                    let parent=if file.parent().unwrap().as_os_str().is_empty(){PathBuf::from(project)}else{Path::new(project).join(file.parent().unwrap())};
                     *argv.last_mut().unwrap()=format!("./{}",file.file_name().unwrap().to_str().unwrap());
                     let mut cmd=std::process::Command::new("/bin/sh");
                     cmd.args(["-c","cd -P -- \"$1\" || exit 125; test \"$PWD\" = \"$1\" || exit 125; shift; exec \"$@\"","agclio-untracked"])
-                        .arg(parent).arg("git");cmd
+                        .arg(parent).arg(if op=="discard_untracked"{"unlink"}else{"git"});cmd
                 }else{std::process::Command::new("git")};
-                let output=command.current_dir(project).args(["--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null"]).args(argv).output().unwrap();
+                let write=matches!(op,"discard_untracked"|"restore_worktree"|"restore_staged"|"stage_all"|"commit_workbench"|"push_workbench"|"push_upstream");
+                command.current_dir(project);
+                if op!="discard_untracked"{command.args(["--no-optional-locks","--literal-pathspecs"]);if !write{command.args(["-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null"]);}}
+                let output=command.args(argv).env("LC_ALL","C").output().unwrap();
                 let code=output.status.code().unwrap();let stdout=String::from_utf8(output.stdout).unwrap();let stderr=String::from_utf8(output.stderr).unwrap();
                 // The guest parent may be replaced after exact ls-files verification.
                 if op=="untracked_exact"&&args["file"]=="race/leaf"{
                     let repo=Path::new(project);std::fs::rename(repo.join("race"),repo.join("original-race")).unwrap();
                     std::os::unix::fs::symlink("../outside-dir",repo.join("race")).unwrap();
                 }
-                let text=if code==0||(op=="diff_untracked"&&code==1&&stderr.is_empty()&&!stdout.is_empty()){&stdout}else{&stderr};
-                let receipt=json!({"requestId":item["requestId"],"success":true,"result":{"runtimeId":"app:linux:fixture","binding":"fixed-install","exitCode":code,"output":text,"stdout":stdout,"stderr":stderr}});
+                if op=="untracked_exact"&&args["file"]=="replace-file"{
+                    let target=Path::new(project).join("replace-file");std::fs::remove_file(&target).unwrap();
+                    std::fs::create_dir(&target).unwrap();std::fs::write(target.join("must-survive"),"keep").unwrap();
+                }
+                let expected_difference=op=="diff_untracked"&&code==1&&stderr.is_empty()&&!stdout.is_empty();
+                let text=if code==0||expected_difference||(write&&stderr.is_empty()){&stdout}else{&stderr};
+                let receipt=json!({"requestId":item["requestId"],"success":true,"result":{"runtimeId":"app:linux:fixture","binding":"fixed-install","exitCode":code,"output":text,"expectedDifference":expected_difference}});
                 assert_eq!(http.post(format!("{base}/api/local/session-host/receipt")).header("x-agclio-host-control",&secret).json(&receipt).send().await.unwrap().json::<Value>().await.unwrap()["accepted"],true);
             }
         }});
         let call=|operation:&str,path:Option<&str>,repository_id:Option<&str>| {
-            let request=json!({"operation":operation,"project":repo,"runtimeId":"app:linux:fixture","path":path,"repositoryId":repository_id});
+            let request=json!({"operation":operation,"project":repo,"runtimeId":"app:linux:fixture","path":path,"repositoryId":repository_id,"expectedBinding":repository_id.map(|_|"fixed-install")});
             http.post(format!("{base}/api/v2/workspaces/worktrees")).json(&request).send()
         };
-        let result=call("inspect",None,None).await.unwrap();assert_eq!(result.status().as_u16(),200);
-        let status=result.json::<Value>().await.unwrap();let id=status["repositoryId"].as_str().unwrap();
+        async fn ok(response:reqwest::Response)->Value{
+            let code=response.status().as_u16();let body=response.json::<Value>().await.unwrap();
+            assert_eq!(code,200,"{body}");body
+        }
+        let status=ok(call("inspect",None,None).await.unwrap()).await;let id=status["repositoryId"].as_str().unwrap();
         assert_eq!(status["status"]["stagedFiles"][0]["additions"],1);assert_eq!(status["status"]["unstagedFiles"][0]["additions"],1);
-        let result=call("diff",Some("tracked"),Some(id)).await.unwrap();assert_eq!(result.status().as_u16(),200);let result=result.json::<Value>().await.unwrap();assert!(result["diff"].as_str().unwrap().contains("+staged"));assert!(result["diff"].as_str().unwrap().contains("+unstaged"));
-        let result=call("diff",Some("nested/file with spaces"),Some(id)).await.unwrap();assert_eq!(result.status().as_u16(),200);assert!(result.json::<Value>().await.unwrap()["diff"].as_str().unwrap().contains("+preview"));
-        let result=call("diff",Some("link"),Some(id)).await.unwrap();assert_eq!(result.status().as_u16(),200);let diff=result.json::<Value>().await.unwrap();let diff=diff["diff"].as_str().unwrap();assert!(diff.contains("+../outside"));assert!(!diff.contains("DO_NOT_READ_OUTSIDE"));
+        let result=ok(call("diff",Some("tracked"),Some(id)).await.unwrap()).await;assert!(result["diff"].as_str().unwrap().contains("+staged"));assert!(result["diff"].as_str().unwrap().contains("+unstaged"));
+        let result=ok(call("diff",Some("nested/file with spaces"),Some(id)).await.unwrap()).await;assert!(result["diff"].as_str().unwrap().contains("+preview"));
+        let diff=ok(call("diff",Some("link"),Some(id)).await.unwrap()).await;let diff=diff["diff"].as_str().unwrap();assert!(diff.contains("+../outside"));assert!(!diff.contains("DO_NOT_READ_OUTSIDE"));
         let result=call("diff",Some("race/leaf"),Some(id)).await.unwrap();
         assert_eq!(result.status().as_u16(),409);assert!(!result.text().await.unwrap().contains("DO_NOT_READ_OUTSIDE"));
         assert_eq!(call("diff",Some("../outside"),Some(id)).await.unwrap().status().as_u16(),400);
         assert_eq!(call("diff",Some("tracked"),Some("wrong")).await.unwrap().status().as_u16(),409);
+        let endpoint=format!("{base}/api/v2/workspaces/worktrees");
+        let head=status["head"].as_str().unwrap();
+        let binding=status["ownerBinding"].as_str().unwrap();
+        assert_eq!(binding,"fixed-install");
+        let mut discard=json!({"operation":"discard","project":repo,"runtimeId":"app:linux:fixture","repositoryId":id,
+            "expectedBinding":binding,"expectedHead":head,"path":"nested/file with spaces","expectedStaged":false,"expectedUntracked":true});
+        discard["expectedBinding"]=json!("old-install");
+        assert_ne!(http.post(&endpoint).json(&discard).send().await.unwrap().status().as_u16(),200);
+        assert!(repo.join("nested/file with spaces").is_file());
+        discard["expectedBinding"]=json!(binding);discard["expectedStaged"]=json!(true);
+        assert_eq!(http.post(&endpoint).json(&discard).send().await.unwrap().status().as_u16(),409);
+        assert!(repo.join("nested/file with spaces").is_file());
+        discard["expectedStaged"]=json!(false);
+        ok(http.post(&endpoint).json(&discard).send().await.unwrap()).await;
+        assert!(!repo.join("nested/file with spaces").exists());
+        discard["path"]=json!("replace-file");
+        assert_eq!(http.post(&endpoint).json(&discard).send().await.unwrap().status().as_u16(),409);
+        assert_eq!(std::fs::read_to_string(repo.join("replace-file/must-survive")).unwrap(),"keep");
+        discard["path"]=json!("tracked");discard["expectedStaged"]=json!(true);discard["expectedUntracked"]=json!(false);
+        ok(http.post(&endpoint).json(&discard).send().await.unwrap()).await;
+        assert_eq!(std::fs::read_to_string(repo.join("tracked")).unwrap(),"base\n");
+        // Explicit commit retains the native hook; no configured remote is necessary when push=false.
+        let hook=repo.join(".git/hooks/pre-commit");
+        std::fs::write(&hook,b"#!/bin/sh\nprintf hook > .git/agent-hook-was-run\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook,std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(repo.join("commit-file"),"first").unwrap();
+        let mut commit=json!({"operation":"commit","project":repo,"runtimeId":"app:linux:fixture","repositoryId":id,
+            "expectedBinding":binding,"expectedHead":head,"message":"Explicit local commit","push":false});
+        let committed=ok(http.post(&endpoint).json(&commit).send().await.unwrap()).await;
+        assert_eq!(committed["pushed"],false);assert!(repo.join(".git/agent-hook-was-run").is_file());
+        let first=committed["commit"].as_str().unwrap();
+        assert_ne!(first,head);
+        // An explicit push uses only a synthetic local bare fixture, never a network remote.
+        let bare=temp.path().join("remote-fixture.git");
+        let created=std::process::Command::new("git").args(["init","--bare","-q"]).arg(&bare).output().unwrap();assert!(created.status.success());
+        run(&["remote","add","origin",bare.to_str().unwrap()]);
+        run(&["config","push.default","simple"]);run(&["config","push.autoSetupRemote","false"]);
+        std::fs::write(repo.join("commit-file"),"second").unwrap();
+        commit["expectedHead"]=json!(first);commit["message"]=json!("Explicit fixture push");commit["push"]=json!(true);
+        let pushed=ok(http.post(&endpoint).json(&commit).send().await.unwrap()).await;
+        assert_eq!(pushed["pushed"],true);
+        let remote=std::process::Command::new("git").arg("--git-dir").arg(&bare).args(["rev-list","--all"]).output().unwrap();
+        assert!(remote.status.success());assert!(String::from_utf8(remote.stdout).unwrap().lines().any(|oid|oid==pushed["commit"].as_str().unwrap()));
+        // Replaying an old snapshot cannot stage or create another commit.
+        assert_eq!(http.post(&endpoint).json(&commit).send().await.unwrap().status().as_u16(),409);
         worker.abort();server.abort();
     }
 }

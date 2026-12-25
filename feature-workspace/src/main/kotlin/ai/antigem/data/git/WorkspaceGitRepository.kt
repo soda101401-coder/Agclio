@@ -45,6 +45,8 @@ data class GitRepoSnapshot(
     val repositoryId:String="",
     val statusKnown:Boolean=true,
     val ownerScope: String?=null,
+    val ownerBinding: String?=null,
+    val nativeHead: String?=null,
 )
 
 /** Typed failure for [WorkspaceGitRepository.inspect] so UI can present targeted guidance. */
@@ -191,12 +193,14 @@ object WorkspaceGitRepository {
             worktrees = reply.getValue("worktrees").jsonArray.map{row(it.jsonObject)},
             repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
             ownerScope = owner.scope,
+            ownerBinding = reply.getValue("ownerBinding").jsonPrimitive.content,
+            nativeHead = reply.getValue("head").jsonPrimitive.content,
         )
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun fileDiff(
         context: Context, repoRoot: String, change: GitFileChange,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), repositoryId: String? = null, ownerScope: String? = null,
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), repositoryId: String? = null, ownerScope: String? = null, ownerBinding: String? = null,
     ): Result<String> = runCatching {
         if (shared(context, repoRoot)) {
             val scope = connection(runtime)
@@ -209,7 +213,7 @@ object WorkspaceGitRepository {
         val owner = RustPublicServices.GitConnection(checkNotNull(ownerScope) { "Repository owner unavailable; refresh before preview" }, runtime.id)
         checkConnection(owner)
         val selected = checkNotNull(repositoryId?.takeIf(String::isNotBlank)) { "Repository identity unavailable; refresh before preview" }
-        val reply = WorkspaceWorktreesClient.request(context,runtime,"diff",repoRoot,path=change.path,repositoryId=selected)
+        val reply = WorkspaceWorktreesClient.request(context,runtime,"diff",repoRoot,path=change.path,repositoryId=selected,expectedBinding=checkNotNull(ownerBinding))
         checkConnection(owner)
         check(reply.getValue("repositoryId").jsonPrimitive.content==selected &&
             reply.getValue("repoRoot").jsonPrimitive.content==repoRoot && reply.getValue("path").jsonPrimitive.content==change.path) {
@@ -220,7 +224,7 @@ object WorkspaceGitRepository {
 
     suspend fun discardFile(
         context: Context, repoRoot: String, change: GitFileChange,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), selectedSnapshot: GitRepoSnapshot? = null,
     ): Result<Unit> = runCatching {
         if (shared(context, repoRoot)) {
             val scope = connection(runtime)
@@ -231,21 +235,23 @@ object WorkspaceGitRepository {
             checkConnection(scope)
             return@runCatching
         }
-        if (change.untracked) {
-            val res = runtime.executeArgv(listOf("git", "clean", "-f", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_delete_untracked_failed) })
-        } else {
-            if (change.staged) {
-                runtime.executeArgv(listOf("git", "reset", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            }
-            val res = runtime.executeArgv(listOf("git", "checkout", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_restore_failed) })
-        }
+        check(!AuthPreferences.isRemoteEndpoint()) { "Guest-private discard requires the local platform owner" }
+        val selected = checkNotNull(selectedSnapshot) { "Repository selection unavailable; refresh before discarding" }
+        val owner = RustPublicServices.GitConnection(checkNotNull(selected.ownerScope),runtime.id)
+        checkConnection(owner)
+        check(selected.repoRoot==repoRoot && selected.repositoryId.isNotBlank()) { "Repository selection changed" }
+        val reply = WorkspaceWorktreesClient.request(context,runtime,"discard",repoRoot,path=change.path,
+            repositoryId=selected.repositoryId,expectedHead=checkNotNull(selected.nativeHead),
+            expectedBinding=checkNotNull(selected.ownerBinding),expectedStaged=change.staged,expectedUntracked=change.untracked)
+        checkConnection(owner)
+        check(reply.getValue("repositoryId").jsonPrimitive.content==selected.repositoryId &&
+            reply.getValue("repoRoot").jsonPrimitive.content==repoRoot &&
+            reply.getValue("discardedPath").jsonPrimitive.content==change.path) { "Discard receipt unconfirmed" }
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun commit(
         context: Context, repoRoot: String, message: String, push: Boolean,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), selectedSnapshot: GitRepoSnapshot? = null,
     ): Result<String> = runCatching {
         val cleanMsg = message.trim()
         require(cleanMsg.isNotEmpty()) { context.getString(R.string.agclio_git_workbench_commit_message_required) }
@@ -264,23 +270,20 @@ object WorkspaceGitRepository {
             checkConnection(scope)
             return@runCatching context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
         }
-        val addRes = runtime.executeArgv(listOf("git", "add", "-A"), timeoutSeconds = 20, workingDir = repoRoot)
-        if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_add_failed) })
-        val commitRes = runtime.executeArgv(listOf("git", "commit", "-m", cleanMsg), timeoutSeconds = 30, workingDir = repoRoot)
-        if (commitRes.exitCode != 0) error(commitRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_commit_failed) })
-        if (!push) return@runCatching context.getString(R.string.agclio_git_workbench_committed, cleanMsg)
-        val pushRes = runtime.executeArgv(listOf("git", "push"), timeoutSeconds = 60, workingDir = repoRoot)
-        if (pushRes.exitCode != 0) {
-            val branchRes = runtime.executeArgv(listOf("git", "rev-parse", "--abbrev-ref", "HEAD"), timeoutSeconds = 10, workingDir = repoRoot)
-            val branch = branchRes.output.trim()
-            if (branch.isNotBlank() && branch != "HEAD" && pushRes.output.contains("no upstream", ignoreCase = true)) {
-                val upRes = runtime.executeArgv(listOf("git", "push", "-u", "origin", branch), timeoutSeconds = 60, workingDir = repoRoot)
-                if (upRes.exitCode != 0) error(upRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_push_failed) })
-            } else {
-                error(pushRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_push_failed) })
-            }
-        }
-        context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
+        check(!AuthPreferences.isRemoteEndpoint()) { "Guest-private commit requires the local platform owner" }
+        val selected = checkNotNull(selectedSnapshot) { "Repository selection unavailable; refresh before committing" }
+        val owner = RustPublicServices.GitConnection(checkNotNull(selected.ownerScope),runtime.id)
+        checkConnection(owner)
+        check(selected.repoRoot==repoRoot && selected.repositoryId.isNotBlank()) { "Repository selection changed" }
+        val reply = WorkspaceWorktreesClient.request(context,runtime,"commit",repoRoot,repositoryId=selected.repositoryId,
+            expectedHead=checkNotNull(selected.nativeHead),expectedBinding=checkNotNull(selected.ownerBinding),
+            message=cleanMsg,push=push)
+        checkConnection(owner)
+        check(reply.getValue("repositoryId").jsonPrimitive.content==selected.repositoryId &&
+            reply.getValue("repoRoot").jsonPrimitive.content==repoRoot &&
+            reply.getValue("commit").jsonPrimitive.content.isNotBlank() &&
+            reply.getValue("pushed").jsonPrimitive.boolean==push) { "Commit receipt unconfirmed; refresh before retry" }
+        context.getString(if(push) R.string.agclio_git_workbench_pushed else R.string.agclio_git_workbench_committed,cleanMsg)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun createWorktree(context:Context,repoRoot:String,branchName:String,runtime:RuntimeEnvironment=RuntimeEnvironments.current(context),repositoryId:String?=null):Result<GitWorktreeEntry> = runCatching {
