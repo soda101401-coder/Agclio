@@ -402,7 +402,7 @@ internal fun EntryEditor(
             minLines = 5,
             maxLines = 12,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = if (isProject) stringResource(R.string.agclio_context_ui_project_context_placeholder) else stringResource(R.string.agclio_context_ui_context_placeholder),
+            placeholder = stringResource(R.string.agclio_context_ui_context_placeholder),
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         DsGroupedCard {
