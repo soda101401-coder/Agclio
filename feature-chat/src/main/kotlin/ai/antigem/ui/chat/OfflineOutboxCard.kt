@@ -63,6 +63,16 @@ internal fun OfflineOutboxCard(
                             DsButton(stringResource(R.string.outbox_cancel),{onCancel(row)},kind=DsButtonKind.TEXT)
                         }
                     }
+                    val rowError = row.error?.trim()?.takeIf { it.isNotEmpty() }
+                    if (rowError != null && row.phase in setOf(OutboxPhase.REJECTED, OutboxPhase.UNKNOWN)) {
+                        Text(
+                            text = rowError,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }}
         }

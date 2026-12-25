@@ -785,7 +785,7 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
             if (origin.conversationId != conversation.id || origin.agent != agent || checkSendOrigin(origin) != null) return
             markExplicitNativeUse(origin, agent)
             when (agent) {
-                AgentKind.CLAUDE -> Unit
+                AgentKind.CLAUDE -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_claude_retry_unsupported), ai.antigem.ui.components.ChatToastType.INFO)
                 AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
                 AgentKind.CODEX -> codexBackend.regenerate(target.id)
                 AgentKind.AGY -> agyBackend.retryMessage(target.id)
@@ -848,7 +848,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
     when (agent) {
         AgentKind.CODEX -> editCodexUserMessage(conversation, targetMsg.id, restored)
         AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
-        AgentKind.CLAUDE -> Unit
+        AgentKind.CLAUDE -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_claude_edit_unsupported), ai.antigem.ui.components.ChatToastType.INFO)
         AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
         AgentKind.DSH -> {
             val editFocus = attachmentFocus()

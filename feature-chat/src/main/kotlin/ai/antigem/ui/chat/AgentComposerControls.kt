@@ -550,12 +550,23 @@ internal fun AgentComposerRequests(
         expanded = allApprovalItems.isEmpty() && (dockedQuestion != null || nativeClaudeQuestion != null)
     ) {
         nativeClaudeQuestion?.let { (pending, questionnaire) ->
+            var claudeSubmitting by remember(pending.requestId) { mutableStateOf(false) }
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = pending.requestId,
                 questionnaire = questionnaire,
-                onSubmit = { responses, _ -> viewModel.submitClaudeChoices(pending, responses) },
-                onDismiss = { viewModel.skipClaudeChoices(pending) },
-                submitting = false,
+                onSubmit = { responses, _ ->
+                    if (!claudeSubmitting) {
+                        claudeSubmitting = true
+                        viewModel.submitClaudeChoices(pending, responses)
+                    }
+                },
+                onDismiss = {
+                    if (!claudeSubmitting) {
+                        claudeSubmitting = true
+                        viewModel.skipClaudeChoices(pending)
+                    }
+                },
+                submitting = claudeSubmitting,
             )
         }
         dockedQuestion?.let { q ->
@@ -660,23 +671,30 @@ internal fun AgentComposerRequests(
             val questionnaire = remember(question, locales) {
                 ai.antigem.ui.dsh.dshQuestionToQuestionnaire(resources, question)
             }
+            var dshSubmitting by remember(question.eventId) { mutableStateOf(false) }
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = question.eventId,
                 questionnaire = questionnaire,
                 onSubmit = { responses, _ ->
-                    val answers = questionnaire.questions.zip(responses).map { (q, r) ->
-                        ai.antigem.protocol.dsh.DshQuestionAnswer(
-                            id = q.id,
-                            selected = r.selectedOptionIds.orEmpty(),
-                            custom = r.writeInResponse?.takeIf { it.isNotBlank() }
-                        )
+                    if (!dshSubmitting) {
+                        dshSubmitting = true
+                        val answers = questionnaire.questions.zip(responses).map { (q, r) ->
+                            ai.antigem.protocol.dsh.DshQuestionAnswer(
+                                id = q.id,
+                                selected = r.selectedOptionIds.orEmpty(),
+                                custom = r.writeInResponse?.takeIf { it.isNotBlank() }
+                            )
+                        }
+                        viewModel.answerDshQuestion(question, answers)
                     }
-                    viewModel.answerDshQuestion(question, answers)
                 },
                 onDismiss = {
-                    viewModel.rejectDshQuestion(question)
+                    if (!dshSubmitting) {
+                        dshSubmitting = true
+                        viewModel.rejectDshQuestion(question)
+                    }
                 },
-                submitting = false,
+                submitting = dshSubmitting,
             )
         }
 

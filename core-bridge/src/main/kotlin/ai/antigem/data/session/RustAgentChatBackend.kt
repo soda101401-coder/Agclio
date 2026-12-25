@@ -1560,7 +1560,8 @@ class RustAgentChatBackend(
             incoming
         }
         lastSnapshot.value = snap
-        if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch) {
+        val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
+        if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {
             // No storage scan/launch per token update. Rehydrate only when a
             // native binding becomes available or genuinely changes.
             val pendingFiles=attachmentContext?.let{java.io.File(it.noBackupFilesDir,"native-turn-outbox/v1").list()?.any{it.endsWith(".json")}}==true

@@ -498,7 +498,7 @@ fun AgentToolCallCard(
                             }
                             if (showNonZeroExit) {
                                 Text(
-                                    text = "exit $exitCode",
+                                    text = stringResource(R.string.agent_tool_call_card_exit, exitCode.toString()),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = contentColors.error,

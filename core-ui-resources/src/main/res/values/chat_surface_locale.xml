@@ -102,4 +102,7 @@
     <string name="chat_runtime_technical_details">Technical details</string>
     <string name="team_dot_camera_permission_denied">Camera permission is required to take a photo.</string>
     <string name="team_dot_open_app_settings">Open settings</string>
+    <string name="agclio_chat_eli_open_url">Open %1$s</string>
+    <string name="chat_send_claude_retry_unsupported">Claude Code does not support regenerating an earlier reply here. Send a follow-up message instead.</string>
+    <string name="chat_send_claude_edit_unsupported">Claude Code does not support rewinding and editing earlier messages here.</string>
 </resources>

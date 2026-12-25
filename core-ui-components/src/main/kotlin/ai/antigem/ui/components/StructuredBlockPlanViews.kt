@@ -69,8 +69,10 @@ private fun formatMeaningfulDuration(ms: Long): String? = when {
 /** Translate the app's generic title; leave titles supplied by providers unchanged. */
 @Composable
 fun displayExecutionPlanTitle(title: String): String =
-    title.takeUnless { it.isBlank() || it == "任务计划" || it == "任务清单" }
-        ?: stringResource(R.string.agclio_execution_plan_title)
+    title.takeUnless {
+        it.isBlank() || it == "任务计划" || it == "任务清单" ||
+            it.equals("Plan", ignoreCase = true) || it.equals("Execution Plan", ignoreCase = true)
+    } ?: stringResource(R.string.agclio_execution_plan_title)
 
 /** Task plan: a compact borderless disclosure with real progress; full checklist only on expansion. */
 @Composable

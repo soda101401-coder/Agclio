@@ -100,4 +100,7 @@
     <string name="chat_runtime_technical_details">技术详情</string>
     <string name="team_dot_camera_permission_denied">需要相机权限才能拍照。</string>
     <string name="team_dot_open_app_settings">去设置</string>
+    <string name="agclio_chat_eli_open_url">打开 %1$s</string>
+    <string name="chat_send_claude_retry_unsupported">Claude Code 暂不支持直接重新生成历史回复，请直接发送补充消息。</string>
+    <string name="chat_send_claude_edit_unsupported">Claude Code 暂不支持撤回并编辑历史消息。</string>
 </resources>

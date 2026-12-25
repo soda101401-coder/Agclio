@@ -449,7 +449,10 @@ private fun UnifiedUrlElicitationCard(
                 overflow = TextOverflow.Ellipsis,
             )
             DsButton(
-                text = if (opened) request.host else request.url,
+                text = stringResource(
+                    R.string.agclio_chat_eli_open_url,
+                    request.host.ifBlank { request.url },
+                ),
                 kind = DsButtonKind.SECONDARY,
                 enabled = !submitting,
                 onClick = {

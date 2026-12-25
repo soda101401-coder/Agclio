@@ -82,6 +82,42 @@ internal fun workingPhaseIcon(phase: AgentRunPhase?): ImageVector = when (phase)
 
 private val BG_OBSERVING_COUNT_REGEX = Regex("""^后台观察中\s*\((\d+)\)$""")
 
+private fun mapRawStatusLabelResource(rawLabel: String): Int? {
+    val normalized = rawLabel.trim().trimEnd('.', '…').trim().lowercase(java.util.Locale.ROOT)
+    return when (normalized) {
+        "idle" -> AgentRunPhase.IDLE.compactLabelResource()
+        "queued", "pending" -> AgentRunPhase.QUEUED.compactLabelResource()
+        "starting", "connecting", "waiting", "waiting for model", "waiting model", "loading" ->
+            AgentRunPhase.WAITING_MODEL.compactLabelResource()
+        "thinking", "reasoning", "planning" -> AgentRunPhase.THINKING.compactLabelResource()
+        "running", "working", "generating", "responding", "streaming", "executing" ->
+            AgentRunPhase.GENERATING.compactLabelResource()
+        "reading", "reading file", "reading files" -> AgentRunPhase.READING.compactLabelResource()
+        "searching", "searching files", "searching code" -> AgentRunPhase.SEARCHING.compactLabelResource()
+        "editing", "editing file", "editing files", "writing" -> AgentRunPhase.EDITING.compactLabelResource()
+        "running command", "running shell", "command" -> AgentRunPhase.RUNNING_COMMAND.compactLabelResource()
+        "calling mcp", "mcp", "mcp call" -> AgentRunPhase.CALLING_MCP.compactLabelResource()
+        "testing", "building", "running tests" -> AgentRunPhase.TESTING_BUILDING.compactLabelResource()
+        "delegating", "running subtasks", "running subagent" -> AgentRunPhase.DELEGATING.compactLabelResource()
+        "waiting for approval", "waiting approval", "approval required", "needs approval" ->
+            AgentRunPhase.WAITING_APPROVAL.compactLabelResource()
+        "waiting for input", "waiting input", "awaiting input" -> AgentRunPhase.WAITING_INPUT.compactLabelResource()
+        "compacting", "compacting context" -> AgentRunPhase.COMPACTING.compactLabelResource()
+        "retrying" -> AgentRunPhase.RETRYING.compactLabelResource()
+        "rate limited", "rate-limited" -> AgentRunPhase.RATE_LIMITED.compactLabelResource()
+        "reconnecting" -> AgentRunPhase.RECONNECTING.compactLabelResource()
+        "canceling", "cancelling", "stopping", "正在取消" -> R.string.agclio_chat_run_status_canceling
+        "analyzing", "analyzing results" -> R.string.agclio_chat_run_status_analyzing
+        "continuing" -> R.string.agclio_chat_run_status_continuing
+        "running hook" -> R.string.agclio_chat_run_status_hook
+        "completed", "done", "finished", "success" -> AgentRunPhase.COMPLETED.compactLabelResource()
+        "interrupted" -> AgentRunPhase.INTERRUPTED.compactLabelResource()
+        "failed", "error" -> AgentRunPhase.FAILED.compactLabelResource()
+        "canceled", "cancelled" -> AgentRunPhase.CANCELED.compactLabelResource()
+        else -> null
+    }
+}
+
 @Composable
 private fun formatLocalizedRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): String {
     val base = stringResource(snapshot.phase.compactLabelResource())
@@ -127,7 +163,7 @@ fun localizedWorkingStatusLabel(
                 stringResource(R.string.agclio_chat_run_status_slash_command)
             rawLabel == "分析结果中" -> stringResource(R.string.agclio_chat_run_status_analyzing)
             rawLabel == "继续执行中" -> stringResource(R.string.agclio_chat_run_status_continuing)
-            else -> rawLabel
+            else -> mapRawStatusLabelResource(rawLabel)?.let { stringResource(it) } ?: rawLabel
         }
     }
     if (

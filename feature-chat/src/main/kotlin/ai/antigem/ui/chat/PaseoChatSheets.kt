@@ -183,11 +183,13 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
             resources.getString(R.string.agclio_chat_paseo_permission_title)
         },
         reason = request.optString("description").takeIf { it.isNotBlank() },
-        // nativeActions owns the entire visible action set; no synthetic approval/deny buttons.
+        // nativeActions owns the visible action set when non-empty; fall back cleanly if empty.
         primary = nativeActions.getOrNull(primaryActionIndex)?.first
             ?: nativeActions.firstOrNull()?.first
-            ?: ai.antigem.ui.agents.ApprovalChoice("") {},
-        nativeActions = nativeActions,
-        onDeny = {},
+            ?: ai.antigem.ui.agents.ApprovalChoice(resources.getString(R.string.agclio_chat_approval_allow)) {},
+        nativeActions = nativeActions.ifEmpty { null },
+        onDeny = {
+            actions.firstOrNull { it.behavior.equals("deny", ignoreCase = true) }?.let(onAction)
+        },
     )
 }
