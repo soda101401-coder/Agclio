@@ -21,7 +21,7 @@
 - **危险操作走 `DsDangerRow`**：警告图标 + 错误色文字，独立置于页面或卡片末尾，点击进 `DsConfirmDialog` 二次确认；不用整宽红色按钮。
 - **对象卡**统一用 `DsObjectCard`：名称（≤2 行）、真实状态 `meta`（≤2 行）、至多 1 个开关、1 个 `⋯` 菜单（内置 `DsAnchoredPopup`）；编辑、测试、删除等动作只进菜单，卡内不放并排按钮。
 - **不设刷新按钮**：页面进入、连接恢复时自动加载；失败时在错误提示处给「重试」。需要手动刷新时用下拉刷新或顶栏隐式同步，不在卡片内放显式刷新按钮。
-- **按钮与胶囊预算**：一屏最多一个实色主操作；用 `DsButton`（`PRIMARY` / `SECONDARY` / `OUTLINE` / `TEXT` / `DANGER`，`STANDARD` / `COMPACT`）表达层级，默认实色。仅同级辅助操作可用 `DsJoinedActionPair` / `DsActionPair` / `DsActionGroup`，各项保留独立语义及回调；重要和危险操作独立，窄屏允许改为纵向。
+- **按钮与胶囊预算（双色调与宿主页阶自适应）**：一屏最多一个实色主操作；用 `DsButton`（`PRIMARY` / `SECONDARY` / `OUTLINE` / `TEXT` / `DANGER`，`STANDARD` / `COMPACT`）表达层级。`PRIMARY` 走唯一主强调色（`dsHighContrastFill()` / `dsOnHighContrastFill()`，深冷饱和色系按 `prefersWhiteOnAccent` 强制纯白字保 `≥4.5:1`）；`SECONDARY` / `OUTLINE` / `TEXT` 与禁用底色走中性色调填充 `dsTonalActionFill(dsCurrentSurfaceColor(), onSurface)`，随 `LocalSurfaceLevel` 自动适配当前宿主容器（不与主强调色竞争）；禁用态前景由 `dsDisabledActionForeground` 阶梯柔化并保证 `≥3.0:1` 可读与黑白极性。仅同级辅助操作可用 `DsJoinedActionPair` / `DsActionPair` / `DsActionGroup`，各项保留独立语义及回调；重要和危险操作独立，窄屏允许改为纵向。
 - **输入框统一标准（无框凹槽与分组表单行）**：彻底弃用四边描边方框与聚焦外发光 Halo。
   - **分组内的短字段**（端口、超时、数量等）：用 `DsFormGroup` + `DsFormFieldRow`，左标签、右输入、可选单位；末行和单行仍保留短输入线，聚焦和校验沿用原有缩进强调线。
   - **服务器地址、完整 URL、API Key、独立表单字段和多行文本**：使用 `DsTextField` / `DsPasswordField` / `DsStateTextField` 的实底圆角凹槽；普通聚焦保留光标，不加下划线，报错仍保留语义线、底色和提示。搜索、聊天输入和终端继续用各自的公共控件。
