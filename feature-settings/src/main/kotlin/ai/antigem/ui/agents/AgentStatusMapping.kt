@@ -84,7 +84,7 @@ fun agyStatusEntry(
         secondaryAction: AgentStatusAction? = null
     ) = AgentStatusEntry(
         AgentKind.AGY, label, color, detail, action, pending,
-        isReady = status == SystemStatus.READY && !pending && !notInstalled && rustAuthPhase != AuthPhase.SIGNED_OUT,
+        isReady = status == SystemStatus.READY && !pending && !notInstalled && rustAuthPhase != AuthPhase.SIGNED_OUT && rustAuthPhase != AuthPhase.SIGNING_IN,
         needsInstall = notInstalled && !pending,
         secondaryAction = secondaryAction
     )

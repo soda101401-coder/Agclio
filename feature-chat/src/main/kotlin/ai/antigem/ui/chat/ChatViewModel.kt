@@ -427,18 +427,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
         viewModelScope.launch {
-            val profile = rustSessionHub.chatStorageProfile()
-            val enabled = enabledAgents.value
-            ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
-                context = application,
-                profile = profile,
-                providers = enabled,
-            )
-            ai.antigem.data.session.RustBridgeControlStore.sweepStartupAtRestCatalogs(
-                profile = profile,
-                providers = enabled,
-                activeProvider = newChatAgent.value,
-            )
+            suspend fun runStartupPrewarm() {
+                val profile = rustSessionHub.chatStorageProfile()
+                val enabled = enabledAgents.value
+                ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
+                    context = application,
+                    profile = profile,
+                    providers = enabled,
+                )
+                ai.antigem.data.session.RustBridgeControlStore.sweepStartupAtRestCatalogs(
+                    profile = profile,
+                    providers = enabled,
+                    activeProvider = newChatAgent.value,
+                )
+            }
+            if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                runStartupPrewarm()
+            }
+            ai.antigem.data.local.LocalServerManager.rustHostStatus
+                .filter { it is ai.antigem.data.local.LocalServerStatus.Running }
+                .collect {
+                    if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                        runStartupPrewarm()
+                    }
+                }
         }
     }
 

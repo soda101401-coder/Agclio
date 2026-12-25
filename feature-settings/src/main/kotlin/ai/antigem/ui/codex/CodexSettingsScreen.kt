@@ -266,8 +266,8 @@ fun CodexSettingsScreen(
             val accountEmail = account?.email?.takeIf { it.isNotBlank() }
             val accountPlan = account?.plan?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
             val isCodexSignedIn = state == CodexState.READY && account != null
-            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-            val codexAvatarUrl = remember(isCodexSignedIn, rustAuthStatuses) {
+            val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+            val codexAvatarUrl = remember(isCodexSignedIn, rustAuthCatalog) {
                 if (isCodexSignedIn) ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.CODEX) else null
             }
             AgentSettingsStatusHeader(

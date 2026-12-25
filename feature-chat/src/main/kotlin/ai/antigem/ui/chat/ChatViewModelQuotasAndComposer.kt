@@ -128,10 +128,11 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     modelIdFlow: Flow<String>,
 ): Flow<List<ModelQuota>> = combine(
     modelIdFlow,
-    RustBridgeControlStore.authStatuses,
+    RustBridgeControlStore.scopedAuthCatalog,
     ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
     runtimeSelection,
-) { modelId, statuses, _, _ ->
+) { modelId, catalog, _, _ ->
+    val statuses = RustBridgeControlStore.currentAuthRows(catalog)
     val windows = statuses[provider]?.takeIf {
         it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
     }?.quotas.orEmpty()
@@ -253,8 +254,14 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
     val controlFlow = conversation?.let { backendRegistry.controlBackend(it)?.quotas(it.id) } ?: flowOf(null)
     val provider = primaryAgent?.toProviderId() ?: conversation?.toProviderId()
     val rustFallbackFlow = if (provider == null) flowOf(null) else {
-        RustBridgeControlStore.authStatuses.map { statuses ->
-            val auth = statuses[provider] ?: return@map null
+        combine(
+            RustBridgeControlStore.scopedAuthCatalog,
+            ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+            runtimeSelection,
+        ) { catalog, _, _ ->
+            val auth = RustBridgeControlStore.currentAuthRows(catalog)[provider]?.takeIf {
+                it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
+            } ?: return@combine null
             val windows = quotaWindowsFromRustAuth(auth).map { w ->
                 ai.antigem.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso)
             }
@@ -276,6 +283,10 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
     val application = getApplication<Application>()
     ModelGroupPrefs.init(application)
+    fun scopedAuthFor(catalog: ai.antigem.data.session.ScopedRustAuthCatalog, provider: ProviderId) =
+        RustBridgeControlStore.currentAuthRows(catalog)[provider]?.takeIf {
+            it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
+        }
     return when (backend) {
         claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
@@ -283,17 +294,23 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             claudeBackend.liveQuotaGroups,
             claudeChatUsage,
             ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
-            RustBridgeControlStore.authStatuses,
-        ) { nativeGroups, usage, overrides, rustStatuses ->
+            RustBridgeControlStore.scopedAuthCatalog,
+        ) { nativeGroups, usage, overrides, rustCatalog ->
             val groups = nativeGroups ?: ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
             val detailed = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                 ?.headerWindows.orEmpty()
-            detailed.ifEmpty { quotaWindowsFromRustAuth(rustStatuses[ProviderId.CLAUDE]) }
+            detailed.ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.CLAUDE)) }
         }
-        codexBackend -> combine(codexBackend.chatRateLimits, RustBridgeControlStore.authStatuses) { limits, rustStatuses ->
+        codexBackend -> combine(codexBackend.chatRateLimits, RustBridgeControlStore.scopedAuthCatalog) { limits, rustCatalog ->
             ai.antigem.ui.codex.codexQuotaWindows(limits, application.resources)
-                .ifEmpty { quotaWindowsFromRustAuth(rustStatuses[ProviderId.CODEX]) }
+                .ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.CODEX)) }
         }
+        agyBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
+            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.AGY))
+        }.distinctUntilChanged()
+        openCodeBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
+            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.OPENCODE))
+        }.distinctUntilChanged()
         else -> flowOf(emptyList())
     }
 }

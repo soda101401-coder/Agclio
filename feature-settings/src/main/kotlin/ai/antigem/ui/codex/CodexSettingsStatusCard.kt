@@ -38,14 +38,14 @@ internal fun CodexSettingsStatusCard(
     cardBg: Color,
 ) {
     val codexTone = when {
-        status?.running == true || state == CodexState.READY -> DsStatusTone.SUCCESS
-        status?.starting == true -> DsStatusTone.WARNING
         state == CodexState.NOT_INSTALLED || !status?.error.isNullOrBlank() -> DsStatusTone.DANGER
+        status?.starting == true -> DsStatusTone.WARNING
+        status?.running == true || state == CodexState.READY || state == CodexState.INACTIVE -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL
     }
     val codexStatusBadge = when {
         status?.running == true -> stringResource(R.string.status_card_codex_running)
-        state == CodexState.READY -> stringResource(codexStatusLabelRes(state))
+        state == CodexState.READY || state == CodexState.INACTIVE -> stringResource(codexStatusLabelRes(state))
         status?.installed == true -> stringResource(R.string.status_card_codex_stopped)
         else -> stringResource(codexStatusLabelRes(state))
     }
@@ -65,7 +65,7 @@ internal fun CodexSettingsStatusCard(
         statusTone = codexTone,
         cardBg = cardBg,
         signedIn = email.isNotBlank() && state != CodexState.SIGNED_OUT,
-        showVerifiedBadge = state == CodexState.READY,
+        showVerifiedBadge = state == CodexState.READY || (state == CodexState.INACTIVE && email.isNotBlank()),
         avatarEmail = email,
         avatarName = email.ifBlank { "Codex" },
         lifecycleDot = status?.running == true,

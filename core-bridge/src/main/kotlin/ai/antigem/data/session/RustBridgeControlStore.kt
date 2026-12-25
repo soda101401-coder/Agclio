@@ -85,8 +85,6 @@ object RustBridgeControlStore {
     private val authRefreshMutex = Mutex()
     @Volatile private var lastRefreshScope: String = ""
 
-    private val _authStatuses = MutableStateFlow<Map<ProviderId, ProviderAuthStatus>>(emptyMap())
-    val authStatuses: StateFlow<Map<ProviderId, ProviderAuthStatus>> = _authStatuses.asStateFlow()
     private val _scopedAuthCatalog = MutableStateFlow(ScopedRustAuthCatalog())
     val scopedAuthCatalog: StateFlow<ScopedRustAuthCatalog> = _scopedAuthCatalog.asStateFlow()
 
@@ -95,7 +93,6 @@ object RustBridgeControlStore {
 
     private fun publishAuthCatalog(snapshot: ScopedRustAuthCatalog) {
         _scopedAuthCatalog.value = snapshot
-        _authStatuses.value = snapshot.rows
     }
 
     private val _modelCatalogs = MutableStateFlow<Map<ProviderId, ModelCatalogSnapshotDto>>(emptyMap())

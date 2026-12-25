@@ -179,6 +179,7 @@ internal fun AgyCliSettingsRoute(
                 ai.antigem.ui.agents.RustProviderAuthControlsCard(
                     kind = ai.antigem.domain.model.AgentKind.AGY,
                     runtimeId = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) ai.antigem.data.local.RuntimeEnvironments.current(context).id else null,
+                    showAccountCard = false,
                 )
             }
             if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
@@ -517,10 +518,11 @@ internal fun AntigravitySettingsMenu(
         cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
         else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
     }
-    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val rustAuthStatuses = ai.antigem.data.session.RustBridgeControlStore.currentAuthRows(rustAuthCatalog)
     val agyAuthStatus = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]
     val agySignedIn = agyAuthStatus?.phase == ai.antigem.data.session.AuthPhase.SIGNED_IN
-    val agyAvatarUrl = remember(rustAuthStatuses) {
+    val agyAvatarUrl = remember(rustAuthCatalog) {
         ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.AGY)
     }
     val agyHeroHeader: (@Composable () -> Unit) = {

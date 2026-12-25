@@ -58,8 +58,8 @@ internal fun McpSettingsScreen(
     val nativeMcpStreamError by mcpManager.nativeMcpStreamError.collectAsStateWithLifecycle()
     val hubStatus by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsStateWithLifecycle()
     val ownerStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val accountEmail = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]?.email
+    val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val accountEmail = ai.antigem.data.session.RustBridgeControlStore.currentAuthRows(rustAuthCatalog)[ai.antigem.data.session.ProviderId.AGY]?.email
     val accountBusy by ai.antigem.data.session.RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
     val loadedOrigin by mcpManager.mcpReadOrigin.collectAsStateWithLifecycle()
     val origin = mcpManager.readOrigin()
@@ -170,8 +170,8 @@ internal fun SkillsAndPluginsSettingsScreen(
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val hub by auth.agyHubUrl.collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
     val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val accountEmail = rustAuthStatuses[ai.antigem.data.session.ProviderId.AGY]?.email
+    val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val accountEmail = ai.antigem.data.session.RustBridgeControlStore.currentAuthRows(rustAuthCatalog)[ai.antigem.data.session.ProviderId.AGY]?.email
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val origin = remember(hub, owner.accountRevision, owner.hostGeneration, owner.generation, accountEmail) {
         pluginsManager.readOrigin()

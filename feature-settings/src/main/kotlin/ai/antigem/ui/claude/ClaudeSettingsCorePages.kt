@@ -113,8 +113,8 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     if (!cliMissing) SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
-            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-            val claudeAvatarUrl = remember(rustAuthStatuses) {
+            val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+            val claudeAvatarUrl = remember(rustAuthCatalog) {
                 ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(ai.antigem.domain.model.AgentKind.CLAUDE)
             }
             DsSettingsGroup(1) {
@@ -159,18 +159,6 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 )
             }
         }
-    }
-
-    if (!cliMissing && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-        ai.antigem.ui.agents.RustProviderAuthControlsCard(
-            kind = ai.antigem.domain.model.AgentKind.CLAUDE,
-            refreshKey = runtime.id,
-            runtimeId = runtime.id,
-            onAfterSync = {
-                deps.account.refreshStatus()
-                deps.account.refreshUsage(force = true)
-            },
-        )
     }
 
     // 2. Primary user task: Plan Usage

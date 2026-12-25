@@ -426,12 +426,16 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
+    val runningSessionsByProvider by remember(backend) { backend.runningSessionCounts() }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+
     // Section 1: Installed / Registered ACP Providers
     if (providers.isNotEmpty()) {
         AcpInstalledProvidersSection(
             providers = providers,
             catalogById = catalogById,
             installStates = installStates,
+            runningSessionsByProvider = runningSessionsByProvider,
             executables = executables,
             preferences = preferences,
             backend = backend,
@@ -508,7 +512,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
     if (detailProvider != null) {
         val detailCatalog = detailProvider.registryId?.let { catalogById[it] }
-        val detailRunning = 0
+        val detailRunning = runningSessionsByProvider[detailProvider.id] ?: 0
         val detailInstallState = installStates[detailProvider.registryId ?: detailProvider.id]
         AcpProviderDetailPage(
             provider = detailProvider,
@@ -583,13 +587,22 @@ fun AgyAcpPermissionControl() {
     if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
+    val backend = remember(context) { AcpSessionFacade.get(context.applicationContext as Application) }
     val fullAccess by preferences.agyFullAccessState.collectAsStateWithLifecycle()
-    val canChange = false
+    val runningCounts by remember(backend) { backend.runningSessionCounts() }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val canChange = (runningCounts["agy"] ?: 0) == 0
     var confirmEnable by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun apply(@Suppress("UNUSED_PARAMETER") value: Boolean) {
-        error = context.getString(R.string.agclio_acp_detail_finish_tasks)
+    fun apply(value: Boolean) {
+        if (!canChange) {
+            error = context.getString(R.string.agclio_acp_detail_finish_tasks)
+            return
+        }
+        error = null
+        preferences.agyFullAccess = value
+        backend.disconnectProvider("agy")
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -598,10 +611,14 @@ fun AgyAcpPermissionControl() {
                 Text(stringResource(R.string.agclio_acp_detail_skip_approvals), style = AgclioDesign.typography.rowTitle)
                 Text(stringResource(R.string.agclio_acp_detail_default_approvals), style = AgclioDesign.typography.rowSubtitle)
             }
-            SettingsSwitch(fullAccess, onCheckedChange = {
-                if (!canChange) error = context.getString(R.string.agclio_acp_detail_finish_tasks)
-                else if (it) confirmEnable = true else apply(false)
-            })
+            SettingsSwitch(
+                checked = fullAccess,
+                enabled = canChange,
+                onCheckedChange = {
+                    if (!canChange) error = context.getString(R.string.agclio_acp_detail_finish_tasks)
+                    else if (it) confirmEnable = true else apply(false)
+                },
+            )
         }
         if (!canChange && error == null) Text(stringResource(R.string.agclio_acp_detail_finish_tasks), style = AgclioDesign.typography.rowSubtitle)
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }

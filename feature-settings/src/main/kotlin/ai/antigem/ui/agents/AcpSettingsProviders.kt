@@ -184,6 +184,7 @@ internal fun AcpInstalledProvidersSection(
     providers: List<AcpProvider>,
     catalogById: Map<String, AcpCatalogEntry>,
     installStates: Map<String, AcpInstallState>,
+    runningSessionsByProvider: Map<String, Int>,
     executables: Map<String, String>?,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
@@ -201,7 +202,7 @@ internal fun AcpInstalledProvidersSection(
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         providers.forEach { provider ->
             val catalogEntry = provider.registryId?.let { catalogById[it] }
-            val running = 0
+            val running = runningSessionsByProvider[provider.id] ?: 0
             val hasUpdate = catalogEntry != null &&
                 catalogEntry.version.isNotBlank() &&
                 !provider.version.isNullOrBlank() &&

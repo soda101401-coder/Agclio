@@ -238,6 +238,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
     bottomOverlayPadding: Dp,
     topOverlayPadding: Dp
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val activeChatProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val mentionProjectPath = remember(activeChatProject?.path, currentConv?.workingDirectory, currentConv?.workspaceUri) {
@@ -371,12 +372,15 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                         sourceAgent = thread.primaryAgent,
                                     ).onSuccess {
                                         ai.antigem.ui.components.AppToastHelper.showToast(
-                                            "已附加历史对话引用：${thread.title.ifBlank { "历史对话" }}",
+                                            context.getString(
+                                                R.string.thread_history_reference_attached,
+                                                thread.title.ifBlank { context.getString(R.string.thread_history_fallback) },
+                                            ),
                                             ai.antigem.ui.components.ChatToastType.SUCCESS
                                         )
                                     }.onFailure { err ->
                                         ai.antigem.ui.components.AppToastHelper.showToast(
-                                            err.message ?: "无法引用该历史对话。",
+                                            err.message ?: context.getString(R.string.thread_history_reference_failed),
                                             ai.antigem.ui.components.ChatToastType.ERROR
                                         )
                                     }

@@ -36,13 +36,17 @@ import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,12 +75,34 @@ class AcpSessionFacade private constructor(
 
     @Volatile
     private var rustBackendProvider: () -> RustAgentChatBackend? = { null }
+    private val _rustBackend = MutableStateFlow<RustAgentChatBackend?>(null)
 
     fun bindRustBackend(provider: () -> RustAgentChatBackend?) {
         rustBackendProvider = provider
+        _rustBackend.value = provider()?.takeIf { it.provider == ProviderId.ACP }
     }
 
-    private fun rust(): RustAgentChatBackend? = rustBackendProvider()?.takeIf { it.provider == ProviderId.ACP }
+    private fun rust(): RustAgentChatBackend? =
+        rustBackendProvider()?.takeIf { it.provider == ProviderId.ACP }?.also { current ->
+            if (_rustBackend.value !== current) _rustBackend.value = current
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun runningSessionCounts(): Flow<Map<String, Int>> {
+        rust()
+        return _rustBackend
+            .flatMapLatest { backend -> backend?.conversations ?: flowOf(emptyList()) }
+            .map { list ->
+                list.asSequence()
+                    .filter { conv ->
+                        !conv.acpProvider.isNullOrBlank() &&
+                            (conv.runPhase.isActive || conv.awaitingApproval || conv.runStatus == "CASCADE_RUN_STATUS_RUNNING")
+                    }
+                    .groupingBy { it.acpProvider!! }
+                    .eachCount()
+            }
+            .distinctUntilChanged()
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

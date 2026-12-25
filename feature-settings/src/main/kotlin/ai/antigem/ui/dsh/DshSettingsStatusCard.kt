@@ -47,7 +47,7 @@ internal fun DshSettingsStatusCard(
         DshLocalRuntime.Phase.RUNNING -> DsStatusTone.SUCCESS
         DshLocalRuntime.Phase.ERROR -> DsStatusTone.DANGER
         DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> DsStatusTone.WARNING
-        DshLocalRuntime.Phase.STOPPED -> DsStatusTone.NEUTRAL
+        DshLocalRuntime.Phase.STOPPED -> if (signedIn) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
     }
     val heroTitle = if (signedIn) {
         listOfNotNull("DeepSeek DSH", avatarName.ifBlank { avatarEmail }.takeIf { it.isNotBlank() }).joinToString(" · ")
@@ -64,7 +64,7 @@ internal fun DshSettingsStatusCard(
                     email = avatarEmail,
                     displayName = avatarName.ifBlank { avatarEmail },
                     size = BrandLogoSizes.Settings,
-                    showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING,
+                    showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING || signedIn,
                 )
             } else {
                 AgentBrandLogo(

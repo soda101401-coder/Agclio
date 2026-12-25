@@ -102,9 +102,9 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
             } else null
         ) { onOpen(page) }
     val openCodeTone = when {
-        status?.running == true || state == OpenCodeState.READY -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-        status?.starting == true || state == OpenCodeState.NOT_INSTALLED -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
         state == OpenCodeState.ERROR || !status?.error.isNullOrBlank() -> ai.antigem.ui.designsystem.DsStatusTone.DANGER
+        status?.starting == true || state == OpenCodeState.NOT_INSTALLED -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        status?.running == true || state == OpenCodeState.READY || state == OpenCodeState.INACTIVE -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
     val openCodeBadge = if (state == OpenCodeState.READY) {
@@ -133,7 +133,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
                     statusTone = openCodeTone,
                     cardBg = cardBg,
                     signedIn = openCodeConnectedCount > 0,
-                    showVerifiedBadge = state == OpenCodeState.READY && openCodeConnectedCount > 0,
+                    showVerifiedBadge = (state == OpenCodeState.READY || state == OpenCodeState.INACTIVE) && openCodeConnectedCount > 0,
                     avatarName = "OpenCode",
                     lifecycleDot = status?.running == true,
                     errorSummary = status?.error?.takeIf { it.isNotBlank() && state != OpenCodeState.READY },
@@ -379,6 +379,7 @@ fun OpenCodeSettingsScreen(
                     refreshKey = settingsRuntime.id,
                     runtimeId = settingsRuntime.id,
                     onAfterSync = { scope.launch { reload() } },
+                    showAccountCard = false,
                 )
             }
         }

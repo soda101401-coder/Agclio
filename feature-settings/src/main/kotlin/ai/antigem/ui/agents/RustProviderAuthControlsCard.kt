@@ -23,8 +23,11 @@ import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.ProviderAuthStatus
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -59,11 +62,15 @@ fun RustProviderAuthControlsCard(
     onOpenNativeLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     runtimeId: String? = null,
+    showAccountCard: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
-    val authStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
+    val authCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val authStatuses = RustBridgeControlStore.currentAuthRows(authCatalog)
     val preflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val refreshing by RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val bridgeReady = AuthPreferences.isRemoteEndpoint() || rustHostStatus is LocalServerStatus.Running
     val routeScope = RustPublicServices.sharedBridgeScope()
     var probing by remember(kind, runtimeId, routeScope) { mutableStateOf(false) }
     var probeError by remember(kind, runtimeId, routeScope) { mutableStateOf<String?>(null) }
@@ -113,7 +120,7 @@ fun RustProviderAuthControlsCard(
         status?.authMode?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
 
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+    if (showAccountCard) DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -140,15 +147,16 @@ fun RustProviderAuthControlsCard(
             }
             val displayError = probeError ?: status?.error?.takeIf { it.isNotBlank() }
             if (displayError != null) {
-                DsHintBanner(text = displayError, tone = DsStatusTone.WARNING)
+                val errorTone = if (effectivePhase == AuthPhase.ERROR) DsStatusTone.DANGER else DsStatusTone.WARNING
+                DsHintBanner(text = displayError, tone = errorTone)
             }
             DsActionGroup(
                 actions = buildList {
                     if(onOpenNativeLogin != null && effectivePhase != AuthPhase.SIGNED_IN) add(DsAction(
                         label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
-                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=!(probing || refreshing),leadingIcon=DsRoundedIcons.Login
+                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=bridgeReady && !(probing || refreshing),leadingIcon=DsRoundedIcons.Login
                     ))
-                    add(DsAction(label=stringResource(R.string.agclio_acp_dialog_refresh),kind=DsButtonKind.SECONDARY,enabled=!(probing || refreshing),loading=probing || refreshing,
+                    add(DsAction(label=stringResource(R.string.agclio_acp_dialog_refresh),kind=DsButtonKind.SECONDARY,enabled=bridgeReady && !(probing || refreshing),loading=probing || refreshing,
                         leadingIcon=DsRoundedIcons.Refresh,onClick={
                         scope.launch {
                             probing = true

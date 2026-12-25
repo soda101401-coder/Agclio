@@ -123,6 +123,7 @@ fun DshSettingsGroup(
         DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agclio_settings_dsh_starting)
         DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agclio_settings_dsh_start_failed)
         DshLocalRuntime.Phase.STOPPED -> stringResource(when {
+            accountState.signedIn -> R.string.main_ui_ready
             runtimeStatus.installed -> R.string.agclio_settings_dsh_installed_stopped
             runtimeStatus.missingExecutable -> R.string.agclio_settings_dsh_not_installed
             else -> R.string.agclio_settings_not_connected
@@ -132,7 +133,7 @@ fun DshSettingsGroup(
         DshLocalRuntime.Phase.RUNNING -> QuotaGreen
         DshLocalRuntime.Phase.ERROR -> AppColors.danger
         DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> AppColors.warning
-        DshLocalRuntime.Phase.STOPPED -> null
+        DshLocalRuntime.Phase.STOPPED -> if (accountState.signedIn) QuotaGreen else null
     }
 
     @Composable
@@ -311,8 +312,8 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     DsSettingsSubPage {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
-            val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-            val dshAvatarUrl = remember(accountState.signedIn, rustAuthStatuses) {
+            val rustAuthCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+            val dshAvatarUrl = remember(accountState.signedIn, rustAuthCatalog) {
                 if (accountState.signedIn) ai.antigem.data.session.RustBridgeControlStore.avatarUrlFor(AgentKind.DSH) else null
             }
             AgentSettingsStatusHeader(
@@ -562,6 +563,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                 refreshKey = accountState.phase,
                 runtimeId = runtimeStatus.runtimeId,
                 onAfterSync = { backend.refreshAccountInfo() },
+                showAccountCard = false,
             )
         }
 
