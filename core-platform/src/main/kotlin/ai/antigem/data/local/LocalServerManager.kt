@@ -261,7 +261,14 @@ object LocalServerManager {
         val all=before.getJSONArray("enabled");val known=ai.antigem.domain.model.AgentKind.entries.map{it.name.lowercase(java.util.Locale.ROOT)}.toSet()
         val requested=agents.map{it.name.lowercase(java.util.Locale.ROOT)}.toSet()+(0 until all.length()).map{all.getString(it)}.filter{it !in known}
         val receipt=host.call("/api/v2/providers/selection",org.json.JSONObject().put("expectedRevision",before.getLong("revision")).put("enabled",org.json.JSONArray(requested.toList())).put("profile",scope).put("runtimeId",runtime.id),timeoutSeconds=160)
-        check(current()){"Provider selection scope changed"};receipt.optBoolean("hostApplied")
+        check(current()){"Provider selection scope changed"}
+        val applied=receipt.optBoolean("hostApplied")
+        if(applied&&host.serviceOwned){
+            val confirmed=host.call("/api/v2/providers/selection").getJSONObject("selection").getJSONArray("enabled")
+            check(current()){"Provider selection scope changed"}
+            applyProviderSelectionProjection(context,confirmed)
+        }
+        applied
     }
 
     /** True when local CLI host or local terminal sessions are actively running. */

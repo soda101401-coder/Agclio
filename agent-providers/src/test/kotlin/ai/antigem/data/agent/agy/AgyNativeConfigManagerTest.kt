@@ -61,30 +61,31 @@ class AgyNativeConfigManagerTest {
     }
 
     @Test
-    fun customizationPathsFollowOfficialScopeAndDoNotAcceptTraversal() {
+    fun customizationRequestsKeepScopeAndDoNotAcceptTraversal() {
         val skill = AgyNativeConfigTarget(AgyNativeConfigKind.SKILL, "review")
-        assertEquals("/root/.gemini/config/skills/review/SKILL.md", skill.path("/root", null))
+        assertEquals("review",skill.name)
+        assertEquals(null,skill.workspace)
         val project = AgyNativeConfigTarget(AgyNativeConfigKind.SKILL, "review", "/work/project")
-        assertEquals("/work/project/.agents/skills/review/SKILL.md", project.path("/root", "/work/project"))
+        assertEquals("/work/project",project.workspace)
+        assertEquals("review",project.name)
         val hook = AgyNativeConfigTarget(AgyNativeConfigKind.HOOKS, workspace = "/work/project")
-        assertEquals("/work/project/.agents/hooks.json", hook.path("/root", "/work/project"))
+        assertEquals(AgyNativeConfigKind.HOOKS,hook.kind)
+        assertEquals("/work/project",hook.workspace)
         val root = AgyNativeConfigTarget(AgyNativeConfigKind.AGENTS_MD, workspace = "/work/project")
-        assertEquals("/work/project/AGENTS.md", root.path("/root", "/work/project"))
+        assertEquals(AgyNativeConfigKind.AGENTS_MD,root.kind)
+        assertEquals("/work/project",root.workspace)
         assertFalse(AgyNativeConfigTarget.validName("../outside"))
         assertFalse(AgyNativeConfigTarget.validName("a/b"))
         assertTrue(runCatching { AgyNativeConfigTarget(AgyNativeConfigKind.SETTINGS, workspace = "/work") }.isFailure)
     }
 
     @Test
-    fun nativeProjectInstructionsUseFixedFilesAndRequireWorkspace() {
+    fun nativeProjectInstructionsRequireWorkspace() {
         val project = "/work/project"
-        val paths = mapOf(
-            AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE to "AGENTS.override.md",
-            AgyNativeConfigKind.CLAUDE_PROJECT_MD to "CLAUDE.md",
-            AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD to ".claude/CLAUDE.md"
-        )
-        paths.forEach { (kind, path) ->
-            assertEquals("$project/$path", AgyNativeConfigTarget(kind, workspace = project).path("/root", project))
+        val kinds = listOf(AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE,
+            AgyNativeConfigKind.CLAUDE_PROJECT_MD,AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD)
+        kinds.forEach { kind ->
+            assertEquals(project,AgyNativeConfigTarget(kind,workspace=project).workspace)
             assertTrue(kind.markdown)
             assertTrue(runCatching { AgyNativeConfigTarget(kind) }.isFailure)
         }
@@ -162,7 +163,7 @@ class AgyNativeConfigManagerTest {
 
     @Test fun claudeProjectMemoryUsesOnlyFixedWorkspaceRulePath() {
         val target = AgyNativeConfigTarget(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY, workspace = "/work/project")
-        org.junit.Assert.assertEquals("/work/project/.claude/rules/agclio-project-memory.md", target.path("/root", "/work/project"))
+        org.junit.Assert.assertEquals("/work/project",target.workspace)
         org.junit.Assert.assertTrue(runCatching {
             AgyNativeConfigTarget(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY)
         }.isFailure)
@@ -172,19 +173,23 @@ class AgyNativeConfigManagerTest {
     }
 
     @Test
-    fun nativeAgentDefinitionsUseDocumentedFileAndDirectoryForms() {
+    fun nativeAgentDefinitionRequestsIdentifyNamedTypes() {
         val flat = AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_MD, "review")
-        assertEquals("/root/.gemini/config/agents/review.md", flat.path("/root", null))
+        assertTrue(flat.kind.agentDefinition)
+        assertEquals("review",flat.name)
+        assertEquals(null,flat.workspace)
         val nested = AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_DIR_MD, "review", "/work")
-        assertEquals("/work/.agents/agents/review/agent.md", nested.path("/root", "/work"))
+        assertTrue(nested.kind.agentDefinition)
+        assertEquals("/work",nested.workspace)
+        assertEquals("review",nested.name)
         assertTrue(runCatching { AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_MD, "../outside") }.isFailure)
     }
 
     @Test
     fun openCodeUserConfigSupportsNativeJsoncWithoutRewritingOtherFields() {
         val kind = AgyNativeConfigKind.OPENCODE_USER_JSONC
-        assertEquals("/root/.config/opencode/opencode.jsonc",
-            AgyNativeConfigTarget(kind).path("/root", null))
+        assertFalse(kind.markdown)
+        assertEquals(null,AgyNativeConfigTarget(kind).workspace)
         val source = """{"instructions":["old.md"],/* keep */"agents":{"review":{"system":"old"}},}"""
         val fields = nativeOpenCodeInstructionFields(kind, source)
         assertEquals(setOf("instructions", "agents.review.system"), fields.map { it.title }.toSet())

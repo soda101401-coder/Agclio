@@ -96,22 +96,17 @@ internal object AndroidCliHost {
                 check(runtime.id == intent.getString("expectedRuntimeId") && current())
                 // User's explicit memory setting is independent of whether
                 // OpenCode is enabled as a chat Agent.
-                val memory = ai.antigem.data.memory.AgentMemory
-                memory.init(app)
-                check(memory.extractMode.value == "opencode")
-                val primary = memory.opencodeModel.value.trim().ifBlank { "deepseek-v4.1-flash-free" }
-                val models = (listOf(primary) + if (memory.opencodeFallback.value)
-                    memory.OPENCODE_FREE_MODELS.map { it.first } else emptyList()).distinct()
+                val policy = checkNotNull(RuntimeBridgeHooks.confirmedDetachedMemoryPolicy()) {
+                    "Android native memory extraction is not currently enabled"
+                }
+                val models = policy.models
                 val requested = intent.getJSONArray("models")
                 check((0 until requested.length()).map { requested.getString(it) } == models)
-                if (!intent.optBoolean("test")) {
-                    val agent = ai.antigem.domain.model.AgentKind.valueOf(intent.getString("agent").uppercase(java.util.Locale.ROOT))
-                    check(memory.canWrite(agent))
-                }
+                if (!intent.optBoolean("test")) check(intent.getString("agent") in policy.writingAgents)
                 val scope = checkNotNull(OpenCodeExtractionScope.capture(app, RustPublicServices.sharedMemoryScope()))
                 check(scope.profile == profile && scope.runtimeId == runtime.id && current())
                 val native = scope.executeModel(intent.getString("model").also { check(it in models) }, intent.getString("prompt"))
-                check(current())
+                check(current() && RuntimeBridgeHooks.confirmedDetachedMemoryPolicy() == policy)
                 result.put("exitCode", native.exitCode).put("output", native.output)
             }
             "nativeCliExec" -> {
@@ -141,17 +136,17 @@ internal object AndroidCliHost {
                             parts.all { it!="." && it!=".." && it.matches(Regex("[A-Za-z0-9_.-]{1,100}")) })
                         executeAgy(listOf("plugin","install",source),timeout)
                     }
-                    "stage","feedback" -> AgyNativePluginImportScope.use(runtime,profile,ownerGeneration,source,kindOfSource=="feedback") { path ->
+                    "stage","feedback" -> AgyNativePluginImportScope.use(app,runtime,profile,ownerGeneration,source,kindOfSource=="feedback") { path ->
                         check(current() && RuntimeEnvironments.current(app).identity==runtime.identity)
                         executeAgy(listOf("plugin",phase,path),timeout)
                     }
                     else -> error("Unknown native plugin import source")
                 }
             }
-            "agyNativeExtensions" -> {
-                check(provider == "agy" && requestedRuntime != null && intent.getString("operation") == "nativeConfig")
-                val native=ai.antigem.data.agent.agy.AgyNativeConfigManager(app).executeHostConfig(runtime,profile,intent,::current)
-                result.put("observation",native)
+            "nativeGuestConfig" -> {
+                check(provider=="agy" && id==null && runtime.id==intent.getString("expectedRuntimeId"))
+                val native=NativeGuestConfigHost.execute(app,runtime,profile,ownerGeneration,intent,::current)
+                for(key in native.keys()) result.put(key,native.get(key))
             }
             "sharedMcpCredentials"->{check(provider=="acp");result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
             "sharedMcpNative"->result.put("observation",ai.antigem.data.agent.extensions.executeSharedMcpNative(app,runtime,profile,provider,intent,::current))

@@ -274,6 +274,27 @@ pub(super) async fn observation(
                 needs_cache,
             )?;
             let kind = req.kind.as_deref().ok_or_else(invalid)?;
+            if let Some(expected) = req.expected_path.as_deref() {
+                let name = if req.operation == "readMcpCache" {
+                    None
+                } else {
+                    req.name.as_deref()
+                };
+                let plan = native_config_fs::GuestPlan::new(kind, name, workspace, false)?;
+                let actual = scope
+                    .volumes
+                    .get(&plan.base)
+                    .ok_or_else(invalid)?
+                    .visible_root
+                    .join(plan.relative);
+                if actual != Path::new(expected) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "Native config path changed",
+                    ));
+                }
+            }
+
             let mut observed = match req.operation.as_str() {
                 "readMcpCache" if kind == "MCP" && req.text.is_none() => {
                     let server = req

@@ -1,0 +1,90 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import android.os.Bundle
+import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Session-host scope for the one Service-owned bridge in this process.
+ * Ordinary app processes still use their own user configuration. The private
+ * service receives a fresh observation without reading another process's
+ * SharedPreferences cache. No token, account data or remote host address. */
+internal object RuntimeSharedBridgeScope {
+    data class Selection(
+        val profile: String,
+        val runtimeId: String,
+        val installed: Boolean,
+        val installIdentity: String?,
+        val executor: LinuxExecutorPreference,
+        val executorRevision: Long,
+        val foreground: Boolean,
+        val pressure: Boolean,
+        val backgroundSince: Long?,
+        val memoryPolicy: RuntimeBridgeHooks.NativeMemoryPolicy?,
+    ) {
+        fun runtime(context: Context): RuntimeEnvironment {
+            val distro = LinuxTerminalRuntime.entries.singleOrNull { runtimeId == "app:linux:${it.container}" }
+                ?: error("Android local Bridge requires a Linux environment selection")
+            return RuntimeEnvironments.independentLinux(context, distro, executor)
+        }
+
+        fun confirm(context: Context) {
+            val target = runtime(context) as RuntimeEnvironment.IndependentLinux
+            check(target.isInstalled == installed && LinuxEnvironmentManager.executorPreference(context, target.distro) == executor &&
+                LinuxMaintenanceTransaction.environmentIdentity(context, target.distro) == installIdentity) {
+                "Android Host runtime installation or executor changed"
+            }
+        }
+    }
+
+    val selected = MutableStateFlow<Selection?>(null)
+    fun receive(data: Bundle): Selection {
+        val profile = checkNotNull(data.getString("bridgeProfile"))
+        check(profile == AgentPersistentStorage.normalizeProfile(profile))
+        val revision = data.getLong("bridgeExecutorRevision", -1)
+        check(revision >= 0)
+        val identity = data.getString("bridgeInstallIdentity")
+        val installed = data.getBoolean("bridgeInstalled")
+        if (installed) check(!identity.isNullOrBlank()) { "Android Host installation identity is unavailable" }
+        val foreground = data.getBoolean("bridgeForeground")
+        return Selection(profile, checkNotNull(data.getString("bridgeRuntimeId")), installed, identity,
+            LinuxExecutorPreference.valueOf(checkNotNull(data.getString("bridgeExecutor"))), revision, foreground,
+            data.getBoolean("bridgePressure"), if (foreground) null else SystemClock.elapsedRealtime(),
+            data.getStringArrayList("bridgeMemoryModels")?.takeIf {
+                it.size in 1..24 && it.all { value -> value.length in 1..256 && value.none(Char::isISOControl) }
+            }?.let { models ->
+                val agents = data.getStringArrayList("bridgeMemoryAgents").orEmpty()
+                RuntimeBridgeHooks.NativeMemoryPolicy(models.toList(), agents.filter {
+                    it.matches(Regex("[a-z_]{1,32}"))
+                }.toSet())
+            })
+    }
+
+    fun capture(context: Context): Bundle {
+        check(!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) { "Remote mode does not own the Android Bridge" }
+        val app = context.applicationContext
+        val selected = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux
+            ?: error("Android local Bridge requires a Linux environment selection")
+        val profile = AgentPersistentStorage.configuredProfile(app)
+        val window = LocalAgentLifecycleSignal.window.value
+        return Bundle().apply {
+            putString("bridgeRuntimeId", selected.id)
+            putString("bridgeProfile", profile)
+            putString("bridgeInstallIdentity", LinuxMaintenanceTransaction.environmentIdentity(app, selected.distro))
+            putBoolean("bridgeInstalled", selected.isInstalled)
+            putString("bridgeExecutor", LinuxEnvironmentManager.executorPreference(app, selected.distro).name)
+            putLong("bridgeExecutorRevision", LinuxEnvironmentManager.executorChanges.value)
+            putBoolean("bridgeForeground", window.foreground)
+            putBoolean("bridgePressure", window.pressure)
+            RuntimeBridgeHooks.readNativeMemoryPolicy(app)?.let { policy ->
+                putStringArrayList("bridgeMemoryModels", ArrayList(policy.models))
+                putStringArrayList("bridgeMemoryAgents", ArrayList(policy.writingAgents))
+            }
+        }
+    }
+
+    fun background() {
+        val old = selected.value ?: return
+        if (old.foreground) selected.value = old.copy(foreground = false, backgroundSince = SystemClock.elapsedRealtime())
+    }
+}

@@ -7,6 +7,13 @@ import android.content.Context
  * decoupling :core-platform from :app's RemoteServerManager and AgyBridgeService.
  */
 object RuntimeBridgeHooks {
+    data class NativeMemoryPolicy(val models: List<String>, val writingAgents: Set<String>)
+    // The app provides only non-secret opt-in facts. Provider credentials and
+    // account settings are never mirrored into the private runtime process.
+    @Volatile var readNativeMemoryPolicy: (Context) -> NativeMemoryPolicy? = { null }
+    @Volatile var nativeMemoryChanges: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
+    fun confirmedDetachedMemoryPolicy(): NativeMemoryPolicy? = RuntimeSharedBridgeScope.selected.value?.memoryPolicy
+
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
         throw java.io.IOException("Platform host capability is not registered")

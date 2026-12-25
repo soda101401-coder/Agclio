@@ -340,6 +340,104 @@ impl Base {
         }
     }
 }
+/// Native-editor planning is shared by directly mapped and guest-private
+/// operations. The OS adapter receives no kind or schema policy, only a
+/// validated relative filesystem action scoped to an actual runtime volume.
+pub(super) struct GuestPlan {
+    pub(super) base: Base,
+    pub(super) relative: PathBuf,
+    pub(super) mode: &'static str,
+    kind: Kind,
+}
+impl GuestPlan {
+    pub(super) fn new(
+        kind: &str,
+        name: Option<&str>,
+        workspace: bool,
+        listing: bool,
+    ) -> io::Result<Self> {
+        let kind = Kind::parse(kind)?;
+        let (base, relative) = if workspace {
+            (
+                Base::Workspace,
+                kind.workspace
+                    .ok_or_else(|| invalid("Config is global only"))?,
+            )
+        } else {
+            kind.global
+                .ok_or_else(|| invalid("Config requires a workspace"))?
+        };
+        let mode = if listing {
+            if name.is_some() {
+                return Err(invalid("Unexpected native config name"));
+            }
+            match kind.shape {
+                Shape::Skill => "skill",
+                Shape::AgentDirectory => "agent-dir",
+                Shape::NamedMarkdown => "rule",
+                _ => return Err(invalid("Not a named native config directory")),
+            }
+        } else {
+            "file"
+        };
+        let relative = if listing {
+            PathBuf::from(relative)
+        } else {
+            kind.path(Path::new(relative), name)?
+        };
+        Ok(Self {
+            base,
+            relative,
+            mode,
+            kind,
+        })
+    }
+    pub(super) fn validate(&self, text: &str) -> io::Result<()> {
+        self.kind.validate(text)
+    }
+    pub(super) fn snapshot(&self, path: PathBuf, bytes: Option<Vec<u8>>) -> io::Result<Snapshot> {
+        if bytes.as_ref().is_some_and(|b| b.len() > LIMIT) {
+            return Err(invalid("Native config exceeds 128 KiB"));
+        }
+        let fingerprint = fingerprint(bytes.as_deref());
+        let exists = bytes.is_some();
+        let text = bytes
+            .map(String::from_utf8)
+            .transpose()
+            .map_err(|_| invalid("Native config is not UTF-8"))?
+            .unwrap_or_else(|| self.kind.default_contents().to_owned());
+        Ok(Snapshot {
+            path,
+            text,
+            exists,
+            fingerprint,
+        })
+    }
+}
+pub(super) fn guest_names(raw: &str) -> io::Result<Vec<String>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut names = Vec::new();
+    for (index, line) in raw.lines().enumerate() {
+        if index >= MAX_NAMES {
+            return Err(invalid("Native config directory exceeds the result limit"));
+        }
+        let bytes = STANDARD
+            .decode(
+                line.strip_prefix("NAME:")
+                    .ok_or_else(|| invalid("Malformed native config inventory"))?,
+            )
+            .map_err(|_| invalid("Malformed native config inventory"))?;
+        if let Ok(name) = String::from_utf8(bytes) {
+            if valid_name(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
@@ -785,5 +883,118 @@ mod tests {
             ["alpha", "zeta", "日本語 tools"]
         );
         assert!(list_names(&s, "MCP", false).is_err());
+    }
+    #[test]
+    fn guest_plan_preserves_native_schema_and_paths() {
+        let plan = GuestPlan::new("CLAUDE_PROJECT_MEMORY", None, true, false).unwrap();
+        assert_eq!(plan.base, Base::Workspace);
+        assert_eq!(
+            plan.relative,
+            Path::new(".claude/rules/agclio-project-memory.md")
+        );
+        let opencode = GuestPlan::new("OPENCODE_USER_JSON", None, false, false).unwrap();
+        assert_eq!(opencode.base, Base::OpenCodeConfig);
+        assert_eq!(opencode.relative, Path::new("opencode/opencode.json"));
+        assert!(opencode.validate("{ bad").is_err());
+        assert!(GuestPlan::new("AGENT_DIR_MD", Some("../escape"), true, false).is_err());
+        assert_eq!(
+            GuestPlan::new("SHARED_AGENTS_SKILL", None, false, true)
+                .unwrap()
+                .mode,
+            "skill"
+        );
+        assert!(GuestPlan::new("MCP", None, false, true).is_err());
+        let mcp = GuestPlan::new("MCP", None, true, false).unwrap();
+        let missing = mcp
+            .snapshot(PathBuf::from("/workspace/.agents/mcp_config.json"), None)
+            .unwrap();
+        assert!(!missing.exists);
+        assert_eq!(missing.fingerprint, "MISSING");
+        assert!(mcp
+            .snapshot(
+                PathBuf::from("/workspace/.agents/mcp_config.json"),
+                Some(vec![0xff])
+            )
+            .is_err());
+        assert_eq!(guest_names("NAME:YWJj\nNAME:YWJj\n").unwrap(), vec!["abc"]);
+        assert!(guest_names("bad").is_err());
+    }
+    // These native paths were formerly asserted by the UI's duplicate path
+    // resolver. They now test the only executable kind-to-path mapping.
+    #[test]
+    fn guest_native_paths_match_editor_contract() {
+        let cases = [
+            (
+                "SKILL",
+                Some("review"),
+                false,
+                Base::Gemini,
+                "config/skills/review/SKILL.md",
+            ),
+            (
+                "SKILL",
+                Some("review"),
+                true,
+                Base::Workspace,
+                ".agents/skills/review/SKILL.md",
+            ),
+            ("HOOKS", None, true, Base::Workspace, ".agents/hooks.json"),
+            ("AGENTS_MD", None, true, Base::Workspace, "AGENTS.md"),
+            (
+                "CODEX_PROJECT_OVERRIDE",
+                None,
+                true,
+                Base::Workspace,
+                "AGENTS.override.md",
+            ),
+            (
+                "CLAUDE_PROJECT_MD",
+                None,
+                true,
+                Base::Workspace,
+                "CLAUDE.md",
+            ),
+            (
+                "CLAUDE_PROJECT_DIR_MD",
+                None,
+                true,
+                Base::Workspace,
+                ".claude/CLAUDE.md",
+            ),
+            (
+                "CLAUDE_PROJECT_MEMORY",
+                None,
+                true,
+                Base::Workspace,
+                ".claude/rules/agclio-project-memory.md",
+            ),
+            (
+                "AGENT_MD",
+                Some("review"),
+                false,
+                Base::Gemini,
+                "config/agents/review.md",
+            ),
+            (
+                "AGENT_DIR_MD",
+                Some("review"),
+                true,
+                Base::Workspace,
+                ".agents/agents/review/agent.md",
+            ),
+            (
+                "OPENCODE_USER_JSONC",
+                None,
+                false,
+                Base::OpenCodeConfig,
+                "opencode/opencode.jsonc",
+            ),
+        ];
+        for (kind, name, workspace, base, relative) in cases {
+            let plan = GuestPlan::new(kind, name, workspace, false).unwrap();
+            assert_eq!(plan.base, base);
+            assert_eq!(plan.relative, Path::new(relative));
+        }
+        assert!(GuestPlan::new("SETTINGS", None, true, false).is_err());
     }
 }

@@ -444,6 +444,11 @@ impl ProviderDriver for CodexDriver {
         Box::pin(async move {
             let scoped=self.ready_provider_context(ctx,true).await?;let ctx=&scoped;
             let mut params = if params.is_object() { params } else { json!({}) };
+            // Create uses the same consent fence as send. It is not a routing
+            // generation and cannot reach thread/start.
+            let consent=params.as_object_mut().and_then(|map|map.remove("agclioControlOwner"))
+                .map(|raw|raw.as_u64().ok_or_else(||DriverError::bad_request("Invalid Codex control owner"))).transpose()?;
+            check_control_owner(consent,ctx.codex_generation)?;
             self.apply_chat_defaults(ctx,&mut params).await?;
             apply_permission_overrides(&mut params, false)?;
             let (reply, team) = self.team_launch_rpc(ctx, "thread/start", params).await?;

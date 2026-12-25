@@ -57,6 +57,7 @@ class AgclioSessionClient(
         val onCreated: (String) -> Unit = {},
         val finishTeamEnrollment: (suspend (JsonObject?) -> Unit)? = null,
         val runtimeId: String? = null,
+        val onCreatedReceipt: (JsonObject) -> Unit = {},
     )
 
     companion object {
@@ -552,30 +553,30 @@ class AgclioSessionClient(
                 throw SessionCommandFailure(error.message ?: "Codex runtime unavailable", "notDispatched", error)
             }
         } else null
-        val params = if (codex != null && (body.containsKey("params") || codex.params.isNotEmpty())) {
-            JsonObject(body + ("params" to codex.params))
-        } else body
-        val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
-        val selectedRuntime = codex?.runtimeId ?: runtimeId
-        if (codex?.runtimeId != null && runtimeId != null && runtimeId != selectedRuntime) {
-            throw SessionCommandFailure("The Codex runtime selection changed", "notDispatched")
-        }
-        val url = (destination + "/api/v2/sessions/command").toHttpUrl().newBuilder()
-            .addQueryParameter("profile", profile)
-            .apply { selectedRuntime?.let { addQueryParameter("runtimeId", it) } }
-            .build()
-        val req = Request.Builder()
-            .url(url)
-            .applyHeaders(profile, extraHeaders)
-            .apply { codex?.generation?.let { header(CODEX_GENERATION_HEADER, it.toString()) } }
-            .post(raw.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
         var ownedSnapshot: JsonObject? = null
         try {
+            val params = if (codex != null && (body.containsKey("params") || codex.params.isNotEmpty())) {
+                JsonObject(body + ("params" to codex.params))
+            } else body
+            val raw = SessionRuntimeJson.encodeToString(JsonObject.serializer(), params)
+            val selectedRuntime = codex?.runtimeId ?: runtimeId
+            if (codex?.runtimeId != null && runtimeId != null && runtimeId != selectedRuntime) {
+                throw SessionCommandFailure("The Codex runtime selection changed", "notDispatched")
+            }
+            val url = (destination + "/api/v2/sessions/command").toHttpUrl().newBuilder()
+                .addQueryParameter("profile", profile)
+                .apply { selectedRuntime?.let { addQueryParameter("runtimeId", it) } }
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .applyHeaders(profile, extraHeaders)
+                .apply { codex?.generation?.let { header(CODEX_GENERATION_HEADER, it.toString()) } }
+                .post(raw.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
             val response = executeJson(req) {
                 destination == baseUrl() && (codex?.isCurrent?.invoke() != false) && mayDispatch()
             }
-            if (codex != null && codex.isCurrent() && destination == baseUrl() && (command == "create" || command == "resume")) {
+            if (codex != null && (command == "create" || command == "resume")) {
                 val snapshot = response["snapshot"] as? JsonObject
                 val key = snapshot?.get("key") as? JsonObject
                 val returnedId = (key?.get("conversationId") as? JsonPrimitive)?.contentOrNull
@@ -584,14 +585,30 @@ class AgclioSessionClient(
                     (key.get("provider") as? JsonPrimitive)?.contentOrNull == ProviderId.CODEX.wire &&
                     !returnedId.isNullOrBlank() && (command == "create" || requestedId == returnedId)
                 ) {
-                    if (command == "create") codex.onCreated(returnedId)
+                    // The exact receipt remains available for actor cleanup even
+                    // if the UI has since switched. Only current UI may promote.
                     ownedSnapshot = snapshot
                 }
             }
             return response
         } finally {
-            codex?.finishTeamEnrollment?.let { complete ->
-                withContext(NonCancellable) { complete(ownedSnapshot) }
+            try {
+                codex?.finishTeamEnrollment?.let { complete ->
+                    withContext(NonCancellable) { complete(ownedSnapshot) }
+                }
+            } finally {
+                // Team attachment tests the still-current draft permission scope.
+                // Promote its controls only after the exact actor is settled.
+                val receipt = ownedSnapshot
+                if (command == "create" && receipt != null && codex != null &&
+                    codex.isCurrent() && destination == baseUrl()) {
+                    val key = receipt["key"] as? JsonObject
+                    val id = (key?.get("conversationId") as? JsonPrimitive)?.contentOrNull
+                    if (!id.isNullOrBlank()) {
+                        codex.onCreatedReceipt(receipt)
+                        codex.onCreated(id)
+                    }
+                }
             }
         }
     }

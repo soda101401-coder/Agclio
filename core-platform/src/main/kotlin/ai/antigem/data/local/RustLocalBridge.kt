@@ -50,19 +50,42 @@ object RustLocalBridge {
     class Session internal constructor(
         val baseUrl: String,
         val authHeaderName: String,
-        private val handle: RuntimeExecutionHandle,
+        private val handle: RuntimeExecutionHandle?,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
         val generation: String = UUID.randomUUID().toString().replace("-", ""),
         private val hostControlSecret: String? = null,
+        private val serviceOwner: RuntimeSharedBridgeConnection? = null,
+        private val clientContext: Context? = null,
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
-        val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
-        internal val processExited: Boolean get() = !handle.process.isAlive
+        internal val serviceOwned: Boolean get() = serviceOwner != null
+        private fun observedSameOwner(): RuntimeSharedBridgeConnection? {
+            val expected = serviceOwner ?: return null
+            return RuntimeHostClient.bridgeOwner.value?.takeIf {
+                it.serviceGeneration == expected.serviceGeneration && it.ownerRequest == expected.ownerRequest
+            }
+        }
+        val isAlive: Boolean get() = !closing.get() && (handle?.process?.isAlive
+            ?: observedSameOwner()?.let { it.phase == RuntimeSharedBridgePhase.RUNNING && it.bridgeGeneration == generation } ?: false)
+        internal val processExited: Boolean get() = handle?.let { !it.process.isAlive }
+            ?: RuntimeHostClient.bridgeOwner.value?.let {
+                it.serviceGeneration != serviceOwner?.serviceGeneration || it.ownerRequest != serviceOwner?.ownerRequest ||
+                    it.phase == RuntimeSharedBridgePhase.IDLE || it.phase == RuntimeSharedBridgePhase.FAILED
+            } ?: false
+        internal val confirmedCleanExit: Boolean get() = handle?.let {
+            !it.process.isAlive && runCatching { it.process.exitValue() == 0 }.getOrDefault(false)
+        } ?: observedSameOwner()?.phase?.let { it == RuntimeSharedBridgePhase.IDLE } ?: false
 
         internal fun awaitExit() {
-            runCatching { handle.process.waitFor() }
+            val native = handle
+            if (native != null) runCatching { native.process.waitFor() }
+            else while (!processExited && !closing.get()) Thread.sleep(250)
         }
+
+        private fun serviceOperation(kind: String, profile: String, payload: JSONObject, seconds: Long): JSONObject =
+            RuntimeHostClient.sharedBridgeOperation(checkNotNull(clientContext), checkNotNull(serviceOwner), kind, profile, payload, seconds)
+
 
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
@@ -223,14 +246,21 @@ object RustLocalBridge {
             call("/api/local/session-host/receipt", JSONObject().put("requestId", id).put("success", success)
                 .put("result", result ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL), 10, hostControlHeaders()).optBoolean("accepted")
 
-        internal fun bindVoiceEndpoint(profile:String,slot:String,leaseId:String,endpoint:JSONObject?):JSONObject =
-            call("/api/v2/voice/configure",JSONObject().put("slot",slot).put("leaseId",leaseId).put("endpoint",endpoint?:JSONObject.NULL),
-                timeoutSeconds=8,headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+        internal fun bindVoiceEndpoint(profile:String,slot:String,leaseId:String,endpoint:JSONObject?):JSONObject {
+            val payload = JSONObject().put("slot",slot).put("leaseId",leaseId).put("endpoint",endpoint?:JSONObject.NULL)
+            return if (serviceOwned) serviceOperation("voiceEndpoint", profile, payload, 12) else
+                call("/api/v2/voice/configure",payload, timeoutSeconds=8,
+                    headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+        }
 
-        internal fun publishVoiceDevice(profile:String,body:JSONObject):JSONObject = call("/api/v2/voice/device",body,8,hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+        internal fun publishVoiceDevice(profile:String,body:JSONObject):JSONObject =
+            if (serviceOwned) serviceOperation("voiceDevice", profile, body, 12)
+            else call("/api/v2/voice/device",body,8,hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
 
         internal suspend fun executeScheduledTurn(profile: String, body: JSONObject): JSONObject =
-            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            if (serviceOwned) kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                serviceOperation("scheduleExecute", profile, body, body.getLong("timeoutMs").coerceIn(0, 1_800_000) / 1000 + 35)
+            } else kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
                 check(isAlive) { "Rust host is unavailable" }
                 val request = Request.Builder().url(baseUrl + "/api/local/automation/execute")
                     .header(authHeaderName,"1")
@@ -258,7 +288,9 @@ object RustLocalBridge {
 
         internal suspend fun cancelScheduledTurn(profile:String, runId:String): JSONObject =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                call("/api/local/automation/cancel",JSONObject().put("profile",profile).put("runId",runId),
+                val payload=JSONObject().put("profile",profile).put("runId",runId)
+                if(serviceOwned) serviceOperation("scheduleCancel",profile,payload,20)
+                else call("/api/local/automation/cancel",payload,
                     timeoutSeconds=15,headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
             }
 
@@ -284,14 +316,27 @@ object RustLocalBridge {
         /** A zero exit after native shutdown attests the shared Host's cleanup. */
         @Synchronized
         internal fun shutdown(): Boolean {
+            if (serviceOwner != null) {
+                val ctx = checkNotNull(clientContext)
+                val observed = RuntimeHostClient.sharedBridgeOwner(ctx)
+                if (observed.serviceGeneration != serviceOwner.serviceGeneration ||
+                    observed.ownerRequest != serviceOwner.ownerRequest) return false
+                RuntimeHostClient.stopSharedBridgeOwner(ctx, serviceOwner)
+                val result = RuntimeHostClient.awaitSharedBridge(ctx, serviceOwner, allowStopping = true)
+                closing.set(true)
+                return result.ownerRequest == serviceOwner.ownerRequest && result.phase == RuntimeSharedBridgePhase.IDLE
+            }
             if (isAlive) runCatching { call("/api/shutdown", JSONObject(), timeoutSeconds = 3) }
             return closeProcess()
         }
 
         @Synchronized
-        override fun close() { closeProcess() }
+        override fun close() {
+            if (serviceOwned) closing.set(true) else closeProcess()
+        }
 
         private fun closeProcess(): Boolean {
+            val handle = checkNotNull(handle)
             if (!closing.compareAndSet(false, true) && processExited) return false
             try {
                 if (processExited) return handle.process.exitValue() == 0
@@ -358,9 +403,17 @@ object RustLocalBridge {
         return executable(context)
     }
 
-    /** Start the single Android Rust host. The caller owns the returned session. */
+    internal fun attach(context: Context, owner: RuntimeSharedBridgeConnection): Session {
+        require(owner.phase == RuntimeSharedBridgePhase.RUNNING && "android-bridge-single-owner-v1" in owner.capabilities)
+        return Session(checkNotNull(owner.baseUrl), checkNotNull(owner.authHeaderName), null,
+            capabilities = owner.capabilities, generation = checkNotNull(owner.bridgeGeneration),
+            serviceOwner = owner, clientContext = context.applicationContext)
+    }
+
+    /** Start the single Android Rust host. Only the private Android runtime Service may call this. */
     fun start(context: Context): Session {
         val app = context.applicationContext
+        check(RuntimeHostService.isRuntimeProcess(app)) { "Android Bridge must be started by the private runtime Service" }
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
         val home = app.filesDir.canonicalFile
         val projects = File(home, "home/projects")

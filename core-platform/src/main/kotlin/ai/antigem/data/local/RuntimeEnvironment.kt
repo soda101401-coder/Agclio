@@ -500,6 +500,7 @@ object RuntimeEnvironments {
     /** Phone runtime for local Bridge and terminal sessions. Remote connections are independent. */
     fun current(context: Context): RuntimeEnvironment {
         val app = context.applicationContext
+        RuntimeSharedBridgeScope.selected.value?.let { return it.runtime(app) }
         val type = AuthPreferences.getInstance(app).getEnvironmentTypeSync()
         return selected(app, type)
     }

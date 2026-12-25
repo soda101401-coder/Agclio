@@ -1,5 +1,7 @@
 package ai.antigem
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import android.app.Application
 import kotlinx.coroutines.launch
 import ai.antigem.data.adb.AdbConnectManager
@@ -50,9 +52,17 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
 
     override fun onCreate() {
         super.onCreate()
-        // The private runtime process starts only Android host execution and
-        // DNS. No Bridge, Agent, preference singleton, database or app jobs.
-        if (ai.antigem.data.local.RuntimeHostService.isRuntimeProcess(this)) return
+        // Private Android runtime: only native host hooks, no UI stack,
+        // application migrations, remote tunnel or scheduled UI jobs.
+        if (ai.antigem.data.local.RuntimeHostService.isRuntimeProcess(this)) {
+            ai.antigem.data.local.RuntimeBridgeHooks.executeSessionHostCapability =
+                { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
+            ai.antigem.data.preferences.AuthPreferences.configureBuildPorts(
+                bridgePort = BuildConfig.BRIDGE_PORT, hubPort = BuildConfig.HUB_PORT
+            )
+            ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
+            return
+        }
         // a crash opens the crash screen (with the report) instead of the app just vanishing
         ai.antigem.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below
@@ -78,7 +88,21 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             bridgePort = BuildConfig.BRIDGE_PORT,
             hubPort = BuildConfig.HUB_PORT
         )
+        val memory = ai.antigem.data.memory.AgentMemory
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
+            readNativeMemoryPolicy = { ctx ->
+                memory.init(ctx)
+                if (memory.extractMode.value != "opencode") null else {
+                    val primary = memory.opencodeModel.value.trim().ifBlank { "deepseek-v4.1-flash-free" }
+                    val models = (listOf(primary) + if (memory.opencodeFallback.value)
+                        memory.OPENCODE_FREE_MODELS.map { it.first } else emptyList()).distinct()
+                    ai.antigem.data.local.RuntimeBridgeHooks.NativeMemoryPolicy(models,
+                        ai.antigem.domain.model.AgentKind.entries.filter(memory::canWrite)
+                            .map { it.name.lowercase(java.util.Locale.ROOT) }.toSet())
+                }
+            }
+            nativeMemoryChanges = listOf(memory.enabled, memory.agents, memory.writeAgents,
+                memory.extractMode, memory.opencodeModel, memory.opencodeFallback).map { flow -> flow.map { Unit } }.merge()
             executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
             remoteAutoStart = { ctx -> ai.antigem.data.remote.RemoteServerManager.autoStart(ctx) }

@@ -33,6 +33,8 @@ object RuntimeHostClient {
     private val pending = ConcurrentHashMap<String, CompletableFuture<Bundle>>()
     private val _snapshot = MutableStateFlow<RuntimeHostSnapshot?>(null)
     val snapshot = _snapshot.asStateFlow()
+    private val bridgeState = MutableStateFlow<RuntimeSharedBridgeConnection?>(null)
+    internal val bridgeOwner = bridgeState.asStateFlow()
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
     private val _dns = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
@@ -52,9 +54,20 @@ object RuntimeHostClient {
                     val data = msg.data.apply { classLoader = RuntimeHostSnapshot::class.java.classLoader }
                     if (data.getInt("version") != RuntimeHostProtocol.VERSION) return
                     when (msg.what) {
-                        RuntimeHostProtocol.REPLY -> data.getString("token")?.let { pending.remove(it)?.complete(data) }
+                        RuntimeHostProtocol.REPLY -> data.getString("token")?.let { token ->
+                            val wanted = pending.remove(token)
+                            if (wanted != null) {
+                                if (data.containsKey("bridgePhase")) {
+                                    runCatching { data.readBridgeOwner() }.onSuccess { bridgeState.value = it }
+                                }
+                                wanted.complete(data)
+                            }
+                        }
                         RuntimeHostProtocol.SNAPSHOT -> {
                             _snapshot.value = data.getSerializable("snapshot", RuntimeHostSnapshot::class.java)
+                        }
+                        RuntimeHostProtocol.BRIDGE_STATE -> {
+                            bridgeState.value = runCatching { data.readBridgeOwner() }.getOrNull()
                         }
                         RuntimeHostProtocol.DNS_STATE -> {
                             val distro = LinuxTerminalRuntime.entries.firstOrNull { it.name == data.getString("distro") } ?: return
@@ -97,6 +110,7 @@ object RuntimeHostClient {
             val restore = value.remote != null && (dnsSubscriptions.isNotEmpty() || observeTermux)
             connection = null
             _connected.value = false
+            bridgeState.value = null
             value.ready.completeExceptionally(IOException(detail))
             pending.values.forEach { it.completeExceptionally(IOException(detail)) }
             pending.clear()
@@ -184,6 +198,109 @@ object RuntimeHostClient {
             connection?.context
         } ?: return
         dnsCall(app, distro, "unregister")
+    }
+
+    /** Querying an unowned/starting service does not launch a Bridge. */
+    fun sharedBridgeOwner(context: Context): RuntimeSharedBridgeConnection =
+        call(context, RuntimeHostProtocol.BRIDGE_QUERY).readBridgeOwner()
+
+    /** Explicit foreground intent. Pass the observed service generation and
+     * never retry after missing Binder/Android admission evidence. */
+    fun startSharedBridgeOwner(context: Context, generation: String): String {
+        val observed = sharedBridgeOwner(context)
+        check(observed.serviceGeneration == generation) { "Bridge service generation changed" }
+        check(observed.phase == RuntimeSharedBridgePhase.IDLE || observed.phase == RuntimeSharedBridgePhase.FAILED) {
+            "This Android service already owns or is changing the local Bridge"
+        }
+        val id = UUID.randomUUID().toString()
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
+            action = RuntimeHostProtocol.BRIDGE_START
+            putExtra("version", RuntimeHostProtocol.VERSION)
+            putExtra("generation", generation)
+            putExtra("requestId", id)
+            putExtras(RuntimeSharedBridgeScope.capture(context))
+        })
+        return id
+    }
+
+    /** Explicit owner-scoped selection refresh, with no restart. */
+    fun updateSharedBridgeActivity(context: Context, observed: RuntimeSharedBridgeConnection) {
+        call(context, RuntimeHostProtocol.BRIDGE_ACTIVITY, RuntimeHostProtocol.envelope().apply {
+            putString("generation", observed.serviceGeneration)
+            putString("ownerRequest", checkNotNull(observed.ownerRequest))
+            putAll(RuntimeSharedBridgeScope.capture(context))
+        })
+    }
+
+    internal fun releaseSharedBridgeActivity(context: Context, observed: RuntimeSharedBridgeConnection) {
+        call(context, RuntimeHostProtocol.BRIDGE_RELEASE_ACTIVITY, RuntimeHostProtocol.envelope().apply {
+            putString("generation", observed.serviceGeneration)
+            putString("ownerRequest", checkNotNull(observed.ownerRequest))
+        })
+    }
+
+    fun stopSharedBridgeOwner(context: Context, observed: RuntimeSharedBridgeConnection) {
+        call(context, RuntimeHostProtocol.BRIDGE_STOP, RuntimeHostProtocol.envelope().apply {
+            putString("generation", observed.serviceGeneration)
+            putString("ownerRequest", checkNotNull(observed.ownerRequest))
+        })
+    }
+
+    internal fun sharedBridgeOperation(context: Context, owner: RuntimeSharedBridgeConnection,
+        kind: String, profile: String, parameters: org.json.JSONObject, seconds: Long): org.json.JSONObject {
+        val payload = parameters.toString()
+        require(payload.toByteArray(Charsets.UTF_8).size <= RuntimeHostProtocol.BRIDGE_PAYLOAD_BYTES)
+        val result = call(context, RuntimeHostProtocol.BRIDGE_HOST_CALL, RuntimeHostProtocol.envelope().apply {
+            putString("generation", owner.serviceGeneration)
+            putString("ownerRequest", checkNotNull(owner.ownerRequest))
+            putString("bridgeGeneration", checkNotNull(owner.bridgeGeneration))
+            putString("kind", kind)
+            putString("profile", profile)
+            putString("payload", payload)
+        }, seconds)
+        return org.json.JSONObject(checkNotNull(result.getString("payload")))
+    }
+
+    internal fun awaitSharedBridge(
+        context: Context, observed: RuntimeSharedBridgeConnection,
+        requestId: String? = observed.ownerRequest, allowStopping: Boolean = false,
+    ): RuntimeSharedBridgeConnection {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 34_000L
+        do {
+            val newest = sharedBridgeOwner(context)
+            check(newest.serviceGeneration == observed.serviceGeneration) { "Android Bridge service changed; startup not replayed" }
+            // A foreground-Intent receipt and the command actor's Binder
+            // observation are asynchronous. Never infer a miss as authority
+            // to start another native process.
+            if (allowStopping) {
+                if (newest.ownerRequest != requestId) return newest
+                if (newest.phase == RuntimeSharedBridgePhase.IDLE || newest.phase == RuntimeSharedBridgePhase.FAILED) return newest
+            } else if (newest.ownerRequest == requestId || requestId == null) {
+                if (newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null) return newest
+                if (newest.phase == RuntimeSharedBridgePhase.FAILED) error(newest.error ?: "Native Bridge failed")
+            } else if (newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null) {
+                // A concurrent admitted caller won the same single Service
+                // slot. Attaching is observational, not retrying our launch.
+                return newest
+            }
+            Thread.sleep(100)
+        } while (android.os.SystemClock.elapsedRealtime() < deadline)
+        error("Android shared Bridge owner receipt was not confirmed")
+    }
+
+    private fun Bundle.readBridgeOwner(): RuntimeSharedBridgeConnection {
+        val observed = RuntimeSharedBridgeConnection(checkNotNull(getString("generation")),
+            getString("ownerRequest"), RuntimeSharedBridgePhase.valueOf(checkNotNull(getString("bridgePhase"))),
+            getString("baseUrl"), getString("authHeaderName"), getString("bridgeGeneration"), getString("errorDetail"),
+            getStringArrayList("capabilities").orEmpty())
+        if (observed.baseUrl != null) {
+            val url = java.net.URI(observed.baseUrl)
+            require(url.scheme == "http" && url.host == "127.0.0.1" && url.port in 1..65535 &&
+                url.userInfo == null && url.path.isEmpty() && url.query == null && url.fragment == null)
+            require(observed.authHeaderName?.matches(Regex("[A-Za-z0-9_\\-]+")) == true)
+            require(observed.bridgeGeneration?.matches(Regex("[0-9a-f]{32}")) == true)
+        }
+        return observed
     }
 
     /** Report platform refusal before returning a request ID. No retry or fallback. */

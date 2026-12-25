@@ -29,7 +29,10 @@ internal class AndroidRuntimeBinding(context: Context, private val ownerGenerati
                 if (runtime.isInstalled) Os.stat(runtime.homePath).let { "${it.st_dev}:${it.st_ino}" } else null
             else -> Os.stat(app.filesDir.path).let { "${it.st_dev}:${it.st_ino}" }
         }
-        val scope = Scope(profile, runtime.id, identity, runtime.isInstalled, LinuxEnvironmentManager.executorChanges.value)
+        val headless = RuntimeSharedBridgeScope.selected.value
+        headless?.confirm(app)
+        val scope = Scope(profile, runtime.id, identity, runtime.isInstalled,
+            headless?.executorRevision ?: LinuxEnvironmentManager.executorChanges.value)
         if (scope != previous) {
             revision++
             previous = scope

@@ -68,8 +68,10 @@ internal fun CodexSessionFacade.scopedCodexEffort(
     }?.effort
 }
 
-internal fun CodexSessionFacade.promotePreparedCodexControls(draftId: String, threadId: String) {
-    fun CodexPreparedScope.promoted() = copy(thread = threadId, owner = sessionControlsKey(threadId)?.owner)
+internal fun CodexSessionFacade.promotePreparedCodexControls(
+    draftId: String, threadId: String, confirmedOwner: String? = sessionControlsKey(threadId)?.owner,
+) {
+    fun CodexPreparedScope.promoted() = copy(thread = threadId, owner = confirmedOwner)
     _planMode.update { if (it?.scope?.thread == draftId) CodexPlanChoice(it.scope.promoted(), it.plan) else it }
     preparedEffort.update { if (it?.scope?.thread == draftId) CodexEffortChoice(it.scope.promoted(), it.model, it.effort) else it }
     _nativeServiceTierChoice.update {

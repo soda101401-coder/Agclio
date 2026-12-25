@@ -21,6 +21,14 @@ internal object RuntimeHostProtocol {
     const val PTY_READ = 7
     const val PTY_WRITE = 8
     const val PTY_RESIZE = 9
+    const val BRIDGE_QUERY = 10
+    const val BRIDGE_STOP = 11
+    const val BRIDGE_ACTIVITY = 12
+    const val BRIDGE_HOST_CALL = 13
+    const val BRIDGE_RELEASE_ACTIVITY = 14
+    const val BRIDGE_STATE = 103
+    const val BRIDGE_PAYLOAD_BYTES = 192 * 1024
+    const val BRIDGE_START = "ai.antigem.runtime.BRIDGE_START"
     const val MAX_PTY_INPUT = 8192
     const val MAX_PTY_CHUNK = 32768
     const val REPLY = 100
@@ -38,6 +46,21 @@ internal object RuntimeHostProtocol {
         putString("token", token)
     }
 }
+
+enum class RuntimeSharedBridgePhase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
+
+/** Private same-UID reattach metadata. The app API session credential is
+ * ephemeral; the Bridge's host-control credential never leaves the owner. */
+class RuntimeSharedBridgeConnection internal constructor(
+    val serviceGeneration: String,
+    val ownerRequest: String?,
+    val phase: RuntimeSharedBridgePhase,
+    val baseUrl: String?,
+    val authHeaderName: String?,
+    val bridgeGeneration: String?,
+    val error: String?,
+    val capabilities: List<String>,
+)
 
 enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMUX_PTY }
 

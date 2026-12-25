@@ -76,6 +76,71 @@ class RuntimeHostServiceTest {
         }
     }
 
+    /** Uses the real packaged Bridge binary in the private service. No Agent
+     * command, account data, nor replacement of an existing production owner. */
+    @Test fun sharedBridgeOwnerSurvivesClientDetachAndReattaches() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue("Use only an isolated dev installation",
+            InstrumentationRegistry.getArguments().getString("agclioBridgeOwnerAcceptance") == "true")
+        org.junit.Assume.assumeTrue(RustLocalBridge.packaged(context))
+        org.junit.Assume.assumeTrue(LocalServerManager.rustHostConnection().generation == null)
+        val service = RuntimeHostClient.connect(context)
+        org.junit.Assume.assumeTrue(service.activeCount == 0)
+        var request: String? = null
+        try {
+            request = RuntimeHostClient.startSharedBridgeOwner(context, service.generation)
+            val ready = kotlinx.coroutines.withTimeout(35_000) {
+                while (true) {
+                    val state = RuntimeHostClient.sharedBridgeOwner(context)
+                    if (state.ownerRequest == request && state.phase == RuntimeSharedBridgePhase.FAILED) error(state.error.orEmpty())
+                    if (state.ownerRequest == request && state.baseUrl != null) return@withTimeout state
+                    kotlinx.coroutines.delay(100)
+                }
+                error("No Bridge owner")
+            }
+            assertNotEquals(android.os.Process.myPid(), service.servicePid)
+            val ownerGeneration = ready.bridgeGeneration
+            RuntimeHostClient.disconnect()
+            val reconnected = RuntimeHostClient.connect(context)
+            val still = RuntimeHostClient.sharedBridgeOwner(context)
+            assertEquals(service.servicePid, reconnected.servicePid)
+            assertEquals(ownerGeneration, still.bridgeGeneration)
+            assertEquals(ready.baseUrl, still.baseUrl)
+            assertEquals(RuntimeSharedBridgePhase.RUNNING, still.phase)
+            val native = (java.net.URL(checkNotNull(still.baseUrl) + "/api/status")
+                .openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection)
+            try {
+                native.connectTimeout = 5_000
+                native.readTimeout = 5_000
+                native.setRequestProperty(checkNotNull(still.authHeaderName), "1")
+                assertEquals(200, native.responseCode)
+                val status = native.inputStream.bufferedReader().use { org.json.JSONObject(it.readText()) }
+                assertEquals("ok", status.getString("status"))
+                assertNotEquals(service.servicePid, status.getInt("pid"))
+            } finally { native.disconnect() }
+
+            RuntimeHostClient.stopSharedBridgeOwner(context, still)
+            kotlinx.coroutines.withTimeout(25_000) {
+                while (true) {
+                    val state = RuntimeHostClient.sharedBridgeOwner(context)
+                    check(state.phase != RuntimeSharedBridgePhase.FAILED) { state.error.orEmpty() }
+                    if (state.phase == RuntimeSharedBridgePhase.IDLE) {
+                        assertNull(state.baseUrl)
+                        assertNull(state.authHeaderName)
+                        break
+                    }
+                    kotlinx.coroutines.delay(100)
+                }
+            }
+        } finally {
+            if (request != null) runCatching {
+                val owner = RuntimeHostClient.sharedBridgeOwner(context)
+                if (owner.ownerRequest == request) RuntimeHostClient.stopSharedBridgeOwner(context, owner)
+            }
+            RuntimeHostClient.disconnect()
+        }
+    }
+
     /** Bound-only smoke test. Does not submit or replay any user command. */
     @Test fun boundServiceHasItsOwnProcessAndDoesNotPromoteItself() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

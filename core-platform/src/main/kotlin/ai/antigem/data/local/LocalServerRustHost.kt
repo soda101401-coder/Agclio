@@ -217,12 +217,11 @@ private fun LocalServerManager.stopRustHostLocked() {
 
 private fun LocalServerManager.startRustHostLocked(context: Context, skipRecoveryRuntimeId: String? = null): RustLocalBridge.Session {
     check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
-    // Clean up any zombie host handle that is no longer alive instead of wedging forever.
-    rustHost?.takeIf { !it.isAlive && !it.processExited }?.let { zombie ->
-        runCatching { zombie.close() }
-        if (zombie.processExited) rustHost = null
+    // The private service owns the native process. A missing Binder receipt
+    // is not a new launch permit for the UI process.
+    if (RuntimeHostService.isRuntimeProcess(context)) {
+        return checkNotNull(activeRustHost()) { "Native Bridge has not reached READY in its owner process" }
     }
-    check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
     rustHost?.takeIf { it.isAlive }?.let {
         publishRustHostStatus(_rustHostStatus.value as? LocalServerStatus.Running ?: LocalServerStatus.Running())
         return it
@@ -234,13 +233,18 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
     publishRustHostStatus(LocalServerStatus.Starting)
     try {
         retired?.close()
-        val session = try {
-            RustLocalBridge.start(context.applicationContext)
-        } catch (firstFailure: Exception) {
-            Log.w(TAG, "Rust host initial start failed, retrying once", firstFailure)
-            Thread.sleep(350)
-            RustLocalBridge.start(context.applicationContext)
+        val observed = RuntimeHostClient.sharedBridgeOwner(context)
+        val confirmed = when (observed.phase) {
+            RuntimeSharedBridgePhase.RUNNING -> if (observed.baseUrl != null) observed else RuntimeHostClient.awaitSharedBridge(context, observed)
+            RuntimeSharedBridgePhase.STARTING -> RuntimeHostClient.awaitSharedBridge(context, observed)
+            RuntimeSharedBridgePhase.STOPPING -> error("Android Bridge is still stopping; wait for its native cleanup receipt")
+            RuntimeSharedBridgePhase.IDLE, RuntimeSharedBridgePhase.FAILED -> {
+                val ticket = RuntimeHostClient.startSharedBridgeOwner(context, observed.serviceGeneration)
+                RuntimeHostClient.awaitSharedBridge(context, observed, ticket)
+            }
         }
+        val session = RustLocalBridge.attach(context, confirmed)
+        RuntimeHostClient.updateSharedBridgeActivity(context, confirmed)
         try { val selection=session.call("/api/v2/providers/selection").getJSONObject("selection");val selected=selection.getJSONArray("enabled");if(selected.length()>0)applyProviderSelectionProjection(context,selected) }
         catch(failure:Exception){session.close();throw failure}
         rustHost = session
@@ -257,9 +261,29 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
                     }
                 }
             }
-            serveSessionHostRequests(context.applicationContext, session)
+            if (!session.serviceOwned) serveSessionHostRequests(context.applicationContext, session)
+            else {
+                val selected = context.applicationContext
+                val changes = listOf(LocalAgentLifecycleSignal.window.map { Unit },
+                    LinuxEnvironmentManager.executorChanges.map { Unit },
+                    LinuxEnvironmentManager.states.map { Unit },
+                    AuthPreferences.getInstance(selected).observeEnvironmentType().map { Unit },
+                    AuthPreferences.getInstance(selected).observeRemoteMode().map { Unit },
+                    AuthPreferences.getInstance(selected).observeBridgeEndpoints().map { Unit },
+                    AgentPersistentStorage.observeActiveProfile(selected).map { Unit },
+                    RuntimeBridgeHooks.nativeMemoryChanges)
+                val heartbeat = flow {
+                    while (rustHost === session && !session.processExited) { emit(Unit); delay(15_000) }
+                }
+                (changes + heartbeat).merge().conflate().collect {
+                    if (rustHost === session && !session.processExited) runCatching {
+                        if (AuthPreferences.isRemoteEndpoint()) RuntimeHostClient.releaseSharedBridgeActivity(selected, confirmed)
+                        else RuntimeHostClient.updateSharedBridgeActivity(selected, confirmed)
+                    }
+                }
+            }
         }
-        managerScope.launch {
+        managerScope.launch(Dispatchers.IO) {
             session.awaitExit()
             rustHostLock.withLock {
                 if (rustHost === session && session.processExited) {
@@ -683,7 +707,7 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
 
 /** The existing platform host executes only claimed Rust capability requests. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-private suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
+internal suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
     val runtimeBinding = AndroidRuntimeBinding(context, session.generation)
     if ("runtime-residency-v1" in session.capabilities) launch {
         val signal=LocalAgentLifecycleSignal
@@ -695,12 +719,14 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
             RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,
             LinuxEnvironmentManager.states,LinuxEnvironmentManager.executorChanges,
             AuthPreferences.getInstance(context).observeEnvironmentType(),AgentPersistentStorage.observeActiveProfile(context),
-            terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt)
+            terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt,RuntimeSharedBridgeScope.selected)
         (events.map{f->f.map{Unit}}+heartbeat).merge().conflate().collect {
             if(!session.isAlive||rustHost!==session||!isCurrentRustHost(session))return@collect
             val profile=AgentPersistentStorage.configuredProfile(context)
-            val window=signal.window.value;val now=SystemClock.elapsedRealtime()
-            val focus=signal.focus.value?.takeIf{it.profile==profile&&!it.remote}?.let{f->JSONObject().put("provider",f.agent?.name?.lowercase(java.util.Locale.ROOT)?:JSONObject.NULL).put("runtimeId",f.runtimeId).put("profile",f.profile)}
+            val headless=RuntimeSharedBridgeScope.selected.value
+            val window=headless?.let { LocalAgentLifecycleSignal.Window(it.foreground,it.backgroundSince,it.pressure) } ?: signal.window.value
+            val now=SystemClock.elapsedRealtime()
+            val focus=signal.focus.value?.takeIf{headless==null&&it.profile==profile&&!it.remote}?.let{f->JSONObject().put("provider",f.agent?.name?.lowercase(java.util.Locale.ROOT)?:JSONObject.NULL).put("runtimeId",f.runtimeId).put("profile",f.profile)}
             val external=platformHostHasActiveWork()
             val body=JSONObject().put("profile",profile).put("foreground",window.foreground).put("pressure",window.pressure)
                 .put("backgroundAgeMs",window.backgroundSince?.let{(now-it).coerceAtLeast(0L)}?:JSONObject.NULL)
@@ -732,7 +758,8 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
                 val remaining = item.optLong("remainingMs", 0L)
                 val stamp = item.optJSONObject("runtimeBinding")
                 fun current() = isCurrentRustHost(session) && AgentPersistentStorage.configuredProfile(context) == profile &&
-                    !AuthPreferences.isRemoteEndpoint() && (stamp == null || runtimeBinding.matches(stamp))
+                    !AuthPreferences.isRemoteEndpoint() &&
+                    runCatching { RuntimeSharedBridgeScope.selected.value?.confirm(context); stamp == null || runtimeBinding.matches(stamp) }.getOrDefault(false)
                 fun originalHostAlive() = session.isAlive && rustHost === session
                 var prepared: RuntimeBridgeHooks.SessionHostReceipt? = null
                 var receiptAttempted = false
@@ -767,7 +794,7 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
     }
 }
 
-private fun applyProviderSelectionProjection(context:Context,enabled:org.json.JSONArray):Set<ai.antigem.domain.model.AgentKind>{
+internal fun applyProviderSelectionProjection(context:Context,enabled:org.json.JSONArray):Set<ai.antigem.domain.model.AgentKind>{
     val values=(0 until enabled.length()).map{enabled.getString(it)}.toSet()
     val agents=ai.antigem.domain.model.AgentKind.entries.filter{it.name.lowercase(java.util.Locale.ROOT) in values}.toSet()
     ai.antigem.data.agent.AgentPreferences.publishRustSelection(context,agents);return agents

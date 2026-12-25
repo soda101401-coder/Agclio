@@ -1,7 +1,6 @@
 //! Bounded, read-only view of native AGY MCP discovery; not a liveness probe.
 use super::{
-    host_extension_in_scope, reply_err, reply_msg, reply_ok, resolve_profile, NativeConfigRequest,
-    NativeExtensionsState,
+    reply_err, reply_msg, reply_ok, resolve_profile, NativeConfigRequest, NativeExtensionsState,
 };
 use crate::services::{
     fs_actions::open_directory, fs_stream::open_at, mcp_memory::persistence_scope::shared_profile,
@@ -332,12 +331,27 @@ pub(super) async fn observe(
     // Check the workspace/global config through its current authoritative
     // resolver. The selected file's path is evidence, never a physical input
     // to the cache reader. A concurrent native edit invalidates this read.
-    let intent = json!({"operation":"nativeConfig","configOperation":"inspect","kind":"MCP","workspace":req.workspace,"requireSharedAgentMounts":true});
-    let before = match host_extension_in_scope(state, &profile, &runtime, intent.clone()).await {
-        Ok(receipt) => receipt,
+    let before = match super::native_guest_config::in_scope(
+        state,
+        &profile,
+        &runtime,
+        req.selected_scope,
+        "inspect",
+        Some("MCP"),
+        None,
+        req.workspace.as_deref(),
+        None,
+        None,
+        req.expected_path.as_deref(),
+        req.expected_binding.as_deref(),
+        true,
+    )
+    .await
+    {
+        Ok(observation) => observation,
         Err(response) => return response,
     };
-    let proof = match cache_config(&before["observation"], &profile, &fingerprint, &server) {
+    let proof = match cache_config(&before, &profile, &fingerprint, &server) {
         Ok(proof) => proof,
         Err(e) => return reply_msg(StatusCode::CONFLICT, e.to_string()),
     };
@@ -359,11 +373,27 @@ pub(super) async fn observe(
             )
         }
     };
-    let after = match host_extension_in_scope(state, &profile, &runtime, intent).await {
-        Ok(receipt) => receipt,
+    let after = match super::native_guest_config::in_scope(
+        state,
+        &profile,
+        &runtime,
+        req.selected_scope,
+        "inspect",
+        Some("MCP"),
+        None,
+        req.workspace.as_deref(),
+        None,
+        None,
+        before["path"].as_str(),
+        before["binding"].as_str(),
+        true,
+    )
+    .await
+    {
+        Ok(observation) => observation,
         Err(response) => return response,
     };
-    if cache_config(&after["observation"], &profile, &fingerprint, &server)
+    if cache_config(&after, &profile, &fingerprint, &server)
         .ok()
         .as_ref()
         != Some(&proof)
@@ -477,7 +507,14 @@ mod tests {
 
         let secret = "f".repeat(64);
         let runtime = "app:linux:agclio-debian";
-        let fingerprint = "a".repeat(64);
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use sha2::{Digest, Sha256};
+        let config = r#"{"mcpServers":{"foo":{}}}"#;
+        let fingerprint = hex::encode(Sha256::digest(config.as_bytes()));
+        let encoded = format!("FILE:{}", STANDARD.encode(config));
+        let workspace = "/work/my workspace";
+        let path = "/work/my workspace/.agents/mcp_config.json";
+        let binding = "work|app:linux:agclio-debian|owner-1|1|install-1";
         let broker =
             crate::session_runtime::host_requests::HostRequests::new(secret.clone()).unwrap();
         let app: axum::Router = super::super::native_extension_routes(
@@ -494,9 +531,9 @@ mod tests {
             .build()
             .unwrap();
         let body = json!({"operation":"readMcpCache","kind":"MCP","name":"foo","runtimeId":runtime,
-            "workspace":"/opt/agclio/projects/my workspace","fingerprint":fingerprint});
+            "workspace":workspace,"fingerprint":fingerprint,"expectedPath":path,"expectedBinding":binding});
 
-        for wrong_profile in [false, true] {
+        for failure in [None, Some("profile"), Some("binding"), Some("path")] {
             let call = http
                 .post(format!("{base}/api/v2/agy/native-config"))
                 .header("x-agclio-persistence-environment", "work")
@@ -515,21 +552,38 @@ mod tests {
                 let item = &next["item"];
                 assert_eq!(item["request"]["runtimeId"], runtime);
                 assert_eq!(item["request"]["profile"], "work");
-                assert_eq!(item["request"]["intent"]["configOperation"], "inspect");
-                assert_eq!(item["request"]["intent"]["requireSharedAgentMounts"], true);
-                assert_eq!(
-                    item["request"]["intent"]["workspace"],
-                    "/opt/agclio/projects/my workspace"
-                );
-                let profile = if wrong_profile && attempt == 1 {
+                assert_eq!(item["request"]["kind"], "nativeGuestConfig");
+                let intent = &item["request"]["intent"];
+                assert_eq!(intent["operation"], "inspect");
+                assert_eq!(intent["base"], "workspace");
+                assert_eq!(intent["relative"], ".agents/mcp_config.json");
+                assert_eq!(intent["mode"], "file");
+                assert_eq!(intent["strictMounts"], true);
+                assert_eq!(intent["workspace"], workspace);
+                assert_eq!(intent["expectedPath"], path);
+                assert_eq!(intent["expectedBinding"], binding);
+                assert!(intent["text"].is_null());
+                assert!(intent["fingerprint"].is_null());
+                // Return actual encoded file bytes, not a precomputed trusted
+                // revision. A late owner/path/binding mismatch masks the cache.
+                let profile = if attempt == 1 && failure == Some("profile") {
                     "personal"
                 } else {
                     "work"
                 };
+                let observed_binding = if attempt == 1 && failure == Some("binding") {
+                    "retired binding"
+                } else {
+                    binding
+                };
+                let observed_path = if attempt == 1 && failure == Some("path") {
+                    "/work/other/.agents/mcp_config.json"
+                } else {
+                    path
+                };
                 let receipt = json!({"requestId":item["requestId"],"success":true,
-                    "result":{"runtimeId":runtime,"observation":{"profile":profile,
-                        "path":"/opt/agclio/projects/my workspace/.agents/mcp_config.json",
-                        "exists":true,"sharedAgentMounts":true,"fingerprint":fingerprint,"text":r#"{"mcpServers":{"foo":{}}}"#}}});
+                    "result":{"runtimeId":runtime,"profile":profile,"binding":observed_binding,
+                        "path":observed_path,"output":encoded}});
                 let ack = http
                     .post(format!("{base}/api/local/session-host/receipt"))
                     .header("x-agclio-host-control", &secret)
@@ -543,7 +597,7 @@ mod tests {
                 assert_eq!(ack["accepted"], true);
             }
             let response = response.await.unwrap();
-            if wrong_profile {
+            if failure.is_some() {
                 assert_eq!(response.status(), StatusCode::CONFLICT);
             } else {
                 assert_eq!(response.status(), StatusCode::OK);

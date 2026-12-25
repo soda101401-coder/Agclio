@@ -28,7 +28,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use crate::session_runtime::{host_requests::{HostRequest,HostRequests},types::ProviderId};
+use crate::session_runtime::host_requests::HostRequests;
 
 #[path = "agy_extras/account.rs"]
 mod account;
@@ -45,6 +45,8 @@ mod native_commands;
 mod native_config_fs;
 #[path = "agy_extras/native_config_scope.rs"]
 mod native_config_scope;
+#[path = "agy_extras/native_guest_config.rs"]
+mod native_guest_config;
 
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
@@ -882,32 +884,6 @@ pub(crate) fn native_extension_routes<S: Clone + Send + Sync + 'static>(
         .route("/api/v2/agy/native-config",post(native_config))
         .with_state(NativeExtensionsState { broker, home_dir, locks: ProfileLocks::new() })
 }
-async fn host_extension(state:&NativeExtensionsState,headers:&HeaderMap,runtime:Option<String>,intent:Value)->Result<Value,Response>{
-    let profile=resolve_profile(headers).map_err(reply_err)?;
-    let runtime=runtime.filter(|v|!v.trim().is_empty()).ok_or_else(||reply_msg(StatusCode::BAD_REQUEST,"Explicit AGY extension runtime required"))?;
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.write().await;
-    host_extension_in_scope(state, &profile, &runtime, intent).await
-}
-async fn host_extension_in_scope(
-    state: &NativeExtensionsState, profile: &str, runtime: &str, intent: Value,
-) -> Result<Value, Response> {
-    let broker = state.broker.as_ref().ok_or_else(|| {
-        reply_msg(StatusCode::SERVICE_UNAVAILABLE, "AGY trusted OS host unavailable")
-    })?;
-    let receipt = broker.request(HostRequest {
-        provider: ProviderId::Agy,
-        profile: profile.to_owned(),
-        runtime_id: Some(runtime.to_owned()),
-        conversation_id: None,
-        kind: "agyNativeExtensions".to_owned(),
-        intent,
-    }).await.map_err(crate::session_runtime::err_response)?;
-    if receipt["runtimeId"].as_str() != Some(runtime) {
-        return Err(reply_msg(StatusCode::CONFLICT, "AGY extension owner changed"));
-    }
-    Ok(receipt)
-}
 async fn get_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Query(q):Query<HubQuery>)->Response {
     match native_commands::plugins(&state,&headers,q.runtime_id).await {
         Ok((runtime_id,plugins))=>reply_ok(&AgyPluginsResponse{success:true,runtime_id,plugins}),Err(e)=>e
@@ -928,12 +904,12 @@ async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMa
     }
 }
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
-struct NativeConfigRequest { #[serde(default = "default_selected_scope")] selected_scope:bool,runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
+struct NativeConfigRequest { #[serde(default = "default_selected_scope")] selected_scope:bool,runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String>,expected_path:Option<String>,expected_binding:Option<String> }
 fn default_selected_scope() -> bool { true }
 async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeConfigRequest>)->Response {
     let android_linux = req.runtime_id.starts_with("app:linux:") &&
         state.broker.as_ref().is_some_and(|broker| broker.has_android_binding());
-    let direct_scope = android_linux && req.selected_scope && req.workspace.as_deref()
+    let direct_scope = android_linux && req.selected_scope && req.expected_binding.is_none() && req.workspace.as_deref()
         .is_none_or(native_config_scope::shared_workspace);
     if req.operation == "readMcpCache" {
         if direct_scope {
@@ -952,9 +928,7 @@ async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderM
     if direct_scope && req.operation != "listAgentDefinitions" {
         return native_config_scope::observation(&state, &headers, req).await;
     }
-    let receipt=match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"nativeConfig","configOperation":req.operation,"kind":req.kind,"name":req.name,"workspace":req.workspace,"fingerprint":req.fingerprint,"text":req.text})).await{Ok(v)=>v,Err(e)=>return e};
-    let Some(observation)=receipt.get("observation").filter(|v|v.is_object())else{return reply_msg(StatusCode::BAD_GATEWAY,"Native configuration receipt absent")};
-    reply_ok(&json!({"success":true,"runtimeId":receipt["runtimeId"],"observation":observation}))
+    native_guest_config::observation(&state,&headers,req).await
 }
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct NativeMcpChange {runtime_id:String,name:String,enabled:bool}

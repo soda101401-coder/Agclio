@@ -50,80 +50,115 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     val projectedRuntime = thread?.takeUnless(::isCodexDraftId)?.let(rustBackend::sessionRuntimeId)
     if (command == "send") return codexSendIntent(profile, thread, focused, params, projectedRuntime, route)
 
-    // Rust owns all readiness decisions; this callback only consumes an attested host binding
-    // to map platform paths, validate scoped user intent and enroll the native Team tool.
-    val binding = run {
-        val draft = thread?.takeIf(::isCodexDraftId)
-        draft?.let(client::pinDraftRuntime)
-        val existing = thread?.takeUnless(::isCodexDraftId)
-        val runtime = if(existing!=null) projectedRuntime ?: client.runtimeIdForThread(existing)
-            else draft?.let(client::runtimeIdForThread) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
-        val receipt=rustBackend.providerAction("runtime/prepare",buildJsonObject{existing?.let{put("conversationId",it)}},runtimeId=runtime).getOrThrow() as? JsonObject
-            ?: throw IOException("Codex runtime receipt missing")
-        val ready=(receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("Codex runtime missing")
-        val generation=(receipt["generation"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: throw IOException("Codex generation missing")
-        check(runtime==null||runtime==ready){"Codex 原运行环境已切换"}
-        RustCodexRuntime.withExistingBinding(application,ready){native->
-            check(native.generation==generation && native.profile==profile){"Codex native generation changed"}; native
-        }
-    }
-    if (binding == null || binding.profile != profile ||
-        AgclioSessionClient.CAPABILITY !in binding.session.capabilities) {
-        throw IOException("Codex 原运行环境不可用，请重新打开会话。")
+    if (command == "create" || command == "resume") {
+        return codexLaunchIntent(profile, command, thread, focused, params, projectedRuntime, route)
     }
 
-    val checksTurn = command == "create"
-    val permissionRevision = permissionSelectionRevision.get()
+    // Other legacy generic actions still retain their explicit bound runtime until
+    // their individual native cold-read/mutation semantics are converged.
+    val runtime = projectedRuntime ?: thread?.let(client::runtimeIdForThread)
+    val receipt=rustBackend.providerAction("runtime/prepare",buildJsonObject{
+        thread?.takeUnless(::isCodexDraftId)?.let{put("conversationId",it)}
+    },runtimeId=runtime).getOrThrow() as? JsonObject ?: throw IOException("Codex runtime receipt missing")
+    val ready=(receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("Codex runtime missing")
+    val generation=(receipt["generation"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: throw IOException("Codex generation missing")
+    check(runtime==null||runtime==ready){"Codex 原运行环境已切换"}
+    val binding=RustCodexRuntime.withExistingBinding(application,ready){native->
+        check(native.generation==generation && native.profile==profile){"Codex native generation changed"}; native
+    }
+    fun current() = !AuthPreferences.isRemoteEndpoint() && route == RustPublicServices.sharedBridgeScope() &&
+        binding != null && RustCodexRuntime.isActiveBinding(application,binding)
+    check(current()) {"Codex 会话已切换"}
+    return AgclioSessionClient.CodexCommandBinding(generation,params,::current)
+}
+
+/** Creation and resume use exactly the same command as other frontends. Team
+ * enrollment is a generic host actor, not a Codex process bind. The native
+ * generation is learned only from the authoritative session response. */
+private suspend fun CodexSessionFacade.codexLaunchIntent(
+    profile: String, command: String, thread: String?, focused: ai.antigem.domain.model.Conversation?,
+    params: JsonObject, projectedRuntime: String?, route: String,
+): AgclioSessionClient.CodexCommandBinding {
+    val draft = thread?.takeIf(::isCodexDraftId)
+    draft?.let(client::pinDraftRuntime)
+    val creating = command == "create"
+    val runtime = projectedRuntime ?: thread?.let(client::runtimeIdForThread)
+        ?: RuntimeEnvironments.current(application).id.takeIf { creating }
+    val persistence = runtime?.let(RustPublicServices::memoryScope)
+    val executorRevision = LinuxEnvironmentManager.executorChanges.value
+    val bridge = java.util.concurrent.atomic.AtomicReference(LocalServerManager.rustHostConnection().generation)
+    val revision = permissionSelectionRevision.get()
     val choice = focused?.id?.let(sessionPermissionChoices::get)
     val mode = choice?.mode ?: "inherit"
-    fun permissionFailure(): String? = focused?.let {
-        if (choice == null && requestedPermission.value != "inherit") {
+    fun permissionFailure(): String? = if (!creating) null else focused?.let {
+        if (choice == null && requestedPermission.value != "inherit")
             application.getString(ai.antigem.core.resources.R.string.composer_codex_scope)
-        } else permissionDispatchError(it.id, mode, choice?.scope, permissionRevision)
+        else permissionDispatchError(it.id, mode, choice?.scope, revision)
     }
-    fun current(): Boolean = !AuthPreferences.isRemoteEndpoint() &&
-        route == RustPublicServices.sharedBridgeScope() &&
-        RustCodexRuntime.isActiveBinding(application, binding) &&
-        (!checksTurn || focused == null ||
-            (currentConversation.value?.id == focused.id && permissionFailure() == null))
+    fun current(): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || AgentPersistentStorage.activeProfile(application) != profile ||
+            RustPublicServices.sharedBridgeScope() != route ||
+            LinuxEnvironmentManager.executorChanges.value != executorRevision ||
+            (runtime != null && RustPublicServices.memoryScope(runtime) != persistence) ||
+            (focused != null && (currentConversation.value?.id != focused.id || permissionFailure() != null))) return false
+        val active = LocalServerManager.rustHostConnection().generation
+        if (active != null) bridge.compareAndSet(null, active)
+        return bridge.get() == active
+    }
     if (!current()) throw IOException(permissionFailure() ?: "Codex 会话已切换，请重新操作。")
 
-    var creationTier: CodexSessionFacade.NativeServiceTierChoice? = null
     val mapped = params.toMutableMap()
-    if (command == "create") {
-        val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull
-        mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application, binding.runtime, cwd))
-        val model = (params["model"] as? JsonPrimitive)?.contentOrNull
-            ?.takeIf(String::isNotBlank) ?: focused?.let { _selectedModelId.value.takeIf(String::isNotBlank) }
-        if (model != null) mapped.putIfAbsent("model", JsonPrimitive(model))
-        if (mode != "inherit") mapped["permissionMode"] = JsonPrimitive(mode)
-        mapped.putIfAbsent("serviceName", JsonPrimitive("Agclio"))
+    var creationTier: CodexSessionFacade.NativeServiceTierChoice? = null
+    if (creating) {
+        val target = runtime?.let { RuntimeEnvironments.byId(application,it) }
+            ?: throw IOException("无法确认 Codex 运行环境。")
+        mapped["cwd"] = JsonPrimitive(RustCodexRuntime.workingDirectory(application,target,
+            (params["cwd"] as? JsonPrimitive)?.contentOrNull))
+        val model = (params["model"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+            ?: focused?.let { _selectedModelId.value.takeIf(String::isNotBlank) }
+        model?.let { mapped.putIfAbsent("model",JsonPrimitive(it)) }
+        if (mode != "inherit") {
+            mapped["permissionMode"] = JsonPrimitive(mode)
+            mapped["agclioControlOwner"] = JsonPrimitive(choice?.scope?.generation
+                ?: throw IOException("Codex 权限作用域已改变，请重新确认。"))
+        }
+        mapped.putIfAbsent("serviceName",JsonPrimitive("Agclio"))
         creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->
-            staged.modelId == model && staged.scope.matches(conv.id,binding.bindingId,conv.workspaceUri,conv.workingDirectory) &&
+            staged.modelId == model && staged.scope.matches(conv.id,sessionControlsKey(conv.id)?.owner,conv.workspaceUri,conv.workingDirectory) &&
                 model?.let { nativeServiceTiers.value[it] }.orEmpty().any { it.id == staged.tierId }
         } }
         creationTier?.let { mapped.putIfAbsent("serviceTier",JsonPrimitive(it.tierId)) }
     }
 
-    val completeTeam = if ((command == "create" || command == "resume") && focused != null && current()) {
-        prepareTeamRoot(focused, binding, profile, mapped, ::current)
-    } else null
-    return AgclioSessionClient.CodexCommandBinding(
-        binding.generation, JsonObject(mapped), ::current,
-        finishTeamEnrollment = completeTeam,
-        onCreated = { threadId ->
-            // Native owner is already persisted in the Rust creation receipt.
-            if (thread != null && isCodexDraftId(thread)) {
-                // Confirmed native thread/start consumes the explicit draft speed only.
+    val completeTeam = focused?.takeIf { current() }?.let { conv ->
+        prepareTeamRoot(conv, profile, runtime, mapped, ::current)
+    }
+    return AgclioSessionClient.CodexCommandBinding(null,JsonObject(mapped),::current,
+        runtimeId=runtime, finishTeamEnrollment=completeTeam,
+        onCreatedReceipt = receipt@{ snapshot ->
+            if (draft == null) return@receipt
+            val threadId = ((snapshot["key"] as? JsonObject)?.get("conversationId") as? JsonPrimitive)?.contentOrNull
+                ?: return@receipt
+            // UI has not yet applied the new snapshot, so its sessionRuntimeId
+            // cannot be the authority for promoting a scoped draft control.
+            val owner = (snapshot["nativeExt"] as? JsonObject)?.get("codexOwner") as? JsonObject
+            val ownerRuntime = (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+            val generation = (owner?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            val confirmed = ownerRuntime?.takeIf { runtime == null || runtime == it }?.let {
+                RustCodexRuntime.existingBinding(application,it)
+            }?.takeIf { generation != null && it.generation == generation && it.profile == profile }
+            try {
                 creationTier?.let { chosen -> if (mapped["serviceTier"] == JsonPrimitive(chosen.tierId)) _nativeServiceTierChoice.compareAndSet(chosen,null) }
-                promotePreparedCodexControls(thread, threadId)
-                sessionPermissionChoices.remove(thread)?.let {
-                    sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
+                if (confirmed != null) {
+                    promotePreparedCodexControls(draft,threadId,confirmed.bindingId)
+                    sessionPermissionChoices.remove(draft)?.let {
+                        sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
+                    }
                 }
-                client.forgetDraftRuntime(thread)
+            } finally {
+                client.forgetDraftRuntime(draft)
             }
-        },
-    )
+        })
 }
 
 /** No RPC, no daemon bind, no provider-private header. This captures the visible
@@ -181,57 +216,86 @@ private fun CodexSessionFacade.codexSendIntent(
     return AgclioSessionClient.CodexCommandBinding(null, JsonObject(mapped), ::current, runtimeId = runtime)
 }
 
-/** Only the Android host binding stays here. The checked MCP owner and queue live in Rust. */
+/** The generic Team host actor goes through the existing MCP/TeamControl authority.
+ * Rust claims and revokes the exact native lease; Android only attaches its local
+ * tool-delivery adapter after the returned owner has been verified. No pre-launch
+ * Codex app-server binding is requested, and no generation header is emitted. */
 private suspend fun CodexSessionFacade.prepareTeamRoot(
     conversation: ai.antigem.domain.model.Conversation,
-    binding: RustCodexRuntime.Binding,
     profile: String,
+    expectedRuntime: String?,
     params: MutableMap<String, kotlinx.serialization.json.JsonElement>,
     current: () -> Boolean,
 ): (suspend (JsonObject?) -> Unit)? {
-    if (binding.sharedServerUrl != null || conversation.readOnly || !RustCodexRuntime.managesLocal(application)) return null
+    if (conversation.readOnly || !RustCodexRuntime.managesLocal(application)) return null
     val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
     val runtime = NativeTeamRuntime.get(application)
     if ((AgentPreferences.hasChosenSync(application) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(application))) ||
-        runtime.sessions.value.any { it.sessionId == conversation.id && !it.status.isTerminal }
+        runtime.scopedRootFor(TeamNativeOwner(profile,ProviderId.CODEX.wire,conversation.id,expectedRuntime)) != null
     ) return null
-    val enrollment = runtime.enroll(binding.session) ?: return null
+    // Generic local Bridge startup is host responsibility, never provider-specific.
+    LocalServerManager.prepareLocalChatHost(application)
+    check(current()) {"Codex Team 所属连接已切换"}
+    val enrollment = runtime.enrollLocal() ?: return null
     params["agclioTeamActor"] = JsonPrimitive(enrollment.actor)
-    val commands = AgclioSessionClient(
-        baseUrlProvider = { binding.session.baseUrl },
-        headersProvider = { mapOf(binding.session.authHeaderName to "1") },
-    )
-    val headers = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString())
     return complete@{ snapshot ->
-        if (!current() || snapshot == null) {
+        if (snapshot == null) {
             runtime.revoke(enrollment)
             return@complete
         }
-        val root = (snapshot["nativeExt"] as? JsonObject)?.get("codexTeamRoot") as? JsonObject
-        val generated = (root?.get("generation") as? JsonPrimitive)?.contentOrNull
+        val nativeExt = snapshot["nativeExt"] as? JsonObject
+        val root = nativeExt?.get("codexTeamRoot") as? JsonObject
+        val owner = nativeExt?.get("codexOwner") as? JsonObject
+        val ownerRuntime = (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+        val generated = (root?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
         val actor = (root?.get("actor") as? JsonPrimitive)?.contentOrNull
         val thread = ((snapshot["key"] as? JsonObject)?.get("conversationId") as? JsonPrimitive)?.contentOrNull
-        if (actor != enrollment.actor || generated != binding.generation.toString() || thread.isNullOrBlank()) {
+        if (actor != enrollment.actor || generated == null || ownerRuntime.isNullOrBlank() ||
+            (owner?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull() != generated ||
+            (expectedRuntime != null && ownerRuntime != expectedRuntime) || thread.isNullOrBlank()) {
             runtime.revoke(enrollment)
             return@complete
         }
+        val commands = AgclioSessionClient(
+            baseUrlProvider = { enrollment.host.baseUrl },
+            headersProvider = { mapOf(enrollment.host.authHeaderName to "1") },
+        )
         val key = SessionKey(profile, ProviderId.CODEX, thread)
-        val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull ?: workspace
-        fun live() = !AuthPreferences.isRemoteEndpoint() && RustCodexRuntime.isActiveBinding(application, binding) &&
-            AgentPersistentStorage.activeProfile(application) == profile
+        // Exact actor + session owner is enforced on the original authenticated
+        // host, including when the UI scope has since changed. This is cleanup,
+        // not an authorization to dispatch a fresh task.
         val owned = enrollment.copy(releaseNative = {
-            commands.nativeAction(key, "team_release", buildJsonObject { put("actor", actor) }, headers)
+            commands.nativeAction(key, "team_release", buildJsonObject { put("actor", actor) },
+                mayDispatch = { enrollment.host.isAlive }, prepareHostTransport = false)
         })
+        if (!current()) {
+            runtime.revoke(owned)
+            return@complete
+        }
+        val binding=runCatching {
+            RustCodexRuntime.withExistingBinding(application,ownerRuntime) { native ->
+                check(native.generation == generated && native.profile == profile &&
+                    native.session === enrollment.host && native.sharedServerUrl == null) {"Codex Team owner changed"}
+                native
+            }
+        }.getOrNull()
+        if (binding == null || !current()) {
+            runtime.revoke(owned)
+            return@complete
+        }
+        val cwd = (params["cwd"] as? JsonPrimitive)?.contentOrNull ?: workspace
+        fun live() = !AuthPreferences.isRemoteEndpoint() && RustCodexRuntime.isActiveBinding(application,binding) &&
+            AgentPersistentStorage.activeProfile(application) == profile
         val starting = runCatching {
             runtime.registerRoot(thread, AgentKind.CODEX, conversation.modelId, conversation.title, owned,
-                TeamRuntimeBinding(binding.runtime, workspace, cwd, profile, ::live), canDispatch = { true }, nativeOwner=TeamNativeOwner(profile,ProviderId.CODEX.wire,thread,binding.runtime.id,binding.generation.toString())) { text, mode ->
+                TeamRuntimeBinding(binding.runtime, workspace, cwd, profile, ::live), canDispatch = { true }, nativeOwner=TeamNativeOwner(profile,ProviderId.CODEX.wire,thread,binding.runtime.id,generated.toString())) { text, mode ->
                 if (mode != TeamDeliveryMode.QUEUE || !live()) false
                 else {
                     val receipt = commands.nativeAction(key, "team_deliver", buildJsonObject {
                         put("actor", actor)
                         put("text", text)
                         put("receiptId", "agclio-team-${UUID.nameUUIDFromBytes((thread + ':' + text).toByteArray())}")
-                    }, headers, mayDispatch = ::live).getOrNull() as? JsonObject
+                    }, mayDispatch = ::live, prepareHostTransport = false).getOrNull() as? JsonObject
                     val wake = (receipt?.get("wakeConfirmed") as? JsonPrimitive)?.booleanOrNull
                     if (wake != null && live()) runtime.setWakeUnconfirmed(thread,!wake,"codex")
                     (receipt?.get("accepted") as? JsonPrimitive)?.booleanOrNull == true
