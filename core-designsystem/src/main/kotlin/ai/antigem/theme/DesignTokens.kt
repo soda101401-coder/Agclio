@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * AntiGem CN 统一视觉令牌体系（参考 OpenCode Mobile 3.0.1 视觉参数分层，保留 AntiGem 现有外观基准）。
+ * AntiGem CN 统一视觉令牌体系（圆角阶梯与 G2 超椭圆曲率对齐 FlClash `prism_ui` / iOS 26–27 规范）。
  * 覆盖间距、圆角、边框、透明度、层级、图标尺寸与等宽代码排版，供设计系统原语与所有 Feature 模块消费。
  */
 @Immutable
@@ -34,28 +34,49 @@ data class AppSpacing(
 
 @Immutable
 data class AppRadii(
-    val xs: Dp = 6.dp,
-    val sm: Dp = 10.dp,
-    val md: Dp = 14.dp,
-    val lg: Dp = 18.dp,
-    val xl: Dp = 22.dp,
+    val xs: Dp = 4.dp,
+    val sm: Dp = 8.dp,
+    val md: Dp = 16.dp,
+    val lg: Dp = 20.dp,
+    val xl: Dp = 24.dp,
+    val xxl: Dp = 28.dp,
     val pill: Dp = 999.dp,
-    /** Soft grouped settings & section cards (Grok-inspired 20–24dp). */
-    val cardGroup: Dp = 22.dp,
-    /** Anchored floating menus & popovers (24dp). */
+    /** Inset grouped settings & section cards (`prism_ui` AppCorner.listGroup = 26dp). */
+    val cardGroup: Dp = 26.dp,
+    /** Anchored floating menus & popovers (`prism_ui` AppCorner.xl = 24dp). */
     val popover: Dp = 24.dp,
-    /** Bottom sheets & modal dialogs (26dp). */
-    val sheet: Dp = 26.dp,
-    /** Unified floating chat composer (28dp). */
-    val composer: Dp = 28.dp
+    /** Bottom sheets & floating modal sheets (`prism_ui` AppCorner.xxl = 28dp). */
+    val sheet: Dp = 28.dp,
+    /** Modal alert dialogs (`prism_ui` AppCorner.alert = 34dp). */
+    val alert: Dp = 34.dp,
+    /** Unified floating chat composer (`prism_ui` AppCorner.xxl = 28dp; concentric with 36dp buttons + 10dp inset). */
+    val composer: Dp = 28.dp,
 ) {
+    /** Snap a small container's corner radius to `shortestSide / 3` on the canonical scale (`prism_ui` AppCorner.fit). */
+    fun fit(shortestSide: Dp): Dp {
+        val limit = shortestSide / 3f
+        return when {
+            limit >= xxl -> xxl
+            limit >= xl -> xl
+            limit >= lg -> lg
+            limit >= md -> md
+            limit >= sm -> sm
+            limit >= xs -> xs
+            else -> 0.dp
+        }
+    }
+
+    /** Concentric inner corner radius: `max(minimum, outer - inset)`. */
+    fun concentric(outer: Dp, inset: Dp, minimum: Dp = xs): Dp =
+        (outer - inset).coerceAtLeast(minimum)
+
     val materialShapes: Shapes
         get() = Shapes(
             extraSmall = RoundedCornerShape(xs),
             small = RoundedCornerShape(sm),
             medium = RoundedCornerShape(md),
             large = RoundedCornerShape(lg),
-            extraLarge = RoundedCornerShape(xl)
+            extraLarge = RoundedCornerShape(xl),
         )
 }
 

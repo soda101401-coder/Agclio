@@ -57,6 +57,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import ai.antigem.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -312,7 +313,7 @@ fun ChatInputBar(
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AgclioDesign.radii.composer
-            val composerShape = remember(composerRadius) { RoundedCornerShape(composerRadius) }
+            val composerShape = remember(composerRadius) { DsSquircleShape(composerRadius) }
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomCenter
