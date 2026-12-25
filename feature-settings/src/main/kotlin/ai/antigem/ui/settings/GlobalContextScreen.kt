@@ -147,8 +147,11 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
                         }
                         else -> stringResource(R.string.agclio_context_ui_all_agents)
                     }
-                    val freqLabel = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message)
-                        else stringResource(R.string.agclio_chat_first_message)
+                    val freqLabel = when (e.frequency) {
+                        ai.antigem.data.session.ContextFrequency.EVERY_TURN -> stringResource(R.string.agclio_chat_every_message)
+                        ai.antigem.data.session.ContextFrequency.MANUAL -> stringResource(R.string.agclio_chat_manual_message)
+                        ai.antigem.data.session.ContextFrequency.FIRST_TURN -> stringResource(R.string.agclio_chat_first_message)
+                    }
                     DsSettingsRow(
                         title = e.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
                         subtitle = "$scopeLabel · $freqLabel",
@@ -393,7 +396,7 @@ internal fun EntryEditor(
 ) {
     var title by remember { mutableStateOf(entry.title) }
     var text by remember { mutableStateOf(entry.text) }
-    var everyMessage by remember { mutableStateOf(entry.everyMessage) }
+    var frequency by remember { mutableStateOf(entry.frequency) }
     var confirmDelete by remember { mutableStateOf(false) }
     val isProject = entry.isProjectScoped
     SettingsEditor(
@@ -409,10 +412,11 @@ internal fun EntryEditor(
                 entry.copy(
                     title = title.trim(),
                     text = text.trim(),
-                    everyMessage = everyMessage,
+                    everyMessage = frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
                     nativeOnly = false,
                     targetAgents = emptySet(),
-                    targetModels = emptySet()
+                    targetModels = emptySet(),
+                    frequency = frequency
                 )
             )
         }
@@ -447,13 +451,20 @@ internal fun EntryEditor(
         DsGroupedCard {
             DsOptionRow(
                 title = stringResource(R.string.global_context_screen_when_to_send),
-                subtitle = stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
-                options = listOf(
-                    DsSegmentOption("first", stringResource(R.string.agclio_context_first)),
-                    DsSegmentOption("every", stringResource(R.string.agclio_context_every))
+                subtitle = stringResource(
+                    when (frequency) {
+                        ai.antigem.data.session.ContextFrequency.EVERY_TURN -> R.string.agclio_context_every_desc
+                        ai.antigem.data.session.ContextFrequency.MANUAL -> R.string.agclio_context_manual_desc
+                        ai.antigem.data.session.ContextFrequency.FIRST_TURN -> R.string.agclio_context_first_desc
+                    }
                 ),
-                selected = if (everyMessage) "every" else "first",
-                onSelect = { everyMessage = it == "every" }
+                options = listOf(
+                    DsSegmentOption(ai.antigem.data.session.ContextFrequency.FIRST_TURN, stringResource(R.string.agclio_context_first)),
+                    DsSegmentOption(ai.antigem.data.session.ContextFrequency.EVERY_TURN, stringResource(R.string.agclio_context_every)),
+                    DsSegmentOption(ai.antigem.data.session.ContextFrequency.MANUAL, stringResource(R.string.agclio_context_manual)),
+                ),
+                selected = frequency,
+                onSelect = { frequency = it }
             )
         }
         if (!isNew) {

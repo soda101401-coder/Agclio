@@ -40,7 +40,7 @@ internal fun OfflineOutboxCard(
                 Text(stringResource(R.string.outbox_local_title,rows.size),style=AgclioDesign.typography.rowTitle)
                 DsButton(stringResource(R.string.outbox_refresh),onRefresh,kind=DsButtonKind.TEXT)
             }
-            if(error!=null) Text(stringResource(R.string.outbox_storage_error),
+            if(error!=null) Text(error.ifBlank { stringResource(R.string.outbox_storage_error) },
                 modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),
                 color=MaterialTheme.colorScheme.onSurfaceVariant,style=AgclioDesign.typography.rowSubtitle)
             rows.forEach { row -> key(row.intentId) {
@@ -64,11 +64,18 @@ internal fun OfflineOutboxCard(
                         }
                     }
                     val rowError = row.error?.trim()?.takeIf { it.isNotEmpty() }
-                    if (rowError != null && row.phase in setOf(OutboxPhase.REJECTED, OutboxPhase.UNKNOWN)) {
+                    if (rowError != null && row.phase in setOf(
+                            OutboxPhase.PENDING,
+                            OutboxPhase.ACCEPTED,
+                            OutboxPhase.REJECTED,
+                            OutboxPhase.UNKNOWN,
+                        )
+                    ) {
+                        val isErrorPhase = row.phase in setOf(OutboxPhase.REJECTED, OutboxPhase.UNKNOWN)
                         Text(
                             text = rowError,
                             style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.error,
+                            color = if (isErrorPhase) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )

@@ -458,6 +458,7 @@
     <string name="agclio_chat_untitled">Untitled</string>
     <string name="agclio_chat_every_message">Every message</string>
     <string name="agclio_chat_first_message">First message</string>
+    <string name="agclio_chat_manual_message">Manual only</string>
     <string name="agclio_chat_no_memories">No memories yet</string>
     <string name="agclio_chat_memory_always">Always</string>
     <string name="agclio_chat_commands">Commands</string>
@@ -509,6 +510,10 @@
     <string name="agclio_context_every">Every</string>
     <string name="agclio_context_first_desc">Send in the first message of each chat; send again after edits.</string>
     <string name="agclio_context_every_desc">Send with every message; this uses extra context tokens.</string>
+    <string name="agclio_context_manual">Manual</string>
+    <string name="agclio_context_manual_desc">Keep saved in Rust without auto-injecting into chats.</string>
+    <string name="settings_runtime_idle_reap_label">Idle sleep timeout: %1$ds</string>
+    <string name="settings_runtime_cli_tools_label">CLI tools: %1$s</string>
     <string name="agclio_memory_always">Always</string>
     <string name="agclio_memory_passive">On demand</string>
     <string name="agclio_memory_always_desc">Include the complete memory in every chat.</string>

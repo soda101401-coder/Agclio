@@ -964,6 +964,7 @@ class AgclioV2ServicesClient(
             )
             val request = Request.Builder()
                 .url("${baseUrl()}/api/v2/providers/prewarm")
+                .applyHeaders(profile = profile)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             val raw = executeRawSuccess(request, allowWakeRetry = false)

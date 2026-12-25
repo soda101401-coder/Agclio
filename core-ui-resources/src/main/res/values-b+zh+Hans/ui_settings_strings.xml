@@ -458,6 +458,7 @@
     <string name="agclio_chat_untitled">未命名</string>
     <string name="agclio_chat_every_message">每条消息</string>
     <string name="agclio_chat_first_message">首条消息</string>
+    <string name="agclio_chat_manual_message">仅手动</string>
     <string name="agclio_chat_no_memories">暂无记忆</string>
     <string name="agclio_chat_memory_always">始终</string>
     <string name="agclio_chat_commands">命令</string>
@@ -509,6 +510,10 @@
     <string name="agclio_context_every">每次</string>
     <string name="agclio_context_first_desc">每个对话首次发送，修改后重新发送。</string>
     <string name="agclio_context_every_desc">每条消息均发送，会额外消耗上下文额度。</string>
+    <string name="agclio_context_manual">手动</string>
+    <string name="agclio_context_manual_desc">保留在 Rust 配置中，不自动注入对话。</string>
+    <string name="settings_runtime_idle_reap_label">空闲回收超时：%1$d 秒</string>
+    <string name="settings_runtime_cli_tools_label">CLI 工具：%1$s</string>
     <string name="agclio_memory_always">始终</string>
     <string name="agclio_memory_passive">按需</string>
     <string name="agclio_memory_always_desc">每个对话都完整注入。</string>

@@ -20,6 +20,7 @@ data class GitFileChange(
     val untracked: Boolean,
     val additions: Int = 0,
     val deletions: Int = 0,
+    val oldPath: String? = null,
 )
 
 data class GitWorktreeEntry(
@@ -33,6 +34,7 @@ data class GitWorktreeEntry(
     val locked:Boolean=false,
     val prunable:Boolean=false,
     val leases:Int=0,
+    val detached:Boolean=false,
 )
 
 data class GitRepoSnapshot(
@@ -47,6 +49,9 @@ data class GitRepoSnapshot(
     val ownerScope: String?=null,
     val ownerBinding: String?=null,
     val nativeHead: String?=null,
+    val tracking: String?=null,
+    val unpushedCount: Int=0,
+    val hasStash: Boolean=false,
 )
 
 /** Typed failure for [WorkspaceGitRepository.inspect] so UI can present targeted guidance. */
@@ -96,7 +101,8 @@ object WorkspaceGitRepository {
         path=raw.getValue("path").jsonPrimitive.content,branch=raw.getValue("branch").jsonPrimitive.content,head=raw.getValue("head").jsonPrimitive.content,
         isMain=raw.getValue("isMain").jsonPrimitive.boolean,isCurrent=raw.getValue("isCurrent").jsonPrimitive.boolean,
         worktreeId=raw.getValue("worktreeId").jsonPrimitive.content,repositoryId=raw.getValue("repositoryId").jsonPrimitive.content,
-        locked=raw.getValue("locked").jsonPrimitive.boolean,prunable=raw.getValue("prunable").jsonPrimitive.boolean,leases=raw.getValue("leases").jsonPrimitive.int)
+        locked=raw.getValue("locked").jsonPrimitive.boolean,prunable=raw.getValue("prunable").jsonPrimitive.boolean,leases=raw.getValue("leases").jsonPrimitive.int,
+        detached=raw["detached"]?.jsonPrimitive?.booleanOrNull==true)
     private suspend fun worktreeList(context:Context,path:String,runtime:RuntimeEnvironment):Pair<JsonObject,List<GitWorktreeEntry>> {
         val reply=WorkspaceWorktreesClient.request(context,runtime,"list",path)
         return reply to reply.getValue("worktrees").jsonArray.map{row(it.jsonObject)}
@@ -108,8 +114,9 @@ object WorkspaceGitRepository {
 
     private fun projectChanges(staged: List<GitFileStatus>, unstaged: List<GitFileStatus>, untracked: List<GitFileStatus>): List<GitFileChange> {
         val tracked = (staged + unstaged).groupBy { it.path }.map { (path, rows) ->
-            val code = listOf("A", "D", "R").firstOrNull { candidate -> rows.any { it.status == candidate } } ?: "M"
-            GitFileChange(path, code, rows.any { it.staged }, false, rows.sumOf { it.additions }, rows.sumOf { it.deletions })
+            val code = listOf("U", "A", "D", "R", "C", "T").firstOrNull { candidate -> rows.any { it.status == candidate } } ?: "M"
+            val oldPath = rows.firstNotNullOfOrNull { it.oldPath?.takeIf(String::isNotBlank) }
+            GitFileChange(path, code, rows.any { it.staged }, false, rows.sumOf { it.additions }, rows.sumOf { it.deletions }, oldPath)
         }
         return tracked + untracked.map { GitFileChange(it.path, "?", false, true) }
     }
@@ -163,6 +170,9 @@ object WorkspaceGitRepository {
                 changes = projectChanges(status.stagedFiles, status.unstagedFiles, status.untrackedFiles),
                 worktrees = worktrees,
                 repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
+                tracking = status.tracking,
+                unpushedCount = status.unpushedCount,
+                hasStash = status.hasStash,
             )
         }
         val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath.removePrefix("file://"))
@@ -195,6 +205,9 @@ object WorkspaceGitRepository {
             ownerScope = owner.scope,
             ownerBinding = reply.getValue("ownerBinding").jsonPrimitive.content,
             nativeHead = reply.getValue("head").jsonPrimitive.content,
+            tracking = status["tracking"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+            unpushedCount = status["unpushedCount"]?.jsonPrimitive?.intOrNull ?: 0,
+            hasStash = status["hasStash"]?.jsonPrimitive?.booleanOrNull == true,
         )
     }.onFailure { if (it is CancellationException) throw it }
 

@@ -85,9 +85,9 @@ internal fun GitChangesTabContent(
             if (idx > 0) DsHairlineDivider()
             val isOpen = expandedPath == change.path
             val badgeColor = when (change.status) {
-                "A", "U", "?" -> AppColors.current.success
-                "D" -> AppColors.current.danger
-                "R" -> AppColors.current.info
+                "A", "?" -> AppColors.current.success
+                "D", "U" -> AppColors.current.danger
+                "R", "C" -> AppColors.current.info
                 else -> AppColors.current.warning
             }
             val badgeTint = badgeColor.copy(alpha = 0.16f)
@@ -122,9 +122,14 @@ internal fun GitChangesTabContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val dir = change.path.substringBeforeLast('/', "")
-                        if (dir.isNotBlank()) {
+                        val subtitle = when {
+                            !change.oldPath.isNullOrBlank() -> "${change.oldPath} → ${change.path}"
+                            dir.isNotBlank() -> dir
+                            else -> ""
+                        }
+                        if (subtitle.isNotBlank()) {
                             Text(
-                                text = dir,
+                                text = subtitle,
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -276,8 +281,17 @@ internal fun GitWorktreesTabContent(
                                 )
                             }
                         }
-                        if(wt.locked||wt.prunable||wt.leases>0){
-                            Text(text=when{wt.prunable->stringResource(R.string.workspace_worktree_missing);wt.locked->stringResource(R.string.workspace_worktree_locked);else->stringResource(R.string.workspace_worktree_leased,wt.leases)},style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        val flags = buildList {
+                            if (wt.prunable) add(stringResource(R.string.workspace_worktree_missing))
+                            if (wt.locked) add(stringResource(R.string.workspace_worktree_locked))
+                            if (wt.leases > 0) add(stringResource(R.string.workspace_worktree_leased, wt.leases))
+                        }
+                        if (flags.isNotEmpty()) {
+                            Text(
+                                text = flags.joinToString(" · "),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Text(
                             text = wt.path,
@@ -287,7 +301,7 @@ internal fun GitWorktreesTabContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val reviewBase = GitReviewIdentity.base(wt.path).takeIf { wt.branch.startsWith("detached@") }
+                    val reviewBase = GitReviewIdentity.base(wt.path).takeIf { wt.detached || wt.branch.startsWith("detached@") }
                     if (reviewBase != null && canReview) {
                         DsButton(
                             text = stringResource(R.string.git_review_open),

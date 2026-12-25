@@ -273,14 +273,17 @@ internal fun RustHostControls() {
     }
     val running = status is LocalServerStatus.Running
     val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
-    val warmSlots = remember(running, runtimeSlots) {
+    val allSlots = remember(running, runtimeSlots) {
         if (!running) emptyList()
-        else runtimeSlots.entries.filter { it.value.isWarm }.sortedBy { it.key }
+        else runtimeSlots.entries.sortedWith(compareByDescending<Map.Entry<String, ai.antigem.data.session.RuntimeSlotState>> { it.value.isWarm }.thenBy { it.key })
+    }
+    val envTools = remember(preflight) {
+        preflight?.environment?.tools?.entries?.sortedBy { it.key }.orEmpty()
     }
     val envTag = preflight?.environment?.let { env ->
         listOf(env.os, env.arch).filter { it.isNotBlank() }.joinToString("/").ifBlank { null }
     }
-    val hasDiagnostics = warmSlots.isNotEmpty() || version != null || (AppBuildConfig.isDebug && connection.baseUrl != null)
+    val hasDiagnostics = allSlots.isNotEmpty() || envTools.isNotEmpty() || version != null || (AppBuildConfig.isDebug && connection.baseUrl != null)
     var showDiagnostics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val runtimeModeUpdateFailed = stringResource(R.string.settings_runtime_mode_update_failed)
     DsGroupedCard {
@@ -356,16 +359,33 @@ internal fun RustHostControls() {
                         ),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    if (warmSlots.isNotEmpty()) {
+                    if (allSlots.isNotEmpty()) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                         ) {
-                            warmSlots.forEach { (slotName, slot) ->
-                                val pillLabel = if (slot.activeCount > 0) "$slotName · ${slot.activeCount}" else slotName
-                                DsStatusPill(label = pillLabel, tone = DsStatusTone.SUCCESS)
+                            allSlots.forEach { (slotName, slot) ->
+                                val pillLabel = when {
+                                    slot.activeCount > 0 -> "$slotName · ${slot.activeCount}"
+                                    !slot.isWarm && slot.state.isNotBlank() -> "$slotName · ${slot.state}"
+                                    else -> slotName
+                                }
+                                DsStatusPill(
+                                    label = pillLabel,
+                                    tone = if (slot.isWarm) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+                                )
                             }
                         }
+                    }
+                    if (envTools.isNotEmpty()) {
+                        val toolSummary = envTools.joinToString(", ") { (name, info) ->
+                            if (info.installed) name else "$name (missing)"
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_runtime_cli_tools_label, toolSummary),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (AppBuildConfig.isDebug) {
                         connection.baseUrl?.let {

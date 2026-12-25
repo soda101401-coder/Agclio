@@ -64,7 +64,12 @@ internal fun AppRuntimeStrategySettings() {
         }
     )
     val protected = stringResource(R.string.settings_app_runtime_strategy_protected)
-    SettingsSection(footer = "$detail\n\n$protected") {
+    val idleReapNote = if (policy.idleReapSecs > 0L) {
+        stringResource(R.string.settings_runtime_idle_reap_label, policy.idleReapSecs.toInt())
+    } else null
+    val updateFailedText = stringResource(R.string.settings_runtime_mode_update_failed)
+    val footerText = listOfNotNull(detail, idleReapNote, protected).joinToString("\n\n")
+    SettingsSection(footer = footerText) {
         DsSettingsGroup(count = 1) {
             DsOptionRow(
                 title = stringResource(R.string.settings_app_runtime_strategy),
@@ -77,7 +82,16 @@ internal fun AppRuntimeStrategySettings() {
                 enabled = !updating,
                 onSelect = { chosen -> scope.launch {
                     updating=true
-                    try { LocalServerManager.prepareLocalChatHost(context);RustBridgeControlStore.updateLifecyclePolicy(strategy=chosen.name.lowercase(java.util.Locale.ROOT)) }
+                    try {
+                        LocalServerManager.prepareLocalChatHost(context)
+                        RustBridgeControlStore.updateLifecyclePolicy(strategy=chosen.name.lowercase(java.util.Locale.ROOT))
+                            .onFailure { err ->
+                                ai.antigem.ui.components.AppToastHelper.showToast(
+                                    err.message ?: updateFailedText,
+                                    ai.antigem.ui.components.ChatToastType.ERROR,
+                                )
+                            }
+                    }
                     finally { updating=false }
                 } },
             )

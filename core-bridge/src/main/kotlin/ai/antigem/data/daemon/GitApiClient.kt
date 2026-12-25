@@ -63,7 +63,8 @@ data class GitCommitLog(
 
 data class GitCommitFileChange(
     val path: String,
-    val status: String
+    val status: String,
+    val oldPath: String? = null,
 )
 
 data class GitCommitDetails(
@@ -423,7 +424,7 @@ object GitApiClient {
             val payload = JSONObject().apply {
                 put("project", projectPath)
                 put("paths", JSONArray(paths))
-                if (resetIndex) put("resetIndex", true)
+                if (resetIndex) put("reset_index", true)
             }.toString()
 
             val request = gitRequest(connection)
@@ -688,7 +689,8 @@ object GitApiClient {
                     changedFiles.add(
                         GitCommitFileChange(
                             path = fo.getString("path"),
-                            status = fo.optString("status", "M")
+                            status = fo.optString("status", "M"),
+                            oldPath = fo.optString("oldPath", "").takeIf { it.isNotBlank() },
                         )
                     )
                 }

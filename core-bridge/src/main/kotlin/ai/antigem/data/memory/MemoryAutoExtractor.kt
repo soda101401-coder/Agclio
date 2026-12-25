@@ -134,7 +134,9 @@ object MemoryAutoExtractor {
             binding.requireCurrent()
             lastRustJob = id
             val saved = status.optInt("saved")
-            AgentMemory.setLastExtractStatus("Rust 记忆提炼：${status.optString("status")} · $saved 条 · ${nowClock()}")
+            val atMs = status.optLong("at", 0L)
+            val clock = if (atMs > 0L) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(atMs)) else nowClock()
+            AgentMemory.setLastExtractStatus("Rust 记忆提炼：${status.optString("status")} · $saved 条 · $clock")
             if (saved > 0) AgentMemory.changed()
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* previous status is only a projection */ }

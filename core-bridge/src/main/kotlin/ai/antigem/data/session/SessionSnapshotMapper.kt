@@ -355,7 +355,7 @@ fun SessionSummary.toConversation(): Conversation {
         awaitingApproval = awaitingApproval,
         waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
-        archived = ext?.bool("archived") == true,
+        archived = canonicalMeta.archived || ext?.bool("archived") == true,
         parentConversationId = when (key.provider) {
             ProviderId.OPENCODE -> ext?.str("parentID")
             ProviderId.AGY -> ext?.str("parentConversationId")

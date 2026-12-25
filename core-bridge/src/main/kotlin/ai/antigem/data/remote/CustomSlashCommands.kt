@@ -155,11 +155,26 @@ object CustomSlashCommands {
         }
     }
 
-    suspend fun save(owner: Catalog, command: CustomSlashCommand, previousName: String? = null) =
-        mutate(owner, buildJsonObject {
+    suspend fun save(
+        owner: Catalog,
+        command: CustomSlashCommand,
+        previousName: String? = null,
+        previousProviderScope: String? = command.providerScope,
+    ): Result<Catalog> {
+        val scopeChanged = previousName != null && previousProviderScope != command.providerScope
+        val saved = mutate(owner, buildJsonObject {
             put("save_command", SessionRuntimeJson.encodeToJsonElement(command.toDto()))
-            previousName?.let { put("previous_name", it) }
+            if (previousName != null && !scopeChanged) put("previous_name", previousName)
         })
+        if (!scopeChanged || saved.isFailure) return saved
+        val updatedOwner = saved.getOrNull() ?: return saved
+        return mutate(updatedOwner, buildJsonObject {
+            put("delete_command", buildJsonObject {
+                put("name", previousName!!)
+                previousProviderScope?.let { put("provider_scope", it) }
+            })
+        })
+    }
 
     suspend fun delete(owner: Catalog, command: CustomSlashCommand) =
         mutate(owner, buildJsonObject {

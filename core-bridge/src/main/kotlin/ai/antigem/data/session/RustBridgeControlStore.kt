@@ -246,7 +246,19 @@ object RustBridgeControlStore {
                 profile = profile,
                 force = force,
             ).getOrNull() ?: return
-            if (resp.stoppedReason == null) {
+            val failedDetails = resp.results.mapNotNull { item ->
+                when {
+                    item.status.equals("failed", ignoreCase = true) || !item.error.isNullOrBlank() ->
+                        "${item.provider.wire}: ${item.error?.takeIf { it.isNotBlank() } ?: item.status}"
+                    item.status.equals("skippedPressure", ignoreCase = true) ->
+                        "${item.provider.wire}: skippedPressure"
+                    else -> null
+                }
+            }
+            if (failedDetails.isNotEmpty()) {
+                _lastControlError.value = failedDetails.joinToString("; ")
+            }
+            if (resp.stoppedReason == null && resp.results.none { it.status.equals("failed", ignoreCase = true) }) {
                 startupSweptScope = lockedScope
             }
             if (resp.warmedCount > 0) {

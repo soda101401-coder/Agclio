@@ -52,6 +52,12 @@ object GlobalContext {
         val targetModels: Set<String> = emptySet(),
         /** Optional workspace path for highest-priority project-scoped context. */
         val workspaceUri: String? = null,
+        /** Delivery frequency aligned with Rust `ContextFrequency` (`first_turn`, `every_turn`, `manual`). */
+        val frequency: ai.antigem.data.session.ContextFrequency = if (everyMessage) {
+            ai.antigem.data.session.ContextFrequency.EVERY_TURN
+        } else {
+            ai.antigem.data.session.ContextFrequency.FIRST_TURN
+        },
     ) {
         val isProjectScoped: Boolean get() = !workspaceUri.isNullOrBlank()
         val isTargetScoped: Boolean get() = !isProjectScoped && (targetAgents.isNotEmpty() || targetModels.isNotEmpty())
@@ -127,16 +133,25 @@ object GlobalContext {
                     val a = o.optJSONArray(key) ?: return emptySet()
                     return (0 until a.length()).mapNotNull { idx -> a.optString(idx).trim().takeIf { it.isNotEmpty() } }.toSet()
                 }
+                val legacyEvery = o.optBoolean("everyMessage", false)
+                val freq = when (o.optString("frequency", "").lowercase()) {
+                    "manual" -> ai.antigem.data.session.ContextFrequency.MANUAL
+                    "every_turn" -> ai.antigem.data.session.ContextFrequency.EVERY_TURN
+                    "first_turn" -> ai.antigem.data.session.ContextFrequency.FIRST_TURN
+                    else -> if (legacyEvery) ai.antigem.data.session.ContextFrequency.EVERY_TURN
+                        else ai.antigem.data.session.ContextFrequency.FIRST_TURN
+                }
                 Entry(
                     id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
                     title = o.optString("title"),
                     text = o.optString("text"),
                     enabled = o.optBoolean("enabled", true),
-                    everyMessage = o.optBoolean("everyMessage", false),
+                    everyMessage = freq == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
                     nativeOnly = o.optBoolean("nativeOnly", false),
                     targetAgents = jsonSet("targetAgents"),
                     targetModels = jsonSet("targetModels"),
-                    workspaceUri = normalizeWorkspace(o.optString("workspaceUri", "").takeIf { it.isNotBlank() })
+                    workspaceUri = normalizeWorkspace(o.optString("workspaceUri", "").takeIf { it.isNotBlank() }),
+                    frequency = freq,
                 )
             }
         }.getOrDefault(emptyList())
@@ -182,8 +197,7 @@ object GlobalContext {
             title = title,
             content = text,
             enabled = enabled,
-            frequency = if (everyMessage) ai.antigem.data.session.ContextFrequency.EVERY_TURN
-                else ai.antigem.data.session.ContextFrequency.FIRST_TURN,
+            frequency = frequency,
             updatedAtMs = System.currentTimeMillis(),
         )
 
@@ -206,10 +220,11 @@ object GlobalContext {
                     targetAgents = existing?.targetAgents ?: emptySet(),
                     targetModels = existing?.targetModels ?: emptySet(),
                     workspaceUri = existing?.workspaceUri,
+                    frequency = dto.frequency,
                 )
             }
             entriesLoaded = true
-            _entries.value = merged
+            saveEntries(merged)
         } else if (local.isNotEmpty()) {
             v2Client.replaceGlobalContexts(local.map { it.toV2Dto() }, profile = profile)
         }
@@ -238,8 +253,15 @@ object GlobalContext {
         val preferences = sp ?: return
         val arr = JSONArray()
         list.forEach { e ->
+            val freqWire = when (e.frequency) {
+                ai.antigem.data.session.ContextFrequency.FIRST_TURN -> "first_turn"
+                ai.antigem.data.session.ContextFrequency.EVERY_TURN -> "every_turn"
+                ai.antigem.data.session.ContextFrequency.MANUAL -> "manual"
+            }
             val obj = JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
-                .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
+                .put("everyMessage", e.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN)
+                .put("frequency", freqWire)
+                .put("nativeOnly", e.nativeOnly)
             if (e.targetAgents.isNotEmpty()) obj.put("targetAgents", JSONArray(e.targetAgents.toList()))
             if (e.targetModels.isNotEmpty()) obj.put("targetModels", JSONArray(e.targetModels.toList()))
             normalizeWorkspace(e.workspaceUri)?.let { obj.put("workspaceUri", it) }
@@ -316,7 +338,9 @@ object GlobalContext {
         includeMemoryWrite: Boolean = includeBuiltIn,
     ): String? {
         val parts = mutableListOf<String>()
-        val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
+        val own = active(agent, modelId, workspaceUri).filter {
+            it.frequency == ai.antigem.data.session.ContextFrequency.FIRST_TURN
+        }
         if (includeBuiltIn && _builtInEnabled.value) {
             builtInText("###", facts).takeIf { it.isNotBlank() }?.let { parts += "## Agclio\n$it" }
         }
@@ -341,7 +365,7 @@ object GlobalContext {
         workspaceUri: String? = null
     ): String? {
         val entries = active(agent, modelId, workspaceUri).filter {
-            it.everyMessage && !it.isProjectScoped && !it.isTargetScoped
+            it.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN && !it.isProjectScoped && !it.isTargetScoped
         }
         return entries.takeIf { it.isNotEmpty() }?.let { "## User instructions\n" + entriesBlock(it) }
     }

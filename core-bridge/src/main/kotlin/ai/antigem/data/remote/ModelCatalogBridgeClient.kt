@@ -9,6 +9,7 @@ import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
+import ai.antigem.domain.model.NativeModelContextOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,6 +56,18 @@ data class ModelEntryDto(
         defaultModelId: String? = null,
     ): AiModel {
         val resolvedFamily = runCatching { ModelFamily.valueOf(family) }.getOrDefault(defaultFamily)
+        val parsedContextOptions = (extra["nativeContextOptions"] as? JsonArray)
+            ?.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) return@mapNotNull null
+                NativeModelContextOption(
+                    name = name,
+                    description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    expensive = obj["expensive"]?.jsonPrimitive?.booleanOrNull == true,
+                )
+            }
+            .orEmpty()
         return AiModel(
             id = id,
             displayName = displayName.ifBlank { id },
@@ -68,6 +81,7 @@ data class ModelEntryDto(
             supportsImages = supportsImages,
             nativeMaxTokens = nativeMaxTokens?.takeIf { it > 0L && it <= Int.MAX_VALUE }?.toInt(),
             nativeMaxOutputTokens = nativeMaxOutputTokens?.takeIf { it > 0L && it <= Int.MAX_VALUE }?.toInt(),
+            nativeContextOptions = parsedContextOptions,
         )
     }
 }

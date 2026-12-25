@@ -154,9 +154,14 @@ fun RustProviderAuthControlsCard(
             val displayError = probeError
                 ?: status?.error?.takeIf { it.isNotBlank() }
                 ?: preflightProvider?.authError?.takeIf { runtimeId == null && observedStatus == null && it.isNotBlank() }
+            val preflightActionHint = preflightProvider?.nextAction
+                ?.takeIf { runtimeId == null && observedStatus == null && displayError == null && effectivePhase != AuthPhase.SIGNED_IN }
+                ?.takeIf { it in setOf("install_cli", "login", "complete_login", "repair_auth") }
             if (displayError != null) {
                 val errorTone = if (effectivePhase == AuthPhase.ERROR) DsStatusTone.DANGER else DsStatusTone.WARNING
                 DsHintBanner(text = displayError, tone = errorTone)
+            } else if (preflightActionHint != null) {
+                DsHintBanner(text = preflightActionHint.replace('_', ' '), tone = DsStatusTone.NEUTRAL)
             }
             DsActionGroup(
                 actions = buildList {

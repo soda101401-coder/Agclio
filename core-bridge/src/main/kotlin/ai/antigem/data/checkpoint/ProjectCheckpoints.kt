@@ -141,7 +141,8 @@ data class CheckpointPreview(
 data class CheckpointDeleteResult(
     val deleted: Int = 0,
     @SerialName("size_before") val sizeBefore: Long = 0,
-    @SerialName("size_after") val sizeAfter: Long = 0
+    @SerialName("size_after") val sizeAfter: Long = 0,
+    @SerialName("cleanup_error") val cleanupError: String? = null,
 )
 
 @Serializable
@@ -149,7 +150,10 @@ private data class TurnResult(
     val tracked: Boolean = false,
     val reason: String? = null,
     val checkpoint: CheckpointSummary? = null,
-    val skipped: List<String> = emptyList()
+    val skipped: List<String> = emptyList(),
+    val pruned: Int = 0,
+    @SerialName("storage_limit_exceeded") val storageLimitExceeded: Boolean = false,
+    @SerialName("cleanup_error") val cleanupError: String? = null,
 )
 
 /**
