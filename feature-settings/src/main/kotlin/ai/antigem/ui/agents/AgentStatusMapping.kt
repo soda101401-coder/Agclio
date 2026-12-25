@@ -39,7 +39,8 @@ internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
 
 @Composable
 internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
-    OpenCodeState.INACTIVE, OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    OpenCodeState.INACTIVE -> AppColors.success
     OpenCodeState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     OpenCodeState.DISABLED, OpenCodeState.OUTDATED, OpenCodeState.NOT_INSTALLED -> AppColors.warning
     OpenCodeState.READY -> AppColors.success
@@ -48,7 +49,8 @@ internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
 
 @Composable
 internal fun agentStatusColor(status: CodexState): Color = when (status) {
-    CodexState.INACTIVE, CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    CodexState.INACTIVE -> AppColors.success
     CodexState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     CodexState.DISABLED, CodexState.OUTDATED, CodexState.NOT_INSTALLED, CodexState.SIGNED_OUT -> AppColors.warning
     CodexState.READY -> AppColors.success
@@ -229,7 +231,7 @@ internal fun openCodeStatusLabelRes(state: OpenCodeState): Int = when (state) {
     OpenCodeState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
     OpenCodeState.DISABLED -> R.string.main_ui_turned_off_on_the_server
     OpenCodeState.OUTDATED -> R.string.main_ui_server_update_needed
-    OpenCodeState.INACTIVE -> R.string.main_ui_not_running
+    OpenCodeState.INACTIVE -> R.string.main_ui_ready
     OpenCodeState.OFFLINE -> R.string.main_ui_server_offline
     OpenCodeState.ERROR -> R.string.markdown_content_error
 }
@@ -253,7 +255,7 @@ fun openCodeStatusEntry(
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.OPENCODE, label, color, detail, action,
         pending = state == OpenCodeState.CHECKING,
-        isReady = state == OpenCodeState.READY,
+        isReady = state == OpenCodeState.READY || state == OpenCodeState.INACTIVE,
         needsInstall = state == OpenCodeState.NOT_INSTALLED,
         secondaryAction = secondaryAction
     )
@@ -281,7 +283,7 @@ internal fun codexStatusLabelRes(state: CodexState): Int = when (state) {
     CodexState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
     CodexState.DISABLED -> R.string.main_ui_turned_off_on_the_server
     CodexState.OUTDATED -> R.string.main_ui_server_update_needed
-    CodexState.INACTIVE -> R.string.main_ui_not_running
+    CodexState.INACTIVE -> R.string.main_ui_ready
     CodexState.OFFLINE -> R.string.main_ui_server_offline
     CodexState.ERROR -> R.string.markdown_content_error
 }
@@ -307,7 +309,7 @@ fun codexStatusEntry(
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CODEX, label, color, detail, action,
         pending = state == CodexState.CHECKING,
-        isReady = state == CodexState.READY,
+        isReady = state == CodexState.READY || state == CodexState.INACTIVE,
         needsInstall = state == CodexState.NOT_INSTALLED,
         isSignedOut = state == CodexState.SIGNED_OUT,
         secondaryAction = secondaryAction
@@ -415,8 +417,9 @@ fun dshStatusEntry(
             pending = true, secondaryAction = settings
         )
         else -> AgentStatusEntry(
-            AgentKind.DSH, stringResource(R.string.agclio_settings_not_connected), muted,
+            AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
             detail = stringResource(R.string.chat_cli_wakes_on_send),
+            isReady = true,
             secondaryAction = settings
         )
     }

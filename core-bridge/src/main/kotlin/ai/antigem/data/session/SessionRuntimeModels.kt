@@ -136,6 +136,8 @@ data class ProviderControlCatalogResponse(
     val profile: String,
     val catalog: ProviderControlCatalog,
     val source: String,
+    val freshness: String? = null,
+    val updatedAtMs: Long? = null,
     val catalogError: String? = null,
     val snapshotRevision:Long?=null,
     val snapshotEpoch:Long?=null,

@@ -399,7 +399,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     init {
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
-        ai.antigem.data.session.RustBridgeControlStore.hydrateFromDiskIfNeeded(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
         viewModelScope.launch {
             ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(

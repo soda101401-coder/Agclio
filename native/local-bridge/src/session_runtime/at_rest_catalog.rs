@@ -1,0 +1,326 @@
+//! Profile-isolated, Rust-owned persistent At-Rest control catalog.
+//!
+//! Stores non-secret `ProviderControlCatalog` snapshots (models, config options,
+//! modes, permission profiles, service tiers) atomically on disk under:
+//! `<home>/agent-data/profiles/<profile>/at_rest_controls/<scope_key>.json`
+//!
+//! Enables instant 0-process UI rendering and configuration when CLI runtimes
+//! are cold/asleep, while tracking freshness (`fresh` vs `cached`) and optional
+//! binary fingerprints for targeted invalidation. Zero SQLite.
+
+use super::types::{now_ms, valid_profile, ProviderControlCatalog, ProviderId};
+use crate::services::storage::write_json_atomic;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{hash_map::DefaultHasher, HashMap},
+    fs,
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+};
+
+const SCHEMA_VERSION: u32 = 1;
+const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
+
+/// Freshness state of a served At-Rest control catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CatalogFreshness {
+    Fresh,
+    Cached,
+}
+
+impl CatalogFreshness {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::Cached => "cached",
+        }
+    }
+}
+
+/// Persisted per-`(profile, provider, runtime_id)` control catalog entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedControlEntry {
+    pub schema_version: u32,
+    pub provider: ProviderId,
+    pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    pub updated_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_fingerprint: Option<String>,
+    pub catalog: ProviderControlCatalog,
+}
+
+impl PersistedControlEntry {
+    pub fn freshness(&self, expected_fingerprint: Option<&str>) -> CatalogFreshness {
+        if let Some(expected) = expected_fingerprint {
+            if self.binary_fingerprint.as_deref() != Some(expected) {
+                return CatalogFreshness::Cached;
+            }
+        }
+        let age_ms = now_ms().saturating_sub(self.updated_at_ms);
+        if age_ms <= FRESH_TTL_MS {
+            CatalogFreshness::Fresh
+        } else {
+            CatalogFreshness::Cached
+        }
+    }
+}
+
+type ControlKey = (String, ProviderId, Option<String>);
+
+/// Profile-isolated persistent catalog of provider controls & models.
+#[derive(Clone, Default)]
+pub struct AtRestControlCatalog {
+    entries: Arc<RwLock<HashMap<ControlKey, PersistedControlEntry>>>,
+    home_dir: Option<PathBuf>,
+}
+
+impl AtRestControlCatalog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Loads previously persisted control catalogs from disk into memory.
+    /// Spawns zero CLI processes.
+    pub fn with_home_dir(home_dir: PathBuf) -> Self {
+        let mut loaded = HashMap::new();
+        let profiles_root = home_dir.join("agent-data").join("profiles");
+        if let Ok(profiles) = fs::read_dir(&profiles_root) {
+            for profile_entry in profiles.flatten() {
+                let controls_dir = profile_entry.path().join("at_rest_controls");
+                let Ok(files) = fs::read_dir(&controls_dir) else {
+                    continue;
+                };
+                for file_entry in files.flatten() {
+                    let path = file_entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let Ok(bytes) = fs::read(&path) else {
+                        continue;
+                    };
+                    let Ok(entry) = serde_json::from_slice::<PersistedControlEntry>(&bytes) else {
+                        continue;
+                    };
+                    if entry.schema_version != SCHEMA_VERSION || !valid_profile(&entry.profile) {
+                        continue;
+                    }
+                    let key = (
+                        entry.profile.clone(),
+                        entry.provider,
+                        entry.runtime_id.clone(),
+                    );
+                    loaded.insert(key, entry);
+                }
+            }
+        }
+        Self {
+            entries: Arc::new(RwLock::new(loaded)),
+            home_dir: Some(home_dir),
+        }
+    }
+
+    pub fn get(
+        &self,
+        profile: &str,
+        provider: ProviderId,
+        runtime_id: Option<&str>,
+    ) -> Option<PersistedControlEntry> {
+        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
+        {
+            let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(hit) = guard.get(&key) {
+                return Some(hit.clone());
+            }
+        }
+        // Lazy disk fallback in case a file was written externally or after startup.
+        let path = self.entry_path(profile, provider, runtime_id)?;
+        let bytes = fs::read(path).ok()?;
+        let entry = serde_json::from_slice::<PersistedControlEntry>(&bytes).ok()?;
+        if entry.schema_version != SCHEMA_VERSION || entry.profile != profile || entry.provider != provider {
+            return None;
+        }
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        guard.insert(key, entry.clone());
+        Some(entry)
+    }
+
+    pub fn upsert(
+        &self,
+        profile: &str,
+        runtime_id: Option<&str>,
+        catalog: ProviderControlCatalog,
+        binary_fingerprint: Option<String>,
+    ) -> PersistedControlEntry {
+        let entry = PersistedControlEntry {
+            schema_version: SCHEMA_VERSION,
+            provider: catalog.provider,
+            profile: profile.to_owned(),
+            runtime_id: runtime_id.map(str::to_owned),
+            updated_at_ms: now_ms(),
+            binary_fingerprint,
+            catalog,
+        };
+        let key = (
+            entry.profile.clone(),
+            entry.provider,
+            entry.runtime_id.clone(),
+        );
+        {
+            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            guard.insert(key, entry.clone());
+        }
+        if let Some(path) = self.entry_path(profile, entry.provider, runtime_id) {
+            let _ = write_json_atomic(&path, &entry);
+        }
+        entry
+    }
+
+    pub fn invalidate(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) {
+        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
+        {
+            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            guard.remove(&key);
+        }
+        if let Some(path) = self.entry_path(profile, provider, runtime_id) {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    fn entry_path(
+        &self,
+        profile: &str,
+        provider: ProviderId,
+        runtime_id: Option<&str>,
+    ) -> Option<PathBuf> {
+        let home = self.home_dir.as_ref()?;
+        if !valid_profile(profile) {
+            return None;
+        }
+        let filename = scope_filename(provider, runtime_id);
+        Some(
+            home.join("agent-data")
+                .join("profiles")
+                .join(profile)
+                .join("at_rest_controls")
+                .join(format!("{filename}.json")),
+        )
+    }
+}
+
+pub(crate) fn scope_filename(provider: ProviderId, runtime_id: Option<&str>) -> String {
+    let base = provider.as_str();
+    let Some(rid) = runtime_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return base.to_owned();
+    };
+    let mut sanitized: String = rid
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(40)
+        .collect();
+    if sanitized.is_empty() {
+        sanitized.push_str("scoped");
+    }
+    let mut hasher = DefaultHasher::new();
+    rid.hash(&mut hasher);
+    format!("{base}__{sanitized}_{:08x}", hasher.finish() as u32)
+}
+
+/// Computes a lightweight filesystem fingerprint (`size:mtime_ms:ino`) for a CLI binary path
+/// without spawning any process.
+#[allow(dead_code)]
+pub(crate) fn binary_fingerprint(path: &Path) -> Option<String> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let meta = fs::metadata(&target).ok()?;
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    #[cfg(unix)]
+    let ino = {
+        use std::os::unix::fs::MetadataExt;
+        meta.ino()
+    };
+    #[cfg(not(unix))]
+    let ino = 0u64;
+    Some(format!("{}:{}:{mtime_ms}:{ino}", target.display(), meta.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session_runtime::types::ConfigOption;
+    use serde_json::json;
+
+    fn sample_catalog(provider: ProviderId, model: &str) -> ProviderControlCatalog {
+        ProviderControlCatalog {
+            provider,
+            config_options: vec![ConfigOption {
+                id: "model".into(),
+                category: "model".into(),
+                label: "Model".into(),
+                description: None,
+                control_type: Some("select".into()),
+                value: json!(model),
+                choices: vec![json!({"id": model, "label": model})],
+            }],
+            native_ext: json!({"models": [{"id": model}]}),
+        }
+    }
+
+    #[test]
+    fn disk_roundtrip_and_zero_process_warm_rehydrate() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        let saved = writer.upsert(
+            "default",
+            None,
+            sample_catalog(ProviderId::Claude, "claude-opus-4-6"),
+            Some("fp-1".into()),
+        );
+        assert_eq!(saved.freshness(Some("fp-1")), CatalogFreshness::Fresh);
+        assert_eq!(saved.freshness(Some("fp-2")), CatalogFreshness::Cached);
+
+        let reader = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        let hydrated = reader.get("default", ProviderId::Claude, None).unwrap();
+        assert_eq!(hydrated.catalog, saved.catalog);
+        assert_eq!(hydrated.binary_fingerprint.as_deref(), Some("fp-1"));
+    }
+
+    #[test]
+    fn runtime_scope_isolation_and_invalidation() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        catalog.upsert(
+            "default",
+            Some("acp:gemini"),
+            sample_catalog(ProviderId::Acp, "gemini-3-pro"),
+            None,
+        );
+        catalog.upsert(
+            "default",
+            Some("acp:qwen"),
+            sample_catalog(ProviderId::Acp, "qwen-coder"),
+            None,
+        );
+
+        let gemini = catalog.get("default", ProviderId::Acp, Some("acp:gemini")).unwrap();
+        assert_eq!(gemini.catalog.config_options[0].value, json!("gemini-3-pro"));
+
+        catalog.invalidate("default", ProviderId::Acp, Some("acp:gemini"));
+        assert!(catalog.get("default", ProviderId::Acp, Some("acp:gemini")).is_none());
+        assert!(catalog.get("default", ProviderId::Acp, Some("acp:qwen")).is_some());
+    }
+}

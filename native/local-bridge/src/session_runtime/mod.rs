@@ -1,6 +1,7 @@
 //! Unified Rust SessionRuntime: single source of truth for sessions, projections,
 //! and provider command execution across all clients.
 
+pub mod at_rest_catalog;
 pub mod auth_catalog;
 pub(crate) mod residency;
 pub mod driver;
@@ -137,6 +138,7 @@ pub struct SessionRuntime {
     store: SessionStore,
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
     auth: auth_catalog::AuthCatalog,
+    at_rest_controls: at_rest_catalog::AtRestControlCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     lifecycle_path:Option<std::path::PathBuf>,
@@ -166,6 +168,7 @@ impl SessionRuntime {
             store: SessionStore::new(),
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
+            at_rest_controls: at_rest_catalog::AtRestControlCatalog::new(),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),lifecycle_path:None,
             runtime_status: None,
@@ -177,7 +180,8 @@ impl SessionRuntime {
         SessionRuntimeBuilder {
             store: SessionStore::with_home_dir(home_dir.clone()),
             drivers: HashMap::new(),
-            auth: auth_catalog::AuthCatalog::new(),
+            auth: auth_catalog::AuthCatalog::with_home_dir(home_dir.clone()),
+            at_rest_controls: at_rest_catalog::AtRestControlCatalog::with_home_dir(home_dir.clone()),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(load_runtime_policy(&home_dir))),lifecycle_path:Some(home_dir.join("runtime-lifecycle-policy.json")),
             runtime_status: None,
@@ -332,6 +336,7 @@ pub struct SessionRuntimeBuilder {
     store: SessionStore,
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
     auth: auth_catalog::AuthCatalog,
+    at_rest_controls: at_rest_catalog::AtRestControlCatalog,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     lifecycle_path:Option<std::path::PathBuf>,
@@ -377,6 +382,7 @@ impl SessionRuntimeBuilder {
             store: self.store,
             drivers: Arc::new(self.drivers),
             auth: self.auth,
+            at_rest_controls: self.at_rest_controls,
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,lifecycle_path:self.lifecycle_path,host_work:self.host_work,
             runtime_status: self.runtime_status,
@@ -474,6 +480,7 @@ pub(crate) fn err_response(err: DriverError) -> Response {
 #[serde(rename_all = "camelCase")]
 struct ListQuery {
     wake:Option<bool>,
+    refresh: Option<bool>,
     profile: Option<String>,
     runtime_id: Option<String>,
     provider: Option<String>,
@@ -538,13 +545,45 @@ async fn get_provider_controls(
         return err_response(DriverError::conflict("Session belongs to another runtime"));
     }
     if query.cwd.as_deref().is_some_and(|cwd| cwd.is_empty() || cwd.chars().any(char::is_control)) { return err_response(DriverError::bad_request("Invalid catalog cwd")); }
+    // Zero-CLI-wake fast path: when wake=false and refresh!=true, serve persisted At-Rest catalog immediately.
+    if query.wake == Some(false) && query.refresh != Some(true) {
+        if let Some(cached) = runtime.at_rest_controls.get(&ctx.profile, provider, ctx.runtime_id.as_deref()) {
+            let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
+            let mut catalog = cached.catalog.clone();
+            if let Some(snapshot) = current.as_ref() {
+                for option in &snapshot.config_options {
+                    if !catalog.config_options.iter().any(|candidate| candidate.id == option.id) {
+                        catalog.config_options.push(option.clone());
+                    }
+                }
+            }
+            let snapshot_values = current.as_ref().map(|s| s.config_options.iter().map(|o| (o.id.clone(), o.value.clone())).collect::<serde_json::Map<String, serde_json::Value>>());
+            return Json(json!({
+                "success": true,
+                "profile": ctx.profile,
+                "catalog": catalog,
+                "source": "atRestCached",
+                "freshness": cached.freshness(None).as_str(),
+                "updatedAtMs": cached.updated_at_ms,
+                "catalogError": serde_json::Value::Null,
+                "snapshotRevision": current.as_ref().map(|s| s.revision),
+                "snapshotEpoch": current.as_ref().map(|s| s.bridge_epoch),
+                "snapshotValues": snapshot_values
+            })).into_response();
+        }
+    }
     let live = driver.control_catalog(&ctx, key.as_ref(), query.cwd.as_deref()).await;
     let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
-    let (mut catalog, source, error) = match live {
-        Ok(catalog) => (catalog, "native", None),
+    let (mut catalog, source, freshness, mut updated_at_ms, error) = match live {
+        Ok(catalog) => (catalog, "native", "fresh", None, None),
         Err(err) => {
-            let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) else { return err_response(err); };
-            (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null }, "sessionCached", Some(err.message))
+            if let Some(cached) = runtime.at_rest_controls.get(&ctx.profile, provider, ctx.runtime_id.as_deref()) {
+                (cached.catalog, "atRestCached", "cached", Some(cached.updated_at_ms), Some(err.message))
+            } else if let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) {
+                (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null }, "sessionCached", "cached", None, Some(err.message))
+            } else {
+                return err_response(err);
+            }
         }
     };
     if catalog.provider != provider { return err_response(DriverError::internal("Provider returned another control catalog")); }
@@ -559,8 +598,12 @@ async fn get_provider_controls(
             if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
         }
     }
+    if source == "native" {
+        let persisted = runtime.at_rest_controls.upsert(&ctx.profile, ctx.runtime_id.as_deref(), catalog.clone(), None);
+        updated_at_ms = Some(persisted.updated_at_ms);
+    }
     let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
-    Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"catalogError":error,
+    Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,
         "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
 }
 
@@ -575,19 +618,35 @@ async fn post_provider_auth_status(
         Ok(ctx)=>ctx, Err(err)=>return err_response(err),
     };
     ctx.host_requests=runtime.host_requests.clone();
-    let status=if req.probe_only {
+    let (status, source, freshness, probe_error) = if req.probe_only {
         let driver=match runtime.driver(req.provider) {Ok(driver)=>driver,Err(err)=>return err_response(err)};
-        let mut observed=match driver.probe_auth(&ctx).await {Ok(observed)=>observed,Err(err)=>return err_response(err)};
-        if observed.profile!=ctx.profile || observed.provider!=req.provider || observed.runtime_id.as_deref().zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a!=b) {
-            return err_response(DriverError::conflict("Provider auth owner changed"));
+        match driver.probe_auth(&ctx).await {
+            Ok(mut observed) => {
+                if observed.profile!=ctx.profile || observed.provider!=req.provider || observed.runtime_id.as_deref().zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a!=b) {
+                    return err_response(DriverError::conflict("Provider auth owner changed"));
+                }
+                if observed.runtime_id.is_none() { observed.runtime_id = ctx.runtime_id.clone(); }
+                let saved = if req.provider == ProviderId::Acp && ctx.instance_id.is_some() || observed.runtime_id.is_none() && ctx.instance_id.is_some() {
+                    observed.native_ext=auth_catalog::scrub_native_ext(observed.native_ext);
+                    observed
+                } else { runtime.auth.upsert(observed) };
+                (saved, "native", "fresh", None)
+            }
+            Err(err) => {
+                let cached = runtime.auth.get_for_runtime(&ctx.profile, req.provider, ctx.runtime_id.as_deref())
+                    .filter(|s| s.phase != auth_catalog::AuthPhase::Unknown);
+                if let Some(cached) = cached {
+                    (cached, "atRestCached", "cached", Some(err.message))
+                } else {
+                    return err_response(err);
+                }
+            }
         }
-        if observed.runtime_id.is_none() { observed.runtime_id = ctx.runtime_id.clone(); }
-        if req.provider == ProviderId::Acp && ctx.instance_id.is_some() || observed.runtime_id.is_none() && ctx.instance_id.is_some() {
-            observed.native_ext=auth_catalog::scrub_native_ext(observed.native_ext);
-            observed
-        } else { runtime.auth.upsert(observed) }
-    } else { runtime.auth.apply_update_for_runtime(&ctx.profile,ctx.runtime_id.as_deref(),req) };
-    auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"status":status}))
+    } else {
+        let saved = runtime.auth.apply_update_for_runtime(&ctx.profile,ctx.runtime_id.as_deref(),req);
+        (saved, "updated", "fresh", None)
+    };
+    auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"status":status,"source":source,"freshness":freshness,"probeError":probe_error}))
 }
 
 #[derive(Deserialize)]
@@ -600,7 +659,12 @@ async fn post_provider_auth_action(State(runtime):State<SessionRuntime>,headers:
     if req.action.trim()!=req.action || req.action.is_empty() || req.action.len()>128 || req.action.chars().any(char::is_control){return err_response(DriverError::bad_request("Invalid native auth action"));}
     let params=if req.params.is_null(){json!({})}else if req.params.is_object(){req.params}else{return err_response(DriverError::bad_request("Native auth params must be an object"));};
     match driver.auth_action(&ctx,&req.action,params).await {
-        Ok(result)=>auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"result":result})),
+        Ok(result)=>{
+            if req.action == "logout" {
+                runtime.at_rest_controls.invalidate(&ctx.profile, req.provider, ctx.runtime_id.as_deref());
+            }
+            auth_catalog::no_store_response(json!({"success":true,"profile":ctx.profile,"result":result}))
+        }
         Err(err)=>err_response(err),
     }
 }

@@ -4,8 +4,11 @@
 //! Codex, Claude, OpenCode, ACP, AGY, DSH, and Paseo without ever storing or
 //! returning raw credentials.
 
-use super::types::{now_ms, valid_profile, ProviderId};
-use crate::services::storage::resolve_profile;
+use super::{
+    at_rest_catalog::scope_filename,
+    types::{now_ms, valid_profile, ProviderId},
+};
+use crate::services::storage::{resolve_profile, write_json_atomic};
 use axum::{
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
@@ -22,6 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    fs,
+    path::PathBuf,
     sync::{Arc, RwLock},
     time::{Duration, Instant},
 };
@@ -168,16 +173,84 @@ pub struct AuthLogoutRequest {
 
 type AuthKey = (String, ProviderId, Option<String>);
 
-/// Profile-isolated in-memory catalog of provider auth & quota snapshots.
+/// Profile-isolated persistent catalog of provider auth & quota snapshots.
+///
+/// Hydrates durable snapshots from `<home>/agent-data/profiles/<profile>/at_rest_auth/*.json`
+/// on startup (zero CLI processes) and atomically persists non-transient updates without ever
+/// storing raw credentials.
 #[derive(Clone, Default)]
 pub struct AuthCatalog {
     entries: Arc<RwLock<HashMap<AuthKey, ProviderAuthStatus>>>,
     signing_in_started: Arc<RwLock<HashMap<AuthKey, Instant>>>,
+    home_dir: Option<PathBuf>,
 }
 
 impl AuthCatalog {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_home_dir(home_dir: PathBuf) -> Self {
+        let mut loaded = HashMap::new();
+        let profiles_root = home_dir.join("agent-data").join("profiles");
+        if let Ok(profiles) = fs::read_dir(&profiles_root) {
+            for profile_entry in profiles.flatten() {
+                let auth_dir = profile_entry.path().join("at_rest_auth");
+                let Ok(files) = fs::read_dir(&auth_dir) else {
+                    continue;
+                };
+                for file_entry in files.flatten() {
+                    let path = file_entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let Ok(bytes) = fs::read(&path) else {
+                        continue;
+                    };
+                    let Ok(mut status) = serde_json::from_slice::<ProviderAuthStatus>(&bytes) else {
+                        continue;
+                    };
+                    if !valid_profile(&status.profile)
+                        || status.phase == AuthPhase::Unknown
+                        || status.phase == AuthPhase::SigningIn
+                    {
+                        continue;
+                    }
+                    status.native_ext = scrub_native_ext(status.native_ext);
+                    let key = (
+                        status.profile.clone(),
+                        status.provider,
+                        status.runtime_id.clone(),
+                    );
+                    loaded.insert(key, status);
+                }
+            }
+        }
+        Self {
+            entries: Arc::new(RwLock::new(loaded)),
+            signing_in_started: Arc::new(RwLock::new(HashMap::new())),
+            home_dir: Some(home_dir),
+        }
+    }
+
+    fn persist_status(&self, status: &ProviderAuthStatus) {
+        let Some(home) = self.home_dir.as_ref() else {
+            return;
+        };
+        if !valid_profile(&status.profile)
+            || status.phase == AuthPhase::Unknown
+            || status.phase == AuthPhase::SigningIn
+        {
+            return;
+        }
+        let filename = scope_filename(status.provider, status.runtime_id.as_deref());
+        let path = home
+            .join("agent-data")
+            .join("profiles")
+            .join(&status.profile)
+            .join("at_rest_auth")
+            .join(format!("{filename}.json"));
+        let _ = write_json_atomic(&path, status);
     }
 
     pub fn get(&self, profile: &str, provider: ProviderId) -> Option<ProviderAuthStatus> {
@@ -263,8 +336,11 @@ impl AuthCatalog {
                 timers.remove(&key);
             }
         }
-        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        guard.insert(key, status.clone());
+        {
+            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            guard.insert(key, status.clone());
+        }
+        self.persist_status(&status);
         status
     }
 
@@ -339,6 +415,8 @@ impl AuthCatalog {
         } else {
             timers.remove(&key);
         }
+        drop(timers);
+        self.persist_status(&result);
         result
     }
 
@@ -377,8 +455,11 @@ impl AuthCatalog {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&(profile.to_owned(), provider, None));
-        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        guard.insert((profile.to_owned(), provider, None), next.clone());
+        {
+            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+            guard.insert((profile.to_owned(), provider, None), next.clone());
+        }
+        self.persist_status(&next);
         next
     }
 

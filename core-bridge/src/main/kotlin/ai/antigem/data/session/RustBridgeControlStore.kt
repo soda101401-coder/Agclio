@@ -22,15 +22,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.io.File
 import java.util.EnumMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single Rust-backed control-plane state store shared across Settings and Chat.
@@ -39,27 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Rust `local-bridge` `/api/v2/...` endpoints so Kotlin UI acts as a thin observer + command
  * sender rather than duplicating provider status polling, config caches, or lifecycle state.
  */
-@Serializable
-private data class PersistedControlSnapshots(
-    val scopeKey: String = "",
-    val savedAtMs: Long = 0L,
-    val authStatuses: List<ProviderAuthStatus> = emptyList(),
-    val modelCatalogs: List<ModelCatalogSnapshotDto> = emptyList(),
-)
-
 object RustBridgeControlStore {
     private const val MIN_REFRESH_INTERVAL_MS = 3_000L
     private const val REFOCUS_STALE_MS = 5 * 60_000L
     private const val PERIODIC_REFRESH_MS = 15 * 60_000L
-    private const val SNAPSHOT_CACHE_FILE = "agclio_control_snapshots_v1.json"
-
-    private val snapshotJson = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        encodeDefaults = false
-    }
-    private val diskHydrated = AtomicBoolean(false)
-    @Volatile private var cacheDir: File? = null
     @Volatile private var lastCatalogRefreshAtMs: Long = 0L
 
     private val client: AgclioV2ServicesClient by lazy {
@@ -149,68 +127,17 @@ object RustBridgeControlStore {
         else "local:${LocalServerManager.rustHostConnection().generation}"
 
     /**
-     * Loads lightweight JSON snapshots (auth + quota + model catalogs) from cacheDir so model
-     * and quota panels open with real data before the first chat message is sent. Zero SQLite.
-     */
-    fun hydrateFromDiskIfNeeded(context: Context) {
-        val dir = context.applicationContext.cacheDir
-        cacheDir = dir
-        if (!diskHydrated.compareAndSet(false, true)) return
-        val file = File(dir, SNAPSHOT_CACHE_FILE)
-        if (!file.isFile) return
-        runCatching {
-            val raw = file.readText()
-            if (raw.isBlank()) return
-            val persisted = snapshotJson.decodeFromString<PersistedControlSnapshots>(raw)
-            if (_authStatuses.value.isEmpty() && persisted.authStatuses.isNotEmpty()) {
-                val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-                persisted.authStatuses.forEach { map[it.provider] = it }
-                _authStatuses.value = map
-            }
-            if (_modelCatalogs.value.isEmpty() && persisted.modelCatalogs.isNotEmpty()) {
-                val catalogs = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
-                persisted.modelCatalogs.forEach { snap ->
-                    ProviderId.entries.firstOrNull { it.wire.equals(snap.provider, ignoreCase = true) }?.let { pid ->
-                        if (snap.models.isNotEmpty()) catalogs[pid] = snap
-                    }
-                }
-                if (catalogs.isNotEmpty()) _modelCatalogs.value = catalogs
-            }
-        }
-    }
-
-    private fun persistSnapshotsBestEffort() {
-        val dir = cacheDir ?: return
-        runCatching {
-            val payload = PersistedControlSnapshots(
-                scopeKey = lastRefreshScope,
-                savedAtMs = System.currentTimeMillis(),
-                authStatuses = _authStatuses.value.values.toList(),
-                modelCatalogs = _modelCatalogs.value.values.toList(),
-            )
-            val target = File(dir, SNAPSHOT_CACHE_FILE)
-            val tmp = File(dir, "$SNAPSHOT_CACHE_FILE.tmp")
-            tmp.writeText(snapshotJson.encodeToString(payload))
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-        }
-    }
-
-    /**
-     * Passive pre-message control-plane warmup (T3 Code + Orca cadence):
-     * hydrates disk snapshots immediately, then refreshes auth/quota + model catalogs in the
-     * background on startup, refocus after >5 min, or 15 min staleness without booting heavy chats.
+     * Passive pre-message control-plane warmup backed by Rust At-Rest persistence:
+     * reads persisted auth/quota and model catalogs from Rust local-bridge without booting
+     * heavy CLI sessions, refreshing on startup, refocus after >5 min, or 15 min staleness.
      */
     suspend fun warmControlSnapshots(
-        context: Context,
+        @Suppress("UNUSED_PARAMETER") context: Context,
         profile: String? = null,
         providers: Set<AgentKind> = emptySet(),
         force: Boolean = false,
         refocusAwayMs: Long = 0L,
     ) {
-        hydrateFromDiskIfNeeded(context)
         if (!canQueryBridgeNow()) return
         val now = System.currentTimeMillis()
         val missingCatalog = providers.any { kind ->
@@ -249,7 +176,6 @@ object RustBridgeControlStore {
                 }
                 if (changed) {
                     _modelCatalogs.value = merged
-                    persistSnapshotsBestEffort()
                 }
                 lastCatalogRefreshAtMs = System.currentTimeMillis()
             }
@@ -592,7 +518,6 @@ object RustBridgeControlStore {
         resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(prev[it.provider], it) }
         if (map.isNotEmpty()) {
             _authStatuses.value = map
-            persistSnapshotsBestEffort()
         }
     }
 
@@ -603,7 +528,6 @@ object RustBridgeControlStore {
         next.putAll(prev)
         next[status.provider] = mergeAuthPreservingQuotas(prev[status.provider], status)
         _authStatuses.value = next
-        persistSnapshotsBestEffort()
     }
 }
 
