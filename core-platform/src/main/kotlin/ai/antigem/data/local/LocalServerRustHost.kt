@@ -684,6 +684,7 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
 /** The existing platform host executes only claimed Rust capability requests. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
+    val runtimeBinding = AndroidRuntimeBinding(context, session.generation)
     if ("runtime-residency-v1" in session.capabilities) launch {
         val signal=LocalAgentLifecycleSignal
         val terminalChanges=LocalTerminalManager.sessions.flatMapLatest{list->
@@ -692,7 +693,9 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
         val heartbeat=flow{while(session.isAlive&&rustHost===session){emit(Unit);delay(15_000)}}
         val events=listOf<Flow<*>>(signal.window,signal.focus,signal.startupWindowUntilMs,signal.uiOperations,
             RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,
-            LinuxEnvironmentManager.states,terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt)
+            LinuxEnvironmentManager.states,LinuxEnvironmentManager.executorChanges,
+            AuthPreferences.getInstance(context).observeEnvironmentType(),AgentPersistentStorage.observeActiveProfile(context),
+            terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt)
         (events.map{f->f.map{Unit}}+heartbeat).merge().conflate().collect {
             if(!session.isAlive||rustHost!==session||!isCurrentRustHost(session))return@collect
             val profile=AgentPersistentStorage.configuredProfile(context)
@@ -703,8 +706,14 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
                 .put("backgroundAgeMs",window.backgroundSince?.let{(now-it).coerceAtLeast(0L)}?:JSONObject.NULL)
                 .put("startupRemainingMs",signal.startupWindowUntilMs.value?.let{(it-now).coerceAtLeast(0L)}?:JSONObject.NULL)
                 .put("focus",focus?:JSONObject.NULL).put("externalWork",external)
-            try{if(isCurrentRustHost(session)&&AgentPersistentStorage.configuredProfile(context)==profile)session.publishHostActivity(body)}
-            catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){/* Missing observation never authorizes eviction. */}
+            try {
+                val binding = runtimeBinding.observe()
+                if (binding.getString("profile") == profile && isCurrentRustHost(session) &&
+                    AgentPersistentStorage.configuredProfile(context) == profile) {
+                    session.publishHostActivity(body.put("runtimeBinding", binding))
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Missing observation cannot authorize either launch or idle retirement. */ }
         }
     }
     val permits = kotlinx.coroutines.sync.Semaphore(4)
@@ -721,7 +730,9 @@ private suspend fun LocalServerManager.serveSessionHostRequests(context: Context
                 val request = item.getJSONObject("request")
                 val profile = request.getString("profile")
                 val remaining = item.optLong("remainingMs", 0L)
-                fun current() = isCurrentRustHost(session) && AgentPersistentStorage.configuredProfile(context) == profile && !AuthPreferences.isRemoteEndpoint()
+                val stamp = item.optJSONObject("runtimeBinding")
+                fun current() = isCurrentRustHost(session) && AgentPersistentStorage.configuredProfile(context) == profile &&
+                    !AuthPreferences.isRemoteEndpoint() && (stamp == null || runtimeBinding.matches(stamp))
                 fun originalHostAlive() = session.isAlive && rustHost === session
                 var prepared: RuntimeBridgeHooks.SessionHostReceipt? = null
                 var receiptAttempted = false

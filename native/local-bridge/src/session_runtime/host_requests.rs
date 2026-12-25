@@ -1,4 +1,8 @@
 //! Internal host execution request/receipt channel. Rust owns the requests, Android only executes actual OS capability.
+#[path = "host_runtime_binding.rs"]
+mod runtime_binding;
+
+use self::runtime_binding::{Binding, BindingLease};
 use super::{driver::DriverError,types::{ProviderId,valid_profile,valid_conversation_id}};
 use axum::{extract::{State,DefaultBodyLimit},http::{HeaderMap,StatusCode},response::{IntoResponse,Response},routing::post,Json,Router};
 use serde::{Serialize,Deserialize};
@@ -13,32 +17,126 @@ pub struct HostRequest {pub provider:ProviderId,pub profile:String,pub runtime_i
 #[derive(Clone)]
 pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
-struct Inner {secret:String, seq:AtomicU64, state:Mutex<Queue>, notify:Notify, activity:Mutex<Option<super::residency::Observation>>}
+struct Inner {
+    secret: String,
+    seq: AtomicU64,
+    state: Mutex<Queue>,
+    notify: Notify,
+    activity: Mutex<Option<super::residency::Observation>>,
+    binding: Option<Mutex<BindingLease>>,
+    binding_updated: Notify,
+}
 #[derive(Default)]struct Queue {ids:VecDeque<u64>, slots:HashMap<u64,Pending>}
-struct Pending {request:HostRequest,claimed:bool,expires:std::time::Instant,result:oneshot::Sender<Result<Value,DriverError>>}
+struct Pending {
+    request: HostRequest,
+    binding: Option<Binding>,
+    claimed: bool,
+    expires: std::time::Instant,
+    result: oneshot::Sender<Result<Value,DriverError>>,
+}
 struct PendingGuard {broker:HostRequests,id:u64}
 impl Drop for PendingGuard {fn drop(&mut self){let mut q=self.broker.inner.state.lock().unwrap_or_else(|e|e.into_inner());q.slots.remove(&self.id);q.ids.retain(|id|*id!=self.id);}}
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct Receipt {request_id:u64, success:bool, #[serde(default)] result:Value, error:Option<String>}
 impl HostRequests {
- pub fn new(secret:String)->std::io::Result<Self>{if secret.len()!=64 || !secret.bytes().all(|b|b.is_ascii_hexdigit()){return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Invalid host control credential"))}Ok(Self{inner:Arc::new(Inner{secret,seq:AtomicU64::new(1),state:Mutex::new(Queue::default()),notify:Notify::new(),activity:Mutex::new(None)})})}
+ pub fn new(secret: String) -> std::io::Result<Self> { Self::with_owner(secret, None) }
+
+ pub fn new_android(secret: String, owner_generation: String) -> std::io::Result<Self> {
+    Self::with_owner(secret, Some(owner_generation))
+ }
+
+ fn with_owner(secret: String, owner: Option<String>) -> std::io::Result<Self> {
+    if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid host control credential"));
+    }
+    Ok(Self { inner: Arc::new(Inner {
+        secret,
+        seq: AtomicU64::new(1),
+        state: Mutex::new(Queue::default()),
+        notify: Notify::new(),
+        activity: Mutex::new(None),
+        binding: owner.map(|owner| Mutex::new(BindingLease::new(owner))),
+        binding_updated: Notify::new(),
+    }) })
+ }
+
+ fn current_binding(&self) -> Option<Binding> {
+    self.inner.binding.as_ref()?.lock().unwrap_or_else(|e| e.into_inner())
+        .current(std::time::Instant::now()).cloned()
+ }
+
+ async fn capture_binding(&self, request: &HostRequest) -> Result<Option<Binding>, DriverError> {
+    // Explicitly pinned sessions still use their own provider/OS bindings;
+    // a selected-environment change must not reroute or cancel those sessions.
+    if request.runtime_id.is_some() || self.inner.binding.is_none() {
+        return Ok(None);
+    }
+    let timeout = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let updated = self.inner.binding_updated.notified();
+            tokio::pin!(updated);
+            updated.as_mut().enable();
+            if let Some(binding) = self.current_binding() {
+                return binding;
+            }
+            updated.await;
+        }
+    }).await.map_err(|_| DriverError::unavailable("Android environment selection has not been confirmed"))?;
+    if timeout.profile != request.profile {
+        return Err(DriverError::conflict("Android environment profile changed"));
+    }
+    Ok(Some(timeout))
+ }
  pub(crate) fn authorized(&self,headers:&HeaderMap)->bool{let Some(token)=headers.get(HOST_HEADER).map(|v|v.as_bytes())else{return false};let expected=self.inner.secret.as_bytes();token.len()==expected.len() && token.iter().zip(expected).fold(0u8,|acc,(a,b)|acc|(a^b))==0}
  pub async fn request(&self,request:HostRequest)->Result<Value,DriverError>{
    if !valid_profile(&request.profile)||request.conversation_id.as_deref().is_some_and(|id|!valid_conversation_id(id))||request.runtime_id.as_deref().is_some_and(|id|id.is_empty()||id.trim()!=id||id.chars().any(char::is_control)) {return Err(DriverError::bad_request("Invalid host capability scope"));}
    if !request.intent.is_object(){return Err(DriverError::bad_request("Host capability intent must be structured"));}
+   let binding = self.capture_binding(&request).await?;
    let id=self.inner.seq.fetch_add(1,Ordering::Relaxed);let(tx,rx)=oneshot::channel();
-   {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,claimed:false,expires:std::time::Instant::now()+Duration::from_secs(150),result:tx});}
+   {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+Duration::from_secs(150),result:tx});}
    let _guard=PendingGuard{broker:self.clone(),id}; self.inner.notify.notify_one();
    match tokio::time::timeout(Duration::from_secs(150),rx).await {Ok(Ok(result))=>result,_=>Err(DriverError::unavailable("Host capability receipt was not confirmed; no native command dispatched"))}
  }
- async fn next(&self)->Option<Value>{
-   loop {let ready={let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());let mut found=None;while let Some(id)=q.ids.pop_front(){if let Some(entry)=q.slots.get_mut(&id){if entry.claimed{continue}let remaining=entry.expires.saturating_duration_since(std::time::Instant::now()).as_millis().min(150_000) as u64; if remaining==0{continue} entry.claimed=true;found=Some(json!({"requestId":id,"remainingMs":remaining,"request":entry.request}));break}}found};if ready.is_some(){return ready}self.inner.notify.notified().await;}
+ async fn next(&self) -> Option<Value> {
+    loop {
+        let ready = {
+            let mut q = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut item = None;
+            while let Some(id) = q.ids.pop_front() {
+                let Some(entry) = q.slots.get_mut(&id) else { continue };
+                if entry.claimed { continue; }
+                let remaining = entry.expires.saturating_duration_since(std::time::Instant::now()).as_millis().min(150_000) as u64;
+                if remaining == 0 { continue; }
+                if entry.binding.as_ref().is_some_and(|expected| self.current_binding().as_ref() != Some(expected)) {
+                    let expired = q.slots.remove(&id).expect("queue entry exists");
+                    let _ = expired.result.send(Err(DriverError::conflict("Android environment selection changed before launch")));
+                    continue;
+                }
+                entry.claimed = true;
+                item = Some(json!({
+                    "requestId": id, "remainingMs": remaining, "request": entry.request,
+                    "runtimeBinding": entry.binding,
+                }));
+                break;
+            }
+            item
+        };
+        if ready.is_some() { return ready; }
+        self.inner.notify.notified().await;
+    }
  }
  fn complete(&self,receipt:Receipt)->bool {
    let entry={let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if !q.slots.get(&receipt.request_id).is_some_and(|p|p.claimed){return false}q.slots.remove(&receipt.request_id)};
    let Some(p)=entry else{return false};
    if p.expires<=std::time::Instant::now() {let _=p.result.send(Err(DriverError::unavailable("Platform host capability request expired")));return false;}
-   let scope_valid=!receipt.success || receipt.result["runtimeId"].as_str().is_some_and(|observed| !observed.is_empty() && p.request.runtime_id.as_deref().is_none_or(|expected|expected==observed));
+   // Keep the observation locked through accepting the receipt so a new
+   // selection cannot race a receipt checked against the old binding.
+   let lease = self.inner.binding.as_ref().map(|b| b.lock().unwrap_or_else(|e| e.into_inner()));
+   let expected_runtime = p.request.runtime_id.as_deref().or_else(|| p.binding.as_ref().map(|b| b.runtime_id.as_str()));
+   let scope_valid = !receipt.success || (p.binding.as_ref().is_none_or(|expected|
+       lease.as_ref().and_then(|lease| lease.current(std::time::Instant::now())) == Some(expected))
+       && receipt.result["runtimeId"].as_str().is_some_and(|observed|
+           !observed.is_empty() && expected_runtime.is_none_or(|expected|expected == observed)));
    if !scope_valid {let _=p.result.send(Err(DriverError::conflict("Platform host receipt runtime changed")));return false;}
    let result=if receipt.success{Ok(receipt.result)}else{Err(DriverError::unavailable(receipt.error.filter(|m|!m.is_empty()).unwrap_or_else(||"Host capability failed".into())))};
    p.result.send(result).is_ok()
@@ -51,10 +149,28 @@ async fn next(State(broker):State<HostRequests>,headers:HeaderMap)->Response {if
  let item=tokio::time::timeout(Duration::from_secs(20),broker.next()).await.ok().flatten();Json(json!({"success":true,"item":item})).into_response()}
 async fn receipt(State(broker):State<HostRequests>,headers:HeaderMap,Json(value):Json<Receipt>)->Response {if !broker.authorized(&headers){return (StatusCode::FORBIDDEN,Json(json!({"success":false,"error":"Host control authorization required"}))).into_response()}
  let accepted=broker.complete(value);Json(json!({"success":true,"accepted":accepted})).into_response()}
-async fn activity(State(broker):State<HostRequests>,headers:HeaderMap,Json(sample):Json<super::residency::HostActivity>)->Response{
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Activity {
+    #[serde(flatten)]
+    sample: super::residency::HostActivity,
+    runtime_binding: Option<Binding>,
+}
+async fn activity(State(broker):State<HostRequests>,headers:HeaderMap,Json(activity):Json<Activity>)->Response{
+ let Activity { sample, runtime_binding } = activity;
  if !broker.authorized(&headers){return (StatusCode::FORBIDDEN,Json(json!({"success":false}))).into_response()}
  if !valid_profile(&sample.profile)||sample.focus.as_ref().is_some_and(|f|f.profile!=sample.profile||f.runtime_id.is_empty()||f.runtime_id.chars().any(char::is_control)){return (StatusCode::BAD_REQUEST,Json(json!({"success":false}))).into_response()}
- *broker.inner.activity.lock().unwrap_or_else(|e|e.into_inner())=Some(super::residency::Observation{sample,at:std::time::Instant::now()});Json(json!({"success":true})).into_response()
+ let now = std::time::Instant::now();
+ if let Some(lease) = &broker.inner.binding {
+    let Some(binding) = runtime_binding.filter(|binding| binding.profile == sample.profile) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"Missing Android runtime binding"}))).into_response();
+    };
+    if !lease.lock().unwrap_or_else(|e| e.into_inner()).publish(binding, now) {
+        return (StatusCode::CONFLICT, Json(json!({"success":false,"error":"Stale Android runtime binding"}))).into_response();
+    }
+    broker.inner.binding_updated.notify_waiters();
+ }
+ *broker.inner.activity.lock().unwrap_or_else(|e|e.into_inner())=Some(super::residency::Observation{sample,at:now});Json(json!({"success":true})).into_response()
 }
 #[cfg(test)]mod tests{use super::*;
  fn req(profile:&str)->HostRequest {HostRequest{provider:ProviderId::Codex,profile:profile.into(),runtime_id:Some("app:linux:debian".into()),conversation_id:Some("same-id".into()),kind:"prepare".into(),intent:json!({"operation":"resume"})}}
@@ -99,4 +215,71 @@ mod wire_tests {
    assert_eq!(duplicate["accepted"],false);
    server.abort();
  }
+}
+
+#[cfg(test)]
+mod android_binding_tests {
+    use super::*;
+
+    fn stamp(id: &str, revision: u64) -> Binding {
+        Binding {
+            owner_generation: "owner".into(), revision, profile: "work".into(),
+            runtime_id: id.into(), install_identity: Some("1:42".into()), installed: true,
+            executor_revision: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn selected_runtime_rejects_late_receipt_after_scope_switch() {
+        let broker = HostRequests::new_android("a".repeat(64), "owner".into()).unwrap();
+        let publish = |binding| broker.inner.binding.as_ref().unwrap().lock().unwrap()
+            .publish(binding, std::time::Instant::now());
+        assert!(publish(stamp("app:linux:debian", 1)));
+        let host = broker.clone();
+        let request = tokio::spawn(async move {
+            host.request(HostRequest {
+                provider: ProviderId::Agy, profile: "work".into(), runtime_id: None,
+                conversation_id: None, kind: "prepare".into(), intent: json!({}),
+            }).await
+        });
+        let claim = broker.next().await.unwrap();
+        assert_eq!(claim["runtimeBinding"]["revision"], 1);
+        assert!(publish(stamp("app:linux:ubuntu", 2)));
+        assert!(!broker.complete(Receipt {
+            request_id: claim["requestId"].as_u64().unwrap(), success: true,
+            result: json!({"runtimeId":"app:linux:debian"}), error: None,
+        }));
+        assert_eq!(request.await.unwrap().unwrap_err().status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn android_binding_heartbeat_requires_both_credentials_and_rejects_old_revision() {
+        let broker = HostRequests::new_android("f".repeat(64), "owner".into()).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), "123456789abc").unwrap();
+        let auth = crate::auth::Auth::from_file(file.path()).unwrap();
+        let routes: Router<()> = broker.routes();
+        let routes = routes.layer(axum::middleware::from_fn_with_state(auth, crate::auth::require_auth));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api/local/session-host/activity", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap(); });
+        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().unwrap();
+        let sample = |binding| json!({
+            "profile": "work", "foreground": true, "pressure": false,
+            "focus": null, "backgroundAgeMs": null, "startupRemainingMs": null,
+            "externalWork": false, "runtimeBinding": binding,
+        });
+        let post = |value| http.post(&url).header("x-ag123456789abc_9qx", "1").json(&sample(value));
+        let first = stamp("app:linux:debian", 1);
+        assert_eq!(post(first.clone()).send().await.unwrap().status(), StatusCode::FORBIDDEN);
+        assert_eq!(post(first.clone()).header(HOST_HEADER, "f".repeat(64))
+            .send().await.unwrap().status(), StatusCode::OK);
+        let next = stamp("app:linux:ubuntu", 2);
+        assert_eq!(post(next.clone()).header(HOST_HEADER, "f".repeat(64))
+            .send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(post(first).header(HOST_HEADER, "f".repeat(64))
+            .send().await.unwrap().status(), StatusCode::CONFLICT);
+        assert_eq!(broker.current_binding(), Some(next));
+        server.abort();
+    }
 }

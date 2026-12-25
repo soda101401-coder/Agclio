@@ -585,7 +585,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if let Some(path)=bootstrap::host_control_file() {
             let secret=std::fs::read_to_string(&path)?;
             std::fs::remove_file(&path)?;
-            session_builder=session_builder.with_host_requests(session_runtime::host_requests::HostRequests::new(secret)?);
+            let broker = match bootstrap::android() {
+                Some(config) => session_runtime::host_requests::HostRequests::new_android(secret, config.owner_generation.clone())?,
+                None => session_runtime::host_requests::HostRequests::new(secret)?,
+            };
+            session_builder = session_builder.with_host_requests(broker);
             capabilities.push("session-host-requests-v1");
         }
         if let Some((core, binary)) = claude_stdio_arg {
