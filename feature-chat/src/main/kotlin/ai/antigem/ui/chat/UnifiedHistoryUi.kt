@@ -303,70 +303,63 @@ internal fun CrossEngineHandoffDialog(
             ) {
                 orderedAgents.forEach { agent ->
                     val isSame = sourceAgentKey.equals(agent.name, ignoreCase = true)
-                    DsChoiceSurface(
-                        selected = false,
-                        kind = DsChoiceSurfaceKind.PICKER,
-                        onClick = { onSelectTarget(agent, null) },
+                    CrossEngineTargetRow(
+                        label = agentKindDisplayName(agent),
+                        isSame = isSame,
                         enabled = !busy,
-                        modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                agentKindDisplayName(agent),
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                if (isSame) stringResource(R.string.thread_history_restart) else stringResource(R.string.thread_history_continue),
-                                fontSize = 11.5.sp,
-                                color = if (isSame) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-                    }
+                        onClick = { onSelectTarget(agent, null) },
+                    )
                 }
                 if (enabledAcpProviders.isNotEmpty()) {
                     DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                     enabledAcpProviders.forEach { provider ->
                         val isSame = sourceAgentKey.equals("acp:${provider.id}", ignoreCase = true)
-                        DsChoiceSurface(
-                            selected = false,
-                            kind = DsChoiceSurfaceKind.PICKER,
-                            onClick = { onSelectTarget(AgentKind.AGY, provider) },
+                        CrossEngineTargetRow(
+                            label = "ACP · ${provider.name.ifBlank { provider.id }}",
+                            isSame = isSame,
                             enabled = !busy,
-                            modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "ACP · ${provider.name.ifBlank { provider.id }}",
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    if (isSame) stringResource(R.string.thread_history_restart) else stringResource(R.string.thread_history_continue),
-                                    fontSize = 11.5.sp,
-                                    color = if (isSame) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                )
-                            }
-                        }
+                            onClick = { onSelectTarget(AgentKind.AGY, provider) },
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CrossEngineTargetRow(
+    label: String,
+    isSame: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    DsChoiceSurface(
+        selected = false,
+        kind = DsChoiceSurfaceKind.PICKER,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                if (isSame) stringResource(R.string.thread_history_restart) else stringResource(R.string.thread_history_continue),
+                fontSize = 11.5.sp,
+                color = if (isSame) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
         }
     }
 }

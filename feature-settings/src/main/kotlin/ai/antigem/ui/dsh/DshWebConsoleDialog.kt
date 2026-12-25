@@ -8,6 +8,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.settings.AgentWebConsoleHeader
+import ai.antigem.ui.settings.IsolatedAgentWebConsoleView
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.annotation.SuppressLint
@@ -133,93 +134,23 @@ internal fun DshWebConsoleDialog(
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (supported) key(session, attempt) {
-                    val profileName = remember { "agclio-dsh-" + UUID.randomUUID() }
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            val view = WebView(ctx)
-                            val ready = runCatching {
-                                WebViewCompat.setProfile(view, profileName)
-                                val profile = WebViewCompat.getProfile(view)
-                                check(profile.name == profileName)
-                                profile.cookieManager.setAcceptThirdPartyCookies(view, false)
-                                profile.serviceWorkerController.serviceWorkerWebSettings.blockNetworkLoads = true
-                                view.settings.apply {
-                                    allowFileAccess = false
-                                    allowContentAccess = false
-                                    cacheMode = WebSettings.LOAD_NO_CACHE
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    javaScriptCanOpenWindowsAutomatically = false
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    useWideViewPort = true
-                                    loadWithOverviewMode = true
-                                }
-                            }.isSuccess
-                            if (ready && session.isCurrent()) {
-                                webViewRef = view
-                                view.webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        if (view === webViewRef) loadProgress = newProgress
-                                    }
-                                }
-                                view.webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView, request: WebResourceRequest
-                                    ): Boolean = !allowed(request.url.toString())
-
-                                    override fun shouldInterceptRequest(
-                                        view: WebView, request: WebResourceRequest
-                                    ): WebResourceResponse? {
-                                        if (allowed(request.url.toString())) return null
-                                        return WebResourceResponse(
-                                            "text/plain", "utf-8", 403, "Forbidden", emptyMap(),
-                                            ByteArrayInputStream(byteArrayOf())
-                                        )
-                                    }
-
-                                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                                        if (!allowed(url)) {
-                                            view.stopLoading()
-                                            failed = true
-                                        }
-                                    }
-
-                                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                                        if (view === webViewRef) canGoBack = view.canGoBack()
-                                    }
-
-                                    override fun onReceivedError(
-                                        view: WebView, request: WebResourceRequest, error: WebResourceError
-                                    ) {
-                                        if (request.isForMainFrame && view === webViewRef) failed = true
-                                    }
-                                }
-                                view.loadUrl(initialUrl)
-                            } else {
-                                failed = true
-                            }
-                            view
-                        },
-                        onReset = null,
-                        onRelease = { view ->
+                    IsolatedAgentWebConsoleView(
+                        profilePrefix = "agclio-dsh-",
+                        initialUrl = initialUrl,
+                        isCurrentSession = session::isCurrent,
+                        isAllowedUrl = ::allowed,
+                        currentWebView = { webViewRef },
+                        onAttachWebView = { webViewRef = it },
+                        onReleaseWebView = { view ->
                             if (view === webViewRef) {
                                 webViewRef = null
                                 canGoBack = false
                                 loadProgress = 0
                             }
-                            view.stopLoading()
-                            runCatching {
-                                val profile = WebViewCompat.getProfile(view)
-                                if (profile.name == profileName) {
-                                    profile.cookieManager.removeAllCookies(null)
-                                    profile.webStorage.deleteAllData()
-                                }
-                            }
-                            view.destroy()
-                            // Some WebView versions defer profile deletion. Never reuse the name.
-                            runCatching { ProfileStore.getInstance().deleteProfile(profileName) }
                         },
+                        onLoadProgress = { loadProgress = it },
+                        onCanGoBackChange = { canGoBack = it },
+                        onFailed = { failed = true },
                     )
                 }
 

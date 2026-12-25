@@ -88,8 +88,6 @@ import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.CancellationException

@@ -130,7 +130,7 @@ object RemoteServerManager {
         val reachable = if (ctx != null && rustSelected(ctx)) {
             val s = control?.takeIf { it.isConnected }
             s != null && runCatching { rustOwned(s, ctx) && rustAgentsReady(ctx) }.getOrDefault(false)
-        } else ctx != null && legacyServerAuthenticated()
+        } else false
         if (reachable) {
             downStrikes = 0
             if (st !is LocalServerStatus.Running) LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
@@ -505,10 +505,6 @@ object RemoteServerManager {
         }
     }.getOrNull()
 
-    private fun legacyServerAuthenticated(): Boolean =
-        rustStatus()?.let { it.optString("backend") != "rust" &&
-            (it.has("hub") || it.has("pool") || it.has("status")) } == true
-
     private fun rustPanePid(s: Session): Long? {
         val (code, output) = exec(s, "tmux display-message -p -t $RUST_TMUX_SESSION '#{pane_pid}'", 8_000)
         return if (code == 0) output.trim().toLongOrNull()?.takeIf { it > 1 } else null
@@ -802,14 +798,8 @@ object RemoteServerManager {
             try {
                 _detail.value = "正在通过 SSH 连接…"
                 val s = session()
-                if (rustSelected(context)) {
-                    startRustServer(context, s, force)
-                } else {
-                    check(!force) { "旧远程服务由服务器自行管理；应用不再启动或重启 Go。请部署 Rust 服务端并恢复默认桥接路径。" }
-                    check(legacyServerAuthenticated()) {
-                        "未连接到已部署的旧远程服务。请在服务器上独立管理该服务，或安装 Rust 服务端。"
-                    }
-                }
+                check(rustSelected(context)) { "当前未选择 Rust 远程服务（agclio-local-bridge）。请部署 Rust 服务端并恢复默认桥接路径。" }
+                startRustServer(context, s, force)
                 syncTunnels(s)
                 LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
                 _detail.value = ""
@@ -832,15 +822,8 @@ object RemoteServerManager {
                 // try to bring SSH back if it dropped: stopping through the tmux session is the reliable way
                 val s = runCatching { session() }.getOrNull()
                 check(ctx != null && s != null) { "SSH 未连接，无法确认远程服务身份。" }
-                if (rustSelected(ctx)) {
-                    stopRustServer(s, ctx)
-                } else if (bridgeReachable() || serverLoopbackHealthy(s, plan(ctx).bridgePort)) {
-                    check(legacyServerAuthenticated()) { "旧服务认证未通过，未停止任何进程。" }
-                    check(gracefulShutdownOverHttp()) { "旧服务没有接受认证关闭请求；请使用服务器自己的服务管理器。" }
-                    repeat(16) {
-                        if (bridgeReachable()) delay(250)
-                    }
-                }
+                check(rustSelected(ctx)) { "当前未选择 Rust 远程服务（agclio-local-bridge），未停止任何进程。" }
+                stopRustServer(s, ctx)
                 val stillUp = bridgeReachable() ||
                     serverLoopbackHealthy(s, plan(ctx).bridgePort)
                 if (stillUp) {
@@ -857,18 +840,6 @@ object RemoteServerManager {
                 Log.e(TAG, "stop failed", e)
                 LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
             }
-        }
-    }
-
-    private suspend fun gracefulShutdownOverHttp(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder()
-                .url("${AuthPreferences.currentBridgeHttpUrl.trimEnd('/')}/api/shutdown")
-                .post("{}".toRequestBody(null))
-                .build()
-            AgyBridgeService.instance.fastClient.newCall(req).execute().use { it.isSuccessful }
-        } catch (_: Exception) {
-            false
         }
     }
 

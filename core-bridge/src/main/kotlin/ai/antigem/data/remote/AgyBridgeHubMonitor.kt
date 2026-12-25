@@ -4,7 +4,6 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
-import ai.antigem.data.remote.core.AgyCsrfManager
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -38,44 +37,7 @@ internal suspend fun AgyBridgeService.fetchServerStatusImpl(httpBaseUrl: String)
                 catch (_: Exception) { null }
             }
         }
-        try {
-            val request = Request.Builder()
-                .url("$httpBaseUrl/api/status")
-                .get()
-                .build()
-
-            fastClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext null
-                }
-                val body = response.body?.string() ?: "{}"
-                val json = JSONObject(body)
-                val hubObj = json.optJSONObject("hub")
-                val st = hubObj?.optString("status", if (hubObj.optBoolean("active", false)) "online" else "stopped") ?: "stopped"
-                val p = java.net.URI(AuthPreferences.currentHubUrl).port.takeIf { it > 0 }?.toString() ?: ai.antigem.data.preferences.AppBuildConfig.hubPort.toString()
-                val csrf = hubObj?.optString("csrf_token")?.takeIf { it.isNotBlank() }
-                val err = hubObj?.optString("error")?.takeIf { it.isNotBlank() }
-                val logsArr = hubObj?.optJSONArray("logs")
-                val logsList = mutableListOf<String>()
-                if (logsArr != null) {
-                    for (i in 0 until logsArr.length()) {
-                        logsList.add(logsArr.optString(i))
-                    }
-                }
-                val hubUrl = AuthPreferences.currentHubUrl
-                // A Go status request started before handoff must not
-                // publish its token after Rust became the owner.
-                if (LocalServerManager.ownsAgyHub()) return@withContext rustHubStatus()
-                if (!csrf.isNullOrBlank()) {
-                    AgyCsrfManager.setCachedToken(csrf)
-                } else if (st == "stopped" || st == "error") {
-                    AgyCsrfManager.clearToken()
-                }
-                AgyHubStatus(status = st, port = p, csrfToken = csrf, error = err, logs = logsList)
-            }
-        } catch (_: Exception) {
-            null
-        }
+        null
     }
 
 internal suspend fun AgyBridgeService.checkServerHealthImpl(httpBaseUrl: String): Boolean =

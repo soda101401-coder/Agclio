@@ -32,6 +32,7 @@ import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
 import ai.antigem.ui.settings.AgentMcpPresetUi
 import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.AgentMcpExpandCard
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsTopBarActions
@@ -235,10 +236,13 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
         )
     }
 
-    OpenCodeMcpExpandCard(
+    AgentMcpExpandCard(
         expanded = showAddCard,
         initial = draft,
         serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode),
+        cardLabel = "opencode_mcp_expand_card",
+        transportLabel = "opencode_mcp_transport",
+        showRedactedHints = true,
         onDismiss = { draft = null },
         onSave = { saved, done ->
             val fields = (if (saved.remote) parseMcpFieldLines(saved.headers, ':') else parseMcpFieldLines(saved.env, '='))
@@ -248,12 +252,12 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
                     ChatToastType.ERROR
                 )
                 done()
-                return@OpenCodeMcpExpandCard
+                return@AgentMcpExpandCard
             }
             val target = location
             if (target == null) {
                 done()
-                return@OpenCodeMcpExpandCard
+                return@AgentMcpExpandCard
             }
             scope.launch {
                 val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), fields, target, disabled = saved.disabled)
@@ -497,200 +501,3 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
     }
 }
 
-@Composable
-private fun OpenCodeMcpExpandCard(
-    expanded: Boolean,
-    initial: McpDraft?,
-    serverHint: String,
-    onDismiss: () -> Unit,
-    onSave: (McpDraft, () -> Unit) -> Unit
-) {
-    var lastInitial by remember { mutableStateOf(initial ?: McpDraft()) }
-    var d by remember { mutableStateOf((initial ?: McpDraft()).copy(disabled = initial?.disabled ?: false)) }
-    var saving by remember { mutableStateOf(false) }
-    val scrollToTop = LocalDsScrollToTop.current
-
-    LaunchedEffect(expanded, initial) {
-        if (!expanded || initial == null) return@LaunchedEffect
-        val switchedWhileOpen = lastInitial != initial
-        lastInitial = initial
-        d = initial.copy(disabled = initial.disabled ?: false)
-        saving = false
-        if (switchedWhileOpen) scrollToTop?.invoke()
-    }
-
-    val displayInitial = if (expanded && initial != null) initial else lastInitial
-    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val candidate = if (d.remote) {
-        d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
-    } else {
-        d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
-    }
-
-    DsTopBarExpandCard(
-        expanded = expanded,
-        title = if (displayInitial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server)
-        else stringResource(R.string.claude_providers_page_edit, displayInitial.name),
-        label = "opencode_mcp_expand_card"
-    ) {
-        DsSettingsGroup(3) { index ->
-            when (index) {
-                0 -> DsOptionRow(
-                    title = stringResource(R.string.ordinary_mcp_transport),
-                    options = listOf(
-                        DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                        DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-                    ),
-                    selected = d.remote,
-                    onSelect = { next -> if (!saving) d = d.copy(remote = next) },
-                    enabled = !saving
-                )
-                1 -> DsFormFieldRow(
-                    label = stringResource(R.string.browser_screen_name),
-                    value = d.name,
-                    onValueChange = { d = d.copy(name = it) },
-                    placeholder = stringResource(R.string.codex_mcp_page_name_example),
-                    enabled = displayInitial.isNew && !saving,
-                    isError = d.name.isNotBlank() && !nameOk,
-                    isValid = d.name.isNotBlank() && nameOk,
-                    required = true,
-                    imeAction = ImeAction.Next,
-                    showDivider = false
-                )
-                else -> {
-                    val disabled = d.disabled ?: false
-                    DsSettingsRow(
-                        title = stringResource(R.string.codex_mcp_page_config_enabled),
-                        subtitle = stringResource(R.string.codex_mcp_page_config_enabled_desc),
-                        trailing = {
-                            DsSwitch(
-                                checked = !disabled,
-                                enabled = !saving,
-                                onCheckedChange = { d = d.copy(disabled = !it) }
-                            )
-                        }
-                    )
-                }
-            }
-        }
-        DsSegmentedContent(
-            selected = d.remote,
-            indexOf = { if (it) 0 else 1 },
-            modifier = Modifier.fillMaxWidth(),
-            label = "opencode_mcp_transport"
-        ) { isRemote ->
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                if (isRemote) {
-                    DsFormGroup {
-                        DsFormFieldRow(
-                            label = "URL",
-                            value = d.url,
-                            onValueChange = { d = d.copy(url = it) },
-                            placeholder = "https://example.com/mcp",
-                            enabled = !saving,
-                            isUrl = true,
-                            imeAction = ImeAction.Next,
-                            required = true,
-                            showDivider = false
-                        )
-                    }
-                    val redactedHeaderCount = countRedactedLines(d.headers, ':')
-                    DsSettingsGroup(1) {
-                        Column(
-                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            DsTextField(
-                                value = d.headers,
-                                onValueChange = { d = d.copy(headers = it) },
-                                label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                                singleLine = false,
-                                minLines = 2,
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "Authorization: Bearer ..."
-                            )
-                            if (redactedHeaderCount > 0) {
-                                DsHintBanner(
-                                    text = stringResource(
-                                        R.string.open_code_mcp_redacted_headers_hint,
-                                        redactedHeaderCount
-                                    ),
-                                    tone = DsStatusTone.NEUTRAL
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    DsFormGroup {
-                        DsFormFieldRow(
-                            label = stringResource(R.string.agy_cloud_ui_command),
-                            value = d.command,
-                            onValueChange = { d = d.copy(command = it) },
-                            placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                            enabled = !saving,
-                            imeAction = ImeAction.Next,
-                            required = true,
-                            showDivider = false
-                        )
-                    }
-                    DsSettingsGroup(1) {
-                        Column(
-                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            val redactedEnvCount = countRedactedLines(d.env, '=')
-                            DsTextField(
-                                value = d.env,
-                                onValueChange = { d = d.copy(env = it) },
-                                label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
-                                singleLine = false,
-                                minLines = 2,
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "API_KEY=your_value"
-                            )
-                            if (redactedEnvCount > 0) {
-                                DsHintBanner(
-                                    text = stringResource(
-                                        R.string.open_code_mcp_redacted_env_hint,
-                                        redactedEnvCount
-                                    ),
-                                    tone = DsStatusTone.NEUTRAL
-                                )
-                            }
-                            Text(
-                                text = serverHint,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(if (displayInitial.isNew) R.string.browser_screen_add else R.string.claude_hooks_dialog_confirm),
-            onSecondary = { if (!saving) onDismiss() },
-            secondaryEnabled = !saving,
-            primaryEnabled = candidate != null && !saving,
-            primaryLoading = saving,
-            onPrimary = {
-                if (candidate != null && !saving) {
-                    saving = true
-                    onSave(candidate) { saving = false }
-                }
-            }
-        )
-    }
-}
-
-private fun countRedactedLines(raw: String, separator: Char): Int =
-    raw.lineSequence().count { line ->
-        val idx = line.indexOf(separator)
-        idx > 0 && line.substring(idx + 1).trim() == "[REDACTED]"
-    }

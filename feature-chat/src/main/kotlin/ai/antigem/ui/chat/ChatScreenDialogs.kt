@@ -461,26 +461,14 @@ internal fun BoxScope.ChatScreenDialogsHost(
         attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         onDismissAttachmentSelector = { dialogs.showAttachmentSelector = false },
         onOpenSkills = openSkills,
-        onOpenMcp = when {
-            isReadOnlyChat || mode.isPaseo -> null
-            mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-            mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
-            mode.isOpenCode -> { {
-                dialogs.settingsRequest = ChatSettingsRequest(
-                    openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
-                    openCodeMcpConversation = currentConv
-                )
-            } }
-            mode.isDsh -> { {
-                dialogs.settingsRequest = ChatSettingsRequest(
-                    dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
-                )
-            } }
-            mode.isAgy || (statuses.isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
-                commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)
-            } }
-            else -> null
-        },
+        onOpenMcp = resolveOpenMcpAction(
+            isReadOnlyChat = isReadOnlyChat,
+            mode = mode,
+            commands = commands,
+            dialogs = dialogs,
+            currentConv = currentConv,
+            isAgyAcpChat = statuses.isAgyAcpChat,
+        ),
         onOpenNativeCli = null,
         onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
             currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
@@ -606,4 +594,32 @@ internal fun BoxScope.ChatScreenDialogsHost(
             onDismiss = { dialogs.showDshGoalDialog = false }
         )
     }
+}
+
+internal fun resolveOpenMcpAction(
+    isReadOnlyChat: Boolean,
+    mode: ChatAgentMode,
+    commands: ChatScreenCommandHandlers,
+    dialogs: ChatScreenDialogState,
+    currentConv: Conversation?,
+    isAgyAcpChat: Boolean,
+): (() -> Unit)? = when {
+    isReadOnlyChat || mode.isPaseo -> null
+    mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
+    mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
+    mode.isOpenCode -> { {
+        dialogs.settingsRequest = ChatSettingsRequest(
+            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
+            openCodeMcpConversation = currentConv
+        )
+    } }
+    mode.isDsh -> { {
+        dialogs.settingsRequest = ChatSettingsRequest(
+            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
+        )
+    } }
+    mode.isAgy || (isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
+        commands.openAgyConfig(isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)
+    } }
+    else -> null
 }

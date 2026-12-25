@@ -661,20 +661,7 @@ internal fun ChatViewModel.dismissIncomingMarkdownPreviewImpl() {
 internal fun ChatViewModel.loadMarkdownFromUriImpl(context: Context, uri: Uri) {
     viewModelScope.launch(Dispatchers.IO) {
         try {
-            var fileName: String? = null
-            if (uri.scheme == "content") {
-                try {
-                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                            if (nameIdx != -1) {
-                                fileName = cursor.getString(nameIdx)
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            val resolvedName = fileName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.md"
+            val resolvedName = resolveUriDisplayName(context, uri, "document.md")
             val content = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             _incomingMarkdownPreview.value = resolvedName to content
             withContext(Dispatchers.Main) {
@@ -693,20 +680,7 @@ internal fun ChatViewModel.loadMarkdownFromUriImpl(context: Context, uri: Uri) {
 internal fun ChatViewModel.openFileInIdeDirectlyImpl(context: Context, uri: Uri) {
     viewModelScope.launch(Dispatchers.IO) {
         try {
-            var fileName: String? = null
-            if (uri.scheme == "content") {
-                try {
-                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                            if (nameIdx != -1) {
-                                fileName = cursor.getString(nameIdx)
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            val resolvedName = fileName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file.txt"
+            val resolvedName = resolveUriDisplayName(context, uri, "file.txt")
             val resolvedPath = if (uri.scheme == "file") uri.path ?: resolvedName else uri.toString()
             val content = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
 
@@ -727,4 +701,21 @@ internal fun ChatViewModel.openFileInIdeDirectlyImpl(context: Context, uri: Uri)
             }
         }
     }
+}
+
+private fun resolveUriDisplayName(context: Context, uri: Uri, fallback: String): String {
+    var fileName: String? = null
+    if (uri.scheme == "content") {
+        try {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx != -1) {
+                        fileName = cursor.getString(nameIdx)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+    return fileName ?: uri.lastPathSegment?.substringAfterLast('/') ?: fallback
 }

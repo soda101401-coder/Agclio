@@ -674,26 +674,14 @@ fun ChatScreen(
                     newChatAgent = newChatAgent,
                     onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                     onOpenNativeTerminals = openAgyBackgroundTerminals,
-                    onOpenMcp = when {
-                        isReadOnlyChat || mode.isPaseo -> null
-                        mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-                        mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
-                        mode.isOpenCode -> { {
-                            dialogs.settingsRequest = ChatSettingsRequest(
-                                openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
-                                openCodeMcpConversation = currentConv
-                            )
-                        } }
-                        mode.isDsh -> { {
-                            dialogs.settingsRequest = ChatSettingsRequest(
-                                dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
-                            )
-                        } }
-                        mode.isAgy || (statuses.isAgyAcpChat && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) -> { {
-                            commands.openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)
-                        } }
-                        else -> null
-                    },
+                    onOpenMcp = resolveOpenMcpAction(
+                        isReadOnlyChat = isReadOnlyChat,
+                        mode = mode,
+                        commands = commands,
+                        dialogs = dialogs,
+                        currentConv = currentConv,
+                        isAgyAcpChat = statuses.isAgyAcpChat,
+                    ),
                     conversationBackStack = conversationBackStack,
                     canNavigateBackConversation = canNavigateBackConversation,
                     navigateBackConversation = navigateBackConversation,

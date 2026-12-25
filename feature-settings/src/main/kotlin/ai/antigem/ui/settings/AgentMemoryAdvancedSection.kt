@@ -174,24 +174,14 @@ internal fun AgentMemoryAdvancedSection(
                             DsSwitch(checked = opencodeFallback, onCheckedChange = { AgentMemory.setOpencodeFallback(it) })
                         }
                         Spacer(Modifier.height(10.dp))
-                        DsOptionRow(
-                            title = stringResource(R.string.agclio_memory_advanced_extract_interval),
-                            options = listOf(
-                                DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
-                                DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
-                                DsSegmentOption(5, stringResource(R.string.agclio_memory_advanced_five_turns))
-                            ),
-                            selected = extractInterval,
-                            onSelect = { AgentMemory.setExtractIntervalTurns(it) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        MemoryExtractIntervalRow(extractInterval = extractInterval)
                         Spacer(Modifier.height(10.dp))
-                        DsButton(
-                            text = if (testingExtract) stringResource(R.string.agclio_memory_advanced_testing) else stringResource(R.string.agclio_memory_advanced_opencode_test),
-                            enabled = !testingExtract,
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            onClick = {
+                        MemoryExtractTestSection(
+                            testLabel = stringResource(R.string.agclio_memory_advanced_opencode_test),
+                            testing = testingExtract,
+                            testResult = testExtractResult,
+                            lastExtractStatus = lastExtractStatus,
+                            onTest = {
                                 testingExtract = true
                                 testExtractResult = null
                                 uiScope.launch {
@@ -204,19 +194,6 @@ internal fun AgentMemoryAdvancedSection(
                                 }
                             }
                         )
-                        testExtractResult?.let { (ok, msg) ->
-                            Spacer(Modifier.height(8.dp))
-                            DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
-                        }
-                        if (lastExtractStatus.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = lastExtractStatus,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
                     }
                         }
 
@@ -287,17 +264,7 @@ internal fun AgentMemoryAdvancedSection(
                             )
                         }
                         Spacer(Modifier.height(10.dp))
-                        DsOptionRow(
-                            title = stringResource(R.string.agclio_memory_advanced_extract_interval),
-                            options = listOf(
-                                DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
-                                DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
-                                DsSegmentOption(5, stringResource(R.string.agclio_memory_advanced_five_turns))
-                            ),
-                            selected = extractInterval,
-                            onSelect = { AgentMemory.setExtractIntervalTurns(it) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        MemoryExtractIntervalRow(extractInterval = extractInterval)
                         Spacer(Modifier.height(8.dp))
                         DsDisclosureHeader(
                             title = stringResource(R.string.agclio_memory_advanced_custom_endpoint),
@@ -340,12 +307,12 @@ internal fun AgentMemoryAdvancedSection(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        DsButton(
-                            text = if (testingExtract) stringResource(R.string.agclio_memory_advanced_testing) else stringResource(R.string.agclio_memory_advanced_test_connection),
-                            enabled = !testingExtract,
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            onClick = {
+                        MemoryExtractTestSection(
+                            testLabel = stringResource(R.string.agclio_memory_advanced_test_connection),
+                            testing = testingExtract,
+                            testResult = testExtractResult,
+                            lastExtractStatus = lastExtractStatus,
+                            onTest = {
                                 testingExtract = true
                                 testExtractResult = null
                                 uiScope.launch {
@@ -358,19 +325,6 @@ internal fun AgentMemoryAdvancedSection(
                                 }
                             }
                         )
-                        testExtractResult?.let { (ok, msg) ->
-                            Spacer(Modifier.height(8.dp))
-                            DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
-                        }
-                        if (lastExtractStatus.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = lastExtractStatus,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
                     }
                         }
                     }
@@ -467,5 +421,50 @@ internal fun AgentMemoryAdvancedSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MemoryExtractIntervalRow(extractInterval: Int) {
+    DsOptionRow(
+        title = stringResource(R.string.agclio_memory_advanced_extract_interval),
+        options = listOf(
+            DsSegmentOption(1, stringResource(R.string.agclio_memory_advanced_every_turn)),
+            DsSegmentOption(3, stringResource(R.string.agclio_memory_advanced_three_turns)),
+            DsSegmentOption(5, stringResource(R.string.agclio_memory_advanced_five_turns))
+        ),
+        selected = extractInterval,
+        onSelect = { AgentMemory.setExtractIntervalTurns(it) },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun MemoryExtractTestSection(
+    testLabel: String,
+    testing: Boolean,
+    testResult: Pair<Boolean, String>?,
+    lastExtractStatus: String,
+    onTest: () -> Unit,
+) {
+    DsButton(
+        text = if (testing) stringResource(R.string.agclio_memory_advanced_testing) else testLabel,
+        enabled = !testing,
+        kind = DsButtonKind.SECONDARY,
+        minHeight = 36.dp,
+        onClick = onTest
+    )
+    testResult?.let { (ok, msg) ->
+        Spacer(Modifier.height(8.dp))
+        DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+    }
+    if (lastExtractStatus.isNotBlank()) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = lastExtractStatus,
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
     }
 }

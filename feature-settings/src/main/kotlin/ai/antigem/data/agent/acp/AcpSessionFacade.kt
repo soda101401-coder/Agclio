@@ -7,11 +7,9 @@ import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentQuotaStatus
-import ai.antigem.data.agent.LiveBackgroundTurn
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironment
-import ai.antigem.data.local.RuntimeEnvironmentIdentity
 import ai.antigem.data.local.RustAcpRuntime
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
@@ -29,9 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.RustBridgeControlStore
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.Conversation
 import android.app.Application
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,14 +39,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
 

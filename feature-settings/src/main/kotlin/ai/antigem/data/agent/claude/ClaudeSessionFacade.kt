@@ -4,7 +4,6 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.local.RustClaudeRuntime
@@ -17,7 +16,6 @@ import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.ToolCall
 import android.app.Application
 import android.util.Log
@@ -43,7 +41,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 

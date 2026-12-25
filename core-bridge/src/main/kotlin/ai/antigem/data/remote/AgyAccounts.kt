@@ -11,9 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
@@ -45,7 +42,6 @@ object AgyAccounts {
     class NotSavedException(val email: String) : Exception("$email is not saved")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jsonType = "application/json".toMediaType()
 
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> = _state.asStateFlow()
@@ -123,35 +119,19 @@ object AgyAccounts {
         val local = runtimeId != null || LocalServerManager.ownsAgyHub()
         val managed = local || RemoteServerManager.usesManagedRustAgy()
         check(base() == endpoint && (expectedManaged == null || expectedManaged == managed)) { "AGY 连接已切换" }
-        if (managed) {
-            val value = if (local) {
-                checkNotNull(runtimeId) { "AGY 运行环境尚未连接" }
-                LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject(), runtimeId)
-            } else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
-            if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
-            if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
-                "native_account_unconfirmed" -> "当前原生账户身份尚未确认，未修改账户文件。"
-                "account_not_found" -> "已保存账户不存在。"
-                "account_changed" -> "账户状态已变化，请刷新后重试。"
-                else -> reason.ifBlank { "账户操作未获确认。" }
-            })
-            return parse(value)
-        }
-        val url = if (action == null) "$endpoint/api/agy/accounts" else "$endpoint/api/agy/accounts/$action"
-        val req = Request.Builder().url(url).apply {
-            if (body != null) {
-                val legacyBody = if (action == "save") JSONObject() else body
-                post(legacyBody.toString().toRequestBody(jsonType))
-            } else get()
-        }.build()
-        AgyBridgeService.instance.client.newCall(req).execute().use { r ->
-            val text = r.body?.string().orEmpty()
-            if (r.code == 404 && action == null) error("桥接比应用旧（不支持账号切换）。请更新桥接。")
-            val o = runCatching { JSONObject(text) }.getOrElse { error("桥接返回了 HTTP ${r.code}") }
-            if (r.code == 409 && o.optString("error") == "current_not_saved") throw NotSavedException(o.optString("email"))
-            if (!r.isSuccessful || !o.optBoolean("success")) error(o.optString("error").ifBlank { "桥接返回了 HTTP ${r.code}" })
-            return parse(o)
-        }
+        if (!managed) error("AGY 账号管理仅支持受管理的 Rust 服务（本地或 SSH Rust）。")
+        val value = if (local) {
+            checkNotNull(runtimeId) { "AGY 运行环境尚未连接" }
+            LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject(), runtimeId)
+        } else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
+        if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
+        if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
+            "native_account_unconfirmed" -> "当前原生账户身份尚未确认，未修改账户文件。"
+            "account_not_found" -> "已保存账户不存在。"
+            "account_changed" -> "账户状态已变化，请刷新后重试。"
+            else -> reason.ifBlank { "账户操作未获确认。" }
+        })
+        return parse(value)
     }
 
     private val refreshRevision = java.util.concurrent.atomic.AtomicLong()

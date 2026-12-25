@@ -409,104 +409,61 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 val builtinReadOnly = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason != null } }
                 var showBuiltinBundles by remember { mutableStateOf(false) }
 
+                val renderBundle: @Composable (DshPluginBundle, Boolean) -> Unit = { bundle, allowRemove ->
+                    val connector = connectorAccounts[bundle.name]
+                    DshBundleCard(
+                        bundle = bundle,
+                        busy = busyName == bundle.name,
+                        connectorAccount = connector,
+                        connectorBusy = connector != null && busyConnectorKey == connector.key,
+                        onConnectorButton = { acc, btn -> handleConnectorButtonClick(acc, btn) },
+                        onToggle = { next ->
+                            scope.launch {
+                                busyName = bundle.name
+                                backend.setPluginBundleEnabled(bundle.name, next)
+                                    .onSuccess { res ->
+                                        val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
+                                        feedback = if (res.applied) {
+                                            resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, bundle.displayTitle, suffix) to true
+                                        } else {
+                                            (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
+                                        }
+                                        reloadInstalled()
+                                    }
+                                    .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_toggle_failed)) to false }
+                                busyName = null
+                            }
+                        },
+                        onRemove = if (allowRemove && bundle.removable) { { confirmRemove = bundle } } else null,
+                        latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
+                        onUpdate = { version ->
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                busyName = bundle.name
+                                backend.updatePluginBundle(bundle.name, version)
+                                    .onSuccess { res ->
+                                        val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
+                                        feedback = if (res.applied) {
+                                            resources.getString(R.string.agclio_dsh_plugins_bundle_updated, bundle.displayTitle, version, suffix) to true
+                                        } else {
+                                            (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
+                                        }
+                                        reloadInstalled()
+                                    }
+                                    .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
+                                busyName = null
+                            }
+                        }
+                    )
+                }
+
                 if (installedThirdParty.isNotEmpty()) {
                     DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_installed_title))
-                    installedThirdParty.forEach { bundle ->
-                        val connector = connectorAccounts[bundle.name]
-                        DshBundleCard(
-                            bundle = bundle,
-                            busy = busyName == bundle.name,
-                            connectorAccount = connector,
-                            connectorBusy = connector != null && busyConnectorKey == connector.key,
-                            onConnectorButton = { acc, btn -> handleConnectorButtonClick(acc, btn) },
-                            onToggle = { next ->
-                                scope.launch {
-                                    busyName = bundle.name
-                                    backend.setPluginBundleEnabled(bundle.name, next)
-                                        .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
-                                            feedback = if (res.applied) {
-                                                resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, bundle.displayTitle, suffix) to true
-                                            } else {
-                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
-                                            }
-                                            reloadInstalled()
-                                        }
-                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_toggle_failed)) to false }
-                                    busyName = null
-                                }
-                            },
-                            onRemove = if (bundle.removable) { { confirmRemove = bundle } } else null,
-                            latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
-                            onUpdate = { version ->
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    busyName = bundle.name
-                                    backend.updatePluginBundle(bundle.name, version)
-                                        .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
-                                            feedback = if (res.applied) {
-                                                resources.getString(R.string.agclio_dsh_plugins_bundle_updated, bundle.displayTitle, version, suffix) to true
-                                            } else {
-                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
-                                            }
-                                            reloadInstalled()
-                                        }
-                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
-                                    busyName = null
-                                }
-                            }
-                        )
-                    }
+                    installedThirdParty.forEach { bundle -> renderBundle(bundle, true) }
                 }
 
                 if (optionalOfficial.isNotEmpty()) {
                     DsSectionHeader(resources.getString(R.string.agclio_dsh_plugins_optional))
-                    optionalOfficial.forEach { bundle ->
-                        val connector = connectorAccounts[bundle.name]
-                        DshBundleCard(
-                            bundle = bundle,
-                            busy = busyName == bundle.name,
-                            connectorAccount = connector,
-                            connectorBusy = connector != null && busyConnectorKey == connector.key,
-                            onConnectorButton = { acc, btn -> handleConnectorButtonClick(acc, btn) },
-                            onToggle = { next ->
-                                scope.launch {
-                                    busyName = bundle.name
-                                    backend.setPluginBundleEnabled(bundle.name, next)
-                                        .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
-                                            feedback = if (res.applied) {
-                                                resources.getString(if (next) R.string.agclio_dsh_plugins_now_enabled else R.string.agclio_dsh_plugins_now_disabled, bundle.displayTitle, suffix) to true
-                                            } else {
-                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_operation_denied)) to false
-                                            }
-                                            reloadInstalled()
-                                        }
-                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_toggle_failed)) to false }
-                                    busyName = null
-                                }
-                            },
-                            onRemove = null,
-                            latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
-                            onUpdate = { version ->
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    busyName = bundle.name
-                                    backend.updatePluginBundle(bundle.name, version)
-                                        .onSuccess { res ->
-                                            val suffix = if (res.restartRequired) resources.getString(R.string.agclio_dsh_plugins_reboot_suffix) else ""
-                                            feedback = if (res.applied) {
-                                                resources.getString(R.string.agclio_dsh_plugins_bundle_updated, bundle.displayTitle, version, suffix) to true
-                                            } else {
-                                                (res.errorMessage ?: resources.getString(R.string.agclio_dsh_plugins_update_not_applied)) to false
-                                            }
-                                            reloadInstalled()
-                                        }
-                                        .onFailure { feedback = (it.message ?: resources.getString(R.string.agclio_dsh_plugins_update_failed)) to false }
-                                    busyName = null
-                                }
-                            }
-                        )
-                    }
+                    optionalOfficial.forEach { bundle -> renderBundle(bundle, false) }
                 }
 
                 if (builtinReadOnly.isNotEmpty()) {

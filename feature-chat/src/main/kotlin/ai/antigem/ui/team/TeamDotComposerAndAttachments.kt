@@ -472,20 +472,7 @@ internal fun TeamDotUserAttachmentStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.File,
-                        contentDescription = null,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                TeamDotFileIconBadge()
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = file.name,
@@ -579,20 +566,7 @@ internal fun TeamDotOutputFileStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.File,
-                            contentDescription = null,
-                            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    TeamDotFileIconBadge()
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = file.name,
@@ -614,5 +588,23 @@ internal fun TeamDotOutputFileStrip(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TeamDotFileIconBadge() {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = DsRoundedIcons.File,
+            contentDescription = null,
+            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

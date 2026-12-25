@@ -351,25 +351,7 @@ private fun mergeTurnFileDiffs(records: List<ChatFeedItem>): List<ChatFeedItem> 
             grouped.getOrPut(key) { mutableListOf() }.add(entry)
         }
     }
-    val mergedEntries = grouped.map { (path, list) ->
-        val first = list.first()
-        val last = list.last()
-        val changeType = when {
-            last.changeType == "delete" -> "delete"
-            first.changeType == "add" -> "add"
-            else -> last.changeType.ifBlank { first.changeType }
-        }
-        val anyAdded = list.any { it.addedLines != null }
-        val anyRemoved = list.any { it.removedLines != null }
-        val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
-        ai.antigem.domain.model.FileDiffEntry(
-            path = path,
-            changeType = changeType,
-            addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
-            removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
-            diffPreview = previews.joinToString("\n")
-        )
-    }
+    val mergedEntries = mergeGroupedFileDiffEntries(grouped)
     val firstItem = diffItems.first().first
     val firstBlock = diffItems.first().second
     val lastBlock = diffItems.last().second

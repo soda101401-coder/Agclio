@@ -142,22 +142,7 @@ internal fun ChatWelcome() {
                 .graphicsLayer { rotationZ = rotation },
             showBackground = false
         )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            Text(
-                text = copy[index],
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = copy[index + 1],
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
+        ChatWelcomeCopy(title = copy[index], subtitle = copy[index + 1])
     }
 }
 
@@ -177,21 +162,26 @@ internal fun PaseoChatWelcome(seed: String) {
             modifier = Modifier.size(64.dp),
             showBackground = false
         )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            Text(
-                text = copy[index],
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = copy[index + 1],
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
+        ChatWelcomeCopy(title = copy[index], subtitle = copy[index + 1])
+    }
+}
+
+@Composable
+private fun ChatWelcomeCopy(title: String, subtitle: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
