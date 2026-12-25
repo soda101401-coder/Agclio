@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -151,13 +150,9 @@ internal fun Modifier.workspaceDeckRowMotion(
     val rowProgress by unfold.animateFloat(
         transitionSpec = {
             if (targetState == EnterExitState.Visible) {
-                tween(
-                    durationMillis = AppMotion.Durations.NORMAL,
-                    delayMillis = (index * 28).coerceAtMost(112),
-                    easing = AppMotion.Easings.EmphasizedDecelerate,
-                )
+                AppMotion.Springs.listRowEnter(reducedMotion = false)
             } else {
-                AppMotion.standardTween(AppMotion.Durations.FAST, false)
+                AppMotion.Springs.snappy(reducedMotion = false)
             }
         },
         label = "ws_row_unfold_$index",
