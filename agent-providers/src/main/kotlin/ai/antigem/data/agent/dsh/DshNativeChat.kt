@@ -43,6 +43,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 /** Android controls and display for an existing Rust-owned DSH chat. No DSH socket or daemon ownership. */
@@ -69,6 +71,7 @@ class DshNativeChat(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val commands: StateFlow<List<SlashCommandItem>> = _commands.asStateFlow()
+    private val refreshGate = Mutex()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -225,46 +228,56 @@ class DshNativeChat(
     suspend fun warmChat() { warm(runtime(), false) }
     fun retry() { currentId()?.let(backend::selectConversation) ?: refresh() }
 
-    fun refresh(userInitiated: Boolean = false) = scope.launch {
-        if (_refreshing.value) return@launch
-        _refreshing.value = true
+    fun refresh(userInitiated: Boolean = false, stillRequested: () -> Boolean = { true },
+        onFailure: (String?) -> Unit = {}) = scope.launch {
+        if (!stillRequested() || (!userInitiated && _refreshing.value)) return@launch
         val oldProfile = profile()
         val selected = runtime()
         val remoteIdentity = remoteRoute?.identity()?.first
-        val previous = current.value?.takeIf { !it.sessionId.isNullOrBlank() }?.id
-        try {
-            val target = warm(selected, userInitiated)
-            if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
-                (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
-            coroutineScope {
-                val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
-                val controls=controlReply.await().mapCatching{check(it.source=="native"){it.catalogError?:"DSH native controls unavailable"};it.catalog.configOptions.associateBy{option->option.id}}
-                val nextCatalog=controls.mapCatching { opts ->
-                    val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
-                    val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }
-                    val providers=all.groupBy{it.providerId}.map{(id,models)->DshProviderCatalog(id,models.first().providerName,true,models)}
-                    val selectedModel=(model.value as? JsonPrimitive)?.contentOrNull?.let{cid->all.firstOrNull{it.compositeId==cid}}?.let{modelSpec->DshModelSelection(modelSpec.providerId,modelSpec.modelId,(opts["reasoningEffort"]?.value as? JsonPrimitive)?.contentOrNull)}
-                    DshModelCatalog(providers,selectedModel)
+        refreshGate.withLock {
+            if (!stillRequested() || oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                selected != runtime()) return@launch
+            _refreshing.value = true
+            val previous = current.value?.takeIf { !it.sessionId.isNullOrBlank() }?.id
+            try {
+                val target = warm(selected, userInitiated)
+                if (!stillRequested() || oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                    (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
+                coroutineScope {
+                    val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
+                    val controls=controlReply.await().mapCatching{check(it.source=="native"){it.catalogError?:"DSH native controls unavailable"};it.catalog.configOptions.associateBy{option->option.id}}
+                    val nextCatalog=controls.mapCatching { opts ->
+                        val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
+                        val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }
+                        val providers=all.groupBy{it.providerId}.map{(id,models)->DshProviderCatalog(id,models.first().providerName,true,models)}
+                        val selectedModel=(model.value as? JsonPrimitive)?.contentOrNull?.let{cid->all.firstOrNull{it.compositeId==cid}}?.let{modelSpec->DshModelSelection(modelSpec.providerId,modelSpec.modelId,(opts["reasoningEffort"]?.value as? JsonPrimitive)?.contentOrNull)}
+                        DshModelCatalog(providers,selectedModel)
+                    }
+                    val nextPermissions=controls.mapCatching{ opts -> checkNotNull(opts["permissionPreset"]) { "DSH permission directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshPermissionPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty())} }
+                    val nextAgents=controls.mapCatching{ opts -> checkNotNull(opts["agentPreset"]) { "DSH agent directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshAgentPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty(),row.bool("isDefault")==true)} }
+                    if (!stillRequested() || oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
+                        (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
+                    nextCatalog.onSuccess { catalog.value = it }.onFailure { it.rethrowCancellation(); error(it.message); onFailure(it.message) }
+                    nextPermissions.onSuccess { permissions.value = it }.onFailure { it.rethrowCancellation() }
+                    nextAgents.onSuccess { agents.value = it }.onFailure { it.rethrowCancellation() }
                 }
-                val nextPermissions=controls.mapCatching{ opts -> checkNotNull(opts["permissionPreset"]) { "DSH permission directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshPermissionPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty())} }
-                val nextAgents=controls.mapCatching{ opts -> checkNotNull(opts["agentPreset"]) { "DSH agent directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshAgentPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty(),row.bool("isDefault")==true)} }
-                if (oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
-                    (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@coroutineScope
-                nextCatalog.onSuccess { catalog.value = it }.onFailure { it.rethrowCancellation(); error(it.message) }
-                nextPermissions.onSuccess { permissions.value = it }.onFailure { it.rethrowCancellation() }
-                nextAgents.onSuccess { agents.value = it }.onFailure { it.rethrowCancellation() }
+                if (!stillRequested()) return@launch
+                backend.refreshSessions()
+                if (remoteIdentity != null && previous != null && current.value?.id == previous &&
+                    (selected != target || backend.dshFocusToken(previous) == null)) {
+                    backend.selectConversation(previous)
+                } else refreshCommands()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (stillRequested() && oldProfile == profile() && remoteIdentity == remoteRoute?.identity()?.first &&
+                    (remoteIdentity != null || selected == runtime())) {
+                    error(failure.message)
+                    onFailure(failure.message)
+                }
+            } finally {
+                _refreshing.value = false
             }
-            backend.refreshSessions()
-            if (remoteIdentity != null && previous != null && current.value?.id == previous &&
-                (selected != target || backend.dshFocusToken(previous) == null)) {
-                backend.selectConversation(previous)
-            } else refreshCommands()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            if (oldProfile == profile() && remoteIdentity == remoteRoute?.identity()?.first) error(failure.message)
-        } finally {
-            _refreshing.value = false
         }
     }
 

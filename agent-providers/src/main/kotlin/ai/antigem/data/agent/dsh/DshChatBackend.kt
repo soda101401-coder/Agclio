@@ -12,6 +12,12 @@ import ai.antigem.data.agent.AgentControlWriteState
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -218,10 +224,18 @@ class DshChatBackend(
     val toasts: SharedFlow<String> get() = service.toasts
 
     fun start(autoInstallIfMissing: Boolean = false, userInitiated: Boolean = true) {
-        localChat()?.takeIf { it.remoteRoute?.configured() == true }?.let { it.refresh(userInitiated); return }
-        scope.launch {
-            service.connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated)
+        val chat = localChat()
+        if (chat != null) {
+            if (chat.remoteRoute?.configured() == true || AuthPreferences.isRemoteEndpoint()) {
+                chat.refresh(userInitiated)
+                return
+            }
+            val target = localTarget()
+            val transition = service.connectionTransitions.generation
+            scope.launch { startNativeLocal(chat, target, autoInstallIfMissing, userInitiated, transition) }
+            return
         }
+        scope.launch { service.connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated) }
     }
 
     fun stop(stopLocalEngine: Boolean = false) {
@@ -297,20 +311,106 @@ class DshChatBackend(
         }
     }
 
+    private data class LocalTarget(
+        val profile: String, val runtimeId: String, val generation: String?,
+        val persistenceScope: String, val executorRevision: Long,
+        val bridgeOwner: java.util.concurrent.atomic.AtomicReference<String?>,
+    )
+
+    private fun localTarget(): LocalTarget {
+        val runtimeId = RuntimeEnvironments.current(app).id
+        return LocalTarget(AgentPersistentStorage.activeProfile(app), runtimeId,
+            DshLocalRuntime.selectedSession(app)?.generation,
+            RustPublicServices.memoryScope(runtimeId), LinuxEnvironmentManager.executorChanges.value,
+            java.util.concurrent.atomic.AtomicReference(LocalServerManager.rustHostConnection().generation))
+    }
+
+    private fun LocalTarget.current(): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || remoteBaseUrl.value.isNotBlank() ||
+            AgentPersistentStorage.activeProfile(app) != profile ||
+            RuntimeEnvironments.current(app).id != runtimeId ||
+            RustPublicServices.memoryScope(runtimeId) != persistenceScope ||
+            LinuxEnvironmentManager.executorChanges.value != executorRevision) return false
+        // Cold Start may obtain its first Bridge; once observed, pin that owner.
+        val active = LocalServerManager.rustHostConnection().generation
+        if (active != null) bridgeOwner.compareAndSet(null, active)
+        return bridgeOwner.get() == active
+    }
+
+    // Explicit local startup uses the same Rust v2 controls as chat; do not establish
+    // a second native mux just to display the settings page.
+    private suspend fun startNativeLocal(
+        chat: DshNativeChat, target: LocalTarget, autoInstall: Boolean, userInitiated: Boolean,
+        transition: DshConnectionTransitions.Generation = service.connectionTransitions.generation,
+    ) {
+        fun current() = target.current() && service.connectionTransitions.isCurrent(transition)
+        if (!current()) return
+        accountResult {
+            if (autoInstall && !service.probeLocalEngine().installed) {
+                check(current()) { "DSH runtime changed" }
+                service.installLocalEngine().getOrThrow()
+            }
+            if (!current()) return@accountResult
+            if (userInitiated) service.userDisconnected.set(false)
+            service._error.value = null
+            chat.refresh(userInitiated, stillRequested = ::current,
+                onFailure = { service._error.value = it })
+        }.onFailure { if (current()) service._error.value = it.message }
+    }
+
+    private suspend fun restartNativeLocal(chat: DshNativeChat, target: LocalTarget,
+        previousTransition: DshConnectionTransitions.Generation): Boolean {
+        if (target.bridgeOwner.get() == null || !target.current() ||
+            !service.connectionTransitions.isCurrent(previousTransition)) return false
+        return accountResult {
+            // Cancel the old settings/account transport without stopping the daemon twice.
+            val transition = service.connectionTransitions.replace(previousTransition) {
+                check(target.current()) { "DSH runtime changed" }
+                service.disconnect(stopLocalEngine = false)
+            } ?: return@accountResult false
+            fun current() = target.current() && service.connectionTransitions.isCurrent(transition)
+            val renewed = DshLocalRuntime.restart(app, target.runtimeId, target.profile, target.generation,
+                stillRequested = ::current)
+            check(current() && renewed.profile == target.profile && renewed.runtimeId == target.runtimeId &&
+                renewed.generation != target.generation) { "DSH runtime changed" }
+            service.userDisconnected.set(false)
+            service._error.value = null
+            chat.refresh(userInitiated = true, stillRequested = ::current,
+                onFailure = { service._error.value = it })
+            true
+        }.onFailure { if (target.current()) service._error.value = it.message }.getOrDefault(false)
+    }
+
     fun restartLocalEngine() {
+        val target = localTarget()
+        val chat = localChat()
+        val transition = service.connectionTransitions.generation
         scope.launch {
-            service.restartLocalEngine()
+            if (chat != null) restartNativeLocal(chat, target, transition)
+            else service.restartLocalEngine()
         }
     }
 
     fun webConsoleSession(): DshWebConsoleSession? = service.webConsoleSession()
 
-    suspend fun restartForConsole(previous: DshWebConsoleSession): DshWebConsoleSession? =
-        scope.async {
-            if (previous.isRemote || !previous.isCurrent()) return@async null
-            if (service.restartLocalEngine().isFailure || previous.isCurrent()) return@async null
-            webConsoleSession()?.takeIf { !it.isRemote && it.runtimeId == previous.runtimeId }
+    suspend fun restartForConsole(previous: DshWebConsoleSession): DshWebConsoleSession? {
+        if (previous.isRemote || !previous.isCurrent()) return null
+        val target = localTarget()
+        val chat = localChat()
+        val transition = service.connectionTransitions.generation
+        return scope.async {
+            if (!previous.isCurrent()) return@async null
+            if (chat != null) {
+                if (previous.runtimeId != target.runtimeId || previous.generation != target.generation ||
+                    previous.profile != target.profile || !restartNativeLocal(chat, target, transition)) return@async null
+            } else if (service.restartLocalEngine().isFailure) return@async null
+            if (previous.isCurrent()) return@async null
+            webConsoleSession()?.takeIf {
+                !it.isRemote && it.runtimeId == previous.runtimeId &&
+                    (chat == null || it.profile == target.profile && it.generation != previous.generation)
+            }
         }.await()
+    }
 
     fun probeLocalEngine() {
         scope.launch {
@@ -480,9 +580,15 @@ class DshChatBackend(
     fun disconnectRemoteAndUseLocal() {
         scope.launch {
             nativeChat?.remoteRoute?.disconnect()
-            service.clearRemoteEndpoint()
-            service.disconnect(stopLocalEngine = false)
-            service.connectLocal(userInitiated = true)
+            service.connectionTransitions.stop {
+                service.clearRemoteEndpoint()
+                service.disconnect(stopLocalEngine = false)
+            }
+            val chat = localChat()
+            if (chat != null) {
+                if (AuthPreferences.isRemoteEndpoint()) chat.refresh(userInitiated = true)
+                else startNativeLocal(chat, localTarget(), autoInstall = false, userInitiated = true)
+            } else service.connectLocal(userInitiated = true)
         }
     }
 

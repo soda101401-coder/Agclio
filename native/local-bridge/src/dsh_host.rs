@@ -126,6 +126,7 @@ impl Host {
             "runtime_id": runtime_id,
             "execution_id": Value::Null,
             "generation": Value::Null,
+            "profile": Value::Null,
             "port": Value::Null,
             "base_url": Value::Null,
             "launch_url": Value::Null,
@@ -482,6 +483,7 @@ fn format_bind_response(bound: &BoundDaemon<LaunchEndpoint>) -> Value {
         "runtime_id": bound.runtime_id,
         "execution_id": bound.execution_id,
         "generation": bound.generation,
+        "profile": bound.metadata.profile,
         "port": bound.port,
         "base_url": resolve_base_url(bound),
         "launch_url": bound.metadata.launch_url,
@@ -495,6 +497,7 @@ fn format_status_response(bound: &BoundDaemon<LaunchEndpoint>) -> Value {
         "runtime_id": bound.runtime_id,
         "execution_id": bound.execution_id,
         "generation": bound.generation,
+        "profile": bound.metadata.profile,
         "port": bound.port,
         "base_url": resolve_base_url(bound),
         "launch_url": bound.metadata.launch_url,
@@ -662,6 +665,7 @@ mod tests {
             .unwrap();
         assert_eq!(bound["ok"], true);
         assert_eq!(bound["port"], 41234);
+        assert_eq!(bound["profile"], "default");
         assert_eq!(bound["base_url"], "http://127.0.0.1:41234");
         assert_eq!(bound["launch_url"], "http://127.0.0.1:41234/?token=live-token");
 
@@ -669,11 +673,14 @@ mod tests {
         assert_eq!(running_status["ok"], true);
         assert_eq!(running_status["running"], true);
         assert_eq!(running_status["port"], 41234);
+        assert_eq!(running_status["profile"], bound["profile"]);
+        assert_eq!(running_status["generation"], bound["generation"]);
 
         let missing_status = host.status("app:missing").await;
         assert_eq!(missing_status["ok"], true);
         assert_eq!(missing_status["running"], false);
         assert!(missing_status["execution_id"].is_null());
+        assert!(missing_status["profile"].is_null());
         assert!(missing_status["port"].is_null());
         assert!(missing_status["base_url"].is_null());
         assert!(missing_status["launch_url"].is_null());

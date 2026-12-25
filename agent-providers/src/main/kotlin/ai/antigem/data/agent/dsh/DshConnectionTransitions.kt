@@ -37,9 +37,16 @@ internal class DshConnectionTransitions {
         pendingCleanup.compareAndSet(cleanup, null)
     }
 
-    suspend fun stop(operation: suspend () -> Unit) = connectMutex.withLock {
+    suspend fun stop(operation: suspend () -> Unit) {
+        replace(null, operation)
+    }
+
+    /** Retire an expected owner only; a queued restart cannot supersede a newer Stop. */
+    suspend fun replace(expected: Generation?, operation: suspend () -> Unit): Generation? = connectMutex.withLock {
+        if (expected != null && !isCurrent(expected)) return@withLock null
         generation = Generation()
         pendingCleanup.getAndSet(null)?.invoke()
         operation()
+        generation
     }
 }

@@ -122,7 +122,9 @@ object DshLocalRuntime {
         val callbackOrigin: String,
         val launchToken: String,
         val port: Int,
-        val runtimeId: String
+        val runtimeId: String,
+        val profile: String?,
+        val generation: String,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -258,9 +260,9 @@ object DshLocalRuntime {
             defaultPort = DEFAULT_PORT,
             strippedEnvKeys = setOf(DEEPSEEK_API_KEY_ENV),
             defaultEnv = { mapOf("DSH_TELEMETRY_DISABLED" to "1") },
-            defaultEnvForRuntime = { context, runtime ->
+            defaultEnvForRuntime = { context, runtime, profile ->
                 mapOf(
-                    "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH),
+                    "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH, profile),
                     "AGCLIO_DSH_TEAM_STDIN" to "1",
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
                     "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
@@ -323,7 +325,9 @@ object DshLocalRuntime {
 
     /** Never fall back to another distribution's process for a chat request. */
     fun selectedSession(context: Context): RunningSession? =
-        daemon.currentSession(RuntimeEnvironments.current(context).id)?.toRunningSession()
+        daemon.currentSession(RuntimeEnvironments.current(context).id)?.takeIf {
+            it.profile != null && it.profile == runCatching { AgentPersistentStorage.configuredProfile(context) }.getOrNull()
+        }?.toRunningSession()
 
     /**
      * Pre-warms local `dsh web` on app launch (matching AGY/Codex/OpenCode):
@@ -337,14 +341,19 @@ object DshLocalRuntime {
     ): RunningSession? {
         if (!isAgentEnabled(context) || usesRemoteEndpoint(context)) return null
         val runtimeId = RuntimeEnvironments.current(context).id
-        return startGate.start(userInitiated = false, stillRequested = {
-            !explicitlyStopped(context, runtimeId) && RuntimeEnvironments.current(context).id == runtimeId
-        }) {
+        val profile = AgentPersistentStorage.configuredProfile(context)
+        fun current() = !usesRemoteEndpoint(context) && !explicitlyStopped(context, runtimeId) &&
+            AgentPersistentStorage.configuredProfile(context) == profile &&
+            RuntimeEnvironments.current(context).id == runtimeId
+        return startGate.start(userInitiated = false, stillRequested = ::current) {
             daemon.prewarmIfInstalled(
                 context = context,
                 preferredPort = DEFAULT_PORT,
                 restart = restart,
                 hostProvider = hostProvider,
+                runtimeId = runtimeId,
+                storageProfile = profile,
+                stillRequested = ::current,
             )?.toRunningSession()
         }
     }
@@ -564,17 +573,25 @@ object DshLocalRuntime {
         userInitiated: Boolean = true,
         runtimeId: String? = null,
         stillRequested: () -> Boolean = { true },
-    ): RunningSession = startGate.start(userInitiated, {
-        stillRequested() && (userInitiated || mayConnectPassively(context))
-    }) {
-        if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, runtimeId ?: RuntimeEnvironments.current(context).id)
-        daemon.ensureStarted(
-            context = context,
-            preferredPort = preferredPort,
-            autoInstallIfMissing = autoInstallIfMissing,
-            runtimeId = runtimeId,
-        ).toRunningSession()
-    } ?: throw ExplicitlyStopped()
+    ): RunningSession {
+        val target = runtimeId ?: RuntimeEnvironments.current(context).id
+        val profile = AgentPersistentStorage.configuredProfile(context)
+        fun current() = stillRequested() && AgentPersistentStorage.configuredProfile(context) == profile &&
+            (runtimeId != null || RuntimeEnvironments.current(context).id == target)
+        return startGate.start(userInitiated, {
+            current() && (userInitiated || mayConnectPassively(context))
+        }) {
+            if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, target)
+            daemon.ensureStarted(
+                context = context,
+                preferredPort = preferredPort,
+                autoInstallIfMissing = autoInstallIfMissing,
+                runtimeId = target,
+                storageProfile = profile,
+                stillRequested = ::current,
+            ).toRunningSession()
+        } ?: throw ExplicitlyStopped()
+    }
 
     /** Alias for [ensureStarted] to keep callers using `ensureRunning` compatible. */
     suspend fun ensureRunning(
@@ -599,11 +616,29 @@ object DshLocalRuntime {
     internal suspend fun stop(runtimeId: String) =
         startGate.stop(userInitiated = false) { daemon.stop(runtimeId) }
 
-    suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession =
-        requireNotNull(startGate.start(userInitiated = true) {
-            LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, RuntimeEnvironments.current(context).id)
-            daemon.restart(context, preferredPort = preferredPort).toRunningSession()
-        })
+    suspend fun restart(
+        context: Context,
+        runtimeId: String,
+        profile: String,
+        expectedGeneration: String?,
+        preferredPort: Int = DEFAULT_PORT,
+        stillRequested: () -> Boolean = { true },
+    ): RunningSession {
+        fun current() = stillRequested() && !usesRemoteEndpoint(context) &&
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            AgentPersistentStorage.configuredProfile(context) == profile &&
+            RuntimeEnvironments.current(context).id == runtimeId
+        return startGate.start(userInitiated = true, stillRequested = ::current) {
+            val expected = daemon.currentSession(runtimeId)
+            check(expected != null && expectedGeneration != null &&
+                expected.profile == profile && expected.generation == expectedGeneration) {
+                "DSH runtime generation changed"
+            }
+            LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, runtimeId)
+            daemon.restart(context, preferredPort = preferredPort, runtimeId = runtimeId,
+                storageProfile = profile, expected = expected, stillRequested = ::current).toRunningSession()
+        } ?: throw ExplicitlyStopped()
+    }
 
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session): Set<String> =
         daemon.recoveryRuntimeIds(host)
@@ -638,5 +673,7 @@ object DshLocalRuntime {
         launchToken = launchToken,
         port = port,
         runtimeId = runtimeId,
+        profile = profile,
+        generation = generation,
     )
 }

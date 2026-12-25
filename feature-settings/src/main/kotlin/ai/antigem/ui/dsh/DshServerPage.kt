@@ -87,11 +87,13 @@ internal fun DshServerPage(backend: DshChatBackend) {
         mutableStateOf<DshWebConsoleSession?>(null)
     }
     var pendingOpenWebConsole by remember { mutableStateOf(false) }
-    var consoleUnavailable by remember(connected, remoteBaseUrl, remoteHostHeader) { mutableStateOf(false) }
+    val consoleReady = if (remoteBaseUrl.isBlank() && backend.usesNativeChat() &&
+        !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) runtimeStatus.isRunning else connected
+    var consoleUnavailable by remember(consoleReady, remoteBaseUrl, remoteHostHeader) { mutableStateOf(false) }
 
-     LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
+     LaunchedEffect(consoleReady, runtimeStatus, webConsoleSession) {
         val current = webConsoleSession ?: return@LaunchedEffect
-        if (connected && current.isCurrent()) current.awaitReplacement()
+        if (consoleReady && current.isCurrent()) current.awaitReplacement()
         if (webConsoleSession === current) webConsoleSession = null
     }
 
@@ -163,13 +165,13 @@ internal fun DshServerPage(backend: DshChatBackend) {
         }
 
         val consoleSupported = remember { dshConsoleProfileSupported() }
-        val canOpenWebConsole = !busy && connected && consoleSupported
+        val canOpenWebConsole = !busy && consoleReady && consoleSupported
         DsSettingsGroup(count = 1) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_dsh_ui_open_web),
                 subtitle = when {
                     pendingOpenWebConsole -> stringResource(R.string.agclio_dsh_ui_web_console_restarting)
-                    !connected -> stringResource(R.string.agclio_settings_not_connected)
+                    !consoleReady -> stringResource(R.string.agclio_settings_not_connected)
                     !consoleSupported || consoleUnavailable -> stringResource(R.string.agclio_dsh_ui_web_console_unavailable)
                     remoteBaseUrl.isBlank() && headlessFastBoot -> stringResource(R.string.agclio_dsh_ui_web_console_headless_hint)
                     else -> stringResource(R.string.agclio_dsh_ui_web_console_private)

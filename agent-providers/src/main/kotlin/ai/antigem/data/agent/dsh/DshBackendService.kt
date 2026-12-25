@@ -6,6 +6,9 @@ import ai.antigem.data.agent.AppTitleLanguage
 import ai.antigem.data.agent.resolveAppTitleLanguage
 import ai.antigem.data.agent.workspaceUri
 import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -72,6 +75,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -83,6 +90,8 @@ class DshWebConsoleSession internal constructor(
     val baseUrl: String,
     val isRemote: Boolean,
     internal val runtimeId: String?,
+    internal val profile: String? = null,
+    internal val generation: String? = null,
     val isCurrent: () -> Boolean,
     val awaitReplacement: suspend () -> Unit,
 )
@@ -301,7 +310,41 @@ class DshBackendService(
     suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
     suspend fun restartLocalEngine(): Result<Unit> = restartLocalEngineImpl()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun localNativeConsole(): DshWebConsoleSession? {
+        if (AuthPreferences.isRemoteEndpoint() || preferences.remoteBaseUrl.value.isNotBlank()) return null
+        val session = DshLocalRuntime.selectedSession(context) ?: return null
+        val profile = session.profile ?: return null
+        val bridgeOwner = LocalServerManager.rustHostConnection().generation ?: return null
+        val persistenceScope = RustPublicServices.memoryScope(session.runtimeId)
+        if (persistenceScope.endsWith(":unavailable")) return null
+        val executorRevision = LinuxEnvironmentManager.executorChanges.value
+        if (session.generation.isBlank() || session.port !in 1..65535) return null
+        val origin = "http://127.0.0.1:${session.port}"
+        if (session.baseUrl != origin || session.authority != "127.0.0.1:${session.port}") return null
+        fun stillCurrent(): Boolean = !AuthPreferences.isRemoteEndpoint() &&
+            preferences.remoteBaseUrl.value.isBlank() &&
+            AgentPersistentStorage.activeProfile(context) == profile &&
+            LocalServerManager.rustHostConnection().generation == bridgeOwner &&
+            RustPublicServices.memoryScope(session.runtimeId) == persistenceScope &&
+            LinuxEnvironmentManager.executorChanges.value == executorRevision &&
+            DshLocalRuntime.selectedSession(context) == session
+        if (!stillCurrent()) return null
+        return DshWebConsoleSession(origin, false, session.runtimeId, profile, session.generation, ::stillCurrent) {
+            val auth = AuthPreferences.getInstance(context)
+            merge(DshLocalRuntime.bindingRevision.map { Unit },
+                RuntimeEnvironments.observeCurrent(context).map { Unit },
+                AgentPersistentStorage.observeActiveProfile(context).map { Unit },
+                preferences.remoteBaseUrl.map { Unit }, LocalServerManager.rustHostStatus.map { Unit },
+                LinuxEnvironmentManager.executorChanges.map { Unit }, LinuxEnvironmentManager.states.map { Unit },
+                auth.observeRemoteMode().map { Unit },
+                auth.observeBridgeEndpoints().map { Unit }).first { !stillCurrent() }
+        }
+    }
+
     fun webConsoleSession(): DshWebConsoleSession? {
+        // Hosted DSH has a Rust daemon receipt; do not manufacture a legacy RPC login.
+        if (nativeSettingsOwner != null && preferences.remoteBaseUrl.value.isBlank()) return localNativeConsole()
         val generation = consoleGeneration.value
         val live = rpc?.connection ?: return null
         val url = live.baseUrl.toHttpUrlOrNull() ?: return null
@@ -338,7 +381,7 @@ class DshBackendService(
         }
 
         if (!stillCurrent()) return null
-        return DshWebConsoleSession(origin, isRemote, local?.runtimeId, ::stillCurrent) {
+        return DshWebConsoleSession(origin, isRemote, local?.runtimeId, isCurrent = ::stillCurrent) {
             consoleGeneration.first { it != generation }
         }
     }

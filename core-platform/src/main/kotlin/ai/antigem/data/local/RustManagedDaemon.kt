@@ -58,7 +58,7 @@ internal class RustManagedDaemon(
         val maxRecentLogLines: Int = 80,
         val strippedEnvKeys: Set<String> = emptySet(),
         val defaultEnv: (RuntimeEnvironment) -> Map<String, String> = { emptyMap() },
-        val defaultEnvForRuntime: ((Context, RuntimeEnvironment) -> Map<String, String>)? = null,
+        val defaultEnvForRuntime: ((Context, RuntimeEnvironment, String) -> Map<String, String>)? = null,
         val buildArgv: (binary: String, port: Int) -> List<String>,
         val buildArgvForRuntime: ((Context, RuntimeEnvironment, String, Int) -> List<String>)? = null,
         val customInstall: (suspend (
@@ -97,6 +97,7 @@ internal class RustManagedDaemon(
         val callbackOrigin: String,
         val launchUrl: String?,
         val launchToken: String,
+        val profile: String?,
     )
 
     private data class BindResult(
@@ -299,17 +300,25 @@ internal class RustManagedDaemon(
         preferredPort: Int = spec.defaultPort,
         restart: Boolean = false,
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+        runtimeId: String = RuntimeEnvironments.current(context).id,
+        storageProfile: String? = null,
+        stillRequested: () -> Boolean = { true },
     ): NativeSession? = withContext(Dispatchers.IO) {
-        val runtime = currentSupportedRuntime(context) ?: return@withContext null
-        if (resolveBinary(context, runtime) == null) return@withContext null
-        if (restart) {
-            restart(context, preferredPort = preferredPort, hostProvider = hostProvider)
+        val runtime = currentSupportedRuntime(context, runtimeId) ?: return@withContext null
+        if (!stillRequested() || resolveBinary(context, runtime) == null) return@withContext null
+        val existing = currentSession(runtimeId)
+        if (restart && (storageProfile == null || existing != null)) {
+            restart(context, preferredPort = preferredPort, hostProvider = hostProvider, runtimeId = runtimeId,
+                storageProfile = storageProfile, expected = existing, stillRequested = stillRequested)
         } else {
             ensureStarted(
                 context = context,
                 preferredPort = preferredPort,
                 autoInstallIfMissing = false,
                 hostProvider = hostProvider,
+                runtimeId = runtimeId,
+                storageProfile = storageProfile,
+                stillRequested = stillRequested,
             )
         }
     }
@@ -320,21 +329,29 @@ internal class RustManagedDaemon(
         autoInstallIfMissing: Boolean = false,
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
         runtimeId: String? = null,
+        storageProfile: String? = null,
+        stillRequested: () -> Boolean = { true },
     ): NativeSession = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
+            check(stillRequested()) { "Daemon owner changed" }
             val runtime = currentSupportedRuntime(context, runtimeId)
             if (runtime == null) {
                 publishState(disconnectedCopy(Phase.ERROR, error = UNSUPPORTED_RUNTIME_MSG, runtimeId = null, port = null))
                 throw IOException(UNSUPPORTED_RUNTIME_MSG)
             }
 
-            currentBinding(runtime.id)?.let { return@withContext it.session }
+            currentBinding(runtime.id)?.let {
+                check(storageProfile == null || it.session.profile == storageProfile) { "Daemon belongs to another storage profile" }
+                return@withContext it.session
+            }
 
             // Reuse an already-live Rust-hosted daemon in this runtime without re-spawning.
             val existingStatus = runCatching { queryStatus(context, runtime.id, ensureHost = false) }.getOrNull()
             val existingSession = existingStatus?.takeIf { it.running }?.session
             val existingHost = existingStatus?.host
+            check(stillRequested()) { "Daemon owner changed" }
             if (existingSession != null && existingHost != null) {
+                check(storageProfile == null || existingSession.profile == storageProfile) { "Daemon belongs to another storage profile" }
                 val binary = resolveBinary(context, runtime)
                 val binding = syncBinding(context, existingHost, existingSession)
                 publishState(
@@ -377,7 +394,7 @@ internal class RustManagedDaemon(
 
             val exitedFlag = AtomicBoolean(false)
             try {
-                val bound = bind(context, runtime, binary, preferredPort, hostProvider) {
+                val bound = bind(context, runtime, binary, preferredPort, hostProvider, storageProfile, stillRequested) {
                     if (exitedFlag.compareAndSet(false, true)) handleBindingExited(runtime.id, exitedFlag)
                 }
                 inventory.setBinding(inventory.instance(runtime.id), Binding(bound.session, bound.host, exitedFlag, bound.logFile))
@@ -406,8 +423,14 @@ internal class RustManagedDaemon(
      * Stops the daemon binding for [runtimeId], or all tracked daemon bindings when [runtimeId] is null.
      * Stopping a specific runtime leaves instances running in other environments untouched.
      */
-    suspend fun stop(runtimeId: String? = null) = lifecycleMutex.withLock {
+    suspend fun stop(
+        runtimeId: String? = null,
+        expected: NativeSession? = null,
+        stillRequested: () -> Boolean = { true },
+    ) = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
+            check(stillRequested()) { "Daemon owner changed" }
+            if (expected != null) check(runtimeId == expected.runtimeId && currentSession(runtimeId) == expected) { "Daemon generation changed" }
             val targets = mutableListOf<Pair<String, String?>>()
             if (runtimeId != null) {
                 val slot = inventory[runtimeId]
@@ -438,7 +461,9 @@ internal class RustManagedDaemon(
                 }
             }
             for ((targetRuntimeId, executionId) in targets) {
-                runCatching { stopRemote(targetRuntimeId, executionId) }
+                if (expected != null) {
+                    check(stopRemote(targetRuntimeId, executionId)) { "Daemon was not stopped" }
+                } else runCatching { stopRemote(targetRuntimeId, executionId) }
                     .onFailure { Log.w(tag, "Failed to stop Rust-hosted ${spec.id} ($targetRuntimeId): ${it.message}") }
             }
         }
@@ -449,12 +474,22 @@ internal class RustManagedDaemon(
         context: Context,
         preferredPort: Int = spec.defaultPort,
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+        runtimeId: String = RuntimeEnvironments.current(context).id,
+        storageProfile: String? = null,
+        expected: NativeSession? = null,
+        stillRequested: () -> Boolean = { true },
     ): NativeSession {
-        val activeRuntimeId = withContext(Dispatchers.IO) { currentSupportedRuntime(context)?.id }
-        if (activeRuntimeId != null) {
-            stop(activeRuntimeId)
+        check(stillRequested()) { "Daemon owner changed" }
+        check(storageProfile == null || expected == null || expected.profile == storageProfile) { "Daemon belongs to another storage profile" }
+        if (expected != null) {
+            stop(runtimeId, expected = expected, stillRequested = stillRequested)
+        } else if (storageProfile == null) {
+            stop(runtimeId, stillRequested = stillRequested)
         }
-        return ensureStarted(context, preferredPort = preferredPort, hostProvider = hostProvider)
+        // A scoped restart must never stop an unverified or another profile's daemon.
+        check(stillRequested()) { "Daemon owner changed" }
+        return ensureStarted(context, preferredPort = preferredPort, hostProvider = hostProvider,
+            runtimeId = runtimeId, storageProfile = storageProfile, stillRequested = stillRequested)
     }
 
     private suspend fun installInRuntime(
@@ -575,6 +610,8 @@ internal class RustManagedDaemon(
         binary: String,
         preferredPort: Int,
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+        storageProfile: String? = null,
+        stillRequested: () -> Boolean = { true },
         onTerminal: (() -> Unit)?,
     ): BindResult {
         val app = context.applicationContext
@@ -592,7 +629,8 @@ internal class RustManagedDaemon(
                         argv = spec.buildArgvForRuntime?.invoke(app, runtime, binary, port)
                             ?: spec.buildArgv(binary, port),
                         workingDirectory = runtime.homePath,
-                        environment = sanitizedBaseEnv(runtime, context),
+                        environment = sanitizedBaseEnv(runtime, context, storageProfile),
+                        storageProfile = storageProfile,
                     )
                 )
                 Triple(pendingHost.await(), builtPlan, RuntimeEnvironments.acquireTicket(app, runtime))
@@ -613,9 +651,10 @@ internal class RustManagedDaemon(
 
             var reused = false
             try {
+                check(stillRequested()) { "Daemon owner changed" }
                 ticket.arm()
                 val bindStartMs = SystemClock.elapsedRealtime()
-                val response = host.replayBind({ currentCoroutineContext().ensureActive() }) {
+                val response = host.replayBind({ currentCoroutineContext().ensureActive(); check(stillRequested()) { "Daemon owner changed" } }) {
                     host.call("${spec.apiPrefix}/bind", launch, timeoutSeconds = spec.bindTimeoutSeconds)
                 }
                 val bindMs = SystemClock.elapsedRealtime() - bindStartMs
@@ -624,6 +663,8 @@ internal class RustManagedDaemon(
 
                 reused = session.executionId != ticket.executionId
                 if (reused) ticket.finishSealedUnused()
+                check(storageProfile == null || session.profile == storageProfile) { "Daemon belongs to another storage profile" }
+                check(stillRequested()) { "Daemon owner changed" }
                 Log.i(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=$reused totalMs=${SystemClock.elapsedRealtime() - startMs}")
                 BindResult(host, session, reused, logFile)
             } catch (failure: Throwable) {
@@ -774,12 +815,14 @@ internal class RustManagedDaemon(
         return next
     }
 
-    private fun sanitizedBaseEnv(runtime: RuntimeEnvironment, context: Context? = null): Map<String, String> =
+    private fun sanitizedBaseEnv(runtime: RuntimeEnvironment, context: Context? = null, storageProfile: String? = null): Map<String, String> =
         runtime.processEnvironmentDefaults().toMutableMap().apply {
             spec.strippedEnvKeys.forEach(::remove)
             spec.defaultEnv(runtime).forEach { (k, v) -> putIfAbsent(k, v) }
             if (context != null) {
-                spec.defaultEnvForRuntime?.invoke(context, runtime)?.forEach { (k, v) -> putIfAbsent(k, v) }
+                spec.defaultEnvForRuntime?.invoke(context, runtime, storageProfile ?: AgentPersistentStorage.activeProfile(context))?.forEach { (k, v) ->
+                    if (storageProfile != null && k == "DSH_HOME") put(k, v) else putIfAbsent(k, v)
+                }
             }
         }
 
@@ -847,6 +890,7 @@ internal class RustManagedDaemon(
             callbackOrigin = baseUrl,
             launchUrl = launchUrl,
             launchToken = launchUrl?.let(::extractLaunchToken).orEmpty(),
+            profile = json.optNonBlankString("profile"),
         )
     }
 
