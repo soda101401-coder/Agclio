@@ -208,13 +208,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         return ok
     }
 
-    private val attemptJournal = TeamAttemptJournal(app.noBackupFilesDir)
-    val attemptReceiptChanges = attemptJournal.changes
+    private val _attemptReceiptChanges = MutableStateFlow(0L)
+    val attemptReceiptChanges: StateFlow<Long> = _attemptReceiptChanges.asStateFlow()
     private val orchestrator = TeamOrchestrator(
         directory = this,
         driver = this,
-        journal = attemptJournal,
-        maxDepthProvider = ::nativeRoleDepth,
         controlPlane = controlBridge,
     )
     fun receiptScope(conversation: Conversation): String? {
@@ -232,9 +230,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?): Boolean =
         scope != null && node.receiptScope == scope
 
-    suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = withContext(Dispatchers.IO) {
-        if (controlBridge.isActive()) emptyList() else attemptJournal.read(scope)
-    }
+    suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = emptyList()
     val sessions:StateFlow<List<TeamSessionNode>> = combine(controlChannel.snapshot,orchestrator.sessions,selectedProfile){snapshot,local,activeProfile ->
         val byId=local.associateBy{it.sessionId}
         val native=snapshot.nodes.mapNotNull{row ->

@@ -112,11 +112,6 @@ class DshChatBackend(
 
     init {
         activeInstance = this
-        nativeChat?.remoteRoute?.retireLegacy = {
-            if (service.rpc != null || service.mux != null) service.connectionTransitions.stop {
-                service.disconnect(stopLocalEngine = false)
-            }
-        }
         // Serialize the display publication with UI attach/detach. An IO
         // callback must not restore DSH after the user selects another Agent.
         scope.launch(Dispatchers.Main.immediate) {
@@ -164,7 +159,7 @@ class DshChatBackend(
             if(ready&&usesNativeChat()&&!accountManager.hasCurrentNativeAccess())try{bindNativeAccount(false)}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){}
         }
     }}
-    suspend fun warmChat() { localChat()?.let { it.warmChat(); bindNativeAccount(false); return }; service.ensureLocalRpcReady(allowOnDemandWake = true) }
+    suspend fun warmChat() { localChat()?.let { it.warmChat(); bindNativeAccount(false) } }
     val modelCatalog: StateFlow<DshModelCatalog> = chatState(service.modelCatalog, nativeChat?.modelCatalog)
     val reasoningEffort: StateFlow<String> = chatState(service.reasoningEffort, nativeChat?.reasoning)
     val remoteBaseUrl: StateFlow<String> get() = service.preferences.remoteBaseUrl
@@ -197,8 +192,6 @@ class DshChatBackend(
     val trajectory: StateFlow<DshTrajectorySnapshot> get() = service.trajectory
 
     fun close() {
-        runCatching { service.mux?.close() }
-        service.mux = null
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
 

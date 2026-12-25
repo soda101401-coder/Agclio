@@ -95,8 +95,6 @@ class DshAccountManager(
     @Volatile
     private var initializedForSignedIn = false
 
-    /** Binds to a connected [DshRpcClient] and begins watching `account/watch`. */
-    fun attach(client: DshRpcClient, loopbackCallbackOrigin:String?)=attachAccess(LegacyDshAccountAccess(client),loopbackCallbackOrigin)
     internal fun attachNative(client:DshAccountAccess){attachAccess(client,"")}
     internal fun hasCurrentNativeAccess():Boolean=rpc?.let{it.identity!=null&&it.current()}==true
     private fun attachAccess(client:DshAccountAccess,loopbackCallbackOrigin:String?){

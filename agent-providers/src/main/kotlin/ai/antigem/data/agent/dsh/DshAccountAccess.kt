@@ -17,15 +17,3 @@ internal interface DshAccountAccess {
     suspend fun clearProviderKey(ref:String)
     suspend fun initializeDefaultModel()
 }
-internal class LegacyDshAccountAccess(private val rpc:DshRpcClient):DshAccountAccess {
-    override suspend fun getAccountState()=rpc.getAccountState()
-    override fun watchAccount()=rpc.watchAccount()
-    override suspend fun startSignIn(callbackOrigin:String,loginSource:String)=rpc.startSignIn(callbackOrigin,loginSource)
-    override suspend fun cancelSignIn(id:String)=rpc.cancelSignIn(id)
-    override suspend fun signOut()=rpc.signOut()
-    override suspend fun getAccountProfile()=rpc.getAccountProfile()
-    override suspend fun getAccountBalance()=rpc.getAccountBalance()
-    override suspend fun setProviderKey(apiKey:String,ref:String){rpc.setProviderKey(apiKey,ref)}
-    override suspend fun clearProviderKey(ref:String){rpc.clearProviderKey(ref)}
-    override suspend fun initializeDefaultModel(){rpc.initializeDefaultModel()}
-}

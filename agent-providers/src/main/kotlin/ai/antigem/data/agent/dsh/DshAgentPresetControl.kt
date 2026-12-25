@@ -71,12 +71,7 @@ internal suspend fun DshBackendService.selectAgentPresetImpl(
             _activeAgentPreset.value = presetId
             return@withLock
         }
-        val target = dshSessionTarget(sessionId) ?: error("SESSION_CHANGED")
-        val selected = target.client.selectAgentPreset(target.nativeId, presetId)
-        if (dshSessionTarget(sessionId) == target) {
-            checkDshControlBinding(binding, matchModel = false)
-            _activeAgentPreset.value = selected
-        }
+        error("SESSION_CHANGED")
     }
 }.onFailure { err ->
     if (err is CancellationException) throw err

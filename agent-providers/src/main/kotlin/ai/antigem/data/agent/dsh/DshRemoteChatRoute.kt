@@ -39,10 +39,16 @@ class DshRemoteChatRoute(
     )
 
     fun configured(): Boolean = !AuthPreferences.isRemoteEndpoint() && preferences.remoteBaseUrl.value.isNotBlank()
+    private fun extractAuthority(baseUrl: String): String {
+        val uri = java.net.URI(baseUrl)
+        val host = uri.host ?: throw IllegalArgumentException("Invalid baseUrl: $baseUrl")
+        return if (uri.port > 0) "$host:${uri.port}" else host
+    }
+
     private fun endpoint(): Endpoint? {
         val base = preferences.remoteBaseUrl.value.trim().trimEnd('/').takeIf(String::isNotBlank) ?: return null
         val authority = preferences.remoteHostHeader.value.takeIf(String::isNotBlank)
-            ?: runCatching { DshConnection.extractAuthority(base) }.getOrNull() ?: return null
+            ?: runCatching { extractAuthority(base) }.getOrNull() ?: return null
         return Endpoint(base, authority)
     }
 
@@ -90,11 +96,77 @@ class DshRemoteChatRoute(
         _connected.value = false
     }
 
-    internal var retireLegacy: suspend () -> Unit = {}
+    /** Explicit connect from the existing server settings screen. Rust exchanges the
+     * launch token (if supplied); Android commits only the confirmed, token-free endpoint. */
+    suspend fun connectExplicit(
+        baseUrlOrLaunchUrl: String,
+        hostHeader: String?,
+        stillRequested: () -> Boolean,
+        commit: suspend (() -> Unit) -> Boolean,
+    ) = mutex.withLock {
+        check(!AuthPreferences.isRemoteEndpoint()) { "直接远程 DSH 需要本机 Rust Bridge" }
+        val input = parseDshRemoteConnectInput(baseUrlOrLaunchUrl, hostHeader)
+        val target = Endpoint(input.baseUrl, input.authority)
+        val storage = profile()
+        val previous = endpoint()
+        val request = revision.get()
+        val initialHost = LocalServerManager.rustHostConnection().generation
+        var dispatchedHost: String? = null
+        fun current() = stillRequested() && !AuthPreferences.isRemoteEndpoint() &&
+            profile() == storage && revision.get() == request && endpoint() == previous
+        fun mayDispatch(): Boolean {
+            val host = LocalServerManager.rustHostConnection().generation ?: return false
+            if (!current() || (initialHost != null && initialHost != host) ||
+                (dispatchedHost != null && dispatchedHost != host)) return false
+            dispatchedHost = host
+            return true
+        }
+        suspend fun establish(cookie: String?): JsonElement = connector.nativeAction(
+            SessionKey(storage, ProviderId.DSH, "settings"), "connect_remote",
+            buildJsonObject {
+                put("dshBaseUrl", input.baseUrl)
+                put("hostHeader", input.authority)
+                input.token?.let { put("token", it) }
+                cookie?.let { put("cookie", it) }
+            },
+            mayDispatch = ::mayDispatch,
+        ).getOrThrow()
+        val reply = try {
+            establish(null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A launch token must never be replayed or replaced with an unrelated credential.
+            if (input.token != null || !current()) throw IOException("远程 DSH 连接失败，请检查地址和凭据")
+            val old = preferences.loadRemoteCookie(target.base, target.authority, storage)
+                ?.takeIf { it.name == DshProtocol.expectedCookieName(target.authority) }
+                ?: throw IOException("远程 DSH 连接失败，请检查地址和凭据")
+            try {
+                establish(old.header)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                throw IOException("远程 DSH 连接失败，请检查地址和凭据")
+            }
+        }
+        val body = reply as? JsonObject ?: throw IOException("DSH 连接回执无效")
+        val instanceId = (body["instanceId"] as? JsonPrimitive)?.contentOrNull
+            ?.takeIf(String::isNotBlank) ?: throw IOException("DSH 连接回执缺少原生归属")
+        val returnedBase = (body["baseUrl"] as? JsonPrimitive)?.contentOrNull
+        if ((body["authority"] as? JsonPrimitive)?.contentOrNull != target.authority ||
+            !sameBase(returnedBase, target.base)) throw IOException("DSH 连接回执地址已变化")
+        val canonical = Endpoint(checkNotNull(returnedBase).trimEnd('/'), target.authority)
+        if (!commit {
+                check(current() && dispatchedHost != null &&
+                    dispatchedHost == LocalServerManager.rustHostConnection().generation) { "DSH 远程连接已切换" }
+                preferences.setRemoteEndpoint(canonical.base, canonical.authority)
+                binding = Bound(canonical, storage, dispatchedHost, instanceId)
+                _connected.value = true
+            }) throw IOException("DSH 远程连接已切换")
+    }
 
     suspend fun ensure(retireLegacyConnection: Boolean = true): String = mutex.withLock {
         if (!configured()) throw IOException("DSH 远程连接已切换")
-        if (retireLegacyConnection) retireLegacy()
         instance()?.let { return@withLock it }
         val target = endpoint()?.takeIf { configured() }
             ?: throw IOException("DSH 远程连接已切换")
@@ -143,4 +215,25 @@ class DshRemoteChatRoute(
         _connected.value = true
         instanceId
     }
+}
+
+/** Token stays in request memory; only baseUrl and authority are eligible for persistence. */
+internal class DshRemoteConnectInput internal constructor(
+    val baseUrl: String,
+    val authority: String,
+    val token: String?,
+)
+
+internal fun parseDshRemoteConnectInput(text: String, hostHeader: String?): DshRemoteConnectInput {
+    val parsed = DshProtocol.parseLaunchUrl(text)
+    val uri = runCatching { java.net.URI(parsed?.baseUrl ?: text.trim().trimEnd('/')) }.getOrNull()
+    require(uri != null && uri.scheme?.lowercase() in setOf("http", "https") &&
+        !uri.host.isNullOrBlank() && uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        "无效的 DSH 远程地址"
+    }
+    val host = checkNotNull(uri.host)
+    val defaultAuthority = if (uri.port > 0) "$host:${uri.port}" else host
+    val authority = hostHeader?.trim()?.takeIf(String::isNotEmpty) ?: parsed?.authority ?: defaultAuthority
+    require(!authority.contains('@') && !authority.any(Char::isWhitespace)) { "无效的 DSH Host" }
+    return DshRemoteConnectInput(uri.toString().trimEnd('/'), authority, parsed?.token)
 }

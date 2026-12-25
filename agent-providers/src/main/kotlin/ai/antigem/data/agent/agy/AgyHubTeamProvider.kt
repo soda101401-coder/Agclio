@@ -250,7 +250,11 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                         check(ready){"AGY native Team MCP is not connected"}
                     }
                 }
-                val policy = hubClient.fetchGlobalUserSettings(hubUrl).getOrNull()
+                val policy = catalog.agyConfig(
+                    runtimeId = binding.runtime.id,
+                    generation = hubOwner.generation,
+                ).getOrNull()
+                    ?.config
                     ?.autoExecutionPolicy
                     ?.takeIf { it.isNotBlank() }
                     ?: DEFAULT_POLICY

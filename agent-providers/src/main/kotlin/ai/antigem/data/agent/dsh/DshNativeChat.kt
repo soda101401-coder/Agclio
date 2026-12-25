@@ -659,24 +659,10 @@ internal fun DshBackendService.settingsOwner(localBridgeOnly: Boolean): DshNativ
 internal suspend fun <T> DshBackendService.withSettingsCall(
     settingsKey: String,
     write: Boolean = false,
-    legacyWire: (String, JsonObject) -> Pair<String, JsonObject>,
     localBridgeOnly: Boolean = false,
     block: suspend (DshSettingsCall) -> T,
 ): Result<T> = settingsOwner(localBridgeOnly)?.withSettingsOwner(settingsKey, localBridgeOnly, block)
-    ?: withRpc(replaySafe = !write) { client ->
-    // No Rust-owned match only for the explicitly separate DSH transport.
-    val origin = currentCacheOrigin()
-    val authority = preferences.remoteHostHeader.value
-    val storage = AgentPersistentStorage.activeProfile(context)
-    block { action, params ->
-        fun current() = rpc === client && currentCacheOrigin() == origin &&
-            preferences.remoteHostHeader.value == authority && AgentPersistentStorage.activeProfile(context) == storage
-        check(current()) { "DSH settings connection changed" }
-        val (path, args) = legacyWire(action, params)
-        client.call(path, args, replaySafe = !write)
-            .also { check(current()) { "DSH settings connection changed" } }
-    }
-}
+    ?: Result.failure(IllegalStateException("DSH 尚未连接"))
 
 private fun wireConfig(owner: JsonObject?, options: JsonObject) = buildJsonObject {
     options.forEach { (name, value) -> put(name, value) }

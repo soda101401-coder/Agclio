@@ -2,7 +2,40 @@ package ai.antigem.data.agent.team
 
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.domain.model.AgentKind
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import java.security.MessageDigest
+import java.util.UUID
+
+/** Queue admission is not proof the coordinator read the result or resumed. */
+enum class TeamResultDelivery { NONE, UNCONFIRMED, QUEUED }
+
+@Serializable
+data class TeamAttemptReceipt(
+    val taskId: String,
+    val attemptId: String,
+    val agentKind: AgentKind,
+    val status: TeamSessionStatus,
+    val observedAtMs: Long,
+    val sessionId: String? = null,
+    val delivery: TeamResultDelivery = TeamResultDelivery.NONE,
+) {
+    companion object {
+        internal fun begin(kind: AgentKind, now: Long) = TeamAttemptReceipt(
+            UUID.randomUUID().toString(), UUID.randomUUID().toString(), kind, TeamSessionStatus.PENDING, now,
+        )
+    }
+}
+
+internal fun teamReceiptScope(profile: String, runtime: String, workspace: String, root: String): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    for (value in listOf(profile, runtime, workspace.trimEnd('/').ifEmpty { "/" }, root)) {
+        val bytes = value.encodeToByteArray()
+        digest.update("${bytes.size}:".encodeToByteArray())
+        digest.update(bytes)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
 
 /**
  * Native runtime capabilities advertised per provider/profile so caller models can select

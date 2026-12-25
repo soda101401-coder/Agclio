@@ -73,8 +73,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -99,7 +97,6 @@ class DshWebConsoleSession internal constructor(
 /**
  * End-to-end backend orchestrator for DeepSeek Harness (DSH):
  * - Local engine install & lifecycle ([DshLocalRuntime])
- * - Launch-token -> Cookie auth & `/api/remote.mux` connection ([DshConnection], [DshMuxClient], [DshRpcClient])
  * - Official DeepSeek Account OAuth sign-in (WeChat / Phone / Password, zero external API key via [DshAccountManager])
  * - Sessions, model catalog/selection, streaming chat transcript, approvals & user questions.
  */
@@ -246,20 +243,6 @@ class DshBackendService(
     val error: StateFlow<String?> = _error.asStateFlow()
 
     @Volatile
-    internal var mux: DshMuxClient? = null
-
-    // A reconnect to the same URL may coalesce false -> true on the connected flow.
-    private val consoleGeneration = MutableStateFlow(0L)
-
-    @Volatile
-    internal var rpc: DshRpcClient? = null
-        set(value) {
-            if (field === value) return
-            field = value
-            consoleGeneration.update { it + 1 }
-        }
-
-    @Volatile
     internal var hostEventsJob: Job? = null
 
     @Volatile
@@ -277,21 +260,6 @@ class DshBackendService(
 
     @Volatile
     internal var connectedLocalSessionKey: String? = null
-
-    init {
-        scope.launch {
-            DshLocalRuntime.status.collect { status ->
-                if (DshLocalRuntime.usesRemoteEndpoint(context)) return@collect
-                // Rust owns native chat startup and recovery. Only invalidate an existing
-                // settings/account connection when its local engine is no longer running.
-                if ((status.phase == DshLocalRuntime.Phase.STOPPED || status.phase == DshLocalRuntime.Phase.ERROR) &&
-                    (_connected.value || rpc != null || mux != null)
-                ) {
-                    disconnect(stopLocalEngine = false)
-                }
-            }
-        }
-    }
 
     val defaultPermissionPreset: StateFlow<String> get() = preferences.defaultPermissionPreset
 
@@ -344,46 +312,7 @@ class DshBackendService(
 
     fun webConsoleSession(): DshWebConsoleSession? {
         // Hosted DSH has a Rust daemon receipt; do not manufacture a legacy RPC login.
-        if (nativeSettingsOwner != null && preferences.remoteBaseUrl.value.isBlank()) return localNativeConsole()
-        val generation = consoleGeneration.value
-        val live = rpc?.connection ?: return null
-        val url = live.baseUrl.toHttpUrlOrNull() ?: return null
-        val uri = runCatching { java.net.URI(live.baseUrl) }.getOrNull() ?: return null
-        if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
-            !uri.rawPath.isNullOrEmpty() || uri.host == null || url.port == 0 ||
-            url.username.isNotEmpty() || url.password.isNotEmpty() ||
-            url.encodedPath != "/" || url.query != null || url.fragment != null
-        ) return null
-        val origin = url.toString().removeSuffix("/")
-        // A browser cannot reproduce a custom Host header, even on the correct transport.
-        val authority = DshConnection.extractAuthority(origin)
-        if (!live.authority.equals(authority, ignoreCase = true)) return null
-        val remote = preferences.remoteBaseUrl.value.trim().trimEnd('/')
-        val remoteHost = preferences.remoteHostHeader.value.trim()
-        val isRemote = remote.isNotBlank()
-        val local = if (isRemote) null else DshLocalRuntime.selectedSession(context)
-        if (isRemote) {
-            if (remote != live.baseUrl || (remoteHost.isNotBlank() && remoteHost != live.authority)) return null
-            if (!url.isHttps && url.host !in setOf("127.0.0.1", "::1", "localhost")) return null
-        } else if (local == null || url.host != "127.0.0.1" || local.port != url.port ||
-            local.baseUrl.trimEnd('/') != live.baseUrl || local.authority != live.authority
-        ) return null
-
-        fun stillCurrent(): Boolean {
-            if (!_connected.value || consoleGeneration.value != generation || rpc?.connection !== live ||
-                preferences.remoteBaseUrl.value.trim().trimEnd('/') != remote ||
-                preferences.remoteHostHeader.value.trim() != remoteHost
-            ) return false
-            if (isRemote) return connectedLocalSessionKey == null
-            val selected = DshLocalRuntime.selectedSession(context) ?: return false
-            return runtimeStatus.value.isRunning && selected == local &&
-                localSessionKey(selected) == connectedLocalSessionKey
-        }
-
-        if (!stillCurrent()) return null
-        return DshWebConsoleSession(origin, isRemote, local?.runtimeId, isCurrent = ::stillCurrent) {
-            consoleGeneration.first { it != generation }
-        }
+        return if (nativeSettingsOwner != null && preferences.remoteBaseUrl.value.isBlank()) localNativeConsole() else null
     }
 
     suspend fun probeLocalEngine(): DshLocalRuntime.Status = probeLocalEngineImpl()
@@ -395,25 +324,10 @@ class DshBackendService(
 
     // DshBackendSessionMessaging.kt
     suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
-        withRpc { client ->
-            runCatching { applyModelCatalog(client.listModels()) }
-        }
+        settingsOwner(false)?.refresh()
     }
     suspend fun refreshPresets() {
-        withRpc { client ->
-            runCatching {
-                val raw = client.call("permissionPresets/catalog")
-                val presets = ai.antigem.protocol.dsh.DshExtensionsProtocol.decodePermissionPresets(raw)
-                val catalogDefault = ai.antigem.protocol.dsh.DshExtensionsProtocol.decodeDefaultPermissionPreset(raw)
-                _permissionPresets.value = presets
-                catalogDefaultPermissionPreset.value = catalogDefault.orEmpty()
-                _activePermissionPreset.value = resolvePreferredPermissionPreset(presets)
-            }
-            runCatching {
-                val agents = client.listAgentPresets()
-                _agentPresets.value = agents
-            }
-        }
+        settingsOwner(false)?.refresh()
     }
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
     suspend fun setPermissionPreset(preset: String, conversationId: String?, binding: AgentControlBinding? = null): AgentControlWriteState =
@@ -428,18 +342,12 @@ class DshBackendService(
     ): Result<Unit> = selectModelImpl(compositeModelId, reasoningEffort, conversationId, binding)
     suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String, binding: AgentControlBinding? = null): Result<Unit> =
         setReasoningEffortImpl(effort, conversationId, expectedModel, binding)
-    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> = withRpc { client ->
-        val sid = _currentConversation.value?.id ?: return@withRpc emptyList()
-        client.sessionRefCandidates(sid, query)
-    }
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withRpc { client ->
-        val catalog = client.listModels()
-        applyModelCatalog(catalog)
-        catalog
-    }
-    suspend fun markSessionUnread(sessionId: String): Result<Unit> = withRpc { client ->
-        client.markSessionUnread(sessionId)
-    }
+    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
+        Result.failure(IllegalStateException("DSH 尚未连接"))
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> =
+        Result.failure(IllegalStateException("DSH 尚未连接"))
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> =
+        Result.failure(IllegalStateException("DSH 尚未连接"))
 
     // DshBackendExtensions.kt
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = listPluginBundlesImpl()

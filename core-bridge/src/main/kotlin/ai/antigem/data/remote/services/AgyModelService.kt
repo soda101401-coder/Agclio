@@ -5,15 +5,8 @@ import ai.antigem.data.preferences.AuthPreferences
 
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
-import ai.antigem.domain.model.ModelQuotaGroup
-import ai.antigem.domain.model.QuotaSummaryResponse
-import ai.antigem.domain.model.QuotaWindowInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 
 import exa.language_server_pb.GetAvailableModelsRequest
@@ -21,7 +14,6 @@ import exa.language_server_pb.GetCascadeModelConfigsRequest
 import ai.antigem.domain.model.NativeModelContextOption
 import kotlinx.coroutines.CancellationException
 import exa.language_server_pb.Model
-import exa.language_server_pb.RetrieveUserQuotaSummaryRequest
 
 /**
  * Dedicated RPC service for AI models and user quota telemetry.

@@ -158,13 +158,6 @@ class AgyHubClient {
     ): Result<Unit> =
         projectService.deleteMediaArtifact(uri, hubUrl)
 
-    suspend fun fetchGlobalUserSettings(
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        waitUntil: ((GlobalUserSettings) -> Boolean)? = null,
-        timeoutMs: Long = 5000L
-    ): Result<GlobalUserSettings> =
-        projectService.fetchGlobalUserSettings(hubUrl, waitUntil, timeoutMs)
-
     // ==================== MCP MANAGEMENT =====================
 
     suspend fun getMcpServerStates(

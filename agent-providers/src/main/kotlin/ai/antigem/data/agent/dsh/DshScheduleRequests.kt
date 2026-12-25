@@ -5,7 +5,6 @@ import ai.antigem.protocol.dsh.DshExtensionsProtocol
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -14,31 +13,7 @@ private suspend fun <T> DshBackendService.withScheduleCall(
     write: Boolean = false,
     targetSession: String? = null,
     block: suspend (DshSettingsCall) -> T,
-): Result<T> = withSettingsCall(targetSession ?: "schedules", write, ::legacyScheduleWire, block = block)
-
-internal fun legacyScheduleWire(action: String, params: JsonObject): Pair<String, JsonObject> = when (action) {
-    "schedules_list" -> "schedule/catalog" to params
-    "schedules_delete_inactive" -> "schedule/deleteInactive" to params
-    else -> {
-        val method = when (action) {
-            "schedule_create" -> "create"
-            "schedule_set_active", "schedule_delete" -> "edit"
-            "schedule_run" -> "run"
-            "schedule_history" -> "history"
-            else -> error("Unknown DSH schedule request")
-        }
-        "schedule/$method" to buildJsonObject {
-            put("request", if (method != "edit") params else buildJsonObject {
-                params["id"]?.let { put("id", it) }
-                put("action", if (action == "schedule_set_active") "update" else "delete")
-                if (action == "schedule_set_active") put("patch", buildJsonObject {
-                    params["active"]?.let { put("active", it) }
-                })
-                params["expectedUpdatedAt"]?.let { put("expectedUpdatedAt", it) }
-            })
-        }
-    }
-}
+): Result<T> = withSettingsCall(targetSession ?: "schedules", write, block = block)
 
 private suspend fun DshBackendService.loadSchedules(call: DshSettingsCall): List<DshScheduleEntry> =
     DshExtensionsProtocol.decodeScheduleCatalog(call("schedules_list", buildJsonObject {}))
