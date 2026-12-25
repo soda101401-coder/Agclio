@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thread_handoff_review_title">Review handoff</string>
+    <string name="thread_handoff_review_route">%1$s (%2$s) → %3$s</string>
+    <string name="thread_handoff_review_explanation">Only the context below will be attached to your next message. The original conversation is unchanged; nothing is sent yet.</string>
+    <string name="thread_handoff_review_confirm">Prepare new conversation</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_workbench_stop">Stop</string>
+    <string name="drawer_workbench_stop_message">Request stopping “%1$s”?</string>
+    <string name="drawer_workbench_approval">Review approval</string>
+    <string name="drawer_workbench_reply">Reply to question</string>
+    <string name="drawer_workbench_supplement">Open chat to supplement</string>
+    <string name="drawer_workbench_stop_named">Stop %1$s</string>
+</resources>

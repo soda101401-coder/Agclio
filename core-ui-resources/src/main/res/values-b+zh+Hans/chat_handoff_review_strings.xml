@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thread_handoff_review_title">确认会话交接</string>
+    <string name="thread_handoff_review_route">%1$s（%2$s）→ %3$s</string>
+    <string name="thread_handoff_review_explanation">仅把下方显示的上下文附加到下一条消息。原对话不变，此时不会发送任何内容。</string>
+    <string name="thread_handoff_review_confirm">准备新对话</string>
+</resources>

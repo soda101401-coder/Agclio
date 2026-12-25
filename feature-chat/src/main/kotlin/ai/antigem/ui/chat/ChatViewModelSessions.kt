@@ -398,14 +398,28 @@ internal suspend fun ChatViewModel.attachThreadReferenceImpl(
 }
 
 
-internal suspend fun ChatViewModel.handoffConversationToEngineImpl(
+internal data class CrossEngineHandoffPreview(
+    val context: ai.antigem.data.history.UnifiedConversationStore.HandoffContext,
+    val fence: HandoffDestinationFence,
+    val targetAgent: AgentKind,
+    val targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider?,
+    val sourceTitle: String,
+    val sourceAgent: String,
+)
+
+internal suspend fun ChatViewModel.prepareCrossEngineHandoff(
     conversationId: String,
     title: String,
     sourceAgent: String,
     targetAgent: AgentKind,
     targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
     sourceProvider: String? = null,
-): Result<Unit> {
+): Result<CrossEngineHandoffPreview> {
+    val sendOrigin = currentSendOrigin()
+    if (targetAcpProvider == null && targetAgent !in enabledAgents.value ||
+        targetAcpProvider != null && acpProviders.value.none { it.id == targetAcpProvider.id && it.enabled }) {
+        return Result.failure(IllegalStateException("Target agent is not enabled"))
+    }
     val targetKey = targetAcpProvider?.let { "acp:${it.id}" } ?: targetAgent.name.lowercase()
     val historyScope = ai.antigem.data.history.UnifiedConversationStore.storageScope()
     var handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
@@ -437,12 +451,41 @@ internal suspend fun ChatViewModel.handoffConversationToEngineImpl(
     if (ai.antigem.data.history.UnifiedConversationStore.storageScope() != historyScope || !correctSource) {
         return Result.failure(IllegalStateException("历史存储配置已切换，请重试。"))
     }
+    val fence = HandoffDestinationFence(historyScope, sendOrigin.snapshot(), sendOrigin.pendingAuthFence)
+    val current = currentSendOrigin()
+    if (handoff.context.isBlank() || !fence.matches(ai.antigem.data.history.UnifiedConversationStore.storageScope(), current.snapshot(), current.pendingAuthFence)) {
+        return Result.failure(IllegalStateException("The selected context or active route changed"))
+    }
+    return Result.success(CrossEngineHandoffPreview(handoff, fence, targetAgent, targetAcpProvider, title, sourceAgent))
+}
+
+/** Confirm only the exact preview the user has inspected; never dispatch a prompt here. */
+internal fun ChatViewModel.confirmCrossEngineHandoff(preview: CrossEngineHandoffPreview): Result<Unit> {
+    val current = currentSendOrigin()
+    if (!preview.fence.matches(ai.antigem.data.history.UnifiedConversationStore.storageScope(), current.snapshot(), current.pendingAuthFence)) {
+        return Result.failure(IllegalStateException("The active route changed; review the handoff again"))
+    }
+    val targetAgent = preview.targetAgent
+    val targetAcpProvider = preview.targetAcpProvider
+    val handoff = preview.context
+    val title = preview.sourceTitle
+    val sourceAgent = preview.sourceAgent
     val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
-        ?: return Result.failure(IllegalStateException("该对话暂无可接力的有效内容。"))
+        ?: return Result.failure(IllegalStateException("The source has no transferable context"))
     if (targetAcpProvider != null) {
-        startNewAcpChat(targetAcpProvider)
+        val enabled = acpProviders.value.firstOrNull { it.id == targetAcpProvider.id && it.enabled }
+            ?: return Result.failure(IllegalStateException("Target agent is not enabled"))
+        startNewAcpChat(enabled)
     } else {
-        startNewChat(targetAgent)
+        if (targetAgent !in enabledAgents.value) return Result.failure(IllegalStateException("Target agent is not enabled"))
+        startNewChatInternal(targetAgent, nativeOnly = true)
+    }
+    val target = store.currentConversation.value
+    val expectedTarget = targetAcpProvider?.let { "acp:${it.id}" } ?: targetAgent.name.lowercase()
+    if (target == null || activeTargetEngineKey() != expectedTarget ||
+        backendRegistry.rustBackendFor(target)?.isDraft(target.id) != true ||
+        ai.antigem.data.history.UnifiedConversationStore.storageScope() != preview.fence.historyScope) {
+        return Result.failure(IllegalStateException("The target draft could not be verified"))
     }
     _pendingThreadContexts.value = listOf(
         PendingThreadContext(

@@ -637,14 +637,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         title: String,
         sourceAgent: String,
     ): Result<Unit> = attachThreadReferenceImpl(threadId, title, sourceAgent)
-    suspend fun handoffConversationToEngine(
-        conversationId: String,
-        title: String,
-        sourceAgent: String,
-        targetAgent: AgentKind,
-        targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
-        sourceProvider: String? = null,
-    ): Result<Unit> = handoffConversationToEngineImpl(conversationId, title, sourceAgent, targetAgent, targetAcpProvider, sourceProvider)
     fun selectConversation(id: String) = selectConversationImpl(id)
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
     fun deleteConversation(id: String) = deleteConversationImpl(id)

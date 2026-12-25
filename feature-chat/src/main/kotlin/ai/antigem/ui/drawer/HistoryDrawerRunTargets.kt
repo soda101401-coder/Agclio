@@ -66,10 +66,10 @@ internal fun historyDrawerRunTargets(
                 DrawerRunKind.APPROVAL
             phase == AgentRunPhase.WAITING_INPUT || childWait == AgentRunPhase.WAITING_INPUT ->
                 DrawerRunKind.REPLY
-            // DSH and AGY Hub publish pending approvals/questions on non-focused sessions.
-            phase == null && native &&
-                (conversation.agent == AgentKind.DSH || conversation.agent == AgentKind.AGY) &&
-                (conversation.awaitingApproval || conversation.waitingStepCount > 0) ->
+            // Rust's scoped session summary exposes pending requests for every provider.
+            phase == null && (conversation.waitingStepCount > 0 ||
+                (native && (conversation.agent == AgentKind.DSH || conversation.agent == AgentKind.AGY) &&
+                    conversation.awaitingApproval)) ->
                 DrawerRunKind.NEEDS_USER
             phase?.isActive ?: conversation.isRunning -> DrawerRunKind.WORKING
             else -> null

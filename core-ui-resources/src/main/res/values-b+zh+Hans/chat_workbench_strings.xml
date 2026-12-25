@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_workbench_stop">停止</string>
+    <string name="drawer_workbench_stop_message">请求停止“%1$s”？</string>
+    <string name="drawer_workbench_approval">处理审批</string>
+    <string name="drawer_workbench_reply">回复提问</string>
+    <string name="drawer_workbench_supplement">打开对话补充消息</string>
+    <string name="drawer_workbench_stop_named">停止 %1$s</string>
+</resources>

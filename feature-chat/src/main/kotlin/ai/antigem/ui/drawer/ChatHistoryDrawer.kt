@@ -127,6 +127,7 @@ fun ChatHistoryDrawer(
     onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null,
     onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
+    currentRunConversation: Conversation? = null,
 ) {
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
     val drawerVisible by rememberHistoryDrawerVisible(drawerState, isOpen, drawerSheetWidthPx)
@@ -478,6 +479,17 @@ fun ChatHistoryDrawer(
                                             paseoEnabled && paseoConnected, openCodeChildWaits
                                         )
                                     }
+                                    val globalRunTargets = remember(
+                                        currentRunConversation, conversations, runStates, connectedAcpIds,
+                                        unavailableNativeAgents, systemConnectionState.isHubOnline,
+                                        paseoEnabled, paseoConnected, openCodeChildWaits,
+                                    ) {
+                                        historyDrawerRunTargets(
+                                            listOfNotNull(currentRunConversation) + conversations, null, runStates, connectedAcpIds,
+                                            if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
+                                            paseoEnabled && paseoConnected, openCodeChildWaits,
+                                        )
+                                    }
                                     val runningIds = remember(runTargets) {
                                         runTargets.map { it.conversation.id }.toSet()
                                     }
@@ -590,6 +602,20 @@ fun ChatHistoryDrawer(
                                             )
                                         }
 
+                                        if (globalRunTargets.isNotEmpty()) {
+                                            item("global-run-workbench") {
+                                                ChatHistoryV5StatusTier(
+                                                    runTargets = globalRunTargets,
+                                                    pinnedChats = emptyList(),
+                                                    acpProviders = acpProviders,
+                                                    isOpen = drawerVisible,
+                                                    colors = colors,
+                                                    onSelectConversation = selectConversationCloseFirst,
+                                                    onUnpinConversation = {},
+                                                    prepareStopConversation = prepareStopConversation,
+                                                )
+                                            }
+                                        }
                                         if (!teamsOnly) {
                                             item("v6-mode-bar") {
                                                 ChatHistoryV5ModeBar(
@@ -663,6 +689,7 @@ fun ChatHistoryDrawer(
                                                     item("v5-status-tier") {
                                                         ChatHistoryV5StatusTier(
                                                             runTargets = runTargets,
+                                                            showRunning = false,
                                                             pinnedChats = page.pinnedRootChats,
                                                             acpProviders = acpProviders,
                                                             isOpen = drawerVisible,

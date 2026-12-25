@@ -124,8 +124,9 @@ internal fun ChatHistoryDrawerHost(
     val enabledAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
     var handoffTarget by remember { mutableStateOf<Pair<Triple<String, String, String>, String?>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
+    var handoffPreview by remember { mutableStateOf<CrossEngineHandoffPreview?>(null) }
     var showUnifiedHistory by remember { mutableStateOf(false) }
-    handoffTarget?.let { (source, sourceProvider) ->
+    handoffTarget?.takeIf { handoffPreview == null }?.let { (source, sourceProvider) ->
         val (sourceId, sourceTitle, sourceAgentKey) = source
         CrossEngineHandoffDialog(
             sourceTitle = sourceTitle,
@@ -138,20 +139,15 @@ internal fun ChatHistoryDrawerHost(
                     handoffBusy = true
                     scope.launch {
                         try {
-                            prepareHistoryNavigation()
-                            viewModel.handoffConversationToEngine(
+                            viewModel.prepareCrossEngineHandoff(
                                 conversationId = sourceId,
                                 title = sourceTitle,
                                 sourceAgent = sourceAgentKey,
                                 targetAgent = targetAgent,
                                 targetAcpProvider = targetAcp,
                                 sourceProvider = sourceProvider,
-                            ).onSuccess {
-                                handoffTarget = null
-                                showUnifiedHistory = false
-                                drawerState.close()
-                                val targetName = targetAcp?.let { "ACP · ${it.name.ifBlank { it.id }}" } ?: agentKindDisplayName(targetAgent)
-                                AppToastHelper.showToast(historyContext.getString(R.string.thread_history_handoff_ready, targetName), ChatToastType.SUCCESS)
+                            ).onSuccess { preview ->
+                                handoffPreview = preview
                             }.onFailure { err ->
                                 AppToastHelper.showToast(err.message ?: historyContext.getString(R.string.thread_history_handoff_failed), ChatToastType.ERROR)
                             }
@@ -164,7 +160,27 @@ internal fun ChatHistoryDrawerHost(
             onDismiss = { handoffTarget = null },
         )
     }
-    if (showUnifiedHistory) {
+    handoffPreview?.let { preview ->
+        CrossEngineHandoffReview(
+            preview = preview,
+            onDismiss = { handoffPreview = null },
+            onConfirm = {
+                prepareHistoryNavigation()
+                viewModel.confirmCrossEngineHandoff(preview).onSuccess {
+                    handoffPreview = null
+                    handoffTarget = null
+                    showUnifiedHistory = false
+                    scope.launch { drawerState.close() }
+                    val targetName = preview.targetAcpProvider?.let { "ACP · ${it.name.ifBlank { it.id }}" } ?: agentKindDisplayName(preview.targetAgent)
+                    AppToastHelper.showToast(historyContext.getString(R.string.thread_history_handoff_ready, targetName), ChatToastType.SUCCESS)
+                }.onFailure { err ->
+                    handoffPreview = null
+                    AppToastHelper.showToast(err.message ?: historyContext.getString(R.string.thread_history_handoff_failed), ChatToastType.ERROR)
+                }
+            },
+        )
+    }
+    if (showUnifiedHistory && handoffTarget == null && handoffPreview == null) {
         UnifiedHistoryBrowserDialog(
             onAttachReference = { summary ->
                 scope.launch {
@@ -215,6 +231,7 @@ internal fun ChatHistoryDrawerHost(
                 },
                 enabledAgents = enabledAgents,
                 currentConversationId = currentConv?.id,
+                currentRunConversation = currentConv?.takeUnless { viewModel.dotIsolatedRegistry.isIsolated(it) },
                 runStates = runStates,
                 connectedAcpIds = connectedAcpIds,
                 unavailableNativeAgents = unavailableNativeAgents,
@@ -249,7 +266,7 @@ internal fun ChatHistoryDrawerHost(
                     scope.launch { drawerState.close() }
                 },
                 onHandoffConversation = { conv ->
-                    val sourceKey = conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
+                    val sourceKey = if (conv.paseo) "paseo" else conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
                         ?: conv.agent.name.lowercase()
                     handoffTarget = Triple(conv.id, conv.title, sourceKey) to ai.antigem.data.history.UnifiedConversationStore.providerFor(conv)
                 },

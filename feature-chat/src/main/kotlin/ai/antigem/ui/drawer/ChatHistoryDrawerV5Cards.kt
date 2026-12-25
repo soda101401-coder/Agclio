@@ -84,21 +84,35 @@ internal fun ChatHistoryV5StatusTier(
     onSelectConversation: (String) -> Unit,
     onUnpinConversation: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showRunning: Boolean = true,
+    prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null,
 ) {
     val runningIds = remember(runTargets) { runTargets.map { it.conversation.id }.toSet() }
     val nonRunningPinned = remember(pinnedChats, runningIds) {
         pinnedChats.filterNot { it.id in runningIds }
     }
-    if (runTargets.isEmpty() && nonRunningPinned.isEmpty()) return
+    if ((!showRunning || runTargets.isEmpty()) && nonRunningPinned.isEmpty()) return
 
     val isDark = isAppInDarkTheme()
+    var stopRequest by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    stopRequest?.let { (title, dispatch) ->
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = stringResource(R.string.drawer_workbench_stop),
+            message = stringResource(R.string.drawer_workbench_stop_message, title),
+            confirmLabel = stringResource(R.string.drawer_workbench_stop),
+            dismissLabel = stringResource(R.string.thread_history_cancel),
+            destructive = true,
+            onConfirm = { stopRequest = null; dispatch() },
+            onDismiss = { stopRequest = null },
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (runTargets.isNotEmpty()) {
+        if (showRunning && runTargets.isNotEmpty()) {
             val single = runTargets.singleOrNull()
             var popupExpanded by remember(isOpen, single != null) { mutableStateOf(false) }
             val waitingCount = runTargets.count { it.kind.needsUser }
@@ -130,8 +144,7 @@ internal fun ChatHistoryV5StatusTier(
                             indication = LocalIndication.current,
                             role = Role.Button,
                             onClick = {
-                                if (single != null) onSelectConversation(single.conversation.id)
-                                else popupExpanded = !popupExpanded
+                                popupExpanded = !popupExpanded
                             },
                         )
                         .padding(horizontal = 13.dp, vertical = 9.dp),
@@ -189,7 +202,7 @@ internal fun ChatHistoryV5StatusTier(
                 }
 
                 DsAnchoredPopup(
-                    expanded = popupExpanded && isOpen && single == null,
+                    expanded = popupExpanded && isOpen,
                     preferAbove = false,
                     onDismissRequest = { popupExpanded = false },
                 ) {
@@ -215,8 +228,12 @@ internal fun ChatHistoryV5StatusTier(
                                         )
                                         Text(
                                             text = stringResource(
-                                                if (target.kind.needsUser) R.string.drawer_session_needs_you
-                                                else R.string.drawer_session_working
+                                                when (target.kind) {
+                                                    DrawerRunKind.APPROVAL -> R.string.drawer_workbench_approval
+                                                    DrawerRunKind.REPLY -> R.string.drawer_workbench_reply
+                                                    DrawerRunKind.NEEDS_USER -> R.string.drawer_session_needs_you
+                                                    DrawerRunKind.WORKING -> R.string.drawer_workbench_supplement
+                                                }
                                             ),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = if (target.kind.needsUser) AppColors.warning else colors.onSurfaceVariant,
@@ -228,6 +245,17 @@ internal fun ChatHistoryV5StatusTier(
                                     onSelectConversation(conv.id)
                                 },
                             )
+                            if (!conv.readOnly && prepareStopConversation != null && (target.kind == DrawerRunKind.WORKING || conv.isRunning)) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.drawer_workbench_stop_named, conv.title.ifBlank { conv.id })) },
+                                    destructive = true,
+                                    onClick = {
+                                        val dispatch = prepareStopConversation(conv)
+                                        popupExpanded = false
+                                        if (dispatch != null) stopRequest = conv.title.ifBlank { conv.id } to dispatch
+                                    },
+                                )
+                            }
                         }
                     }
                 }

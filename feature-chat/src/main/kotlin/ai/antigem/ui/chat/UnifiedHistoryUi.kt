@@ -281,7 +281,7 @@ internal fun CrossEngineHandoffDialog(
     val orderedAgents = remember(enabledAgents) {
         val list = listOf(AgentKind.AGY, AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.DSH)
             .filter { it in enabledAgents }
-        if (list.isNotEmpty()) list else listOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.DSH)
+        list
     }
 
     ThreadContentDialog(
@@ -367,6 +367,29 @@ internal fun CrossEngineHandoffDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Review the exact bounded Rust context and destination before creating a draft. */
+@Composable
+internal fun CrossEngineHandoffReview(
+    preview: CrossEngineHandoffPreview,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val destination = preview.targetAcpProvider?.let { "ACP · ${it.name.ifBlank { it.id }}" }
+        ?: agentKindDisplayName(preview.targetAgent)
+    ThreadContentDialog(title = stringResource(R.string.thread_handoff_review_title), onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+            Text(stringResource(R.string.thread_handoff_review_route,
+                preview.context.title.ifBlank { preview.sourceTitle },
+                preview.context.sourceAgent.ifBlank { preview.sourceAgent }, destination))
+            Text(stringResource(R.string.thread_handoff_review_explanation), style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text(preview.context.context, style = MaterialTheme.typography.bodySmall)
+            }
+            DsButton(text = stringResource(R.string.thread_handoff_review_confirm), onClick = onConfirm, modifier = Modifier.fillMaxWidth())
         }
     }
 }

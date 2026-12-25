@@ -43,6 +43,12 @@ internal data class SendOriginSnapshot(
     fun matchesDestination(other: SendOriginSnapshot): Boolean = this == other
 }
 
+/** Pin the exact active user/host/profile context during a handoff review. */
+internal data class HandoffDestinationFence(val historyScope: String, val origin: SendOriginSnapshot, val authFence: String) {
+    fun matches(scope: String, current: SendOriginSnapshot, auth: String): Boolean =
+        historyScope == scope && origin.matchesDestination(current) && authFence == auth
+}
+
 /**
  * Lightweight, **in-memory only** per-conversation draft store scoped to [ChatViewModel].
  *
