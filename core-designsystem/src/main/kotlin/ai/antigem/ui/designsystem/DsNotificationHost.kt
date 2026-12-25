@@ -194,7 +194,7 @@ fun DsWindowNotificationOverlay(
 @Composable
 fun DsTopStatusPopup(
     topOffsetDp: Dp = 12.dp,
-    shape: Shape = RoundedCornerShape(AgclioDesign.radii.lg),
+    shape: Shape = DsSquircleShape(AgclioDesign.radii.lg),
     containerColor: Color = dsElevatedFloatingSurfaceColor(),
     border: BorderStroke? = null,
     shadowElevation: Dp = AgclioDesign.elevation.floating,

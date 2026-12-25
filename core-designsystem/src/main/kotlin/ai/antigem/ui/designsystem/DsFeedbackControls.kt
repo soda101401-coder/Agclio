@@ -118,7 +118,7 @@ fun DsNotificationCard(
         else -> null
     }
     val cardInteraction = remember { MutableInteractionSource() }
-    val capsuleShape = RoundedCornerShape(AgclioDesign.radii.popover)
+    val capsuleShape = DsSquircleShape(AgclioDesign.radii.popover)
     val clipboard = LocalClipboardManager.current
     var copied by remember(expandableDetail) { mutableStateOf(false) }
     LaunchedEffect(copied) {

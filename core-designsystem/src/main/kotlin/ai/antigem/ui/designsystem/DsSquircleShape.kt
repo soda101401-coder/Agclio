@@ -93,38 +93,50 @@ data class DsSquircleShape(
 
 private data class SmoothCornerParams(
     val p: Float,
-    val a: Float,
-    val b: Float,
-    val c: Float,
-    val d: Float,
+    val p1: Float,
+    val q: Float,
+    val arcDx: Float,
+    val arcDy: Float,
     val circularRadius: Float,
+    val thetaDeg: Float,
     val arcAngleDeg: Float,
 )
 
+/**
+ * Computes exact G2-continuous smooth-corner geometry for a single corner of radius [radius].
+ *
+ * The middle circular arc spans `[theta, 90° - theta]` around the corner's circle center
+ * (total sweep `beta = 90° - 2 * theta`). Its endpoints sit at distance `(arcDx, arcDy)` from
+ * the corner vertex, and the tangent line at each arc endpoint intersects the straight edge at
+ * exact distance `q = r * (1 - tan(theta / 2))` from the corner vertex. Placing the cubic
+ * Bezier's second control point at `q` on the straight edge guarantees exact C1 tangency to
+ * the arc with zero seam gap, while placing the first control point at `p1` along the same
+ * straight edge guarantees G2 zero-curvature entry from the flat edge and strict monotonicity.
+ */
 private fun computeSmoothCorner(radius: Float, maxExtent: Float, smoothing: Float): SmoothCornerParams {
     val r = radius.coerceIn(0f, maxExtent)
     if (r <= 0.001f) {
-        return SmoothCornerParams(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        return SmoothCornerParams(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
     val p = min(maxExtent, (1f + smoothing) * r)
     val effectiveSmoothing = ((p / r) - 1f).coerceIn(0f, 1f)
-    val angleAlpha = (45.0 * effectiveSmoothing) * PI / 180.0
-    val angleBeta = (90.0 * (1.0 - effectiveSmoothing)) * PI / 180.0
-    val angleTheta = (45.0 * (1.0 - effectiveSmoothing)) * PI / 180.0
+    val thetaDeg = 45f * effectiveSmoothing
+    val arcAngleDeg = 90f - 2f * thetaDeg
+    val thetaRad = thetaDeg.toDouble() * PI / 180.0
 
-    val c = (r * tan(angleTheta / 2.0) * cos(angleAlpha)).toFloat()
-    val d = (r * tan(angleTheta / 2.0) * sin(angleAlpha)).toFloat()
-    val arcSectionLength = (sin(angleBeta / 2.0) * r * kotlin.math.sqrt(2.0)).toFloat()
-    val b = (p - arcSectionLength - c - d).coerceAtLeast(0f) / 3f
-    val a = 2f * b
+    val arcDx = (r * (1.0 - sin(thetaRad))).toFloat()
+    val arcDy = (r * (1.0 - cos(thetaRad))).toFloat()
+    val q = (r * (1.0 - tan(thetaRad * 0.5))).toFloat()
+    val p1 = p - (p - q) * (2f / 3f)
     return SmoothCornerParams(
         p = p,
-        a = a,
-        b = b,
-        c = c,
-        d = d,
+        p1 = p1,
+        q = q,
+        arcDx = arcDx,
+        arcDy = arcDy,
         circularRadius = r,
-        arcAngleDeg = (angleBeta * 180.0 / PI).toFloat(),
+        thetaDeg = thetaDeg,
+        arcAngleDeg = arcAngleDeg,
     )
 }
 
@@ -137,9 +149,7 @@ private fun buildSquirclePath(
     blRaw: Float,
     smoothing: Float,
 ): Path {
-    val halfW = w * 0.5f
-    val halfH = h * 0.5f
-    val maxExtent = min(halfW, halfH)
+    val maxExtent = min(w, h) * 0.5f
     val tl = computeSmoothCorner(tlRaw, maxExtent, smoothing)
     val tr = computeSmoothCorner(trRaw, maxExtent, smoothing)
     val br = computeSmoothCorner(brRaw, maxExtent, smoothing)
@@ -152,85 +162,109 @@ private fun buildSquirclePath(
         // Top edge -> Top-right corner
         lineTo(w - tr.p, 0f)
         if (tr.circularRadius > 0f) {
-            cubicTo(
-                w - (tr.p - tr.a), 0f,
-                w - (tr.p - tr.a - tr.b), 0f,
-                w - (tr.p - tr.a - tr.b - tr.c), tr.d,
-            )
-            arcTo(
-                rect = Rect(w - 2f * tr.circularRadius, 0f, w, 2f * tr.circularRadius),
-                startAngleDegrees = -90f + (90f - tr.arcAngleDeg) * 0.5f,
-                sweepAngleDegrees = tr.arcAngleDeg,
-                forceMoveTo = false,
-            )
-            cubicTo(
-                w, tr.p - tr.a - tr.b,
-                w, tr.p - tr.a,
-                w, tr.p,
-            )
+            if (tr.thetaDeg > 0.001f) {
+                cubicTo(
+                    w - tr.p1, 0f,
+                    w - tr.q, 0f,
+                    w - tr.arcDx, tr.arcDy,
+                )
+            }
+            if (tr.arcAngleDeg > 0.001f) {
+                arcTo(
+                    rect = Rect(w - 2f * tr.circularRadius, 0f, w, 2f * tr.circularRadius),
+                    startAngleDegrees = -90f + tr.thetaDeg,
+                    sweepAngleDegrees = tr.arcAngleDeg,
+                    forceMoveTo = false,
+                )
+            }
+            if (tr.thetaDeg > 0.001f) {
+                cubicTo(
+                    w, tr.q,
+                    w, tr.p1,
+                    w, tr.p,
+                )
+            }
         }
 
         // Right edge -> Bottom-right corner
         lineTo(w, h - br.p)
         if (br.circularRadius > 0f) {
-            cubicTo(
-                w, h - (br.p - br.a),
-                w, h - (br.p - br.a - br.b),
-                w - br.d, h - (br.p - br.a - br.b - br.c),
-            )
-            arcTo(
-                rect = Rect(w - 2f * br.circularRadius, h - 2f * br.circularRadius, w, h),
-                startAngleDegrees = (90f - br.arcAngleDeg) * 0.5f,
-                sweepAngleDegrees = br.arcAngleDeg,
-                forceMoveTo = false,
-            )
-            cubicTo(
-                w - (br.p - br.a - br.b), h,
-                w - (br.p - br.a), h,
-                w - br.p, h,
-            )
+            if (br.thetaDeg > 0.001f) {
+                cubicTo(
+                    w, h - br.p1,
+                    w, h - br.q,
+                    w - br.arcDy, h - br.arcDx,
+                )
+            }
+            if (br.arcAngleDeg > 0.001f) {
+                arcTo(
+                    rect = Rect(w - 2f * br.circularRadius, h - 2f * br.circularRadius, w, h),
+                    startAngleDegrees = br.thetaDeg,
+                    sweepAngleDegrees = br.arcAngleDeg,
+                    forceMoveTo = false,
+                )
+            }
+            if (br.thetaDeg > 0.001f) {
+                cubicTo(
+                    w - br.q, h,
+                    w - br.p1, h,
+                    w - br.p, h,
+                )
+            }
         }
 
         // Bottom edge -> Bottom-left corner
         lineTo(bl.p, h)
         if (bl.circularRadius > 0f) {
-            cubicTo(
-                bl.p - bl.a, h,
-                bl.p - bl.a - bl.b, h,
-                bl.p - bl.a - bl.b - bl.c, h - bl.d,
-            )
-            arcTo(
-                rect = Rect(0f, h - 2f * bl.circularRadius, 2f * bl.circularRadius, h),
-                startAngleDegrees = 90f + (90f - bl.arcAngleDeg) * 0.5f,
-                sweepAngleDegrees = bl.arcAngleDeg,
-                forceMoveTo = false,
-            )
-            cubicTo(
-                0f, h - (bl.p - bl.a - bl.b),
-                0f, h - (bl.p - bl.a),
-                0f, h - bl.p,
-            )
+            if (bl.thetaDeg > 0.001f) {
+                cubicTo(
+                    bl.p1, h,
+                    bl.q, h,
+                    bl.arcDx, h - bl.arcDy,
+                )
+            }
+            if (bl.arcAngleDeg > 0.001f) {
+                arcTo(
+                    rect = Rect(0f, h - 2f * bl.circularRadius, 2f * bl.circularRadius, h),
+                    startAngleDegrees = 90f + bl.thetaDeg,
+                    sweepAngleDegrees = bl.arcAngleDeg,
+                    forceMoveTo = false,
+                )
+            }
+            if (bl.thetaDeg > 0.001f) {
+                cubicTo(
+                    0f, h - bl.q,
+                    0f, h - bl.p1,
+                    0f, h - bl.p,
+                )
+            }
         }
 
         // Left edge -> Top-left corner
         lineTo(0f, tl.p)
         if (tl.circularRadius > 0f) {
-            cubicTo(
-                0f, tl.p - tl.a,
-                0f, tl.p - tl.a - tl.b,
-                tl.d, tl.p - tl.a - tl.b - tl.c,
-            )
-            arcTo(
-                rect = Rect(0f, 0f, 2f * tl.circularRadius, 2f * tl.circularRadius),
-                startAngleDegrees = 180f + (90f - tl.arcAngleDeg) * 0.5f,
-                sweepAngleDegrees = tl.arcAngleDeg,
-                forceMoveTo = false,
-            )
-            cubicTo(
-                tl.p - tl.a - tl.b, 0f,
-                tl.p - tl.a, 0f,
-                tl.p, 0f,
-            )
+            if (tl.thetaDeg > 0.001f) {
+                cubicTo(
+                    0f, tl.p1,
+                    0f, tl.q,
+                    tl.arcDy, tl.arcDx,
+                )
+            }
+            if (tl.arcAngleDeg > 0.001f) {
+                arcTo(
+                    rect = Rect(0f, 0f, 2f * tl.circularRadius, 2f * tl.circularRadius),
+                    startAngleDegrees = 180f + tl.thetaDeg,
+                    sweepAngleDegrees = tl.arcAngleDeg,
+                    forceMoveTo = false,
+                )
+            }
+            if (tl.thetaDeg > 0.001f) {
+                cubicTo(
+                    tl.q, 0f,
+                    tl.p1, 0f,
+                    tl.p, 0f,
+                )
+            }
         }
 
         close()

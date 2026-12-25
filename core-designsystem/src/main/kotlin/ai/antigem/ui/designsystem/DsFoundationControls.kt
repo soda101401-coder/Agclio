@@ -144,7 +144,7 @@ fun DsModalDialog(
             modifier
         }
         val isDark = isAppInDarkTheme()
-        val sheetShape = RoundedCornerShape(AgclioDesign.radii.sheet)
+        val sheetShape = DsSquircleShape(AgclioDesign.radii.sheet)
         val surfaceColor = dsGroupedCardColor()
         Surface(
             modifier = resolvedModifier
@@ -365,7 +365,7 @@ fun DsChoiceSurface(
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val cardShape = RoundedCornerShape(AgclioDesign.radii.md)
+    val cardShape = DsSquircleShape(AgclioDesign.radii.md)
     val cardColor = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor()
     val cardBorder = BorderStroke(
         width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
