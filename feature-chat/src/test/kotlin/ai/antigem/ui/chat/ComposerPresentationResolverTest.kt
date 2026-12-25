@@ -201,9 +201,19 @@ class ComposerPresentationResolverTest {
         systemConnectionState: SystemConnectionState = SystemConnectionState.Offline,
         canWakeLocalCli: Boolean = true,
         agyNotInstalled: Boolean = false,
+        setupEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
         rustAuthStatuses: Map<ProviderId, ProviderAuthStatus> = emptyMap(),
         rustPreflight: PreflightResponse? = null,
-    ) = ChatComposerUiState(
+    ): ChatComposerUiState {
+        val focusedProvider = when {
+            isCodexChat -> ProviderId.CODEX
+            isClaudeChat -> ProviderId.CLAUDE
+            isOpenCodeChat -> ProviderId.OPENCODE
+            isDshChat -> ProviderId.DSH
+            isAgyChat -> ProviderId.AGY
+            else -> null
+        }
+        return ChatComposerUiState(
         currentConv = null,
         messages = emptyList(),
         attachments = emptyList(),
@@ -229,6 +239,7 @@ class ComposerPresentationResolverTest {
         navStyle = ChatNavStyle.GESTURE_SWIPE_CAPSULE,
         systemConnectionState = systemConnectionState,
         isAgyChat = isAgyChat,
+        setupEntry = setupEntry,
         isClaudeChat = isClaudeChat,
         isOpenCodeChat = isOpenCodeChat,
         isCodexChat = isCodexChat,
@@ -245,16 +256,26 @@ class ComposerPresentationResolverTest {
         draftAgent = AgentKind.CODEX,
         routedControls = null,
         canWakeLocalCli = canWakeLocalCli,
-        rustAuthStatuses = rustAuthStatuses,
-        rustPreflight = rustPreflight,
+        rustAuthStatus = focusedProvider?.let(rustAuthStatuses::get),
+        rustPreflightProvider = focusedProvider?.let { p ->
+            rustPreflight?.providers?.firstOrNull { it.provider.equals(p.wire, ignoreCase = true) }
+        },
     )
+    }
 
     @Test
     fun rustAuthSignedInOverridesStaleLegacySignedOutAcrossProviders() {
+        val staleSignedOut = ai.antigem.ui.agents.AgentStatusEntry(
+            agent = AgentKind.CODEX,
+            label = "Sign in required",
+            color = androidx.compose.ui.graphics.Color.Unspecified,
+            isSignedOut = true,
+        )
         val codex = resolveComposerAvailability(
             testComposerState(
                 isCodexChat = true,
                 codexState = CodexState.SIGNED_OUT,
+                setupEntry = staleSignedOut,
                 rustAuthStatuses = mapOf(
                     ProviderId.CODEX to ProviderAuthStatus(ProviderId.CODEX, "default", AuthPhase.SIGNED_IN)
                 ),

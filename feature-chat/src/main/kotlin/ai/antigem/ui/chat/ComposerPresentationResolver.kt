@@ -68,24 +68,37 @@ internal fun resolveComposerAvailability(
     val claudeState = state.claudeState
     val claudeChatState = state.claudeChatState
     val systemState = state.systemConnectionState
-    val authBlock = state.rustAuthStatus.authBlock()
+    val preflight = state.rustPreflightProvider
+    val effectiveAuthPhase = state.rustAuthStatus?.phase ?: preflight?.authPhase
+    val authBlock = state.rustAuthStatus.authBlock() ?: when (effectiveAuthPhase) {
+        AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED -> ChatAuthBlock.SIGN_IN
+        AuthPhase.SIGNING_IN -> ChatAuthBlock.SIGNING_IN
+        else -> null
+    }
+    val rustSignedIn = authBlock == null && effectiveAuthPhase == AuthPhase.SIGNED_IN
+    val rustBinaryMissing = preflight?.binaryInstalled == false
+    val rustBinaryInstalled = preflight?.binaryInstalled == true
+    val staleSetupSignedOut = state.setupEntry?.isSignedOut == true && !rustSignedIn
 
+    // Installed-provider evidence belongs to the Android owner route, not the bridge host's PATH.
+    val agyMissing = state.agyNotInstalled || (state.isAgyChat && rustBinaryMissing)
     val isOnline = when {
         hasBackendControls -> activeControls?.canSend == true
+        rustBinaryMissing -> false
         state.isPaseoChat -> state.paseoConnected
+        rustSignedIn && !agyMissing -> true
         state.isCodexChat -> codexState.isComposerOnline
         state.isOpenCodeChat -> !openCodeState.isBlocking
         state.isClaudeChat -> !claudeState.isBlocking
         state.isDshChat -> state.dshConnected
         else -> systemState.canSend
     }
-    // Installed-provider evidence belongs to the Android owner route, not the bridge host's PATH.
-    val agyMissing = state.agyNotInstalled
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
-        !state.serverRestarting && authBlock == null && !agyMissing &&
-        state.setupEntry?.needsInstall != true && state.setupEntry?.isSignedOut != true && when {
+        !state.serverRestarting && authBlock == null && !agyMissing && !rustBinaryMissing &&
+        state.setupEntry?.needsInstall != true && !staleSetupSignedOut && when {
             hasBackendControls -> activeControls?.approval == null
             state.isPaseoChat -> true
+            rustBinaryInstalled -> true
             state.isCodexChat -> codexState != CodexState.NOT_INSTALLED &&
                 codexState != CodexState.OUTDATED && codexState != CodexState.DISABLED
             state.isOpenCodeChat -> openCodeState != OpenCodeState.NOT_INSTALLED &&
@@ -96,9 +109,9 @@ internal fun resolveComposerAvailability(
         }
     val isAuth = when {
         state.currentConv?.acpProvider != null || state.isPaseoChat || state.isOpenCodeChat -> true
-        authBlock != null || state.setupEntry?.isSignedOut == true ||
-            (state.isDshChat && state.dshAccountState.signingIn) -> false
-        state.rustAuthStatus?.phase == AuthPhase.SIGNED_IN -> true
+        authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false
+        rustSignedIn -> true
+        state.setupEntry?.isSignedOut == true -> false
         hasBackendControls -> true
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
@@ -107,9 +120,10 @@ internal fun resolveComposerAvailability(
             state.dshAccountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
-    val controlsReady = !state.serverRestarting && isAuth && when {
+    val controlsReady = !state.serverRestarting && !rustBinaryMissing && isAuth && when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
         state.isPaseoChat -> state.paseoConnected
+        rustSignedIn && !agyMissing -> true
         state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
         state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth
         state.isOpenCodeChat -> !openCodeState.isBlocking || canWake
@@ -117,7 +131,8 @@ internal fun resolveComposerAvailability(
         else -> !agyMissing && ((systemState.canSend && isAuth) || (canWake && isAuth))
     }
     val offlineOverride = when {
-        state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label
+        state.setupEntry != null && !(rustSignedIn && state.setupEntry.isSignedOut && !state.setupEntry.needsInstall) ->
+            state.setupEntry.detail ?: state.setupEntry.label
         else -> null
     }
     val isRemoteEndpoint = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
@@ -129,7 +144,7 @@ internal fun resolveComposerAvailability(
             else -> R.string.agclio_settings_not_connected
         }
         state.isCodexChat -> when {
-            codexState == CodexState.NOT_INSTALLED ->
+            rustBinaryMissing || (!rustBinaryInstalled && codexState == CodexState.NOT_INSTALLED) ->
                 R.string.chat_screen_codex_is_not_installed_on_the_server
             !isRemoteEndpoint -> R.string.composer_agent_not_connected
             codexState == CodexState.DISABLED || codexState == CodexState.OUTDATED ->
@@ -137,7 +152,7 @@ internal fun resolveComposerAvailability(
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
         }
         state.isOpenCodeChat -> when {
-            openCodeState == OpenCodeState.NOT_INSTALLED ->
+            rustBinaryMissing || (!rustBinaryInstalled && openCodeState == CodexState.NOT_INSTALLED) ->
                 R.string.chat_screen_opencode_is_not_installed_on_the_server
             !isRemoteEndpoint -> R.string.composer_agent_not_connected
             openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED ->
@@ -145,7 +160,7 @@ internal fun resolveComposerAvailability(
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
         }
         state.isClaudeChat -> when {
-            claudeState == ClaudeStatus.NOT_INSTALLED ->
+            rustBinaryMissing || (!rustBinaryInstalled && claudeState == ClaudeStatus.NOT_INSTALLED) ->
                 R.string.chat_screen_claude_code_is_not_installed_set_it
             !isRemoteEndpoint -> R.string.composer_agent_not_connected
             claudeState == ClaudeStatus.BRIDGE_OUTDATED ->

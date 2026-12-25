@@ -117,7 +117,8 @@ internal fun ChatComposerAgentBanners(
     }
 
     // Empty chats already have the home prompt. Do not add a second reconnect action.
-    val setup = state.setupEntry?.takeUnless { isReadOnlyChat }
+    val rustSignedIn = state.rustAuthStatus?.phase == ai.antigem.data.session.AuthPhase.SIGNED_IN
+    val setup = state.setupEntry?.takeUnless { isReadOnlyChat || (rustSignedIn && it.isSignedOut && !it.needsInstall) }
     if (messages.isNotEmpty() && setup != null) {
         setup.action?.let { action ->
             ai.antigem.ui.designsystem.DsConnectionNotice(
@@ -132,7 +133,7 @@ internal fun ChatComposerAgentBanners(
 
     // Claude account status and live subagent navigation; model options live in the shared popover.
     if (isClaudeChat) {
-        if (messages.isNotEmpty() && !state.serverRestarting && setup == null) {
+        if (messages.isNotEmpty() && !state.serverRestarting && setup == null && !rustSignedIn) {
             ai.antigem.ui.claude.ClaudeStatusBanner(
                 state = claudeChatState,
                 onSignIn = { callbacks.onOpenClaudeLogin() },

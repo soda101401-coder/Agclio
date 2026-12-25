@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedTools
+import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderAuthStatus
@@ -154,6 +155,7 @@ internal data class ChatAgentStatuses(
     val ownerSetup: AgentStatusEntry? = null,
     val agentChoiceEntry: AgentStatusEntry? = null,
     val focusedRustAuth: ProviderAuthStatus? = null,
+    val focusedRustPreflight: ai.antigem.data.session.PreflightProviderStatus? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
@@ -171,6 +173,8 @@ internal data class ChatAgentStatuses(
             else -> null
         } ?: return null
         val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
+        // Rust auth is the single source of truth; suppress stale legacy sign-in prompts.
+        if (focusedRustAuth?.phase == AuthPhase.SIGNED_IN && raw.isSignedOut && !raw.needsInstall) return null
         // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
         // screen with manual "offline / start server / restart" prompts. Only surface
         // actionable setup or login prompts (needsInstall, isSignedOut, or active sign-in).
@@ -212,8 +216,15 @@ internal fun rememberChatAgentStatuses(
         .collectAsStateWithLifecycle(initialValue = null)
     val rustAuthCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
     val rustAuthStatuses = RustBridgeControlStore.currentAuthRows(rustAuthCatalog)
-    fun authFor(provider: ProviderId, ownsRoute: Boolean = true) =
-        localChatAuthStatus(rustAuthStatuses[provider], activeProfile, localEndpoint && ownsRoute && currentConv?.isCloud != true)
+    val remoteRustCapable = !localEndpoint && (
+        ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability(ai.antigem.data.session.AgclioSessionClient.CAPABILITY) ||
+            ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("server-managed-v1")
+        )
+    fun authFor(provider: ProviderId, ownsRoute: Boolean = true) = if (localEndpoint) {
+        localChatAuthStatus(rustAuthStatuses[provider], activeProfile, ownsRoute && currentConv?.isCloud != true)
+    } else {
+        remoteChatAuthStatus(rustAuthStatuses[provider], remoteRustCapable && ownsRoute && currentConv?.isCloud != true)
+    }
     val statusActionScope = rememberCoroutineScope()
     val localRestartHost: (() -> Unit)? = if (localEndpoint) {
         {
@@ -292,6 +303,7 @@ internal fun rememberChatAgentStatuses(
                 state == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN) ai.antigem.data.agent.claude.ClaudeStatus.READY else state
             auth.authBlock() == ChatAuthBlock.SIGNING_IN -> ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN
             auth.authBlock() == ChatAuthBlock.SIGN_IN -> ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
+            auth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.claude.ClaudeStatus.READY
             else -> state
         }
     val claudeOwnerState = when {
@@ -380,6 +392,7 @@ internal fun rememberChatAgentStatuses(
             codexState == ai.antigem.data.agent.codex.CodexState.DISABLED -> codexState
         codexRustAuth.authBlock() == ChatAuthBlock.SIGN_IN -> ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
         codexRustAuth.authBlock() == ChatAuthBlock.SIGNING_IN -> ai.antigem.data.agent.codex.CodexState.CHECKING
+        codexRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.codex.CodexState.READY
         else -> codexState
     }
     val focusedRustAuth = if (currentConv?.acpProvider != null) null else when {
@@ -399,14 +412,39 @@ internal fun rememberChatAgentStatuses(
     val claudeRustPreflight = preflightFor(ProviderId.CLAUDE)
     val openCodeRustPreflight = preflightFor(ProviderId.OPENCODE)
     val codexRustPreflight = preflightFor(ProviderId.CODEX)
+    val dshRustPreflight = preflightFor(ProviderId.DSH)
+    val focusedRustPreflight = if (currentConv?.acpProvider != null) null else when {
+        mode.isAgy && !agyIsAcpRoute -> agyRustPreflight
+        mode.isClaude -> claudeRustPreflight
+        mode.isOpenCode -> openCodeRustPreflight
+        mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> codexRustPreflight
+        mode.isDsh -> dshRustPreflight
+        else -> null
+    }
     val localRustHostRunning = localEndpoint &&
         rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running
     var agyWaking by remember { mutableStateOf(false) }
     val effectiveAgyConnectionState = when {
+        agyNotInstalled -> systemConnectionState
+        agyRustAuth?.phase == AuthPhase.SIGNED_IN &&
+            (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE ||
+                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED ||
+                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.CHECKING_AUTH ||
+                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ERROR) ->
+            SystemConnectionState.Connected(
+                hubStatus = "online",
+                isAuth = true,
+                hasCsrfToken = true,
+            )
+        agyRustAuth.authBlock() == ChatAuthBlock.SIGN_IN ->
+            SystemConnectionState.Connected(
+                hubStatus = "online",
+                isAuth = false,
+                hasCsrfToken = true,
+            )
         systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE -> systemConnectionState
-        !localRustHostRunning || agyNotInstalled -> systemConnectionState
-        agyRustAuth?.phase == AuthPhase.SIGNED_OUT ||
-            agyRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
+        !localRustHostRunning -> systemConnectionState
+        agyRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
             SystemConnectionState.Connected(
                 hubStatus = "online",
                 isAuth = false,
@@ -430,7 +468,10 @@ internal fun rememberChatAgentStatuses(
             else -> state
         }
     }
-    val effectiveOpenCodeState = if (!localRustHostRunning || openCodeChatState != ai.antigem.data.agent.opencode.OpenCodeState.OFFLINE) {
+    val effectiveOpenCodeState = if (!localRustHostRunning ||
+        (openCodeChatState != ai.antigem.data.agent.opencode.OpenCodeState.OFFLINE &&
+            openCodeChatState != ai.antigem.data.agent.opencode.OpenCodeState.ERROR)
+    ) {
         openCodeChatState
     } else when {
         openCodeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED
@@ -704,6 +745,7 @@ internal fun rememberChatAgentStatuses(
     return ChatAgentStatuses(
         agentChoiceEntry = agentChoiceEntry,
         focusedRustAuth = focusedRustAuth,
+        focusedRustPreflight = focusedRustPreflight,
         dshRemote = dshRemote,
         ownerSetup = ownerSetup,
         runtimeSelection = runtimeSelection,

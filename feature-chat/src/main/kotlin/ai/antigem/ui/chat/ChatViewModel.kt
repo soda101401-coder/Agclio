@@ -496,7 +496,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val preferredModelName = agyBackend.preferredModelName
     internal val focusedClaudeAccount = combine(
         store.currentConversation.map { focusedClaudeId(it) }.distinctUntilChanged(),
-        claudeBackend.conversations,
+        backendRegistry.rustBackend(ProviderId.CLAUDE)?.conversations ?: claudeBackend.conversations,
         endpointChanges
     ) { id, _, _ ->
         id?.let { claudeAccountTarget(it) }
@@ -806,6 +806,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         rustAcpBackend.readSessionMessages(conversationId)
     override fun ownsLegacyConversationHistory(conversation: Conversation): Boolean {
         val rustOwned = backendRegistry.rustBackendFor(conversation)?.ownsKnownSession(conversation.id) == true
+        if (rustOwned) return false
         val legacy = when {
             conversation.paseo || conversation.acpProvider != null -> null
             conversation.isCloud -> (listOfNotNull(store.currentConversation.value) + allConversations.value)
@@ -959,9 +960,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal suspend fun loadConversationMessages(id: String) = when {
         rustAcpBackend.conversations.value.any { it.id == id } -> loadAcpMessages(id)
         rustPaseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
-        openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
-        codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)
-        dshBackend.conversations.value.any { it.id == id } -> loadDshMessages(id)
+        (backendRegistry.rustBackend(ProviderId.OPENCODE)?.conversations?.value ?: openCodeBackend.conversations.value).any { it.id == id } -> loadOpenCodeMessages(id)
+        (backendRegistry.rustBackend(ProviderId.CODEX)?.conversations?.value ?: codexBackend.conversations.value).any { it.id == id } -> loadCodexMessages(id)
+        (backendRegistry.rustBackend(ProviderId.DSH)?.conversations?.value ?: dshBackend.conversations.value).any { it.id == id } -> loadDshMessages(id)
         else -> loadClaudeMessages(id)
     }
     internal suspend fun createPaseoAgent(

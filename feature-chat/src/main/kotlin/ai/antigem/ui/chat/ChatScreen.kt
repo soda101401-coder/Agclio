@@ -461,6 +461,7 @@ fun ChatScreen(
         contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP,
         isDictating = voice.dictating,
         rustAuthStatus = statuses.focusedRustAuth,
+        rustPreflightProvider = statuses.focusedRustPreflight,
     )
     val retainBackgroundTurn = rememberChatBackgroundMenuAction(
         viewModel, currentConv, selectedModelId,

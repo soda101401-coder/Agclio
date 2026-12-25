@@ -610,6 +610,8 @@ internal fun ChatViewModel.sendNow(
                 onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true); if(queueOffline) onDeferredOutcome?.invoke(SendMessageResult.REJECTED) },
                 onAccepted = receipt,
             )
+        } else if (backendRegistry.rustHub != null) {
+            false
         } else if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
             sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
         } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
@@ -847,7 +849,7 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
                 // The composer saves the source and loads the target on navigation.
                 setDraft(fork.conversationId, TextFieldValue(draft, TextRange(draft.length)))
                 saveCurrentAttachments()
-                dshBackend.selectConversation(fork.conversationId)
+                backendRegistry.backendOf(AgentKind.DSH).selectConversation(fork.conversationId)
                 if (store.currentConversation.value?.id == fork.conversationId) {
                     restoreAttachmentsFor(fork.conversationId)
                     clearPendingThreadContexts()

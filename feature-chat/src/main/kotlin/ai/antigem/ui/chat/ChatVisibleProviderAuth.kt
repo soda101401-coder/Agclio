@@ -12,6 +12,14 @@ internal fun localChatAuthStatus(
     ownsLocalRoute && activeProfile != null && it.profile == activeProfile && it.runtimeId == null
 }
 
+/** Remote Rust Bridges publish profile-scoped auth under the active remote profile (typically "default"). */
+internal fun remoteChatAuthStatus(
+    status: ProviderAuthStatus?,
+    ownsRemoteRustRoute: Boolean,
+): ProviderAuthStatus? = status?.takeIf {
+    ownsRemoteRustRoute && it.runtimeId == null
+}
+
 internal enum class ChatAuthBlock { SIGN_IN, SIGNING_IN }
 
 internal fun ProviderAuthStatus?.authBlock(): ChatAuthBlock? = when (this?.phase) {

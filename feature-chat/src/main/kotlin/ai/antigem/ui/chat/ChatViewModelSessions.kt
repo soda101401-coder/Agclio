@@ -301,7 +301,7 @@ internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean?
 
 internal fun ChatViewModel.openOpenCodeChildImpl(parentId: String, childId: String) {
     if (store.currentConversation.value?.id != parentId) return
-    val child = openCodeBackend.conversations.value.firstOrNull {
+    val child = (backendRegistry.rustBackend(ProviderId.OPENCODE)?.conversations?.value ?: openCodeBackend.conversations.value).firstOrNull {
         it.id == childId && it.parentConversationId == parentId
     }
     if (child != null) {

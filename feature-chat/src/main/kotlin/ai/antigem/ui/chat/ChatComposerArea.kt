@@ -117,6 +117,7 @@ internal data class ChatComposerUiState(
     val canWakeLocalCli: Boolean = false,
     val swipeQuote: ai.antigem.ui.components.ChatComposerSwipeQuote? = null,
     val rustAuthStatus: ai.antigem.data.session.ProviderAuthStatus? = null,
+    val rustPreflightProvider: ai.antigem.data.session.PreflightProviderStatus? = null,
 )
 
 @Stable
