@@ -65,13 +65,36 @@ impl HostRequests {
         .current(std::time::Instant::now()).cloned()
  }
 
+ pub(crate) fn has_android_binding(&self) -> bool { self.inner.binding.is_some() }
+
+ pub(crate) async fn selected_runtime_stamp(&self,profile:&str,runtime:&str)->Result<Value,DriverError>{
+    let binding=self.wait_selected_binding().await?;
+    if binding.profile!=profile || binding.runtime_id!=runtime || !binding.installed || binding.install_identity.is_none(){
+        return Err(DriverError::conflict("Selected Android runtime changed"));
+    }
+    serde_json::to_value(binding).map_err(|_|DriverError::unavailable("Runtime stamp unavailable"))
+ }
+ pub(crate) fn with_selected_runtime_stamp<T>(&self,stamp:&Value,action:impl FnOnce()->std::io::Result<T>)->std::io::Result<T>{
+    let changed=||std::io::Error::new(std::io::ErrorKind::WouldBlock,"Selected Android runtime changed");
+    let guard=self.inner.binding.as_ref().ok_or_else(changed)?.lock().unwrap_or_else(|e|e.into_inner());
+    let expected:Binding=serde_json::from_value(stamp.clone()).map_err(|_|changed())?;
+    if guard.current(std::time::Instant::now())!=Some(&expected){return Err(changed());}
+    action()
+ }
  async fn capture_binding(&self, request: &HostRequest) -> Result<Option<Binding>, DriverError> {
     // Explicitly pinned sessions still use their own provider/OS bindings;
     // a selected-environment change must not reroute or cancel those sessions.
     if request.runtime_id.is_some() || self.inner.binding.is_none() {
         return Ok(None);
     }
-    let timeout = tokio::time::timeout(Duration::from_secs(2), async {
+    let timeout = self.wait_selected_binding().await?;
+    if timeout.profile != request.profile {
+        return Err(DriverError::conflict("Android environment profile changed"));
+    }
+    Ok(Some(timeout))
+ }
+ async fn wait_selected_binding(&self)->Result<Binding,DriverError>{
+    tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             let updated = self.inner.binding_updated.notified();
             tokio::pin!(updated);
@@ -81,11 +104,7 @@ impl HostRequests {
             }
             updated.await;
         }
-    }).await.map_err(|_| DriverError::unavailable("Android environment selection has not been confirmed"))?;
-    if timeout.profile != request.profile {
-        return Err(DriverError::conflict("Android environment profile changed"));
-    }
-    Ok(Some(timeout))
+    }).await.map_err(|_| DriverError::unavailable("Android environment selection has not been confirmed"))
  }
  pub(crate) fn authorized(&self,headers:&HeaderMap)->bool{let Some(token)=headers.get(HOST_HEADER).map(|v|v.as_bytes())else{return false};let expected=self.inner.secret.as_bytes();token.len()==expected.len() && token.iter().zip(expected).fold(0u8,|acc,(a,b)|acc|(a^b))==0}
  pub async fn request(&self,request:HostRequest)->Result<Value,DriverError>{

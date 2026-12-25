@@ -71,6 +71,12 @@ internal object AndroidCliHost {
                 }
                 else -> error("Unsupported platform capability")
             }
+            "nativeStorageScope" -> {
+                check(provider == "agy" && requestedRuntime == null && intent.getString("scope") == "agyConfigHome")
+                check(runtime.id == intent.getString("expectedRuntimeId"))
+                val receipt = NativeStorageScope.agyConfigHome(app, runtime, profile)
+                for (key in receipt.keys()) result.put(key, receipt.get(key))
+            }
             "agyNativeExtensions" -> {
                 check(provider == "agy" && requestedRuntime != null)
                 if(intent.getString("operation")=="nativeConfig") {

@@ -30,7 +30,7 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn valid_server_name(name: &str) -> bool {
+pub(super) fn valid_server_name(name: &str) -> bool {
     !name.trim().is_empty()
         && name.encode_utf16().count() <= 128
         && !name.starts_with('.')
@@ -41,7 +41,7 @@ fn valid_server_name(name: &str) -> bool {
 
 /// Strip just JSONC comments and trailing commas. Preserve string literals,
 /// newline and token boundaries, then let serde_json validate the entire input.
-fn parse_jsonc(text: &str) -> io::Result<Value> {
+pub(super) fn parse_jsonc(text: &str) -> io::Result<Value> {
     let mut bytes = text.trim_start_matches('\u{feff}').as_bytes().to_vec();
     let mut quoted = false;
     let mut i = 0;
@@ -107,12 +107,12 @@ fn parse_jsonc(text: &str) -> io::Result<Value> {
 }
 
 #[derive(PartialEq, Eq)]
-struct ConfigProof<'a> {
+pub(super) struct ConfigProof<'a> {
     path: &'a str,
     fingerprint: &'a str,
 }
 
-fn cache_config<'a>(
+pub(super) fn cache_config<'a>(
     observed: &'a Value,
     profile: &str,
     fingerprint: &str,
@@ -159,7 +159,7 @@ struct Tool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Cache {
+pub(super) struct Cache {
     path: String,
     instructions: Option<String>,
     tools: Vec<Tool>,
@@ -194,7 +194,7 @@ fn read_cache(home: &Path, runtime: &str, profile: &str, server: &str) -> io::Re
         // and terminal-only Termux don't publish this per-profile cache mount.
         return Err(invalid("AGY MCP cache is unavailable in this runtime"));
     };
-    let mut result = Cache {
+    let result = Cache {
         path: visible.to_string_lossy().into_owned(),
         instructions: None,
         tools: Vec::new(),
@@ -205,6 +205,27 @@ fn read_cache(home: &Path, runtime: &str, profile: &str, server: &str) -> io::Re
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(result),
         Err(error) => return Err(error),
     };
+    read_cache_entries(dir, result)
+}
+pub(super) fn read_bound_cache(gemini: &std::fs::File, server: &str) -> io::Result<Cache> {
+    if !valid_server_name(server) {
+        return Err(invalid("Invalid AGY MCP cache server"));
+    }
+    let result = Cache {
+        path: format!("/root/.gemini/antigravity-cli/mcp/{server}"),
+        instructions: None,
+        tools: Vec::new(),
+        invalid_count: 0,
+    };
+    let rel = Path::new("antigravity-cli/mcp").join(server);
+    let dir = match super::native_config_fs::directory(gemini, &rel, false) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(result),
+        Err(e) => return Err(e),
+    };
+    read_cache_entries(dir, result)
+}
+fn read_cache_entries(dir: std::fs::File, mut result: Cache) -> io::Result<Cache> {
     let mut count = 0;
     let mut total = 0;
     let mut names = std::collections::HashSet::new();

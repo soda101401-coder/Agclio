@@ -39,6 +39,10 @@ mod workspace_security;
 
 #[path = "agy_extras/native_cache.rs"]
 mod native_cache;
+#[path = "agy_extras/native_config_fs.rs"]
+mod native_config_fs;
+#[path = "agy_extras/native_config_scope.rs"]
+mod native_config_scope;
 
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
@@ -990,7 +994,12 @@ async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMa
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct NativeConfigRequest { runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
 async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeConfigRequest>)->Response {
+    let android_linux = req.runtime_id.starts_with("app:linux:") &&
+        state.broker.as_ref().is_some_and(|broker| broker.has_android_binding());
     if req.operation == "readMcpCache" {
+        if android_linux && req.workspace.is_none() {
+            return native_config_scope::global_observation(&state, &headers, req).await;
+        }
         return native_cache::observe(&state, &headers, req).await;
     }
     if !matches!(req.operation.as_str(),"inspect"|"save"|"listNames"|"listAgentDefinitions") || (req.operation!="listAgentDefinitions" && req.kind.as_deref().is_none_or(str::is_empty)) {
@@ -1001,6 +1010,9 @@ async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderM
             return reply_msg(StatusCode::BAD_REQUEST,"Native configuration revision/content required");
         }
     } else if req.text.is_some()||req.fingerprint.is_some(){return reply_msg(StatusCode::BAD_REQUEST,"Unexpected config mutation fields");}
+    if android_linux && req.workspace.is_none() && req.kind.as_deref().is_some_and(native_config_fs::agy_global) {
+        return native_config_scope::global_observation(&state, &headers, req).await;
+    }
     let receipt=match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"nativeConfig","configOperation":req.operation,"kind":req.kind,"name":req.name,"workspace":req.workspace,"fingerprint":req.fingerprint,"text":req.text})).await{Ok(v)=>v,Err(e)=>return e};
     let Some(observation)=receipt.get("observation").filter(|v|v.is_object())else{return reply_msg(StatusCode::BAD_GATEWAY,"Native configuration receipt absent")};
     reply_ok(&json!({"success":true,"runtimeId":receipt["runtimeId"],"observation":observation}))
