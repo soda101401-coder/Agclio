@@ -189,4 +189,18 @@
     <string name="linux_root_mode_confirm_action">Enable Root</string>
     <string name="linux_root_mode_not_granted_hint">Root not detected or hidden. In Magisk v31+, KernelSU, or APatch, manually add Agclio to the Superuser allowlist, then tap Re-check.</string>
     <string name="linux_root_mode_restricted_hint">su responded, but privileges are restricted (%1$s). Check your Root Manager App Profile or SELinux policy.</string>
+    <string name="settings_section_root_access_title">Root Full Access</string>
+    <string name="settings_section_root_access_subtitle">Grant Root once to unlock full Linux chroot and Android host control</string>
+    <string name="linux_root_mode_simple_hint">Grant Agclio in Magisk (v31+ Superuser +), KernelSU, or APatch, then tap Enable below to unlock full Root capabilities in one step.</string>
+    <string name="linux_root_mode_one_tap_enable">Enable Full Root</string>
+    <string name="linux_root_mode_open_linux_install">Install Linux Environment</string>
+    <string name="linux_root_mode_ppk_lifted_short">PPK lifted</string>
+    <string name="linux_root_mode_capabilities_title">Unlocked Capabilities</string>
+    <string name="linux_root_mode_cap_linux_title">Full Root Linux (Chroot)</string>
+    <string name="linux_root_mode_cap_linux_subtitle">Runs Agents and terminals as real device uid 0 with native performance</string>
+    <string name="linux_root_mode_cap_host_title">Android Host Control</string>
+    <string name="linux_root_mode_cap_host_subtitle">Run host commands via android-root and access /mnt/android/ directly</string>
+    <string name="linux_root_mode_cap_auto_with_root">Unlocked with Root</string>
+    <string name="linux_root_mode_cap_a11y_subtitle">Optional: enable Android Accessibility directly via Root without ADB</string>
+    <string name="linux_root_mode_enable_a11y_action">Enable</string>
 </resources>

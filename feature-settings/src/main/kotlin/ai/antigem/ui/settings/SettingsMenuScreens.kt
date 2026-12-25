@@ -431,11 +431,12 @@ private fun MainSettingsMenu(
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
                 githubRow
             ),
-            // 5. Device & Automation: Scheduled tasks, Android Automation, ADB & Shizuku
+            // 5. Device & Automation: Scheduled tasks, Android Automation, ADB & Shizuku, Root
             listOfNotNull(
                 deviceTools.localAutomations,
                 deviceTools.automation,
-                deviceTools.adb
+                deviceTools.adb,
+                deviceTools.rootAccess
             ),
             // 6. Storage & System
             listOfNotNull(
@@ -639,7 +640,8 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
 internal class DeviceToolRows(
     val adb: SettingsRowItem,
     val automation: SettingsRowItem,
-    val localAutomations: SettingsRowItem
+    val localAutomations: SettingsRowItem,
+    val rootAccess: SettingsRowItem
 )
 
 @Composable
@@ -659,6 +661,15 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val automationAllowed by AutomationControl.accessibilityRunning.collectAsStateWithLifecycle()
     val automationTasks by ai.antigem.data.automation.LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
     val enabledAutomations = automationTasks.count { it.enabled }
+    val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val executorRevision by ai.antigem.data.local.LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val rootEnabled = remember(context, linuxStates, executorRevision) {
+        ai.antigem.data.local.LinuxTerminalRuntime.entries.any { distro ->
+            ai.antigem.data.local.LinuxEnvironmentManager.installedImage(context, distro) != null &&
+                ai.antigem.data.local.LinuxEnvironmentManager.executorPreference(context, distro) ==
+                    ai.antigem.data.local.LinuxExecutorPreference.ROOT
+        }
+    }
     val c = ai.antigem.theme.AppColors
     return DeviceToolRows(
         adb = SettingsRowItem(
@@ -682,6 +693,12 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
             if (enabledAutomations > 0) "$enabledAutomations" else null,
             if (enabledAutomations > 0) QuotaGreen else null,
             glyphTone = SettingsGlyphTone.SYSTEM
-        ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) }
+        ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) },
+        rootAccess = SettingsRowItem(
+            DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.ROOT_ACCESS.titleRes),
+            if (rootEnabled) stringResource(R.string.agclio_agent_enabled) else null,
+            if (rootEnabled) QuotaGreen else null,
+            glyphTone = SettingsGlyphTone.SYSTEM
+        ) { onNavigate(SettingsSection.ROOT_ACCESS) }
     )
 }

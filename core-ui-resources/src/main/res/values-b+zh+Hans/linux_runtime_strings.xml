@@ -189,4 +189,18 @@
     <string name="linux_root_mode_confirm_action">确认启用</string>
     <string name="linux_root_mode_not_granted_hint">未检测到 Root 授权或已被隐藏。请在 Magisk v31+、KernelSU 或 APatch 的超级用户列表中手动添加 Agclio 后点击重新检测。</string>
     <string name="linux_root_mode_restricted_hint">su 已响应但权限受限（%1$s）。请检查 Root 管理器的应用配置（App Profile）或 SELinux 策略。</string>
+    <string name="settings_section_root_access_title">Root 完整权限</string>
+    <string name="settings_section_root_access_subtitle">授权 Root 后一步开放完整 Linux 与 Android 宿主机能力</string>
+    <string name="linux_root_mode_simple_hint">先在 Magisk（v31+ 超级用户 +）、KernelSU 或 APatch 中为 Agclio 授权，再点下方按钮即可一步开放全部 Root 能力。</string>
+    <string name="linux_root_mode_one_tap_enable">开启 Root 完整能力</string>
+    <string name="linux_root_mode_open_linux_install">去安装 Linux 环境</string>
+    <string name="linux_root_mode_ppk_lifted_short">已放开后台进程限制</string>
+    <string name="linux_root_mode_capabilities_title">已开放能力</string>
+    <string name="linux_root_mode_cap_linux_title">独立 Linux 完整 Root（Chroot）</string>
+    <string name="linux_root_mode_cap_linux_subtitle">所有 Agent 与终端以整机真实 uid 0 原生运行，无模拟层损耗</string>
+    <string name="linux_root_mode_cap_host_title">Android 宿主机调度</string>
+    <string name="linux_root_mode_cap_host_subtitle">支持在 Linux 内直接调用 android-root 及访问 /mnt/android/</string>
+    <string name="linux_root_mode_cap_auto_with_root">随 Root 自动开放</string>
+    <string name="linux_root_mode_cap_a11y_subtitle">可选：通过 Root 直接开启无障碍服务，无需连接 ADB</string>
+    <string name="linux_root_mode_enable_a11y_action">一键开启</string>
 </resources>
