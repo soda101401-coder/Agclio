@@ -46,45 +46,13 @@ object GlobalContext {
         val everyMessage: Boolean = false,
         /** Native-file delivery is deliberately separate from App prompt injection. */
         val nativeOnly: Boolean = false,
-        /** Optional AgentKind names (e.g. "CODEX", "AGY"). Empty = all agents. */
-        val targetAgents: Set<String> = emptySet(),
-        /** Optional model IDs or keywords (case-insensitive substring match). Empty = all models. */
-        val targetModels: Set<String> = emptySet(),
-        /** Optional workspace path for highest-priority project-scoped context. */
-        val workspaceUri: String? = null,
         /** Delivery frequency aligned with Rust `ContextFrequency` (`first_turn`, `every_turn`, `manual`). */
         val frequency: ai.antigem.data.session.ContextFrequency = if (everyMessage) {
             ai.antigem.data.session.ContextFrequency.EVERY_TURN
         } else {
             ai.antigem.data.session.ContextFrequency.FIRST_TURN
         },
-    ) {
-        val isProjectScoped: Boolean get() = !workspaceUri.isNullOrBlank()
-        val isTargetScoped: Boolean get() = !isProjectScoped && (targetAgents.isNotEmpty() || targetModels.isNotEmpty())
-    }
-
-    fun normalizeWorkspace(uri: String?): String? =
-        uri?.trim()?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
-
-    private fun Entry.matches(agent: String?, modelId: String?, workspaceUri: String?): Boolean {
-        val entryWs = normalizeWorkspace(this.workspaceUri)
-        if (entryWs != null) {
-            val curWs = normalizeWorkspace(workspaceUri) ?: return false
-            if (entryWs != curWs) return false
-        }
-        if (targetAgents.isNotEmpty()) {
-            val curAgent = agent?.trim()?.takeIf { it.isNotBlank() } ?: return false
-            if (targetAgents.none { it.equals(curAgent, ignoreCase = true) }) return false
-        }
-        if (targetModels.isNotEmpty()) {
-            val curModel = modelId?.trim()?.takeIf { it.isNotBlank() } ?: return false
-            if (targetModels.none { target ->
-                    val t = target.trim()
-                    t.isNotEmpty() && (curModel.equals(t, ignoreCase = true) || curModel.contains(t, ignoreCase = true))
-                }) return false
-        }
-        return true
-    }
+    )
 
     private const val MAX_REMEMBERED_CHATS = 600
 
@@ -129,10 +97,6 @@ object GlobalContext {
             val arr = JSONArray(p.getString("entries", "[]"))
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                fun jsonSet(key: String): Set<String> {
-                    val a = o.optJSONArray(key) ?: return emptySet()
-                    return (0 until a.length()).mapNotNull { idx -> a.optString(idx).trim().takeIf { it.isNotEmpty() } }.toSet()
-                }
                 val legacyEvery = o.optBoolean("everyMessage", false)
                 val freq = when (o.optString("frequency", "").lowercase()) {
                     "manual" -> ai.antigem.data.session.ContextFrequency.MANUAL
@@ -148,9 +112,6 @@ object GlobalContext {
                     enabled = o.optBoolean("enabled", true),
                     everyMessage = freq == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
                     nativeOnly = o.optBoolean("nativeOnly", false),
-                    targetAgents = jsonSet("targetAgents"),
-                    targetModels = jsonSet("targetModels"),
-                    workspaceUri = normalizeWorkspace(o.optString("workspaceUri", "").takeIf { it.isNotBlank() }),
                     frequency = freq,
                 )
             }
@@ -217,9 +178,6 @@ object GlobalContext {
                     enabled = dto.enabled,
                     everyMessage = dto.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
                     nativeOnly = existing?.nativeOnly ?: false,
-                    targetAgents = existing?.targetAgents ?: emptySet(),
-                    targetModels = existing?.targetModels ?: emptySet(),
-                    workspaceUri = existing?.workspaceUri,
                     frequency = dto.frequency,
                 )
             }
@@ -262,9 +220,6 @@ object GlobalContext {
                 .put("everyMessage", e.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN)
                 .put("frequency", freqWire)
                 .put("nativeOnly", e.nativeOnly)
-            if (e.targetAgents.isNotEmpty()) obj.put("targetAgents", JSONArray(e.targetAgents.toList()))
-            if (e.targetModels.isNotEmpty()) obj.put("targetModels", JSONArray(e.targetModels.toList()))
-            normalizeWorkspace(e.workspaceUri)?.let { obj.put("workspaceUri", it) }
             arr.put(obj)
         }
         preferences.edit().putString("entries", arr.toString()).apply()
@@ -310,8 +265,8 @@ object GlobalContext {
 
     // ------------------------------------------------------------------ what goes where
 
-    private fun active(agent: String? = null, modelId: String? = null, workspaceUri: String? = null): List<Entry> =
-        entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() && it.matches(agent, modelId, workspaceUri) }
+    private fun active(): List<Entry> =
+        entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
 
     /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
     fun nativeEntries(): List<Entry> = entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
@@ -338,14 +293,13 @@ object GlobalContext {
         includeMemoryWrite: Boolean = includeBuiltIn,
     ): String? {
         val parts = mutableListOf<String>()
-        val own = active(agent, modelId, workspaceUri).filter {
+        val own = active().filter {
             it.frequency == ai.antigem.data.session.ContextFrequency.FIRST_TURN
         }
         if (includeBuiltIn && _builtInEnabled.value) {
             builtInText("###", facts).takeIf { it.isNotBlank() }?.let { parts += "## Agclio\n$it" }
         }
-        val globalEntries = own.filter { !it.isProjectScoped && !it.isTargetScoped }
-        if (globalEntries.isNotEmpty()) parts += "## User instructions\n" + entriesBlock(globalEntries)
+        if (own.isNotEmpty()) parts += "## User instructions\n" + entriesBlock(own)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
         if (includeMemoryWrite) ai.antigem.data.memory.AgentMemory.writePrompt(
@@ -364,8 +318,8 @@ object GlobalContext {
         modelId: String? = null,
         workspaceUri: String? = null
     ): String? {
-        val entries = active(agent, modelId, workspaceUri).filter {
-            it.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN && !it.isProjectScoped && !it.isTargetScoped
+        val entries = active().filter {
+            it.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN
         }
         return entries.takeIf { it.isNotEmpty() }?.let { "## User instructions\n" + entriesBlock(it) }
     }
@@ -413,17 +367,6 @@ object GlobalContext {
         includeMemoryWrite: Boolean = includeBuiltIn,
     ) {
         if (fp == digest(firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri, includeMemoryWrite))) markSent(chatId, fp)
-    }
-
-    /**
-     * A normal chat message with the hidden context in front. [chatId]: the chat on screen (blank for a new one);
-     * [hasEarlierMessages]: the chat already has messages. Returns the prompt and, when the first-message context was
-     * included, its fingerprint (record it with [markSent] once the chat id is known).
-     */
-    fun wrap(chatId: String?, hasEarlierMessages: Boolean, text: String): Pair<String, String?> {
-        val prepared = prepare(chatId, hasEarlierMessages, text)
-        if (prepared.second != null && !chatId.isNullOrBlank()) markSent(chatId, prepared.second!!)
-        return prepared
     }
 
     /** Prepare without mutating delivery state. Protocol adapters mark only after native acceptance.

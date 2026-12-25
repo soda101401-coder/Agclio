@@ -31,17 +31,6 @@ class PromptExpansionTest {
             .forEach { assertTrue(template.contains(it)) }
     }
 
-    @Test fun scopedLegacyRulesStayOutOfEveryMessage() {
-        val gc = ai.antigem.data.context.GlobalContext
-        val entry = ai.antigem.data.context.GlobalContext.Entry(
-            title = "legacy", text = "project-only", everyMessage = true, workspaceUri = "/tmp/legacy"
-        )
-        gc.upsert(entry)
-        try {
-            assertEquals(null, gc.everyMessageBody(workspaceUri = entry.workspaceUri))
-        } finally { gc.delete(entry.id) }
-    }
-
     @Test fun contextPreparationDoesNotMarkDeliveryAndKeepsUserText() {
         val gc = ai.antigem.data.context.GlobalContext
         val entry = ai.antigem.data.context.GlobalContext.Entry(title = "test rule", text = "public test instruction")

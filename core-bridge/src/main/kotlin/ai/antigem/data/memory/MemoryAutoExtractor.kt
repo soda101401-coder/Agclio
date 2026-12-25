@@ -146,21 +146,15 @@ object MemoryAutoExtractor {
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         when (AgentMemory.extractMode.value) {
             "opencode" -> {
+                if (AuthPreferences.isRemoteEndpoint()) {
+                    return@withContext Result.failure(IllegalStateException("OpenCode 免费池提炼仅在本地 Rust 运行时可用，远端请使用云端轻量模型。"))
+                }
                 val binding = captureOpenCodeScope(MemoryBridgeClient.storageScope())
                     ?: return@withContext Result.failure(IllegalStateException("运行环境尚未就绪。"))
-                if (!AuthPreferences.isRemoteEndpoint()) {
-                    return@withContext runCatching {
-                        val result = rustControl("/api/v2/memory/extraction/test", binding, rustConfig(binding, MemoryBridgeClient.DEFAULT_NAMESPACE, "codex"))
-                        "OpenCode 连接成功（${result.getString("model")}）"
-                    }.onFailure { if (it is CancellationException) throw it }
-                }
-                // A separately connected remote legacy server has no phone host
-                // broker; preserve its existing local helper compatibility.
-                callOpencodeWithFallback(
-                    binding = binding,
-                    systemPrompt = "You are a connectivity check. Reply strictly with: []",
-                    userPrompt = "Ping"
-                ).map { (usedModel, _) -> "OpenCode 连接成功（$usedModel）" }
+                runCatching {
+                    val result = rustControl("/api/v2/memory/extraction/test", binding, rustConfig(binding, MemoryBridgeClient.DEFAULT_NAMESPACE, "codex"))
+                    "OpenCode 连接成功（${result.getString("model")}）"
+                }.onFailure { if (it is CancellationException) throw it }
             }
             "cloud" -> {
                 val baseUrl = AgentMemory.extractBaseUrl.value.trim()
@@ -197,15 +191,11 @@ object MemoryAutoExtractor {
         openCodeScope: OpenCodeExtractionScope? = null,
     ) = withContext(Dispatchers.IO) {
         val mode = AgentMemory.extractMode.value
-        if (mode != "cloud" && mode != "opencode") return@withContext
-        if (mode == "opencode" && !AuthPreferences.isRemoteEndpoint()) {
-            refreshRustStatus()
-            return@withContext // Local Rust accepted-turn jobs own inference and persistence.
+        if (mode == "opencode") {
+            if (!AuthPreferences.isRemoteEndpoint()) refreshRustStatus()
+            return@withContext // Rust owns OpenCode memory extraction and persistence.
         }
-        val binding = if (mode == "opencode") {
-            openCodeScope?.takeIf { it.storageScope == scope } ?: return@withContext
-        } else null
-        if (binding != null && runCatching { binding.requireCurrent() }.isFailure) return@withContext
+        if (mode != "cloud") return@withContext
 
         if (mode == "cloud") {
             val baseUrl = AgentMemory.extractBaseUrl.value.trim()
@@ -223,8 +213,7 @@ object MemoryAutoExtractor {
 
         val ns = MemoryBridgeClient.normalizeNamespace(namespace)
         val isDot = ns == MemoryBridgeClient.DOT_NAMESPACE
-        val trackingKey = AgentMemory.scopedKey(
-            if (binding == null) chatId else "$scope:$agent:$chatId", ns)
+        val trackingKey = AgentMemory.scopedKey(chatId, ns)
         val fp = sha1("$trackingKey\n${lastUser.text.take(400)}\n${lastAssistant.text.take(400)}")
         if (lastFingerprint[trackingKey] == fp) return@withContext
         val interval = AgentMemory.extractIntervalTurns.value.coerceAtLeast(1)
@@ -237,13 +226,7 @@ object MemoryAutoExtractor {
         turnCounter[trackingKey] = 0
 
         try {
-            binding?.requireCurrent()
-            val inventory = MemoryBridgeClient.list(scope, namespace = ns, extractionScope = binding)
-            // OpenCode must never send a turn after a failed read of its original
-            // store (including a connection/profile switch) as if it were empty.
-            val existing = if (binding != null) inventory.getOrThrow().second
-                else inventory.getOrNull()?.second.orEmpty()
-            binding?.requireCurrent()
+            val existing = MemoryBridgeClient.list(scope, namespace = ns).getOrNull()?.second.orEmpty()
             val existingSummary = if (existing.isEmpty()) {
                 "(none)"
             } else {
@@ -310,21 +293,15 @@ object MemoryAutoExtractor {
                 append("Recent conversation:\n").append(transcript)
             }
 
-            val rawResult: Result<Pair<String, String>> = if (mode == "opencode") {
-                callOpencodeWithFallback(checkNotNull(binding), systemPrompt, userPrompt)
-            } else {
-                val modelName = AgentMemory.extractModel.value.trim()
-                callCloudModel(
-                    baseUrl = AgentMemory.extractBaseUrl.value.trim(),
-                    apiKey = AgentMemory.extractApiKey.value.trim(),
-                    model = modelName,
-                    format = AgentMemory.extractFormat.value,
-                    systemPrompt = systemPrompt,
-                    userPrompt = userPrompt
-                ).map { modelName to it }
-            }
-
-            binding?.requireCurrent()
+            val modelName = AgentMemory.extractModel.value.trim()
+            val rawResult: Result<Pair<String, String>> = callCloudModel(
+                baseUrl = AgentMemory.extractBaseUrl.value.trim(),
+                apiKey = AgentMemory.extractApiKey.value.trim(),
+                model = modelName,
+                format = AgentMemory.extractFormat.value,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt
+            ).map { modelName to it }
             val (usedModel, raw) = rawResult.getOrElse { err ->
                 AgentMemory.setLastExtractStatus("自动提炼失败：${err.message?.take(60) ?: "请求异常"} · ${nowClock()}")
                 return@withContext
@@ -350,7 +327,6 @@ object MemoryAutoExtractor {
                 }
                 val modeVal = if (obj.optString("mode").trim().lowercase() == "always") "always" else "passive"
                 val description = obj.optString("description").trim()
-                binding?.requireCurrent()
                 val res = MemoryBridgeClient.save(
                     id = existingId,
                     file = file,
@@ -361,9 +337,7 @@ object MemoryAutoExtractor {
                     text = text,
                     storageScope = scope,
                     namespace = ns,
-                    extractionScope = binding,
                 )
-                binding?.requireCurrent()
                 if (res.isSuccess) savedCount++
             }
             if (savedCount > 0) {
@@ -375,54 +349,10 @@ object MemoryAutoExtractor {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Throwable) {
-            // A retired extraction cannot update the newly selected UI context.
-            if (binding != null && runCatching { binding.requireCurrent() }.isFailure) return@withContext
             AgentMemory.setLastExtractStatus("自动提炼异常：${e.message?.take(60) ?: "未知错误"} · ${nowClock()}")
         } finally {
             inFlight.remove(trackingKey)
         }
-    }
-
-    private suspend fun callOpencodeWithFallback(
-        binding: OpenCodeExtractionScope,
-        systemPrompt: String,
-        userPrompt: String
-    ): Result<Pair<String, String>> = try {
-        binding.withRuntime { _ ->
-            val combinedPrompt = "$systemPrompt\n\n---\n\n$userPrompt"
-            var lastError = "OpenCode 免费模型调用失败"
-            for (modelId in opencodeCandidateModels()) {
-                binding.requireCurrent()
-                val safeModel = modelId.replace("'", "")
-                val res = try {
-                    binding.executeModel(safeModel, combinedPrompt)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (err: Exception) {
-                    binding.requireCurrent() // a stale scope must not try another model
-                    lastError = err.message ?: "执行 OpenCode CLI 失败"
-                    continue
-                }
-                binding.requireCurrent()
-                val out = res.output.trim()
-                val looksRateLimited = out.contains("FreeUsageLimitError", ignoreCase = true) ||
-                    out.contains("Free usage exceeded", ignoreCase = true) ||
-                    out.contains("429", ignoreCase = true)
-                if (res.exitCode == 0 && !looksRateLimited && out.contains('[')) {
-                    return@withRuntime Result.success(modelId to out)
-                }
-                lastError = when {
-                    looksRateLimited -> "$modelId 触发免费限流"
-                    out.isNotBlank() -> "$modelId: ${out.lines().lastOrNull().orEmpty().take(80)}"
-                    else -> "$modelId 退出码 ${res.exitCode}"
-                }
-            }
-            Result.failure(IllegalStateException(lastError))
-        }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Result.failure(failure)
     }
 
     private fun callCloudModel(

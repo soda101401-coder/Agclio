@@ -116,26 +116,12 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
                     )
                 }
             )
-            val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped && !it.isTargetScoped } }
-            if (globalEntries.isEmpty()) {
+            if (entries.isEmpty()) {
                 DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
             } else {
-                DsSettingsGroup(globalEntries.size) { index ->
-                    val e = globalEntries[index]
-                    val scopeLabel = when {
-                        e.targetModels.isNotEmpty() -> stringResource(R.string.agclio_context_ui_model_target, e.targetModels.joinToString(", "))
-                        e.targetAgents.isNotEmpty() -> e.targetAgents.joinToString(" / ") { code ->
-                            when (code.uppercase()) {
-                                "AGY" -> "Antigravity"
-                                "CLAUDE" -> "Claude Code"
-                                "CODEX" -> "Codex"
-                                "OPENCODE" -> "OpenCode"
-                                "DSH" -> "DeepSeek Harness"
-                                else -> code
-                            }
-                        }
-                        else -> stringResource(R.string.agclio_context_ui_all_agents)
-                    }
+                DsSettingsGroup(entries.size) { index ->
+                    val e = entries[index]
+                    val scopeLabel = stringResource(R.string.agclio_context_ui_all_agents)
                     val freqLabel = when (e.frequency) {
                         ai.antigem.data.session.ContextFrequency.EVERY_TURN -> stringResource(R.string.agclio_chat_every_message)
                         ai.antigem.data.session.ContextFrequency.MANUAL -> stringResource(R.string.agclio_chat_manual_message)
@@ -384,13 +370,8 @@ internal fun EntryEditor(
     var text by remember { mutableStateOf(entry.text) }
     var frequency by remember { mutableStateOf(entry.frequency) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val isProject = entry.isProjectScoped
     SettingsEditor(
-        title = if (isProject) {
-            if (isNew) stringResource(R.string.agclio_context_ui_project_context_new) else stringResource(R.string.agclio_context_ui_project_context_edit)
-        } else {
-            stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context)
-        },
+        title = stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context),
         onBack = onDismiss,
         canSave = text.isNotBlank(),
         onSave = {
@@ -400,21 +381,11 @@ internal fun EntryEditor(
                     text = text.trim(),
                     everyMessage = frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
                     nativeOnly = false,
-                    targetAgents = emptySet(),
-                    targetModels = emptySet(),
                     frequency = frequency
                 )
             )
         }
     ) {
-        if (isProject) {
-            Text(
-                text = stringResource(R.string.agclio_context_ui_project_context_help),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
         DsTextField(
             value = title,
             onValueChange = { title = it },
