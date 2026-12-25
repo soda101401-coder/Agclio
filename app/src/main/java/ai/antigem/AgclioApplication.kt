@@ -80,9 +80,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
             executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
-            agyTasksRunning = { _ ->
-                ai.antigem.data.session.RustBridgeControlStore.refreshing.value
-            }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
             remoteAutoStart = { ctx -> ai.antigem.data.remote.RemoteServerManager.autoStart(ctx) }
             remoteStart = { ctx, force -> ai.antigem.data.remote.RemoteServerManager.start(ctx, force) }
@@ -227,6 +224,9 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // A headless terminal/DNS process must not load UI caches merely
+        // because Android delivers the same memory callback to its Application.
+        if (ai.antigem.data.local.RuntimeHostService.isRuntimeProcess(this)) return
         // Android 14+ (API 34+) dispatches TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND
         // instead of the deprecated TRIM_MEMORY_RUNNING_* levels.
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||

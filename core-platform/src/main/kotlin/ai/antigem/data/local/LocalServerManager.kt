@@ -359,12 +359,6 @@ object LocalServerManager {
     suspend fun stopSelectedAgyHub(runtimeId: String? = null) =
         stopSelectedAgyHubImpl(runtimeId)
 
-    /** Caller owns the AGY idle-session gate. An explicit install may activate
-     * AGY when the current environment supports it and the user enabled AGY. */
-    suspend fun applySelectedAgyRelease(context: Context, origin: RuntimeEnvironmentIdentity,
-        startIfStopped: Boolean = false): Boolean =
-        applySelectedAgyReleaseImpl(context, origin, startIfStopped)
-
     /**
      * Stops the server and ends its terminal session for good (the app restarts next, e.g. after the agent
      * selection changed): nothing of the old server may keep running.

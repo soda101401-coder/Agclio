@@ -556,6 +556,24 @@ def source_kind(path: str) -> str | None:
     return None
 
 
+HOST_EXECUTION_SYMBOL = re.compile(r"\b(executeArgv|executeCommand|ProcessBuilder)\b")
+
+
+def direct_host_execution(path: str, source: str) -> list[tuple[str, str, int]]:
+    # The Android OS host still executes platform operations. Feature modules
+    # and UI only issue a host/Rust request, including for user terminal actions.
+    module = path.split("/", 1)[0]
+    if not path.endswith(".kt") or not (
+        module.startswith("feature-") or module in PUBLIC_UI_MODULES or "/ui/" in path
+    ):
+        return []
+    code = kotlin_code(source)
+    return [
+        ("host:ui-direct-exec", match.group(), code.count("\n", 0, match.start()) + 1)
+        for match in HOST_EXECUTION_SYMBOL.finditer(code)
+    ]
+
+
 def findings(path: str, source: str) -> list[tuple[str, str, int]]:
     kind = source_kind(path)
     if kind is None:
@@ -589,6 +607,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
         if EMOJI_PATTERN.search(line) and not LOG_PATTERN.search(line) and not native:
             if kind == "resource" or (kind in ("ui", "backend") and '"' in line):
                 result.append(("emoji:" + kind, stripped, number))
+    result.extend(direct_host_execution(path, source))
     result.extend(settings_layout_findings(path, source))
     result.extend(single_choice_findings(path, source))
     result.extend(topbar_findings(path, source))
@@ -767,6 +786,17 @@ def component_catalog() -> None:
 def self_test() -> None:
     path = "feature-chat/src/main/kotlin/ai/antigem/ui/Test.kt"
     assert not findings(path, "DsButton(text = label, onClick = action)")
+    assert len(findings(path, "val start = runtime::executeArgv")) == 1
+    assert findings(path, "java.lang.ProcessBuilder(\nargv)")[0][:2] == ("host:ui-direct-exec", "ProcessBuilder")
+    assert len(findings("feature-settings/src/main/kotlin/data/Installer.kt", "runtime.executeCommand(cmd)")) == 1
+    assert len(findings(path, "import java.lang.ProcessBuilder as NativeProcess")) == 1
+    assert findings(path, "// ui-native: unrelated\nruntime.executeArgv(argv)")[0][0] == "host:ui-direct-exec"
+    assert not findings(path, '// executeCommand()\nval label = "ProcessBuilder"')
+    assert not findings("core-platform/src/main/kotlin/data/WorkspaceGitHost.kt", "runtime.executeArgv(argv)")
+    assert not new_findings(path, "runtime.executeArgv(argv)", "\nruntime.executeArgv(\nargv)")
+    assert len(new_findings(path, "runtime.executeArgv(argv)", "runtime.executeArgv(old)\nruntime.executeArgv(new)")) == 1
+    assert len(new_findings(path, "runtime.executeArgv(argv)", "runtime.executeArgv(argv)",
+                            old_path="core-platform/src/main/kotlin/data/NativeHost.kt")) == 1
     assert len(findings(path, "Surface { Text(label) }\nButton(onClick = action) {}")) == 2
     assert len(findings(path, "Surface(color = fill) {}")) == 1
     assert not findings(path, "// ui-native: preserve platform window lifecycle\nDialog(onDismissRequest = close) {}")

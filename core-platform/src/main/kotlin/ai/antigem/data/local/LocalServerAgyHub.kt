@@ -518,39 +518,3 @@ internal suspend fun LocalServerManager.stopAllAgyHubs(shouldStop: () -> Boolean
     }.awaitAll()
     Unit
 }
-
-internal suspend fun LocalServerManager.applySelectedAgyReleaseImpl(
-    context: Context,
-    origin: RuntimeEnvironmentIdentity,
-    startIfStopped: Boolean = false,
-): Boolean =
-    withContext(Dispatchers.IO) {
-        val instance = hubInstance(origin.id)
-        instance.operation.withLock {
-            val runtime = RuntimeEnvironments.current(context)
-            check(!AuthPreferences.isRemoteEndpoint() && runtime.identity == origin) {
-                "运行环境已切换，请重新检查"
-            }
-            selectHub(context, origin.id)
-            val selected = instance.binding
-            if (selected != null && selected.plan.runtime != origin) return@withLock false
-            if (!localAgyEnabled(context) || (selected == null && !startIfStopped &&
-                instance.status.phase != AgyHubPreviewPhase.FAILED)) return@withLock false
-            if (runtime is RuntimeEnvironment.Termux) {
-                val configured = AuthPreferences.getInstance(context).getAgyBinaryPathSync().trim()
-                if (configured.isNotEmpty() && configured != AuthPreferences.DEFAULT_AGY_BINARY_PATH && configured != "agy")
-                    return@withLock false
-            }
-            val envAgy = SharedTools.installedEnvironment(context, origin.id)?.let {
-                SharedTools.inspectEnvironmentCli(context, it, "agy")
-            }
-            check(envAgy?.installed == true && envAgy.compatible) { "当前环境未安装兼容的 AGY CLI，请先从软件仓库导入" }
-            val version = envAgy.version
-            if (version != null && selected?.plan?.componentVersion == version &&
-                instance.status.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING))
-                return@withLock false
-            check(!RuntimeBridgeHooks.agyTasksRunning(origin.id)) { "请先结束正在运行的 AGY 任务" }
-            restartStandaloneHubLocked(context, runtime)
-            true
-        }
-    }
