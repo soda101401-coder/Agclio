@@ -67,7 +67,8 @@ data class ContextWindowState(
     val lastCompaction: ContextCompactionRecord? = null,
     val tokenGroups: List<ContextTokenGroup> = emptyList(),
     val modelId: String? = null,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val reportedUsagePercent: Float? = null,
 ) {
     val remainingTokens: Int?
         get() {
@@ -78,13 +79,18 @@ data class ContextWindowState(
 
     val usageFraction: Float?
         get() {
-            val used = currentTokens.value ?: return null
-            val max = maxContextTokens.value?.takeIf { it > 0 } ?: return null
-            return (used.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+            val used = currentTokens.value
+            val max = maxContextTokens.value?.takeIf { it > 0 }
+            if (used != null && max != null) {
+                return (used.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+            }
+            return reportedUsagePercent?.takeIf { it.isFinite() && it >= 0f }?.let { (it / 100f).coerceIn(0f, 1f) }
         }
 
     val hasAnyData: Boolean
-        get() = currentTokens.isKnown || maxContextTokens.isKnown || isCompacting || compactionCount > 0 || tokenGroups.isNotEmpty()
+        get() = currentTokens.isKnown || maxContextTokens.isKnown ||
+            (reportedUsagePercent?.let { it.isFinite() && it >= 0f } == true) ||
+            isCompacting || compactionCount > 0 || tokenGroups.isNotEmpty()
 
     companion object {
         val EMPTY = ContextWindowState()

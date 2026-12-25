@@ -180,7 +180,18 @@ fun DshSettingsGroup(
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 header?.invoke()
                 val pricingLabel = dshPricing?.window?.let { win ->
-                    if (win.isPeak) "Peak" else "Off-Peak"
+                    val period = when {
+                        win.isHoliday -> "Holiday"
+                        win.isWeekend -> "Weekend"
+                        win.isPeak -> "Peak"
+                        else -> "Off-Peak"
+                    }
+                    val mult = win.multiplier.takeIf { it.isFinite() && it > 0.0 }?.let { value ->
+                        val rounded = value.toLong()
+                        val text = if (value == rounded.toDouble()) "${rounded}x" else "${value}x"
+                        text
+                    }
+                    listOfNotNull(period, mult).joinToString(" ")
                 }
                 val combinedBalance = listOfNotNull(
                     formatDshBalance(accountState.balance),

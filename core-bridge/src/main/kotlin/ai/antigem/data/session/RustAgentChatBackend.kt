@@ -120,6 +120,9 @@ class RustAgentChatBackend(
 
     private val _configOptions = MutableStateFlow<List<ConfigOption>>(emptyList())
     val configOptions: StateFlow<List<ConfigOption>> = _configOptions.asStateFlow()
+
+    private val _planModeActive = MutableStateFlow(false)
+    val planModeActive: StateFlow<Boolean> = _planModeActive.asStateFlow()
     private data class ControlCatalogObservation(val route:Route,val key:SessionKey?,val authority:CatalogAuthority,val catalog:ProviderControlCatalogResponse)
     private var controlCatalogObservation: ControlCatalogObservation? = null
     @Volatile private var controlCatalogAttempt: Any? = null
@@ -1551,6 +1554,10 @@ class RustAgentChatBackend(
             _nativeExt.value = snap.nativeExt
         }
         if (canonicalMetaChanged || nativeExtChanged) {
+            val extPlanActive = ((snap.nativeExt as? JsonObject)?.get("plan") as? JsonObject)
+                ?.get("active")
+                ?.let { (it as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) } == true
+            _planModeActive.value = snap.canonicalMeta.planMode || extPlanActive
             snap.acpSessionTitle()?.let { updatedTitle ->
                 val current = store.currentConversation.value
                 if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
@@ -1581,6 +1588,7 @@ class RustAgentChatBackend(
         _pendingApprovals.value = emptyList()
         _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
+        _planModeActive.value = false
         _nativeExt.value = JsonNull
         _acpControls.value = null
         if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {

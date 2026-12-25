@@ -101,14 +101,20 @@ fun RustProviderAuthControlsCard(
         }
     }
 
+    val missingBinary = runtimeId == null && observedStatus == null && preflightProvider?.binaryInstalled == false
     val (phaseLabel, phaseTone) = when (effectivePhase) {
         AuthPhase.SIGNED_IN -> stringResource(R.string.claude_settings_screen_signed_in) to DsStatusTone.SUCCESS
         AuthPhase.SIGNING_IN -> stringResource(R.string.agclio_acp_dialog_checking) to DsStatusTone.NEUTRAL
         AuthPhase.EXPIRED -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.WARNING
         AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.DANGER
-        AuthPhase.SIGNED_OUT -> stringResource(R.string.settings_signed_out) to DsStatusTone.NEUTRAL
+        AuthPhase.SIGNED_OUT -> if (missingBinary) {
+            stringResource(R.string.agclio_settings_dsh_not_installed) to DsStatusTone.WARNING
+        } else {
+            stringResource(R.string.settings_signed_out) to DsStatusTone.NEUTRAL
+        }
         AuthPhase.UNKNOWN -> when {
             probing || refreshing -> stringResource(R.string.agclio_acp_dialog_checking) to DsStatusTone.NEUTRAL
+            missingBinary -> stringResource(R.string.agclio_settings_dsh_not_installed) to DsStatusTone.WARNING
             probeError != null -> stringResource(R.string.agy_cloud_ui_not_ready) to DsStatusTone.WARNING
             else -> stringResource(R.string.agclio_settings_not_connected) to DsStatusTone.NEUTRAL
         }
@@ -145,7 +151,9 @@ fun RustProviderAuthControlsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val displayError = probeError ?: status?.error?.takeIf { it.isNotBlank() }
+            val displayError = probeError
+                ?: status?.error?.takeIf { it.isNotBlank() }
+                ?: preflightProvider?.authError?.takeIf { runtimeId == null && observedStatus == null && it.isNotBlank() }
             if (displayError != null) {
                 val errorTone = if (effectivePhase == AuthPhase.ERROR) DsStatusTone.DANGER else DsStatusTone.WARNING
                 DsHintBanner(text = displayError, tone = errorTone)

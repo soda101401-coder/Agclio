@@ -124,7 +124,7 @@ class DshNativeChat(
         DshPendingInteractions(approvals, waiting + continued)
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), DshPendingInteractions())
 
-    val plan = backend.nativeExt.map { it.obj("plan").bool("active") == true }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+    val plan = backend.planModeActive
     val goalState: StateFlow<DshGoalState?> = combine(current, backend.nativeExt) { chat, wire ->
         if (chat == null || backend.dshFocusToken(chat.id) == null) null
         else DshExtensionsProtocol.decodeGoalState(wire.objOrNull()?.get("goal"))

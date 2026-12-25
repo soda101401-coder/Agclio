@@ -310,6 +310,7 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
         used != null && max != null && fraction != null ->
             "${formatHudTokens(used.toLong())} / ${formatHudTokens(max.toLong())} · ${(fraction * 100f).toInt()}%"
         used != null -> formatHudTokens(used.toLong())
+        fraction != null -> "${(fraction * 100f).toInt()}%"
         else -> "—"
     }
     val details = stringResource(R.string.agclio_capsule_hud_telemetry)

@@ -249,6 +249,8 @@ internal fun RustHostControls() {
     val connection = LocalServerManager.rustHostConnection()
     val lifecyclePolicy by ai.antigem.data.session.RustBridgeControlStore.lifecyclePolicy.collectAsStateWithLifecycle()
     val runtimeSlots by ai.antigem.data.session.RustBridgeControlStore.runtimeSlots.collectAsStateWithLifecycle()
+    val preflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    val lastControlError by ai.antigem.data.session.RustBridgeControlStore.lastControlError.collectAsStateWithLifecycle()
     var updatingLifecycle by remember { mutableStateOf(false) }
     var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.generation, status) {
@@ -296,11 +298,19 @@ internal fun RustHostControls() {
             }
             (status as? LocalServerStatus.Error)?.let {
                 DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
+            } ?: lastControlError?.takeIf { running && it.isNotBlank() }?.let { err ->
+                DsHintBanner(text = err, tone = DsStatusTone.WARNING)
             }
             if (AppBuildConfig.isDebug) {
                 connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            version?.let { Text(stringResource(R.string.rust_host_version_label, it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            val envTag = preflight?.environment?.let { env ->
+                listOf(env.os, env.arch).filter { it.isNotBlank() }.joinToString("/").ifBlank { null }
+            }
+            version?.let { ver ->
+                val display = listOfNotNull(stringResource(R.string.rust_host_version_label, ver), envTag).joinToString(" · ")
+                Text(display, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (running) {
             DsHairlineDivider()
@@ -324,6 +334,12 @@ internal fun RustHostControls() {
                             updatingLifecycle = true
                             try {
                                 ai.antigem.data.session.RustBridgeControlStore.updateLifecyclePolicy(mode = targetMode)
+                                    .onFailure { err ->
+                                        ai.antigem.ui.components.AppToastHelper.showToast(
+                                            err.message ?: "Failed to update runtime mode",
+                                            ai.antigem.ui.components.ChatToastType.ERROR,
+                                        )
+                                    }
                             } finally {
                                 updatingLifecycle = false
                             }

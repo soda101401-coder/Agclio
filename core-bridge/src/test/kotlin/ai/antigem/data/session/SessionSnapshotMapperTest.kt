@@ -102,6 +102,13 @@ class SessionSnapshotMapperTest {
         val ctx = snap.toContextWindowState()
         assertEquals(4000, ctx.currentTokens.value)
         assertEquals(200000, ctx.maxContextTokens.value)
+        assertEquals(2f, ctx.reportedUsagePercent ?: -1f, 0.0001f)
+
+        val percentOnlyCtx = snap.copy(
+            contextState = ContextWindowState(usedTokens = 0L, maxTokens = 0L, percent = 42.5f),
+        ).toContextWindowState()
+        assertTrue(percentOnlyCtx.hasAnyData)
+        assertEquals(0.425f, percentOnlyCtx.usageFraction ?: -1f, 0.0001f)
 
         val usage = snap.toSessionUsageSummary()
         assertEquals(3000L, usage.totalInputTokens)

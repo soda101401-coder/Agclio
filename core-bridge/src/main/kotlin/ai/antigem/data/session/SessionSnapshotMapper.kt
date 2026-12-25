@@ -640,7 +640,10 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
 
 fun SessionSnapshot.toContextWindowState(): ContextWindowState {
     val compacting = isCompacting()
-    if (!compacting && contextState.usedTokens <= 0L && contextState.maxTokens <= 0L) return ContextWindowState.EMPTY
+    val reportedPercent = contextState.percent?.takeIf { it.isFinite() && it >= 0f }
+    if (!compacting && contextState.usedTokens <= 0L && contextState.maxTokens <= 0L && reportedPercent == null) {
+        return ContextWindowState.EMPTY
+    }
     return ContextWindowState(
         isCompacting = compacting,
         currentTokens = if (contextState.usedTokens > 0L) {
@@ -654,6 +657,7 @@ fun SessionSnapshot.toContextWindowState(): ContextWindowState {
             MetricValue.unknown()
         },
         updatedAtMs = updatedAtMs,
+        reportedUsagePercent = reportedPercent,
     )
 }
 
