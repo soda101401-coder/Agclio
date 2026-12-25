@@ -33,57 +33,47 @@ class ExternalMcpGatewayTest {
         var lastSessionId: String? = null
         var lastWaitSeconds: Int? = null
         var stoppedIds = mutableListOf<String>()
+        var beforeDispatch: (() -> Unit)? = null
 
-        override fun listAgents(): List<ExternalMcpAgentInfo> = listOf(
-            ExternalMcpAgentInfo("codex", "Codex", ready = true, status = "ready", isDefault = true),
-            ExternalMcpAgentInfo("claude", "Claude Code", ready = false, status = "signed_out", isDefault = false)
-        )
-
-        override fun listSessions(limit: Int): List<ExternalMcpSessionSummary> = listOf(
-            ExternalMcpSessionSummary("sess-1", "Build check", "codex", "running", 2000L, "Running tests"),
-            ExternalMcpSessionSummary("sess-2", "Morning brief", "claude", "idle", 1000L, "Summary ready")
-        ).take(limit)
-
-        override fun getSession(sessionId: String): ExternalMcpSessionDetail? = when (sessionId) {
-            "sess-1" -> ExternalMcpSessionDetail(
-                sessionId = "sess-1",
-                title = "Build check",
-                agent = "codex",
-                status = "waiting_approval",
-                phase = "waiting_approval",
-                latestReply = "Need permission to run gradle.",
-                pendingPrompt = "./gradlew test",
-                updatedAt = 2500L
-            )
-            else -> null
+        override fun call(operation: String, args: kotlinx.serialization.json.JsonObject, authorized: () -> Boolean): kotlinx.serialization.json.JsonObject {
+            beforeDispatch?.invoke()
+            check(authorized())
+            fun str(key: String) = args[key]?.jsonPrimitive?.content
+            fun result(text: String) = Json.parseToJsonElement(text).jsonObject
+            return when (operation) {
+                "status" -> result("""{"status":"ready","ready_agents":1,"active_sessions":1}""")
+                "list_agents" -> result("""{"agents":[{"id":"codex","name":"Codex","ready":true,"status":"ready","is_default":true},{"id":"claude","name":"Claude Code","ready":false,"status":"signed_out","is_default":false}]}""")
+                "list_sessions" -> {
+                    val all = result("""{"sessions":[{"session_id":"sess-1","title":"Build check","agent":"codex","status":"running","updated_at":2000,"preview":"Running tests"},{"session_id":"sess-2","title":"Morning brief","agent":"claude","status":"idle","updated_at":1000,"preview":"Summary ready"}]}""")
+                    kotlinx.serialization.json.JsonObject(mapOf("sessions" to kotlinx.serialization.json.JsonArray(all["sessions"]!!.jsonArray.take(args["limit"]!!.jsonPrimitive.int))))
+                }
+                "get_session" -> {
+                    check(str("session_id") == "sess-1")
+                    result("""{"session_id":"sess-1","title":"Build check","agent":"codex","status":"waiting_approval","phase":"waiting_approval","latest_reply":"Need permission to run gradle.","pending_prompt":"./gradlew test","updated_at":2500}""")
+                }
+                "run_agent" -> {
+                    lastPrompt = str("prompt"); lastAgent = str("agent"); lastSessionId = str("session_id")
+                    lastWaitSeconds = args["wait_seconds"]!!.jsonPrimitive.int
+                    check(!str("request_id").isNullOrBlank())
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("session_id", kotlinx.serialization.json.JsonPrimitive(lastSessionId ?: "sess-new"))
+                        put("agent", kotlinx.serialization.json.JsonPrimitive(lastAgent ?: "codex"))
+                        put("status", kotlinx.serialization.json.JsonPrimitive(if(lastWaitSeconds == 0) "running" else "idle"))
+                        if(lastWaitSeconds != 0) put("reply", kotlinx.serialization.json.JsonPrimitive("Done: $lastPrompt"))
+                    }
+                }
+                "stop_session" -> {
+                    val id = checkNotNull(str("session_id")); stoppedIds.add(id)
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("session_id", kotlinx.serialization.json.JsonPrimitive(id))
+                        put("stopped", kotlinx.serialization.json.JsonPrimitive(id == "sess-1"))
+                        put("message", kotlinx.serialization.json.JsonPrimitive("Stop requested"))
+                    }
+                }
+                else -> error("Unsupported operation")
+            }
         }
 
-        override fun runAgent(
-            prompt: String,
-            agent: String?,
-            sessionId: String?,
-            waitSeconds: Int
-        ): ExternalMcpRunResult {
-            lastPrompt = prompt
-            lastAgent = agent
-            lastSessionId = sessionId
-            lastWaitSeconds = waitSeconds
-            return ExternalMcpRunResult(
-                sessionId = sessionId ?: "sess-new",
-                agent = agent ?: "codex",
-                status = if (waitSeconds == 0) "running" else "idle",
-                reply = if (waitSeconds == 0) null else "Done: $prompt"
-            )
-        }
-
-        override fun stopSession(sessionId: String): ExternalMcpStopResult {
-            stoppedIds.add(sessionId)
-            return ExternalMcpStopResult(
-                sessionId = sessionId,
-                stopped = sessionId == "sess-1",
-                message = if (sessionId == "sess-1") "Stop requested" else "Session not found"
-            )
-        }
     }
 
     private fun awaitStarted() {
@@ -346,6 +336,26 @@ class ExternalMcpGatewayTest {
         ).jsonObject
         assertTrue(stopJson["stopped"]!!.jsonPrimitive.boolean)
         assertEquals(listOf("sess-1"), bridge.stoppedIds)
+    }
+
+    @Test
+    fun permissionRevokedBeforeHostAdmissionDoesNotDispatch() {
+        gateway.setAllowDriveAgent(true)
+        bridge.beforeDispatch = { gateway.setAllowDriveAgent(false) }
+        assertTrue(request(callReq("agclio_run_agent", """{"prompt":"must not run","request_id":"stable"}""")).contains("error"))
+        assertNull(bridge.lastPrompt)
+        assertFalse(gateway.state.value.allowDriveAgent)
+    }
+
+    @Test
+    fun unconfirmedRunKeepsRequestIdForPollInsteadOfReplay() {
+        gateway.setAllowDriveAgent(true)
+        bridge.beforeDispatch = { error("transport interrupted") }
+        val result = Json.parseToJsonElement(extractToolText(request(callReq("agclio_run_agent",
+            """{"prompt":"request","request_id":"stable-external-intent"}""")))).jsonObject
+        assertEquals("unknown", result["status"]!!.jsonPrimitive.content)
+        assertEquals("stable-external-intent", result["request_id"]!!.jsonPrimitive.content)
+        assertNull(bridge.lastPrompt)
     }
 
     @Test

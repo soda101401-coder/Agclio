@@ -361,6 +361,14 @@ class RuntimeHostService : Service() {
                     "voiceDevice" -> owner.publishVoiceDevice(profile, body)
                     "scheduleExecute" -> owner.executeScheduledTurn(profile, body)
                     "scheduleCancel" -> owner.cancelScheduledTurn(profile, body.getString("runId"))
+                    "externalMcp" -> {
+                        require(body.getString("profile") == profile && body.getString("runtimeId") == selected.runtimeId &&
+                            body.getLong("executorRevision") == selected.executorRevision &&
+                            body.getString("installIdentity") == selected.installIdentity) {
+                            "Local MCP owner changed"
+                        }
+                        owner.externalMcp(profile, body)
+                    }
                     else -> error("Unsupported Android host control action")
                 }.toString().also {
                     check(it.toByteArray(Charsets.UTF_8).size <= RuntimeHostProtocol.BRIDGE_PAYLOAD_BYTES) {

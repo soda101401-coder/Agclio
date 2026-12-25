@@ -76,7 +76,7 @@ impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:
  }
 }
 fn active(phase:RunPhase)->bool{matches!(phase,RunPhase::Starting|RunPhase::Running|RunPhase::WaitingApproval|RunPhase::Cancelling)}
-fn owner(s:&SessionSnapshot)->Value{json!({"epoch":s.bridge_epoch,"runtime":s.canonical_meta.runtime_id,"codex":s.native_ext["codexOwner"],"claude":s.native_ext["claudeOwner"],"agy":s.native_ext["agyHub"],"openCodeRuntimeId":s.native_ext["openCodeRuntimeId"],"dsh":s.native_ext["dshOwner"],"acp":s.native_ext["executionId"],"paseo":s.native_ext["paseoOwner"]})}
+pub(super) fn owner(s:&SessionSnapshot)->Value{json!({"epoch":s.bridge_epoch,"runtime":s.canonical_meta.runtime_id,"codex":s.native_ext["codexOwner"],"claude":s.native_ext["claudeOwner"],"agy":s.native_ext["agyHub"],"openCodeRuntimeId":s.native_ext["openCodeRuntimeId"],"dsh":s.native_ext["dshOwner"],"acp":s.native_ext["executionId"],"paseo":s.native_ext["paseoOwner"]})}
 fn receipt_matches_owner(s:&SessionSnapshot,r:&Value,ctx:Option<&DriverContext>)->bool{
  let Some(ctx)=ctx else{return false};let runtime=ctx.runtime_id.as_deref().or(s.canonical_meta.runtime_id.as_deref());
  if r["runtimeId"].as_str()!=runtime{return false;}

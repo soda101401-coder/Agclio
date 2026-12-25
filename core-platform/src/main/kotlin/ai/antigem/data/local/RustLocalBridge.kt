@@ -299,6 +299,13 @@ object RustLocalBridge {
                     timeoutSeconds=15,headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
             }
 
+        internal suspend fun externalMcp(profile: String, body: JSONObject): JSONObject =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                if (serviceOwned) serviceOperation("externalMcp", profile, body, 45)
+                else call("/api/local/external-mcp", body, timeoutSeconds = 40,
+                    headers = hostControlHeaders() + mapOf("X-Agclio-Persistence-Environment" to profile))
+            }
+
         private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))
 
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,

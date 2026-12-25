@@ -10,6 +10,7 @@ pub mod drivers;
 pub mod host_requests;
 pub(crate) mod provider_capabilities;
 mod provider_selection;
+mod external_mcp;
 pub mod screen_view;
 mod design_preview;
 mod queue_projection;
@@ -291,6 +292,7 @@ impl SessionRuntime {
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
             .route("/api/v2/sessions/receipt", post(read_send_receipt).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)))
             .route("/api/local/automation/execute", post(scheduled_turn::execute))
+            .route("/api/local/external-mcp", post(external_mcp::call))
             .route("/api/local/automation/cancel", post(scheduled_turn::cancel))
             .route("/api/v2/voice/turn", get(voice_turns::get_turn))
             .route("/api/v2/voice/turn/cancel", post(voice_turns::cancel_turn))

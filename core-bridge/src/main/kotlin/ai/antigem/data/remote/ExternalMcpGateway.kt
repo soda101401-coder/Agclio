@@ -397,7 +397,7 @@ object ExternalMcpGateway {
                 "tools/list" -> putJsonObject("result") {
                     putJsonArray("tools") { appendEnabledTools() }
                 }
-                "tools/call" -> handleToolCall(params, ticket, auth, ::error)
+                "tools/call" -> handleToolCall(params, ticket, auth, id, ::error)
                 else -> error(-32601, "Method not found")
             }
         }
@@ -478,10 +478,12 @@ object ExternalMcpGateway {
                 properties = {
                     putJsonObject("session_id") {
                         put("type", "string")
-                        put("description", "Target conversation/session ID.")
+                        put("description", "Target conversation/session ID (or use request_id).")
                     }
+                    putJsonObject("agent") { put("type", "string"); put("description", "Disambiguate the session provider.") }
+                    putJsonObject("request_id") { put("type", "string"); put("description", "Poll this exact external run receipt.") }
                 },
-                required = listOf("session_id")
+                required = emptyList()
             )
         }
 
@@ -496,12 +498,14 @@ object ExternalMcpGateway {
                     }
                     putJsonObject("agent") {
                         put("type", "string")
-                        put("description", "Optional agent id: agy, claude, opencode, codex, or dsh. Defaults to active default agent.")
+                        put("description", "Optional enabled agent ID from agclio_list_agents; defaults to the saved new-chat provider.")
                     }
                     putJsonObject("session_id") {
                         put("type", "string")
                         put("description", "Optional existing session ID to continue. Omit to start a new chat.")
                     }
+                    putJsonObject("request_id") { put("type", "string"); put("description", "Stable unique request ID for a safe retry.") }
+                    putJsonObject("target") { put("type", "string"); put("description", "Native provider target for new ACP/Paseo sessions.") }
                     putJsonObject("wait_seconds") {
                         put("type", "integer")
                         put("description", "Bounded wait in seconds (0-25, default 10). An unconfirmed turn returns unknown; poll agclio_get_session.")
@@ -521,10 +525,12 @@ object ExternalMcpGateway {
                         put("type", "string")
                         put("description", "Active session ID to stop.")
                     }
+                    putJsonObject("agent") { put("type", "string"); put("description", "Disambiguate the session provider.") }
+                    putJsonObject("turn_id") { put("type", "string"); put("description", "Expected current native turn ID.") }
                 },
                 required = listOf("session_id"),
                 readOnlyHint = false,
-                idempotentHint = true
+                idempotentHint = false
             )
         }
 
@@ -535,6 +541,7 @@ object ExternalMcpGateway {
         params: JsonObject?,
         ticket: Long,
         auth: String,
+        rpcId: JsonElement,
         error: (Int, String) -> Unit
     ) {
         val toolName = (params?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -557,128 +564,76 @@ object ExternalMcpGateway {
         val snapshot = current.value
         val bridge = agentBridge
 
+        fun forward(operation: String, payload: JsonObject, drive: Boolean = false) {
+            fun allowed() = authorized(ticket, auth) &&
+                (if (drive) current.value.allowDriveAgent else current.value.allowReadSessions)
+            if (bridge == null || !allowed()) return error(-32602, "Tool unavailable")
+            val result = runCatching { bridge.call(operation, payload, ::allowed) }
+                .getOrElse {
+                    if (!allowed()) return error(-32603, "Tool authorization changed")
+                    if (operation == "run_agent") {
+                        // Lost transport does not prove non-dispatch. Preserve the
+                        // request ID so the caller can query instead of replaying.
+                        putResult(buildJsonObject {
+                            put("status", "unknown")
+                            put("request_id", payload["request_id"] ?: JsonNull)
+                            put("error", "Native receipt was not confirmed; query request_id before retrying.")
+                        }.toString())
+                        return
+                    }
+                    return error(-32603, "Local Agent request not confirmed")
+                }
+            if (!allowed()) return error(-32603, "Tool authorization changed")
+            putResult(result.toString(), isError = result["status"]?.jsonPrimitive?.content == "failed")
+        }
+        fun validOptionalStrings(vararg keys: String) = keys.all { key ->
+            args[key] == null || args[key] is JsonNull || parseOptionalString(args, key) != null
+        }
         when (toolName) {
             "agclio_status" -> {
                 if (rejectUnknownKeys(emptySet())) return
-                val readyCount = runCatching { bridge?.listAgents()?.count { it.ready } ?: 0 }.getOrDefault(0)
-                val activeCount = runCatching {
-                    bridge?.listSessions(MAX_SESSION_LIMIT)?.count { it.status == "running" } ?: 0
-                }.getOrDefault(0)
-                val payload = buildJsonObject {
-                    put("status", "ready")
-                    put("ready_agents", readyCount)
-                    put("active_sessions", activeCount)
-                }
-                putResult(payload.toString())
+                if (!snapshot.allowReadSessions || bridge == null) {
+                    putResult(buildJsonObject { put("status", "ready") }.toString())
+                } else forward("status", args)
             }
-
             "agclio_list_agents" -> {
-                if (!snapshot.allowReadSessions || bridge == null) return error(-32602, "Tool unavailable")
                 if (rejectUnknownKeys(emptySet())) return
-                val agents = runCatching { bridge.listAgents() }.getOrElse { return error(-32603, "Failed to list agents") }
-                val payload = buildJsonObject {
-                    putJsonArray("agents") {
-                        agents.forEach { a ->
-                            addJsonObject {
-                                put("id", a.id)
-                                put("name", a.name)
-                                put("ready", a.ready)
-                                put("status", a.status)
-                                put("is_default", a.isDefault)
-                            }
-                        }
-                    }
-                }
-                putResult(payload.toString())
+                forward("list_agents", args)
             }
-
             "agclio_list_sessions" -> {
-                if (!snapshot.allowReadSessions || bridge == null) return error(-32602, "Tool unavailable")
                 if (rejectUnknownKeys(setOf("limit"))) return
                 val limit = parseOptionalInt(args, "limit", DEFAULT_SESSION_LIMIT, 1, MAX_SESSION_LIMIT)
                     ?: return error(-32602, "Invalid limit")
-                val sessions = runCatching { bridge.listSessions(limit) }
-                    .getOrElse { return error(-32603, "Failed to list sessions") }
-                val payload = buildJsonObject {
-                    putJsonArray("sessions") {
-                        sessions.forEach { s ->
-                            addJsonObject {
-                                put("session_id", s.sessionId)
-                                put("title", s.title)
-                                put("agent", s.agent)
-                                put("status", s.status)
-                                put("updated_at", s.updatedAt)
-                                put("preview", s.preview)
-                            }
-                        }
-                    }
-                }
-                putResult(payload.toString())
+                forward("list_sessions", JsonObject(args + ("limit" to JsonPrimitive(limit))))
             }
-
             "agclio_get_session" -> {
-                if (!snapshot.allowReadSessions || bridge == null) return error(-32602, "Tool unavailable")
-                if (rejectUnknownKeys(setOf("session_id"))) return
-                val sessionId = parseRequiredString(args, "session_id")
-                    ?: return error(-32602, "Missing or invalid session_id")
-                val detail = runCatching { bridge.getSession(sessionId) }
-                    .getOrElse { return error(-32603, "Failed to read session") }
-                    ?: return error(-32602, "Session not found")
-                val payload = buildJsonObject {
-                    put("session_id", detail.sessionId)
-                    put("title", detail.title)
-                    put("agent", detail.agent)
-                    put("status", detail.status)
-                    put("phase", detail.phase)
-                    detail.latestReply?.let { put("latest_reply", it) }
-                    detail.pendingPrompt?.let { put("pending_prompt", it) }
-                    put("updated_at", detail.updatedAt)
-                    detail.error?.let { put("error", it) }
-                }
-                putResult(payload.toString())
+                if (rejectUnknownKeys(setOf("session_id", "agent", "request_id"))) return
+                if (!validOptionalStrings("session_id", "agent", "request_id") ||
+                    (parseOptionalString(args, "session_id") == null && parseOptionalString(args, "request_id") == null))
+                    return error(-32602, "Missing or invalid session_id/request_id")
+                forward("get_session", args)
             }
-
             "agclio_run_agent" -> {
-                if (!snapshot.allowDriveAgent || bridge == null) return error(-32602, "Tool unavailable")
-                if (rejectUnknownKeys(setOf("prompt", "agent", "session_id", "wait_seconds"))) return
-                val prompt = parseRequiredString(args, "prompt")
-                    ?: return error(-32602, "Missing or invalid prompt")
-                val agent = parseOptionalString(args, "agent")
-                    ?: if (args["agent"] != null && args["agent"] !is JsonNull) return error(-32602, "Invalid agent") else null
-                val sessionId = parseOptionalString(args, "session_id")
-                    ?: if (args["session_id"] != null && args["session_id"] !is JsonNull) return error(-32602, "Invalid session_id") else null
-                val waitSeconds = parseOptionalInt(args, "wait_seconds", DEFAULT_WAIT_SECONDS, 0, MAX_WAIT_SECONDS)
+                if (rejectUnknownKeys(setOf("prompt","agent","session_id","wait_seconds","request_id","target"))) return
+                val prompt = parseRequiredString(args, "prompt") ?: return error(-32602, "Missing or invalid prompt")
+                if (!validOptionalStrings("agent", "session_id", "request_id", "target"))
+                    return error(-32602, "Invalid agent/session/request/target")
+                val wait = parseOptionalInt(args, "wait_seconds", DEFAULT_WAIT_SECONDS, 0, MAX_WAIT_SECONDS)
                     ?: return error(-32602, "Invalid wait_seconds")
-                if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
-                val result = runCatching { bridge.runAgent(prompt, agent, sessionId, waitSeconds) }
-                    .getOrElse { return error(-32603, "Agent run failed") }
-                val payload = buildJsonObject {
-                    put("session_id", result.sessionId)
-                    put("agent", result.agent)
-                    put("status", result.status)
-                    result.reply?.let { put("reply", it) }
-                    result.pendingPrompt?.let { put("pending_prompt", it) }
-                    result.error?.let { put("error", it) }
-                }
-                putResult(payload.toString(), isError = result.status == "failed" && result.error != null)
+                // Older callers have no explicit id. Deduplicate the same RPC ID and intent
+                // within the current paired gateway generation; new clients should
+                // supply a durable request_id across reconnects/app restarts.
+                val requestId = parseOptionalString(args, "request_id") ?: UUID.nameUUIDFromBytes(
+                    (mcpSessionId + ":" + rpcId.toString() + ":" + JsonObject(args.toSortedMap().filterKeys { it != "wait_seconds" }).toString()).toByteArray(Charsets.UTF_8)).toString()
+                forward("run_agent", JsonObject(args + mapOf("prompt" to JsonPrimitive(prompt),
+                    "wait_seconds" to JsonPrimitive(wait), "request_id" to JsonPrimitive(requestId))), drive = true)
             }
-
             "agclio_stop_session" -> {
-                if (!snapshot.allowDriveAgent || bridge == null) return error(-32602, "Tool unavailable")
-                if (rejectUnknownKeys(setOf("session_id"))) return
-                val sessionId = parseRequiredString(args, "session_id")
-                    ?: return error(-32602, "Missing or invalid session_id")
-                if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
-                val result = runCatching { bridge.stopSession(sessionId) }
-                    .getOrElse { return error(-32603, "Failed to stop session") }
-                val payload = buildJsonObject {
-                    put("session_id", result.sessionId)
-                    put("stopped", result.stopped)
-                    put("message", result.message)
-                }
-                putResult(payload.toString())
+                if (rejectUnknownKeys(setOf("session_id","agent","turn_id"))) return
+                if (parseRequiredString(args, "session_id") == null || !validOptionalStrings("agent","turn_id"))
+                    return error(-32602, "Missing or invalid session/agent/turn")
+                forward("stop_session", args, drive = true)
             }
-
             else -> {
                 val chosen = snapshot.checks.firstOrNull { it.tool == toolName }
                 if (chosen == null) return error(-32602, "Tool unavailable")

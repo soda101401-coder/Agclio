@@ -272,6 +272,30 @@ object LocalServerManager {
         applied
     }
 
+    /** Pinned, local-only host command. Never consult a chat ViewModel or a remote URL. */
+    suspend fun externalMcp(context: Context, payload: org.json.JSONObject, authorized: () -> Boolean): org.json.JSONObject =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            check(authorized() && !AuthPreferences.isRemoteEndpoint()) { "Local MCP scope unavailable" }
+            val profile = AgentPersistentStorage.configuredProfile(context)
+            val environment = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+                ?: error("Local MCP requires a Linux environment")
+            val revision = LinuxEnvironmentManager.executorChanges.value
+            val installation = LinuxMaintenanceTransaction.environmentIdentity(context, environment.distro)
+            check(environment.isInstalled && !installation.isNullOrBlank()) { "Install the runtime environment first" }
+            val host = activeRustHost() ?: ensureRustHostImpl(context)
+            fun current() = authorized() && !AuthPreferences.isRemoteEndpoint() &&
+                isCurrentRustHost(host) && AgentPersistentStorage.configuredProfile(context) == profile &&
+                RuntimeEnvironments.current(context).identity == environment.identity &&
+                LinuxEnvironmentManager.executorChanges.value == revision &&
+                LinuxMaintenanceTransaction.environmentIdentity(context, environment.distro) == installation
+            check(current()) { "Local MCP scope changed" }
+            val body = payload.put("profile", profile).put("runtimeId", environment.id).put("cwd", environment.projectsPath)
+                .put("executorRevision", revision).put("installIdentity", installation)
+            val result = host.externalMcp(profile, body)
+            check(current()) { "Local MCP scope changed before receipt" }
+            result.getJSONObject("result")
+        }
+
     /** True when local CLI host or local terminal sessions are actively running. */
     fun hasActiveLocalRuntime(): Boolean =
         activeRustHost() != null || LocalTerminalManager.sessions.value.isNotEmpty()

@@ -19,6 +19,11 @@ impl SelectionState{
  }
  fn save(&self,next:&Selection)->Result<(),DriverError>{if let Some(path)=self.path.as_ref(){write_json_atomic(path,next).map_err(|_|DriverError::internal("Cannot save host provider selection"))}else{*self.memory.lock().unwrap_or_else(|e|e.into_inner())=next.clone();Ok(())}}
 }
+// Read the authoritative selection without initializing it or waking providers.
+pub(super) fn external_enabled(path:Option<PathBuf>)->Result<Vec<ProviderId>,DriverError>{
+ if let Some(path)=path{match std::fs::read(path){Ok(bytes)=>return serde_json::from_slice::<Selection>(&bytes).map(|v|v.enabled).map_err(|_|DriverError::internal("Invalid saved host provider selection")),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(_)=>return Err(DriverError::internal("Host provider selection unavailable"))}}
+ Ok(crate::bootstrap::provider_seed().filter(|s|s.chosen).map(|s|unique(s.enabled)).unwrap_or_default())
+}
 pub(super) fn routes<S:Clone+Send+Sync+'static>(path:Option<PathBuf>,host:Option<HostRequests>)->Router<S>{
  let seed=if host.is_some(){crate::bootstrap::provider_seed().map(Arc::new)}else{None};
  let state=SelectionState{path,memory:Arc::new(std::sync::Mutex::new(Selection::default())),gate:Arc::new(tokio::sync::Mutex::new(())),host,seed};
