@@ -170,4 +170,23 @@
     <string name="linux_image_source_lxc">Linux Containers 官方</string>
     <string name="linux_import_local_archive_title">导入本地镜像包</string>
     <string name="linux_import_local_archive_subtitle">选择与当前发行版和版本匹配的 ARM64 Linux tar、tar.gz、tar.xz 或 ZIP 文件。仅导入信任来源的镜像。</string>
+    <string name="linux_root_mode_section_title">Root 完整权限模式</string>
+    <string name="linux_root_mode_status_enabled">已启用（%1$s）· 完整 Root 与宿主机调度能力已开放</string>
+    <string name="linux_root_mode_status_ready">Root 已授权并自检通过 · 可立即启用完整模式</string>
+    <string name="linux_root_mode_status_idle">未启用 · 在 Root 管理器授权后即可开放完整 Linux 与宿主控制能力</string>
+    <string name="linux_root_mode_manager_hint">请先在 Magisk（v31+ 超级用户 +）、KernelSU 或 APatch 中为 Agclio 授权，再点击检测。</string>
+    <string name="linux_root_mode_check_action">检测 Root</string>
+    <string name="linux_root_mode_recheck_action">重新检测</string>
+    <string name="linux_root_mode_enable_action">在 %1$s 启用</string>
+    <string name="linux_root_mode_copy_report">复制体检报告</string>
+    <string name="linux_root_mode_copied_report">已复制 Root 体检报告</string>
+    <string name="linux_root_mode_disable_ppk">解除后台进程限制</string>
+    <string name="linux_root_mode_ppk_done">已解除 Android 后台子进程数限制（PPK）</string>
+    <string name="linux_root_mode_checking">正在检测 Root 授权与原生 Chroot 后端…</string>
+    <string name="linux_root_mode_install_distro_first">Root 已验证通过。请先在上方安装任意一个独立 Linux 发行版，即可一键启用完整 Root 模式。</string>
+    <string name="linux_root_mode_confirm_title">启用 Root 完整权限模式</string>
+    <string name="linux_root_mode_confirm_message">将 %1$s 切换为 Root Chroot 后，所有 Agent 和终端均以整机真实 Root（uid 0）运行，并开放宿主控制（android-root 与 /mnt/android/）。已有模拟硬链接将自动转换。是否继续？</string>
+    <string name="linux_root_mode_confirm_action">确认启用</string>
+    <string name="linux_root_mode_not_granted_hint">未检测到 Root 授权或已被隐藏。请在 Magisk v31+、KernelSU 或 APatch 的超级用户列表中手动添加 Agclio 后点击重新检测。</string>
+    <string name="linux_root_mode_restricted_hint">su 已响应但权限受限（%1$s）。请检查 Root 管理器的应用配置（App Profile）或 SELinux 策略。</string>
 </resources>

@@ -615,10 +615,22 @@ internal object LinuxCompatibility {
             if (!process.waitFor(18, TimeUnit.SECONDS)) {
                 handle.terminateTree()
                 if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                    if (lease == null) {
+                        val output = synchronized(captured) { captured.toByteArray().decodeToString() }
+                        Log.w("LinuxCompatibility", "Host-only executor preflight timed out without clean termination")
+                        return ProbeObservation(output, null, true)
+                    }
                     throw ProbeCleanupUncertain("Preflight timed out and supervisor did not terminate")
                 }
                 reader.join(500)
-                if (reader.isAlive) throw ProbeCleanupUncertain("Preflight output did not close")
+                if (reader.isAlive) {
+                    if (lease == null) {
+                        val output = synchronized(captured) { captured.toByteArray().decodeToString() }
+                        Log.w("LinuxCompatibility", "Host-only executor preflight timed out; output stream still open")
+                        return ProbeObservation(output, null, true)
+                    }
+                    throw ProbeCleanupUncertain("Preflight output did not close")
+                }
                 val output = synchronized(captured) { captured.toByteArray().decodeToString() }
                 Log.w("LinuxCompatibility", "Executor preflight timed out")
                 return ProbeObservation(output, null, true)

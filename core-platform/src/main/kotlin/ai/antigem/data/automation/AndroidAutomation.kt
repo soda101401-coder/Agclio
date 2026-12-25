@@ -109,14 +109,13 @@ object AndroidAutomation {
                 val values = AdbConnectManager.shellQuote(services.joinToString(":"))
                 val command = "/system/bin/settings --user $user put secure enabled_accessibility_services $values && " +
                     "/system/bin/settings --user $user put secure accessibility_enabled 1"
-                val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-                try {
-                    check(process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0) {
-                        "Root 授权失败或超时，请检查 Root 管理器。"
+                ai.antigem.data.local.RootAccessManager.runRootCommand(command, timeoutSeconds = 30L)
+                    .getOrElse { failure ->
+                        throw IllegalStateException(
+                            "Root 授权失败或超时，请先在 Root 管理器中授予 Agclio 权限。（${failure.message ?: "unknown"}）",
+                            failure,
+                        )
                     }
-                } finally {
-                    process.destroyForcibly()
-                }
             }
         }
         return if (result.isSuccess) awaitAccessibilityEnabled(context) else result

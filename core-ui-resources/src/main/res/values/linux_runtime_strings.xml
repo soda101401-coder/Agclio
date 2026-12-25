@@ -170,4 +170,23 @@
     <string name="linux_image_source_lxc">Linux Containers</string>
     <string name="linux_import_local_archive_title">Import a local image</string>
     <string name="linux_import_local_archive_subtitle">Choose an ARM64 Linux tar, tar.gz, tar.xz, or ZIP for the selected distribution and version. Use only images you trust.</string>
+    <string name="linux_root_mode_section_title">Root Full Access</string>
+    <string name="linux_root_mode_status_enabled">Enabled on %1$s · Full Root &amp; Android host control active</string>
+    <string name="linux_root_mode_status_ready">Root verified · Ready to enable full mode</string>
+    <string name="linux_root_mode_status_idle">Not enabled · Grant Root in your manager to unlock full Linux &amp; host capabilities</string>
+    <string name="linux_root_mode_manager_hint">First grant Agclio in Magisk (v31+ Superuser +), KernelSU, or APatch, then tap Check Root.</string>
+    <string name="linux_root_mode_check_action">Check Root</string>
+    <string name="linux_root_mode_recheck_action">Re-check</string>
+    <string name="linux_root_mode_enable_action">Enable on %1$s</string>
+    <string name="linux_root_mode_copy_report">Copy diagnostics</string>
+    <string name="linux_root_mode_copied_report">Diagnostic report copied</string>
+    <string name="linux_root_mode_disable_ppk">Disable PPK limit</string>
+    <string name="linux_root_mode_ppk_done">Phantom Process Killer limit disabled</string>
+    <string name="linux_root_mode_checking">Checking Root authorization and chroot backend…</string>
+    <string name="linux_root_mode_install_distro_first">Root is verified. Install any independent Linux distribution above to enable full Root mode.</string>
+    <string name="linux_root_mode_confirm_title">Enable Root Full Access</string>
+    <string name="linux_root_mode_confirm_message">Switching %1$s to Root Chroot runs all Agents and terminals as real device root (uid 0) with Android host access (android-root &amp; /mnt/android/). Existing simulated hardlinks will be converted automatically. Continue?</string>
+    <string name="linux_root_mode_confirm_action">Enable Root</string>
+    <string name="linux_root_mode_not_granted_hint">Root not detected or hidden. In Magisk v31+, KernelSU, or APatch, manually add Agclio to the Superuser allowlist, then tap Re-check.</string>
+    <string name="linux_root_mode_restricted_hint">su responded, but privileges are restricted (%1$s). Check your Root Manager App Profile or SELinux policy.</string>
 </resources>

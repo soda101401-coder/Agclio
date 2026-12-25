@@ -547,19 +547,13 @@ private fun LinuxEnvironmentManager.burrowPlan(
         args.toTypedArray(), hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
 }
 
-internal fun resolveSuBinary(): String = listOf(
-    "/system/bin/su",
-    "/system/xbin/su",
-    "/sbin/su",
-    "/vendor/bin/su",
-    "/su/bin/su",
-    "/debug_ramdisk/su"
-).firstOrNull { File(it).let { f -> f.isFile && f.canExecute() } } ?: "/system/bin/su"
+internal fun resolveSuBinary(): String = RootAccessManager.resolveSuBinary()
 
 private const val ANDROID_ROOT_HELPER_NAME = "android-root"
 
 private val ANDROID_HOST_OPTIONAL_BINDS = listOf(
     "/storage/emulated/0:/mnt/android/sdcard",
+    "/storage:/mnt/android/storage:norec",
     "/data/adb:/mnt/android/data-adb",
     "/data:/mnt/android/data:norec",
     "/system:/mnt/android/system:norec",
@@ -578,15 +572,22 @@ private val ANDROID_ROOT_HELPER_SCRIPT: ByteArray = """
     fi
     HOST_PATH='/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin'
     run_host() {
+        unset LD_PRELOAD
         if command -v nsenter >/dev/null 2>&1; then
             exec nsenter -t 1 -m -- chroot /proc/1/root /system/bin/env -i \
                 "PATH=${'$'}HOST_PATH" ANDROID_DATA=/data ANDROID_ROOT=/system HOME=/data/local/tmp "TERM=${'$'}{TERM:-xterm-256color}" \
                 "${'$'}@"
-        else
-            exec chroot /proc/1/root /system/bin/env -i \
-                "PATH=${'$'}HOST_PATH" ANDROID_DATA=/data ANDROID_ROOT=/system HOME=/data/local/tmp "TERM=${'$'}{TERM:-xterm-256color}" \
-                "${'$'}@"
         fi
+        for bb in /mnt/android/data-adb/magisk/busybox /mnt/android/data-adb/ksu/bin/busybox /mnt/android/data-adb/ap/bin/busybox; do
+            if [ -x "${'$'}bb" ]; then
+                exec "${'$'}bb" nsenter -t 1 -m -- chroot /proc/1/root /system/bin/env -i \
+                    "PATH=${'$'}HOST_PATH" ANDROID_DATA=/data ANDROID_ROOT=/system HOME=/data/local/tmp "TERM=${'$'}{TERM:-xterm-256color}" \
+                    "${'$'}@"
+            fi
+        done
+        exec chroot /proc/1/root /system/bin/env -i \
+            "PATH=${'$'}HOST_PATH" ANDROID_DATA=/data ANDROID_ROOT=/system HOME=/data/local/tmp "TERM=${'$'}{TERM:-xterm-256color}" \
+            "${'$'}@"
     }
     if [ ${'$'}# -eq 0 ]; then
         run_host /system/bin/sh
@@ -644,6 +645,8 @@ private fun LinuxEnvironmentManager.rootChrootPlan(
     if (!isolatedProbe && browserDirectory != null) {
         runCatching {
             LinuxGuestBin.install(browserDirectory, ANDROID_ROOT_HELPER_NAME, ANDROID_ROOT_HELPER_SCRIPT)
+        }.onFailure { failure ->
+            android.util.Log.w("LinuxEnvironmentManager", "Failed to install android-root helper", failure)
         }
     }
     val binds = if (isolatedProbe) emptyList() else buildList {
