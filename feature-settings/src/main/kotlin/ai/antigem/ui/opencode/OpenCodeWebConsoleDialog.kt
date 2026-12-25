@@ -156,7 +156,7 @@ internal fun OpenCodeWebConsoleDialog(
                     IsolatedAgentWebConsoleView(
                         profilePrefix = "agclio-opencode-",
                         initialUrl = initialUrl,
-                        isCurrentSession = session::isCurrent,
+                        isCurrentSession = session.isCurrent,
                         isAllowedUrl = ::allowed,
                         currentWebView = { webViewRef },
                         onAttachWebView = { webViewRef = it },

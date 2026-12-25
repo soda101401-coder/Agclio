@@ -137,7 +137,7 @@ internal fun DshWebConsoleDialog(
                     IsolatedAgentWebConsoleView(
                         profilePrefix = "agclio-dsh-",
                         initialUrl = initialUrl,
-                        isCurrentSession = session::isCurrent,
+                        isCurrentSession = session.isCurrent,
                         isAllowedUrl = ::allowed,
                         currentWebView = { webViewRef },
                         onAttachWebView = { webViewRef = it },
