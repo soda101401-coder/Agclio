@@ -1188,7 +1188,13 @@ async fn get_preflight(
             ProviderId::Dsh => Some("dsh"),
             ProviderId::Acp | ProviderId::Agy => None,
         };
-        let binary_installed = cli_bin.map(|b| find_executable_in_path(b).is_some());
+        // On Android the bridge runs in the Android host process whose PATH does not contain
+        // Linux rootfs CLIs; return null (unknown) so Android runtime inventory remains authoritative.
+        let binary_installed = if cfg!(target_os = "android") {
+            None
+        } else {
+            cli_bin.map(|b| find_executable_in_path(b).is_some())
+        };
         let next_action = if binary_installed == Some(false) {
             "install_cli"
         } else {

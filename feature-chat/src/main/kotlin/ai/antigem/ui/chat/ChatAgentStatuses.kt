@@ -405,8 +405,12 @@ internal fun rememberChatAgentStatuses(
     }
     val rustPreflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val chatAvailableModels by viewModel.availableModels.collectAsStateWithLifecycle()
+    val hostPreflightOnAndroid = localEndpoint &&
+        rustPreflight?.environment?.os.equals("android", ignoreCase = true)
     fun preflightFor(provider: ProviderId) = rustPreflight?.providers?.firstOrNull {
         it.provider.equals(provider.wire, ignoreCase = true)
+    }?.let { row ->
+        if (hostPreflightOnAndroid && row.binaryInstalled == false) row.copy(binaryInstalled = null) else row
     }
     val agyRustPreflight = preflightFor(ProviderId.AGY)
     val claudeRustPreflight = preflightFor(ProviderId.CLAUDE)

@@ -146,7 +146,12 @@ impl ProviderDriver for AgyDriver {
             let projection=crate::services::agy_extras::project_native_models(models,configs.as_ref().unwrap_or(&Value::Null)).ok_or_else(||DriverError::unavailable("AGY did not return a native model catalog"))?;
             let choices=projection.iter().map(|m|json!({"id":m["id"],"value":m["id"],"label":m["displayName"],"catalogKey":m["key"],"description":m["description"],"native":m})).collect::<Vec<_>>();
             let snapshot=key.and_then(|k|self.store.snapshot(k));
-            let value=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
+            let value=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).filter(|v|!v.is_null()).unwrap_or_else(|| match id {
+                "model" => models["defaultAgentModelId"].clone(),
+                "planningMode" => json!(false),
+                "autoExecutionPolicy" => json!("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"),
+                _ => Value::Null,
+            });
             let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:value(id),choices};
             let selected=value("model");
             let thinking=choices.iter().any(|m|m["id"]==selected && m["native"]["supportsThinking"]==true);
