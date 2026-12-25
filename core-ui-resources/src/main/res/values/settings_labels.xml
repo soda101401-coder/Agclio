@@ -115,8 +115,8 @@
     <string name="agclio_skills_installing">Downloading and installing…</string>
     <string name="settings_group_personal">"Experience"</string>
     <string name="settings_group_agents">"Agents"</string>
-    <string name="settings_group_shared_defaults">"Global defaults &amp; sharing"</string>
-    <string name="settings_group_environment">"Runtime &amp; Linux"</string>
+    <string name="settings_group_shared_defaults">"Capabilities &amp; memory"</string>
+    <string name="settings_group_environment">"Development &amp; device"</string>
     <string name="settings_group_tools">"Device &amp; automation"</string>
     <string name="settings_group_system">"Storage &amp; system"</string>
     <string name="settings_group_account_service">"Account &amp; service"</string>
@@ -200,4 +200,20 @@
     <string name="settings_group_web_dev">"Web development"</string>
     <string name="local_automation_native_unavailable">No signed-in or registered execution target available</string>
     <string name="local_automation_choose_native">Choose execution target</string>
+    <string name="settings_section_prompt_and_memory_title">"Prompts &amp; memory"</string>
+    <string name="settings_section_prompt_and_memory_subtitle">Memory, global context &amp; custom slash commands</string>
+    <string name="settings_section_device_controls_title">"Device &amp; permissions"</string>
+    <string name="settings_section_device_controls_subtitle">Android automation, ADB / Shizuku &amp; Root access</string>
+    <string name="settings_section_data_and_storage_title">"Storage &amp; backups"</string>
+    <string name="settings_section_data_and_storage_subtitle">Space manager, project checkpoints &amp; backups</string>
+    <string name="settings_hub_tab_memory">"Memory"</string>
+    <string name="settings_hub_tab_context">"Global context"</string>
+    <string name="settings_hub_tab_slash">"Slash commands"</string>
+    <string name="settings_hub_tab_automation">"Automation"</string>
+    <string name="settings_hub_tab_adb">"ADB &amp; Shizuku"</string>
+    <string name="settings_hub_tab_root">"Root"</string>
+    <string name="settings_hub_tab_storage">"Storage"</string>
+    <string name="settings_hub_tab_checkpoints">"Checkpoints"</string>
+    <string name="settings_hub_tab_backups">"Backups"</string>
+    <string name="settings_hub_tab_legacy_history">"Legacy"</string>
 </resources>

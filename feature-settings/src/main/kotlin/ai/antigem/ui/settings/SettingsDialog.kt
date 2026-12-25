@@ -129,6 +129,9 @@ enum class SettingsSection(
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
     ROOT_ACCESS("Root Full Access", "Grant Root to unlock full Linux chroot and Android host control", R.string.settings_section_root_access_title, R.string.settings_section_root_access_subtitle),
     LOCAL_AUTOMATIONS("Local Automations", "On-device scheduled agent tasks without cloud servers", R.string.settings_section_local_automations_title, R.string.settings_section_local_automations_subtitle),
+    PROMPT_AND_MEMORY("Prompts & memory", "Memory, global context & custom slash commands", R.string.settings_section_prompt_and_memory_title, R.string.settings_section_prompt_and_memory_subtitle),
+    DEVICE_CONTROLS("Device & permissions", "Android automation, ADB / Shizuku & Root access", R.string.settings_section_device_controls_title, R.string.settings_section_device_controls_subtitle),
+    DATA_AND_STORAGE("Storage & backups", "Space manager, project checkpoints & backups", R.string.settings_section_data_and_storage_title, R.string.settings_section_data_and_storage_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */
@@ -797,6 +800,33 @@ fun SettingsDialog(
                             offset = tokenStatsOffset,
                             groupBy = tokenStatsDetailGroup,
                             initialMetric = tokenStatsDetailMetric,
+                        )
+
+                        SettingsSection.PROMPT_AND_MEMORY -> PromptAndMemoryHubScreen(
+                            codex = codex,
+                            onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
+                                claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                                openShortcut(section, SettingsSection.CLAUDE_PAGE)
+                            }) else null,
+                            onOpenCodexMemory = if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) ({
+                                codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
+                                openShortcut(section, SettingsSection.CODEX_PAGE)
+                            }) else null,
+                        )
+
+                        SettingsSection.DEVICE_CONTROLS -> DeviceControlsHubScreen(
+                            cardBg = cardBg,
+                            cardBorder = cardBorder,
+                            onOpenServers = { openShortcut(section, SettingsSection.SERVERS) },
+                        )
+
+                        SettingsSection.DATA_AND_STORAGE -> DataAndStorageHubScreen(
+                            cardBg = cardBg,
+                            cardBorder = cardBorder,
+                            onBack = { currentSection = SettingsSection.DATA_AND_STORAGE.parent },
+                            onFactoryReset = {
+                                (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.clearApplicationUserData()
+                            },
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)

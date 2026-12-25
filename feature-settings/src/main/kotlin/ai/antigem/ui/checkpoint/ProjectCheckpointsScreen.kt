@@ -89,12 +89,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  * checkpoints (space used, history with restore, clean up, delete).
  */
 @Composable
-fun ProjectCheckpointsScreen(onBack: () -> Unit) {
+fun ProjectCheckpointsScreen(onBack: () -> Unit, showHeader: Boolean = true) {
     var refresh by remember { mutableIntStateOf(0) }
     // A retry must recapture HOME even when the selected distro has not changed.
     val storage = key(refresh) { observedCheckpointStorageScope() }
     key(storage) {
-        ProjectCheckpointsScopedScreen(storage, refresh, onRetry = { refresh++ }, onBack = onBack)
+        ProjectCheckpointsScopedScreen(storage, refresh, onRetry = { refresh++ }, onBack = onBack, showHeader = showHeader)
     }
 }
 
@@ -103,7 +103,8 @@ private fun ProjectCheckpointsScopedScreen(
     storage: String,
     refresh: Int,
     onRetry: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showHeader: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -148,27 +149,33 @@ private fun ProjectCheckpointsScopedScreen(
         }
         BackHandler(enabled = managing, onBack = leavePage)
         val activeScroll = if (managing) manageScroll else overviewScroll
-        DsPageFrame(
-            overlayHeader = true,
-            containerColor = dsGroupedCanvasColor(),
-            insets = WindowInsets.statusBars,
-            header = {
-                SettingsTopBar(
-                    stringResource(
-                        if (managing) R.string.settings_checkpoint_manage
-                        else R.string.settings_section_project_checkpoints_title
-                    ),
-                    onBack = leavePage
-                )
-            }
-        ) {
+        val content: @Composable () -> Unit = {
             Column(
                 Modifier.fillMaxSize()
                     .bouncyVerticalScroll(activeScroll)
                     .navigationBarsPadding()
-                    .padding(top = LocalPageHeaderHeight.current)
+                    .padding(top = if (showHeader) LocalPageHeaderHeight.current else 0.dp)
                     .padding(SettingsDesign.PageGutter)
             ) {
+                if (!showHeader && managing) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = AgclioDesign.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Back,
+                            label = stringResource(R.string.agent_approval_panel_back),
+                            onClick = { managing = false }
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_checkpoint_manage),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 val mode = s?.mode ?: CheckpointSettings.MODE_OFF
                 if (!managing) {
                     Column(
@@ -399,6 +406,26 @@ private fun ProjectCheckpointsScopedScreen(
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
+        if (showHeader) {
+            DsPageFrame(
+                overlayHeader = true,
+                containerColor = dsGroupedCanvasColor(),
+                insets = WindowInsets.statusBars,
+                header = {
+                    SettingsTopBar(
+                        stringResource(
+                            if (managing) R.string.settings_checkpoint_manage
+                            else R.string.settings_section_project_checkpoints_title
+                        ),
+                        onBack = leavePage
+                    )
+                }
+            ) {
+                content()
+            }
+        } else {
+            content()
         }
     }
 

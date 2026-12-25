@@ -115,8 +115,8 @@
     <string name="agclio_skills_installing">正在下载并安装…</string>
     <string name="settings_group_personal">"通用与体验"</string>
     <string name="settings_group_agents">"智能体"</string>
-    <string name="settings_group_shared_defaults">"全局默认与共享"</string>
-    <string name="settings_group_environment">"运行环境与 Linux"</string>
+    <string name="settings_group_shared_defaults">"能力与记忆"</string>
+    <string name="settings_group_environment">"开发与设备"</string>
     <string name="settings_group_tools">"设备与自动化"</string>
     <string name="settings_group_system">"存储与系统"</string>
     <string name="settings_group_account_service">"账户与服务"</string>
@@ -200,4 +200,20 @@
     <string name="settings_group_web_dev">"网页开发"</string>
     <string name="local_automation_native_unavailable">未找到已登录或已注册的执行目标</string>
     <string name="local_automation_choose_native">请选择执行目标</string>
+    <string name="settings_section_prompt_and_memory_title">"提示与记忆"</string>
+    <string name="settings_section_prompt_and_memory_subtitle">记忆管理、全局上下文与自定义斜杠命令</string>
+    <string name="settings_section_device_controls_title">"设备与权限"</string>
+    <string name="settings_section_device_controls_subtitle">Android 自动化、ADB / Shizuku 与 Root 权限</string>
+    <string name="settings_section_data_and_storage_title">"存储与备份"</string>
+    <string name="settings_section_data_and_storage_subtitle">空间管理、项目检查点与数据备份</string>
+    <string name="settings_hub_tab_memory">"记忆"</string>
+    <string name="settings_hub_tab_context">"全局上下文"</string>
+    <string name="settings_hub_tab_slash">"斜杠命令"</string>
+    <string name="settings_hub_tab_automation">"自动化"</string>
+    <string name="settings_hub_tab_adb">"ADB / Shizuku"</string>
+    <string name="settings_hub_tab_root">"Root"</string>
+    <string name="settings_hub_tab_storage">"空间管理"</string>
+    <string name="settings_hub_tab_checkpoints">"检查点"</string>
+    <string name="settings_hub_tab_backups">"备份"</string>
+    <string name="settings_hub_tab_legacy_history">"旧版副本"</string>
 </resources>

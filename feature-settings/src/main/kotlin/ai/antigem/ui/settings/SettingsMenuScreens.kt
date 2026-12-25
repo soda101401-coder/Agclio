@@ -182,11 +182,6 @@ internal fun AgyCliSettingsRoute(
                     showAccountCard = false,
                 )
             }
-            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                SettingsSection(title = "Rust Host") {
-                    RustHostControls()
-                }
-            }
             if (agyStatus?.isReady == true) {
                 ai.antigem.ui.designsystem.DsDangerRow(
                     label = stringResource(R.string.accounts_ui_sign_out),
@@ -319,15 +314,6 @@ private fun MainSettingsMenu(
     }.collectAsStateWithLifecycle(initialValue = null to false).value
     val runtimeLabel = if (runtime != null && ((isLocalToolsInstalled && runtime.supportsStdio) || AuthPreferences.isRemoteEndpoint())) currentSettingsRuntimeLabel(runtime)
         else if (runtime != null) stringResource(R.string.agclio_chat_connection_runtime_install) else ""
-    val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
-    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsStateWithLifecycle()
-    var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
-    LaunchedEffect(storageScope, historyChanges) {
-        hasLegacyHistory = ai.antigem.data.memory.MemoryBridgeClient.historyList(storageScope)
-            .getOrNull()
-            ?.isNotEmpty() == true
-    }
-
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
 
@@ -374,15 +360,13 @@ private fun MainSettingsMenu(
             stringResource(R.string.settings_group_agents),
             stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_shared_defaults),
-            stringResource(R.string.settings_group_web_dev),
             stringResource(R.string.settings_group_environment),
-            stringResource(R.string.settings_group_tools),
             stringResource(R.string.settings_group_system)
         ),
         groups = listOf(
-            // Setup and agents are the first destination. Advanced runtime controls stay inside Runtime.
+            // 1. Agents & runtime
             listOf(row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel)) + activeAgentRows,
-            // Experience: Appearance, Chat & Notifications, Content Rendering
+            // 2. Experience: Appearance, Chat, Voice, Content Rendering
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, SettingsGlyphTone.SETTINGS, value = themeModeLabel),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
@@ -396,30 +380,19 @@ private fun MainSettingsMenu(
                     valueColor = if (renderEnabledCount > 0) QuotaGreen else null
                 )
             ),
-            // 3. Shared capabilities (strictly cross-agent public capabilities)
+            // 3. Capabilities & memory (cross-agent extensions + Prompt & Memory segmented hub)
             listOf(
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
-                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt, SettingsGlyphTone.SETTINGS),
                 row(
-                    SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt,
+                    SettingsSection.PROMPT_AND_MEMORY,
+                    DsRoundedIcons.Memory,
+                    c.accentAlt,
                     SettingsGlyphTone.DATA,
-                    value = resources.getString(if (memoryEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled)
-                ),
-                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt, SettingsGlyphTone.SETTINGS)
-            ),
-            // Standalone top-level Web Development entry
-            listOf(
-                row(
-                    SettingsSection.WEB_PREVIEW,
-                    DsRoundedIcons.Globe,
-                    c.accentTeal,
-                    SettingsGlyphTone.SETTINGS,
-                    value = if (webPreviewSettings.agentMcpEnabled) "$webPreviewEnabledCount/7"
-                    else resources.getString(R.string.agclio_agent_disabled),
-                    valueColor = if (webPreviewSettings.agentMcpEnabled && webPreviewEnabledCount > 0) QuotaGreen else null
+                    value = resources.getString(if (memoryEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                    valueColor = if (memoryEnabled) QuotaGreen else null
                 )
             ),
-            // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub
+            // 4. Development & device
             listOfNotNull(
                 row(
                     SettingsSection.TERMINAL,
@@ -428,40 +401,36 @@ private fun MainSettingsMenu(
                     SettingsGlyphTone.SETTINGS,
                     value = if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 ),
-                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
-                githubRow
-            ),
-            // 5. Device & Automation: Scheduled tasks, Android Automation, ADB & Shizuku, Root
-            listOfNotNull(
-                deviceTools.localAutomations,
-                deviceTools.automation,
-                deviceTools.adb,
-                deviceTools.rootAccess
-            ),
-            // 6. Storage & System
-            listOfNotNull(
                 row(
-                    SettingsSection.PROJECT_CHECKPOINTS,
-                    DsRoundedIcons.History,
+                    SettingsSection.WEB_PREVIEW,
+                    DsRoundedIcons.Globe,
+                    c.accentTeal,
+                    SettingsGlyphTone.SETTINGS,
+                    value = if (webPreviewSettings.agentMcpEnabled) "$webPreviewEnabledCount/7"
+                    else resources.getString(R.string.agclio_agent_disabled),
+                    valueColor = if (webPreviewSettings.agentMcpEnabled && webPreviewEnabledCount > 0) QuotaGreen else null
+                ),
+                githubRow,
+                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),
+                deviceTools.localAutomations,
+                deviceTools.deviceControls
+            ),
+            // 5. Storage & system
+            listOfNotNull(
+                row(SettingsSection.TOKEN_STATS, DsRoundedIcons.Usage, c.accentIndigo, SettingsGlyphTone.DATA, value = tokenStatsSummary),
+                row(
+                    SettingsSection.DATA_AND_STORAGE,
+                    DsRoundedIcons.Storage,
                     c.info,
                     SettingsGlyphTone.DATA,
                     value = when (checkpointSettings?.mode) {
                         ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> resources.getString(R.string.settings_chosen_projects)
                         ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> resources.getString(R.string.claude_settings_screen_all_projects)
-                        null -> null
-                        else -> resources.getString(R.string.settings_off)
+                        else -> null
                     },
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ),
-                row(SettingsSection.TOKEN_STATS, DsRoundedIcons.Usage, c.accentIndigo, SettingsGlyphTone.DATA, value = tokenStatsSummary),
-                row(SettingsSection.STORAGE_MANAGEMENT, DsRoundedIcons.Storage, c.info, SettingsGlyphTone.DATA),
-                if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
-                    row(SettingsSection.BACKUPS, DsRoundedIcons.BackupRestore, c.info, SettingsGlyphTone.DATA)
-                } else null,
                 row(SettingsSection.DATA_PROTECTION, DsRoundedIcons.Security, c.success, SettingsGlyphTone.SYSTEM),
-                if (hasLegacyHistory) {
-                    row(SettingsSection.AGENT_HISTORY, DsRoundedIcons.History, c.accentAlt, SettingsGlyphTone.DATA)
-                } else null,
                 SettingsRowItem(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
@@ -636,12 +605,10 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
     }
 }
 
-/** The ADB Connect and Android Automation rows of the main settings page, with their live state. */
+/** Scheduled tasks and consolidated device-control rows for the main settings page. */
 internal class DeviceToolRows(
-    val adb: SettingsRowItem,
-    val automation: SettingsRowItem,
     val localAutomations: SettingsRowItem,
-    val rootAccess: SettingsRowItem
+    val deviceControls: SettingsRowItem
 )
 
 @Composable
@@ -671,34 +638,33 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
         }
     }
     val c = ai.antigem.theme.AppColors
+    val activeLabels = buildList {
+        if (automationAllowed) add(stringResource(R.string.settings_hub_tab_automation))
+        when {
+            shellReady -> add("Shizuku")
+            connected != null -> add("ADB")
+        }
+        if (rootEnabled) add("Root")
+    }
+    val deviceControlsSummary = if (activeLabels.isNotEmpty()) {
+        activeLabels.joinToString(" · ")
+    } else {
+        stringResource(R.string.settings_off)
+    }
     return DeviceToolRows(
-        adb = SettingsRowItem(
-            DsRoundedIcons.Device, c.accentTeal, stringResource(SettingsSection.ADB_CONNECT.titleRes),
-            when {
-                shellReady -> "Shizuku"
-                connected != null -> stringResource(R.string.connection_status_connected)
-                adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
-                else -> null
-            },
-            if (shellReady || connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null,
-            glyphTone = SettingsGlyphTone.CONNECTION
-        ) { onNavigate(SettingsSection.ADB_CONNECT) },
-        automation = SettingsRowItem(
-            DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
-            if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null,
-            glyphTone = SettingsGlyphTone.SYSTEM
-        ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) },
         localAutomations = SettingsRowItem(
             DsRoundedIcons.Clock, c.info, stringResource(SettingsSection.LOCAL_AUTOMATIONS.titleRes),
             if (enabledAutomations > 0) "$enabledAutomations" else null,
             if (enabledAutomations > 0) QuotaGreen else null,
             glyphTone = SettingsGlyphTone.SYSTEM
         ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) },
-        rootAccess = SettingsRowItem(
-            DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.ROOT_ACCESS.titleRes),
-            if (rootEnabled) stringResource(R.string.agclio_agent_enabled) else null,
-            if (rootEnabled) QuotaGreen else null,
+        deviceControls = SettingsRowItem(
+            DsRoundedIcons.Device,
+            c.accentTeal,
+            stringResource(SettingsSection.DEVICE_CONTROLS.titleRes),
+            deviceControlsSummary,
+            if (activeLabels.isNotEmpty()) QuotaGreen else null,
             glyphTone = SettingsGlyphTone.SYSTEM
-        ) { onNavigate(SettingsSection.ROOT_ACCESS) }
+        ) { onNavigate(SettingsSection.DEVICE_CONTROLS) }
     )
 }
